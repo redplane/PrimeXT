@@ -15,6 +15,24 @@ the Free Software Foundation, either version 3 of the License, or
 #include "ModHooks.h"
 #include "tf_version.h"
 #include <stdio.h>
+#include <string.h>
+#include <string>
+
+// The game DLL cannot open a menu box: when a server must not start (a Zombie match without its files) it puts the text in the cvar tf_menu_error (registered below) and sends the host back to the
+// main menu with `disconnect`. This frame hook waits until the client is out of the game, then shows the text in a message box at the main menu and clears the cvar. Called by DevFrame too
+// (the test build's own frame hook replaces this one).
+void TF_MenuErrorPoll( void )
+{
+	const char *text = EngFuncs::GetCvarString( "tf_menu_error" );
+	if( !text || !text[0] || EngFuncs::ClientInGame())
+		return;	// nothing to show, or the host is still in the server: wait for the disconnect
+	std::string box = std::string( "^3Server not started^7\n" ) + text;
+	if( box.size() > 1000 )
+		box.resize( 1000 );
+	Con_DPrintf( "TFMENU server-error shown: %s\n", text );
+	EngFuncs::CvarSetString( "tf_menu_error", "" );
+	UI_ShowMessageBox( box.c_str());
+}
 
 namespace
 {
@@ -26,6 +44,9 @@ void MenuInit( void )
 #else
 	const char *kind = "game";
 #endif
+	EngFuncs::CvarRegister( "tf_menu_error", "", 0 );	// the text of an error the server wants the main menu to show (tf_zombie_server::RefuseFrame)
+	ModHooks::SetFrameCallback( TF_MenuErrorPoll );
+
 	char line[160];
 	if( tf_version::InfoLine( "menu", kind, line, sizeof( line )))
 		Con_DPrintf( "%s\n", line );

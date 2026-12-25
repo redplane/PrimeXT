@@ -58,36 +58,43 @@ const char *KindName( Kind k )
 	return "file";
 }
 
-int ErrorText( char *buf, int size, const Required &r, const char *map )
+int ErrorText( char *buf, int size, const Required *req, const bool *present, int n, const char *map )
 {
 	if( !buf || size <= 0 )
 		return 0;
+	buf[0] = '\0';
+	if( !req || !present || n <= 0 )
+		return 0;
+	int missing = 0;
+	for( int i = 0; i < n; i++ )
+		if( !present[i] )
+			missing++;
+	if( missing == 0 )
+		return 0;
+	char list[kErrorMax] = "";
+	int seen = 0;
+	for( int i = 0; i < n; i++ )
+	{
+		if( present[i] )
+			continue;
+		seen++;
+		const char *sep = seen == 1 ? "" : ( seen == missing ? " and " : ", " );
+		const size_t used = strlen( list );
+		snprintf( list + used, sizeof( list ) - used, "%sthe %s %s", sep, KindName( req[i].kind ), req[i].path );
+	}
+	const char *verb = missing == 1 ? "is" : "are";
 	if( map && map[0] )
-		snprintf( buf, size, "Zombie mode is off on %s: the %s %s is not installed. Run scripts\\import-dev-assets.bat, then restart the server. This match plays the map's own game play instead.", map, KindName( r.kind ), r.path );
+		snprintf( buf, size, "Zombie mode cannot start on %s: %s %s not installed. Run scripts\\import-dev-assets.bat, then start the server again.", map, list, verb );
 	else
-		snprintf( buf, size, "Zombie mode is off: the %s %s is not installed. Run scripts\\import-dev-assets.bat, then restart the server. This match plays the map's own game play instead.", KindName( r.kind ), r.path );
+		snprintf( buf, size, "Zombie mode cannot start: %s %s not installed. Run scripts\\import-dev-assets.bat, then start the server again.", list, verb );
 	buf[size - 1] = '\0';
 	return (int)strlen( buf );
 }
 
-int ChatLine( char *buf, int size, const Required &r, int line )
+Refuse RefuseAction( bool dedicated, bool humanInGame, float waited )
 {
-	if( !buf || size <= 0 )
-		return 0;
-	if( line == 0 )
-		snprintf( buf, size, "Zombie mode is off: the %s is not installed (%s).", KindName( r.kind ), r.path );
-	else
-		snprintf( buf, size, "Run scripts\\import-dev-assets.bat, then restart the server." );
-	buf[size - 1] = '\0';
-	return (int)strlen( buf );
-}
-
-int ShortText( char *buf, int size, const Required &r )
-{
-	if( !buf || size <= 0 )
-		return 0;
-	snprintf( buf, size, "Zombie mode is off: %s missing", KindName( r.kind ));
-	buf[size - 1] = '\0';
-	return (int)strlen( buf );
+	if( dedicated )
+		return Refuse::StopServer;
+	return humanInGame || waited >= kHostWait ? Refuse::ReturnToMenu : Refuse::Wait;
 }
 }

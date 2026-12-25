@@ -76,6 +76,7 @@ void TestMatch( void )
 	Check( tf_zombie_server::MatchOn() == wantOn, "MatchOn follows multiplayer, tf_mode zombie, the map prefix and the zombie files" );
 	Check( res.zombieAssetsMissing == ( !tf_zombie_server::AssetsPresent() && mp && tf_game_mode::IsZombieSetting( setting ) && tf_zombie_rules::MapAllowsZombie( map )), "a missing zombie file is reported by Resolve and by AssetsPresent alike" );
 	Check( tf_zombie_server::AssetsPresent() == ( tf_zombie_server::AssetsError()[0] == 0 ), "AssetsPresent is true exactly when there is no error text" );
+	Check( !tf_zombie_server::RefusePending() || !tf_zombie_server::AssetsPresent(), "a refusal is pending only for a missing zombie file" );
 	Check(( res.mode == tf_game_mode::Mode::Zombie ) == wantOn, "Resolve agrees with MatchOn" );
 	Check( tf_mode::Active() && tf_mode::Active()->Kind() == res.mode, "the active mode is the resolved one" );
 	Check( !strcmp( g_pGameRules->GetGameDescription(), wantOn ? "Tactical Force - Zombie" : tf_mode::Active()->GetGameDescription()), "GetGameDescription says Zombie only in a Zombie match" );

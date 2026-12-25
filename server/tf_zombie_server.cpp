@@ -43,10 +43,10 @@ float g_lastHurt[kMaxP];
 int g_sentHealth[kMaxP];
 float g_sentAt[kMaxP];
 char g_modelPath[96] = "";
-// a missing required file (tf_zombie_assets): the texts, and when each client is told next (-1 = not seen yet)
+// a missing required file (tf_zombie_assets): the error text, and the refusal state (true while the server still has to be stopped or sent back to the menu), the map time it began
 char g_assetsError[tf_zombie_assets::kErrorMax] = "";
-tf_zombie_assets::Required g_missing = { tf_zombie_assets::Kind::PlayerModel, "" };
-float g_noticeAt[33];
+bool g_refusePending = false;
+float g_refuseSince = 0.0f;
 // P15ci.3: the round state the mode publishes, the sounds that are installed (precached), what each client was last sent
 bool g_roundLive = false;
 tf_zombie_rules::ZPhase g_phase = tf_zombie_rules::ZPhase::Countdown;
@@ -248,8 +248,7 @@ bool InstalledInMod( const char *path )
 bool CheckAssets( const char *map, bool wanted )
 {
 	g_assetsError[0] = '\0';
-	for( int i = 0; i < 33; i++ )
-		g_noticeAt[i] = -1.0f;
+	g_refusePending = false;
 	if( !wanted )
 		return true;
 	tf_zombie_assets::Required req[tf_zombie_assets::kMaxRequired];
@@ -257,15 +256,12 @@ bool CheckAssets( const char *map, bool wanted )
 	const int n = tf_zombie_assets::RequiredFiles( req, tf_zombie_assets::kMaxRequired );
 	for( int i = 0; i < n; i++ )
 		present[i] = InstalledInMod( req[i].path );
-	const int miss = tf_zombie_assets::FirstMissing( present, n );
-	if( miss < 0 )
+	if( tf_zombie_assets::FirstMissing( present, n ) < 0 )
 		return true;
-	g_missing = req[miss];
-	tf_zombie_assets::ErrorText( g_assetsError, sizeof( g_assetsError ), req[miss], map );
+	tf_zombie_assets::ErrorText( g_assetsError, sizeof( g_assetsError ), req, present, n, map );
+	g_refusePending = true;
+	g_refuseSince = -1.0f;
 	ALERT( at_error, "TFZOMBIE error: %s\n", g_assetsError );
-	char printed[tf_zombie_assets::kErrorMax + 32];
-	snprintf( printed, sizeof( printed ), "TFZOMBIE error: %s\n", g_assetsError );
-	g_engfuncs.pfnServerPrint( printed );	// always printed (the quiet real game too), whatever the developer level
 	return false;
 }
 
@@ -279,33 +275,44 @@ const char *AssetsError( void )
 	return g_assetsError;
 }
 
-// the host (and every player) sees the error: in the chat and the centre of the screen, 4 s after he is first seen (his HUD is up by then), again every 60 s while the map runs
-void NoticeFrame( void )
+bool RefusePending( void )
 {
-	if( g_assetsError[0] == '\0' )
+	return g_refusePending;
+}
+
+// The server does not start a Zombie match without its files and does not play another game play instead (human 2026-12-25): the error is printed (ServerPrint: the engine log once the console is
+// allowed, which a connected multiplayer client switches on, and the dedicated console), the menu is handed the text (the cvar tf_menu_error, registered by menu_amd64.dll: its frame hook shows a message
+// box at the main menu) and the server is shut down with the engine's own commands (no Host_Error, no Sys_Error: the process keeps running at the menu).
+void RefuseFrame( void )
+{
+	if( !g_refusePending )
 		return;
-	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	const bool dedicated = IS_DEDICATED_SERVER() ? true : false;
+	if( g_refuseSince < 0.0f )
+		g_refuseSince = gpGlobals->time;
+	bool human = false;
+	for( int i = 1; i <= gpGlobals->maxClients && !human; i++ )
 	{
 		CBasePlayer *pl = PlayerAt( i );
-		if( !pl || ( pl->pev->flags & FL_FAKECLIENT ))
-		{
-			g_noticeAt[i] = -1.0f;
-			continue;
-		}
-		if( g_noticeAt[i] < 0.0f )
-			g_noticeAt[i] = gpGlobals->time + 4.0f;
-		if( gpGlobals->time < g_noticeAt[i] )
-			continue;
-		g_noticeAt[i] = gpGlobals->time + 60.0f;
-		char line[160];
-		tf_zombie_assets::ChatLine( line, sizeof( line ), g_missing, 0 );
-		ClientPrint( pl->pev, HUD_PRINTTALK, line );
-		tf_zombie_assets::ChatLine( line, sizeof( line ), g_missing, 1 );
-		ClientPrint( pl->pev, HUD_PRINTTALK, line );
-		tf_zombie_assets::ShortText( line, sizeof( line ), g_missing );
-		ClientPrint( pl->pev, HUD_PRINTCENTER, line );
-		ALERT( at_console, "TFZOMBIE error-shown player=%d\n", i );
+		human = pl && !( pl->pev->flags & FL_FAKECLIENT );
 	}
+	const tf_zombie_assets::Refuse what = tf_zombie_assets::RefuseAction( dedicated, human, gpGlobals->time - g_refuseSince );
+	if( what == tf_zombie_assets::Refuse::Wait )
+		return;
+	g_refusePending = false;
+	char printed[tf_zombie_assets::kErrorMax + 32];
+	snprintf( printed, sizeof( printed ), "TFZOMBIE error: %s\n", g_assetsError );
+	g_engfuncs.pfnServerPrint( printed );
+	if( what == tf_zombie_assets::Refuse::StopServer )
+	{
+		ALERT( at_console, "TFZOMBIE refuse action=stop-server dedicated=1\n" );
+		SERVER_COMMAND( "shutdownserver\n" );
+		return;
+	}
+	ALERT( at_console, "TFZOMBIE refuse action=return-to-menu dedicated=0 human=%d\n", human ? 1 : 0 );
+	if( CVAR_GET_POINTER( "tf_menu_error" ))
+		CVAR_SET_STRING( "tf_menu_error", g_assetsError );
+	SERVER_COMMAND( "disconnect\n" );
 }
 
 bool PlayerModelInstalled( void )
@@ -593,7 +600,7 @@ void SendState( CBasePlayer *pl, bool force )
 
 void Frame( void )
 {
-	NoticeFrame();	// a Zombie match refused for a missing file (no match runs): the players are told
+	RefuseFrame();	// a Zombie match refused for a missing file: the server is stopped or the host sent back to the menu
 	if( !g_matchOn )
 		return;
 	// the server's sv_maxspeed would hold a 250 / 275 u/s zombie down (PM_CheckParamters takes the lower): raise it, once a second, only in a match

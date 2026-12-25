@@ -476,7 +476,8 @@ CGameRules *InstallGameRules( void )
 	const bool bMultiplayer = gpGlobals->deathmatch ? true : false;
 	const char *pszMap = STRING( gpGlobals->mapname );
 	const char *pszSetting = tf_mode::Setting();
-	// the zombie model and the zombie hand are required: a Zombie match that would start without them is refused (the map plays its own game play, the host is told which file is missing)
+	// the zombie model and the zombie hand are required: a Zombie match that would start without them is refused: the server is stopped (tf_zombie_server::RefuseFrame: the listen host goes back to the
+	// main menu with the error, a dedicated server stops the map). The rules resolved below are only a placeholder for the few frames until the stop runs; no Zombie match is ever on
 	const bool bWantZombie = bMultiplayer && tf_game_mode::IsZombieSetting( pszSetting ) && tf_game_mode::MapAllowsZombie( pszMap );
 	const bool bZombieAssets = tf_zombie_server::CheckAssets( pszMap, bWantZombie );
 	const tf_game_mode::Resolution res = tf_game_mode::Resolve( pszSetting, pszMap, bMultiplayer, bZombieAssets );
