@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <stdio.h>
 
 void UI_TFCreateServer_Menu( void );	// menu/tf_create_server_menu.cpp
+void TF_MenuErrorPoll( void );	// menu/tf_menu_hooks.cpp
 void UI_TFJoinServer_Menu( void );	// menu/tf_join_server_menu.cpp	// menu/tf_create_server_menu.cpp
 
 namespace
@@ -142,6 +143,7 @@ void DevFrame( void )
 {
 	LaterPump();
 	TFHandshake().Frame();
+	TF_MenuErrorPoll();
 }
 
 void Later_f( void )

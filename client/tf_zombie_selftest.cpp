@@ -792,22 +792,30 @@ void TestZombieAssets( void )
 	Check( FirstMissing( both, n ) == 0, "assets: both missing -> the first one is named" );
 	Check( FirstMissing( nullptr, n ) == -1 && FirstMissing( all, 0 ) == -1 && FirstMissing( all, -1 ) == -1, "assets: no list or no files -> -1" );
 	char buf[kErrorMax];
-	const int len = ErrorText( buf, sizeof( buf ), req[0], "de_dust2_cz" );
-	Check( len == (int)strlen( buf ) && strstr( buf, "de_dust2_cz" ) && strstr( buf, "models/player/zombie/zombie.mdl" ) && strstr( buf, "zombie player model" ) && strstr( buf, "scripts\\import-dev-assets.bat" ) && strstr( buf, "restart" ), "assets: the error names the map, the missing file and how to fix it (run scripts\\import-dev-assets.bat)" );
-	ErrorText( buf, sizeof( buf ), req[1], nullptr );
-	Check( !strncmp( buf, "Zombie mode is off: the zombie hand model (v_ knife) models/weapons/zombie-classic/v_zombie-classic.mdl", 100 ) && strstr( buf, "import-dev-assets.bat" ), "assets: with no map the text starts 'Zombie mode is off:' and names the hand model" );
-	ErrorText( buf, sizeof( buf ), req[1], "" );
-	Check( !strncmp( buf, "Zombie mode is off: ", 20 ), "assets: an empty map name reads like no map" );
+	const int len = ErrorText( buf, sizeof( buf ), req, noModel, n, "de_dust2_cz" );
+	Check( len == (int)strlen( buf ) && strstr( buf, "de_dust2_cz" ) && strstr( buf, "models/player/zombie/zombie.mdl" ) && strstr( buf, "zombie player model" ) && strstr( buf, "scripts\\import-dev-assets.bat" ) && strstr( buf, "start the server again" ) && !strstr( buf, "v_zombie-classic" ), "assets: the error names the map, only the missing file and how to fix it (run scripts\\import-dev-assets.bat)" );
+	Check( !strncmp( buf, "Zombie mode cannot start on de_dust2_cz: the zombie player model models/player/zombie/zombie.mdl is not installed.", 100 ), "assets: one missing file reads 'is not installed'" );
+	ErrorText( buf, sizeof( buf ), req, noHand, n, nullptr );
+	Check( !strncmp( buf, "Zombie mode cannot start: the zombie hand model (v_ knife) models/weapons/zombie-classic/v_zombie-classic.mdl is not installed.", 100 ) && strstr( buf, "import-dev-assets.bat" ) && !strstr( buf, "zombie.mdl" ), "assets: with no map the text starts 'Zombie mode cannot start:' and names only the hand model" );
+	ErrorText( buf, sizeof( buf ), req, noHand, n, "" );
+	Check( !strncmp( buf, "Zombie mode cannot start: ", 26 ), "assets: an empty map name reads like no map" );
+	ErrorText( buf, sizeof( buf ), req, both, n, "de_dust2_cz" );
+	Check( strstr( buf, "zombie.mdl" ) && strstr( buf, "v_zombie-classic.mdl" ) && strstr( buf, " and the zombie hand model" ) && strstr( buf, " are not installed." ) && !strstr( buf, "is not installed" ), "assets: two missing files are both named ('A and B are not installed')" );
+	{
+		Required three[3] = { { Kind::PlayerModel, "a.mdl" }, { Kind::HandModel, "b.mdl" }, { Kind::HandModel, "c.mdl" } };
+		const bool none[3] = { false, false, false };
+		ErrorText( buf, sizeof( buf ), three, none, 3, "x" );
+		Check( strstr( buf, "the zombie player model a.mdl, the zombie hand model (v_ knife) b.mdl and the zombie hand model (v_ knife) c.mdl are not installed." ), "assets: three missing files are joined with a comma and a last 'and'" );
+	}
+	Check( ErrorText( buf, sizeof( buf ), req, all, n, "x" ) == 0 && buf[0] == 0, "assets: nothing missing -> no text" );
+	Check( ErrorText( buf, sizeof( buf ), nullptr, all, n, "x" ) == 0 && ErrorText( buf, sizeof( buf ), req, nullptr, n, "x" ) == 0 && ErrorText( buf, sizeof( buf ), req, noModel, 0, "x" ) == 0 && ErrorText( buf, sizeof( buf ), req, noModel, -1, "x" ) == 0, "assets: no list, no flags or no files -> no text" );
 	char tiny[16];
-	Check( ErrorText( tiny, sizeof( tiny ), req[0], "x" ) == 15 && tiny[15] == 0, "assets: the text is cut to the buffer and terminated" );
-	Check( ErrorText( nullptr, 10, req[0], "x" ) == 0 && ErrorText( buf, 0, req[0], "x" ) == 0 && ChatLine( nullptr, 10, req[0], 0 ) == 0 && ChatLine( buf, 0, req[0], 0 ) == 0 && ShortText( nullptr, 10, req[0] ) == 0 && ShortText( buf, -1, req[0] ) == 0, "assets: a null buffer or no size writes nothing" );
-	char line0[160], line1[160];
-	ChatLine( line0, sizeof( line0 ), req[0], 0 );
-	ChatLine( line1, sizeof( line1 ), req[0], 1 );
-	Check( strstr( line0, "zombie player model" ) && strstr( line0, "zombie.mdl" ) && strstr( line1, "scripts\\import-dev-assets.bat" ) && strlen( line0 ) < 150 && strlen( line1 ) < 150, "assets: the chat is two lines, the file and the fix, each short enough for a user message" );
-	char shortText[96];
-	ShortText( shortText, sizeof( shortText ), req[1] );
-	Check( !strcmp( shortText, "Zombie mode is off: zombie hand model (v_ knife) missing" ), "assets: the centre-of-screen text names the kind of file" );
+	Check( ErrorText( tiny, sizeof( tiny ), req, noModel, n, "x" ) == 15 && tiny[15] == 0, "assets: the text is cut to the buffer and terminated" );
+	Check( ErrorText( nullptr, 10, req, noModel, n, "x" ) == 0 && ErrorText( buf, 0, req, noModel, n, "x" ) == 0 && ErrorText( buf, -1, req, noModel, n, "x" ) == 0, "assets: a null buffer or no size writes nothing" );
+	Check( RefuseAction( true, false, 0.0f ) == Refuse::StopServer && RefuseAction( true, true, 99.0f ) == Refuse::StopServer, "refuse: a dedicated server stops at once, with or without a human" );
+	Check( RefuseAction( false, true, 0.0f ) == Refuse::ReturnToMenu, "refuse: a listen server sends its host back to the menu as soon as he is in the game" );
+	Check( RefuseAction( false, false, 0.0f ) == Refuse::Wait && RefuseAction( false, false, kHostWait - 0.5f ) == Refuse::Wait, "refuse: a listen server waits for its host to come in" );
+	Check( RefuseAction( false, false, kHostWait ) == Refuse::ReturnToMenu && RefuseAction( false, false, 500.0f ) == Refuse::ReturnToMenu, "refuse: no host after kHostWait seconds -> the server is stopped anyway" );
 	Check( !strcmp( KindName( Kind::PlayerModel ), "zombie player model" ) && !strcmp( KindName( Kind::HandModel ), "zombie hand model (v_ knife)" ) && !strcmp( KindName( (Kind)9 ), "file" ), "assets: kind names (an unknown kind is 'file')" );
 	// the game mode: Zombie is refused for the missing file, the map plays its own game play (never Zombie), the sibling flags tell the reason
 	using namespace tf_game_mode;

@@ -46,7 +46,7 @@ struct Resolution
 	bool ghost = false;		// P15cf.2: multiplayer, setting ghost and a de_ / cs_ / as_ map: the Rebels are the ghosts (the mission is the prefix one, as Default)
 	bool ghostRefused = false;	// P15cf.2: multiplayer, setting ghost but the map does not allow it: plays that map's Default mode
 	bool zombieRefused = false;	// P15ci.1: multiplayer, setting zombie but the map does not allow it: plays that map's Default mode
-	bool zombieAssetsMissing = false;	// multiplayer, setting zombie, the map allows it but a file the match needs is not installed (tf_zombie_assets): plays that map's Default mode, the server says which file
+	bool zombieAssetsMissing = false;	// multiplayer, setting zombie, the map allows it but a file the match needs is not installed (tf_zombie_assets): the match never starts and the server is stopped (tf_zombie_server::RefuseFrame); mode is only the map's Default placeholder until then
 };
 // zombieAssetsPresent: the zombie player model and hand model are installed (tf_zombie_assets); false turns a Zombie game play that would start into the map's Default mode with zombieAssetsMissing set
 Resolution Resolve( const char *setting, const char *map, bool multiplayer, bool zombieAssetsPresent = true );
