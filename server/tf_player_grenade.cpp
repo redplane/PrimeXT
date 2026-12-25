@@ -28,6 +28,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_damage_bits.h"	// P15cd.2
 #include "tf_zombie_server.h"	// P15ci.5b: the zombie-hit log of a frag
 #include "tf_ghost_server.h"	// P15cj.1: a living ghost is never flashed
+#include "bot/tf_bot_ghost_server.h"	// P15cl.4: OnFlashBurst
 
 namespace
 {
@@ -311,6 +312,9 @@ static void TF_FlashBlast( CPlayerGrenade &g, const tf_grenade::Def &def, const 
 	const Vector src = center + Vector( 0, 0, 1 );	// as ::RadiusDamage: in case the grenade is lying on the ground
 	entvars_t *attacker = owner ? owner : g.pev;	// as ::RadiusDamage: an ownerless grenade is its own attacker
 	const float R = def.blastRadius;
+
+	if( tf_ghost_server::MatchOn())
+		tf_ghost_bot::OnFlashBurst( center, owner ? ENTINDEX( ENT( owner )) : 0, R, def.effectTime );		// P15cl.4: the ghost bots guess who it blinded
 
 	// damage: every player and NPC in range
 	for( CBaseEntity *e = NULL; ( e = UTIL_FindEntityInSphere( e, src, R )) != NULL; )

@@ -14,5 +14,6 @@ namespace tf_ghost_bot
 void Frame( void );		// D9.5: every server frame of a Ghost match, a cue for each Special Force bot that hears a running ghost
 int SfSeenBy( int ghostIndex, float now );	// P15cf.10 (D10.8 "seen"): the Special Force bots that notice him now plus the human Special Force players who have him (moving) in view
 int SfAware( int ghostIndex, float now );	// P15cf.10 (D10.8 "aware"): SfAwareOf plus the human part
+void OnFlashBurst( const Vector &center, int thrower, float radiusU, float effectTime );	// P15cl.4 (D1): a flashbang burst of a Ghost match: stored (a ring of 4) for the ghost bots to guess from
 int SfAwareOf( int ghostIndex );	// D9.10: the Special Force bots that notice this ghost now (D9.3) or are in Attack on him
 }

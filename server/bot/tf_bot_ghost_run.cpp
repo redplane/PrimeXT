@@ -32,6 +32,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_ghost_server.h"
 #include "bot/tf_bot_perception.h"
+#include "tf_flash_trace.h"
+#include "weapons/tf_flashbang.h"
+#include "weapons/flashbang.h"
 #include "bot/tf_bot_steer.h"
 #include <math.h>
 
@@ -390,6 +393,14 @@ constexpr int kMaxKnown = 12;
 
 struct KnownSf { CBasePlayer *pl; float distU; bool inView; };
 
+// P15cl.4 (D1): the flashbang bursts of a Ghost match, a ring of 4 (the ghost bots read them in their 10 Hz step)
+struct FlashBurst { int id = 0; float time = -100.0f; Vector centre = Vector( 0, 0, 0 ); float radiusU = 0.0f, effectTime = 0.0f; int thrower = 0; };
+constexpr int kBurstRing = 4;
+constexpr float kBurstAge = 0.3f;			// s: a bot reacts to a burst this fresh (its step runs at 10 Hz), once
+constexpr float kEyeUp = 17.0f;			// u: the standing eye above the last known origin
+FlashBurst g_bursts[kBurstRing];
+int g_burstCount = 0;
+
 bool SfAlive( CBasePlayer *p )
 {
 	return p && p->IsPlayer() && p->IsAlive() && p->m_tfTeam == tf_teams::Team::SpecialForce;
@@ -591,6 +602,85 @@ int CTfBot::PickFleeSpot( CBasePlayer *pl )
 	return 0;
 }
 
+// P15cl.4 (D3): this bot reacts once to each burst of the last kBurstAge: it notices it within kBurstNoticeM (heard) or with a clear line from its eye (seen), then guesses, for each
+// Special Force player it knew of less than kSfFresh before the burst and who stood within the burst radius at his last known place, how long he is blind. Never the real state of anybody.
+void CTfBot::GhostNoticeBursts( CBasePlayer *pl, float now )
+{
+	GhostRebel &g = m_gr;
+	const tf_grenade::Def *flash = tf_grenade::DefFor( WEAPON_FLASHBANG );
+	if( !flash )
+		return;
+	const int me = ENTINDEX( m_edict );
+	for( int bi = 0; bi < kBurstRing; bi++ )
+	{
+		const FlashBurst &b = g_bursts[bi];
+		if( b.id <= g.lastBurstId || now - b.time > kBurstAge )
+			continue;
+		g.lastBurstId = b.id;
+		const Vector eye = pl->EyePosition();
+		const float dMe = ( eye - b.centre ).Length();
+		bool notices = dMe <= kBurstNoticeM * kUnitsPerMeter;
+		if( !notices )
+		{
+			TraceResult tr;
+			UTIL_TraceLine( eye, b.centre + Vector( 0, 0, 1 ), ignore_monsters, pl->edict(), &tr );
+			notices = tr.flFraction >= 1.0f;
+		}
+		if( !notices )
+			continue;
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( !SfAlive( p ) || i == me )
+				continue;
+			const Entry *e = m_mem.LastKnown( i );
+			if( !e || ( e->src != KnowSource::Seen && e->src != KnowSource::LastSeen && e->src != KnowSource::Heard ) || b.time - e->time > kSfFresh )
+				continue;
+			const Vector lastEye = Vector( e->pos.x, e->pos.y, e->pos.z + kEyeUp );
+			const float d = ( lastEye - b.centre ).Length();
+			if( d > b.radiusU )
+				continue;
+			const FlashPath path = TF_FlashPath( b.centre + Vector( 0, 0, 1 ), lastEye, nullptr, nullptr );
+			const float left = GuessBlindLeft( *flash, GuessBlindIn{ d, path.wallU, path.blocked, now - b.time } );
+			g.blindGuessUntil[i] = left > 0.0f ? now + left : 0.0f;
+			g.guessesTotal += left > 0.0f ? 1 : 0;
+			if( left > 0.0f )
+				ALERT( at_console, "TFBOT ghost-flashguess slot=%d burst=%d sf=%d d=%.1f wall=%.2f left=%.1f\n", m_index, b.id, i, d / kUnitsPerMeter, path.wallU / kUnitsPerMeter, left );
+			else
+				ALERT( at_console, "TFBOT ghost-flashguess slot=%d burst=%d sf=%d d=%.1f wall=%.2f left=none\n", m_index, b.id, i, d / kUnitsPerMeter, path.wallU / kUnitsPerMeter );
+		}
+	}
+}
+
+// P15cl.4 (D4): the nearest guessed-blind Special Force player worth the run (straight line x kRouteFactor against the time left); 0 = none. Uses his last known place only.
+int CTfBot::GhostGuessTarget( CBasePlayer *pl, float now, float &leftOut )
+{
+	GhostRebel &g = m_gr;
+	int best = 0;
+	float bestD = 1e9f;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		const float left = g.blindGuessUntil[i] - now;
+		if( !( left > 0.0f ))
+			continue;
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		const Entry *e = SfAlive( p ) ? m_mem.LastKnown( i ) : nullptr;
+		if( !e || i == ENTINDEX( m_edict ))
+		{
+			g.blindGuessUntil[i] = 0.0f;
+			continue;
+		}
+		const float d = ( Vector( e->pos.x, e->pos.y, e->pos.z ) - pl->pev->origin ).Length();
+		if( d < bestD && FlashChargeWorth( d * kRouteFactor, left ))
+		{
+			best = i;
+			bestD = d;
+			leftOut = left;
+		}
+	}
+	return best;
+}
+
 // the 10 Hz step
 void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 {
@@ -719,7 +809,22 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		g.flashDone = false;		// a flash given up (no landing) is tried again 6 s later, on this or another target
 	int tgt = 0;
 	bool held = false;
+	// ---- P15cl.4 (D3): a flashbang burst: guess who it blinded (from what the bot knows only), then charge the nearest guessed-blind Special Force player it can reach in time ----
+	GhostNoticeBursts( pl, now );
+	g.guessing = false;
+	g.guessLeft = 0.0f;
 	if( g.flee == 0 )
+	{
+		const int gt = GhostGuessTarget( pl, now, g.guessLeft );
+		if( gt > 0 )
+		{
+			tgt = gt;
+			g.guessing = true;
+			const Entry *ge = m_mem.LastKnown( gt );
+			held = !( ge && ge->src == KnowSource::Seen && now - ge->time < 0.6f );
+		}
+	}
+	if( g.flee == 0 && !g.guessing )
 	{
 		if( m_targetEnt > 0 && m_targetEnt <= gpGlobals->maxClients )
 		{
@@ -755,7 +860,7 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		{
 			if( ks[k].pl == tp )
 				continue;
-			others = others || ks[k].inView;
+			others = others || ( ks[k].inView && !( g.blindGuessUntil[ks[k].pl->entindex()] > now ));		// P15cl.4: a player it guesses blind does not count as a watcher
 			nearTarget = nearTarget || ( ks[k].pl->pev->origin - tp->pev->origin ).Length() <= kSafeRunM * kUnitsPerMeter;
 		}
 		const bool reloading = Reloading( tp ), planting = tf_bomb::IsFrozen( tp ), blind = tf_radar_server::IsFlashed( tp, now );
@@ -766,7 +871,7 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		g.fightBack = hitRecently && dist <= kChargeM * kUnitsPerMeter && now - m_hitAt < 1.5f;
 		const bool go = safe || g.fightBack || dist < kMeleeLatchU;
 		const bool was = now < g.atkLatchUntil;
-		const GhostApproachIn ain = { g.style, hasFlash && !g.fightBack, g.flashDone, g.chargeWant && now < g.flashWaitUntil, dist, go, inHis };
+		const GhostApproachIn ain = { g.style, hasFlash && !g.fightBack, g.flashDone, g.chargeWant && now < g.flashWaitUntil, dist, go, inHis, g.guessing };
 		g.step = NextGhostApproach( ain );
 		if( g.style == GhostShieldStyle::Back && g.step == GhostApproachStep::Stalk && now < g.backLatchUntil && dist <= kGhostApproachM * kUnitsPerMeter )
 			g.step = GhostApproachStep::ShieldBack;		// the back stays toward him for kBackLatch after he last was aware of it
@@ -781,7 +886,13 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 				g.chargesTotal++;
 				const int vip = tf_mode::Active() ? tf_mode::Active()->VipIndex() : 0;
 				const char *w = ( vip > 0 && tgt == vip ) ? "vip" : ( !inHis ? ( off > 120.0f ? "behind" : "side" ) : ( g.fightBack ? "fight-back" : "busy" ));
-				ALERT( at_console, "TFBOT ghost-attack slot=%d target=%d why=%s dist=%.1f known=%d near=%d style=%s flash=%d\n", m_index, tgt, w, dist / kUnitsPerMeter, nk, nearTarget ? 1 : 0, GhostShieldStyleName( g.style ), hasFlash ? 1 : 0 );
+				if( g.guessing )
+				{
+					g.flashChargesTotal++;
+					ALERT( at_console, "TFBOT ghost-attack slot=%d target=%d why=flash-guess dist=%.1f left=%.1f known=%d near=%d style=%s flash=%d\n", m_index, tgt, dist / kUnitsPerMeter, g.guessLeft, nk, nearTarget ? 1 : 0, GhostShieldStyleName( g.style ), hasFlash ? 1 : 0 );
+				}
+				else
+					ALERT( at_console, "TFBOT ghost-attack slot=%d target=%d why=%s dist=%.1f known=%d near=%d style=%s flash=%d\n", m_index, tgt, w, dist / kUnitsPerMeter, nk, nearTarget ? 1 : 0, GhostShieldStyleName( g.style ), hasFlash ? 1 : 0 );
 				g.chargeStartAt = now;
 			}
 			g.atkLatchUntil = now + kAtkLatch;
@@ -1022,6 +1133,11 @@ bool CTfBot::GhostRebelMove( CBasePlayer *pl, float dt )
 		WalkTo( pl, tpos, dt, clear && now >= g.approachPathUntil && g.atkDist < kGhostApproachM * kUnitsPerMeter, true );
 		return true;
 	}
+	if( g.atkSafe && g.guessing && g.backHeld )
+	{
+		WalkTo( pl, tpos, dt, false, true );		// P15cl.4: a guessed-blind player it does not see now: it runs to where he is (the knife fight takes over when it sees him)
+		return true;
+	}
 	if( g.atkSafe )
 		return false;		// the knife fight (MeleeFightStep) at the run
 	if( g.atkDist > kChargeM * kUnitsPerMeter )
@@ -1066,6 +1182,21 @@ bool CTfBot::GhostRebelMove( CBasePlayer *pl, float dt )
 // ---- tf_ghost_bot ----
 namespace tf_ghost_bot
 {
+// P15cl.4 (D1): a flashbang burst of a Ghost match, stored in a ring of kBurstRing for the ghost bots
+void OnFlashBurst( const Vector &center, int thrower, float radiusU, float effectTime )
+{
+	static int nextId = 0;
+	FlashBurst &b = g_bursts[g_burstCount % kBurstRing];
+	g_burstCount++;
+	b.id = ++nextId;
+	b.time = gpGlobals->time;
+	b.centre = center;
+	b.radiusU = radiusU;
+	b.effectTime = effectTime;
+	b.thrower = thrower;
+	ALERT( at_console, "TFBOT ghost-burst id=%d thrower=%d radius=%.1f\n", b.id, thrower, radiusU / kUnitsPerMeter );
+}
+
 void Frame( void )
 {
 	if( !tf_ghost_server::MatchOn())

@@ -60,6 +60,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m61.h"
 #include "weapons/flashbang.h"
 #include "weapons/tf_flashbang.h"
+#include "weapons/tf_speed.h"
 #include "weapons/tf_weapon_registry.h"
 #include <string.h>
 #include <stdio.h>
@@ -2010,6 +2011,71 @@ void TestGhostApproach( void )
 	Check( !strcmp( GhostApproachStepName( GhostApproachStep::Stalk ), "stalk" ) && !strcmp( GhostApproachStepName( GhostApproachStep::ShieldFront ), "shield-front" ) && !strcmp( GhostApproachStepName( GhostApproachStep::ShieldBack ), "shield-back" )
 		&& !strcmp( GhostApproachStepName( GhostApproachStep::Flash ), "flash" ) && !strcmp( GhostApproachStepName( GhostApproachStep::Charge ), "charge" ), "ghost approach: the step names" );
 	Check( kGhostApproachM == kSafeRunM && kGhostFlashM == 12.0f && kGhostShieldDropM == 4.0f && kGhostFlashWaitMax == 3.0f && kGhostFlashSearchS == 2.0f, "ghost approach: the constants (20 m, 12 m, 4 m, 3 s, 2 s)" );
+}
+
+// P15cl.4 (D2): the guessed blindness left, from what the bot knows only
+void TestGuessBlindLeft( void )
+{
+	const float M = kUnitsPerMeter;
+	const tf_grenade::Def *fl = tf_grenade::DefFor( WEAPON_FLASHBANG );
+	Check( fl != nullptr, "guess blind: the flashbang row exists" );
+	if( !fl )
+		return;
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	const float openLeft = GuessBlindLeft( *fl, GuessBlindIn{ 2.0f * M, 0.0f, false, 0.0f } );
+	Check( openLeft > 3.0f && openLeft <= kGuessBlindShare * fl->effectTime + 0.001f, "guess blind: 2 m, open, at the burst -> about 0.8 x the effect time (3 to 4 s)" );
+	Check( GuessBlindLeft( *fl, GuessBlindIn{ 14.0f * M, 0.0f, false, 0.0f } ) == 0.0f, "guess blind: 14 m (strength under 0.5) -> 0" );
+	const float walled = GuessBlindLeft( *fl, GuessBlindIn{ 2.0f * M, 0.3f * M, false, 0.0f } );
+	Check( walled < openLeft, "guess blind: 0.3 m of wall -> less than open" );
+	Check( GuessBlindLeft( *fl, GuessBlindIn{ 2.0f * M, 0.0f, true, 0.0f } ) == 0.0f, "guess blind: the eye line blocked -> 0" );
+	const float later = GuessBlindLeft( *fl, GuessBlindIn{ 2.0f * M, 0.0f, false, 1.0f } );
+	Check( fabsf( ( openLeft - later ) - 1.0f ) < 0.001f, "guess blind: each second since the burst takes a second off" );
+	Check( GuessBlindLeft( *fl, GuessBlindIn{ 2.0f * M, 0.0f, false, 10.0f } ) == 0.0f, "guess blind: past the end -> 0" );
+	Check( GuessBlindLeft( *fl, GuessBlindIn{ nan, 0.0f, false, 0.0f } ) == 0.0f && GuessBlindLeft( *fl, GuessBlindIn{ 2.0f * M, nan, false, 0.0f } ) == 0.0f
+		&& GuessBlindLeft( *fl, GuessBlindIn{ 2.0f * M, 0.0f, false, nan } ) == 0.0f, "guess blind: a NaN input -> 0" );
+	Check( GuessBlindLeft( *fl, GuessBlindIn{ -1.0f, 0.0f, false, 0.0f } ) == 0.0f && GuessBlindLeft( *fl, GuessBlindIn{ 2.0f * M, -1.0f, false, 0.0f } ) == 0.0f
+		&& GuessBlindLeft( *fl, GuessBlindIn{ 2.0f * M, 0.0f, false, -1.0f } ) == 0.0f, "guess blind: a negative input -> 0" );
+	Check( kGuessBlindMin == 0.5f && kGuessBlindShare == 0.8f && kFlashChargeM == 15.0f && kFlashChargeSlack == 0.5f && kBurstNoticeM == 25.0f, "guess blind: the constants (0.5, 0.8, 15 m, 0.5 s, 25 m)" );
+}
+
+// P15cl.4 (D2): is the run to a guessed-blind player worth it
+void TestFlashChargeWorth( void )
+{
+	const float M = kUnitsPerMeter;
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	Check( FlashChargeWorth( 15.0f * M, 10.0f ), "flash charge: exactly 15 m with plenty of time -> worth (inclusive)" );
+	Check( !FlashChargeWorth( 15.1f * M, 10.0f ), "flash charge: 15.1 m -> not worth" );
+	const float runS = 10.0f * M / tf_speed::kGhostRunSpeed;
+	Check( FlashChargeWorth( 10.0f * M, runS + kFlashChargeSlack + 0.01f ), "flash charge: it arrives with the slack to spare -> worth" );
+	Check( !FlashChargeWorth( 10.0f * M, runS + kFlashChargeSlack - 0.05f ), "flash charge: it arrives after the guessed blindness ends -> not worth" );
+	Check( !FlashChargeWorth( 1.0f * M, 0.0f ) && !FlashChargeWorth( 1.0f * M, -1.0f ), "flash charge: no time left -> not worth" );
+	Check( !FlashChargeWorth( nan, 5.0f ) && !FlashChargeWorth( 5.0f * M, nan ) && !FlashChargeWorth( -1.0f, 5.0f ), "flash charge: NaN or a negative path -> not worth" );
+}
+
+// P15cl.4 (D4): the guess-blind rule of the approach step
+void TestGhostApproachGuessBlind( void )
+{
+	const float M = kUnitsPerMeter;
+	const GhostShieldStyle styles[3] = { GhostShieldStyle::None, GhostShieldStyle::Front, GhostShieldStyle::Back };
+	bool all = true;
+	for( int i = 0; i < 3; i++ )
+	{
+		GhostApproachIn in = { styles[i], true, false, false, 14.0f * M, false, true, true };
+		all = all && NextGhostApproach( in ) == GhostApproachStep::Charge;
+	}
+	Check( all, "ghost approach guess: guessed blind at 14 m -> Charge for every style, even with an unthrown flashbang and an unsafe test" );
+	GhostApproachIn w = { GhostShieldStyle::Front, true, false, true, 14.0f * M, false, true, true };
+	Check( NextGhostApproach( w ) == GhostApproachStep::Flash, "ghost approach guess: a flash wait in progress still wins -> Flash" );
+	GhostApproachIn e = { GhostShieldStyle::Front, false, false, false, 15.0f * M, false, true, true };
+	Check( NextGhostApproach( e ) == GhostApproachStep::Charge, "ghost approach guess: exactly 15 m (inclusive) -> Charge" );
+	e.distU = 15.0f * M + 1.0f;
+	Check( NextGhostApproach( e ) == GhostApproachStep::ShieldFront, "ghost approach guess: beyond 15 m -> the old order (front shield)" );
+	GhostApproachIn n = { GhostShieldStyle::None, false, false, false, 14.0f * M, false, true, false };
+	Check( NextGhostApproach( n ) == GhostApproachStep::Stalk, "ghost approach guess: guessBlind false -> the old order (Stalk)" );
+	GhostApproachIn d = { GhostShieldStyle::None, false, false, false, 14.0f * M, false, true };
+	Check( !d.guessBlind, "ghost approach guess: the appended field defaults to false" );
+	GhostApproachIn nan = { GhostShieldStyle::None, false, false, false, std::numeric_limits<float>::quiet_NaN(), false, true, true };
+	Check( NextGhostApproach( nan ) == GhostApproachStep::Stalk, "ghost approach guess: a NaN distance -> Stalk" );
 }
 
 void TestBotGrenadePitch( void )
@@ -4714,6 +4780,9 @@ void BotSelfTest_f( void )
 	TestFlashUseful();		// P15cj.1
 	TestGhostShieldStyle();		// P15cj.1
 	TestGhostApproach();		// P15cj.1
+	TestGuessBlindLeft();		// P15cl.4
+	TestFlashChargeWorth();		// P15cl.4
+	TestGhostApproachGuessBlind();	// P15cl.4
 	TestBotGrenadePitch();
 	TestBotThrowWill();
 	TestBotSpotTaken();

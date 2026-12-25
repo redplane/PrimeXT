@@ -17,6 +17,10 @@ The Rebel bot is the one under test (it plays freely, health 1000, god mode off)
   flash <0|1>                   (P15cj.1) gives the Rebel bot its one flashbang / takes it away
   check shieldfront | shieldback (P15cj.1) the approach with the shield in hand, the bot facing the dummy within 45 degrees / the knife in hand, the shield on its back, the bot facing more than 135 degrees off the line to the dummy
   check flashfirst | noblind    (P15cj.1) the flashbang was thrown before the charge began / the Rebel bot was never blind
+  burst <m>                     (P15cl.4) a real flashbang bursts (CPlayerGrenade::Detonate, so TF_FlashBlast runs) m metres from where the Rebel bot LAST KNEW the dummy's eye, toward the Rebel bot
+  check flashguess yes|no       (P15cl.4) the Rebel bot made a guess of the dummy being blind (ghost-flashguess, left > 0) / made none since setup
+  check flashcharge             (P15cl.4) a charge with why=flash-guess began and the top speed was >= 200 u/s
+  check noreal                  (P15cl.4) a guess was made although the dummy was NOT really blinded (it stood beyond the burst radius: evict it, then burst at the remembered place)
   check still                   the Rebel bot stood still at some moment since setup (IsStill)
   check flee                    a flee began (the spot, its path above 15 m)
   check spot                    the Rebel bot reached the spot (still), the spot is not visible from the dummy's eye and its path was above 15 m
@@ -49,6 +53,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_nav_world.h"
 #include "weapons/tf_grenade.h"
 #include "weapons/flashbang.h"
+#include "tf_player_grenade.h"
+#include "tf_radar.h"
 #include <string.h>
 #include <math.h>
 #include <stdarg.h>
@@ -62,7 +68,7 @@ int g_pass = 0, g_fail = 0;
 struct Track { bool on = false; int rebel = 0, sf = 0; float maxSpeed = 0.0f, maxWalkSpeed = 0.0f, walkSecs = 0.0f, capOnSince = -1.0f, setupAt = 0.0f, sfHealth = 1000000.0f; bool stillSeen = false; int chargesBase = 0, fleesBase = 0, resumesBase = 0; float fleeSense = 0.0f;
 	bool spotCaptured = false, spotVisible = true; float spotFlat = 0.0f, spotAt = 0.0f, spotSpeed = 0.0f; int spotNode = -1;
 	int flashBase = 0, frontFrames = 0, frontOk = 0, backFrames = 0, backOk = 0; float flashAt = -1.0f, chargeAt = -1.0f; bool blindSeen = false, frontArmed = false, backArmed = false;		// P15cj.1
-	float atkTop = 0.0f, fleeTop = 0.0f; int fleeFrames = 0, fleeCapFrames = 0; };		// P15cf.11: the top speed while g.flee == 1 and the frames of it with the walk cap on
+	float atkTop = 0.0f, fleeTop = 0.0f; int fleeFrames = 0, fleeCapFrames = 0; int guessBase = 0, fcBase = 0; Vector burstAt = Vector( 0, 0, 0 ); bool burstDone = false; };		// P15cf.11: the top speed while g.flee == 1 and the frames of it with the walk cap on
 Track g_t;
 struct Cam { bool on = false; int host = 1, rebel = 0, sf = 0; float back = 130.0f, up = 50.0f, side = 40.0f; };
 Cam g_cam;
@@ -251,6 +257,8 @@ void Cmd_TestGhostRebel_f( void )
 		g_t.chargesBase = g.chargesTotal;
 		g_t.flashBase = g.flashesTotal;
 		g_t.fleesBase = g.fleesTotal;
+		g_t.guessBase = g.guessesTotal;
+		g_t.fcBase = g.flashChargesTotal;
 		g_t.resumesBase = g.resumesTotal;
 		Line( "setup", true, "rebel=%d sf=%d dist=%.2fm where=%s sf-yaw=%.0f", reb->entindex(), sf->entindex(), ( sf->pev->origin - reb->pev->origin ).Length() / kUnitsPerMeter, where, face );
 		return;
@@ -343,6 +351,28 @@ void Cmd_TestGhostRebel_f( void )
 		else if( fi >= 0 )
 			reb->m_rgAmmo[fi] = 0;
 		Line( "flash-give", fi >= 0 && ( reb->m_rgAmmo[fi] > 0 ) == ( atoi( CMD_ARGV( 4 )) != 0 ), "flashbangs=%d", fi >= 0 ? reb->m_rgAmmo[fi] : -1 );
+		return;
+	}
+	if( !strcmp( stage, "burst" ) && CMD_ARGC() >= 5 )
+	{
+		const tf_grenade::Def *fd = tf_grenade::DefFor( WEAPON_FLASHBANG );
+		if( !fd )
+		{
+			Line( "burst", false, "no flashbang row" );
+			return;
+		}
+		const tf_bot::Entry *e = rb->Mem().LastKnown( sf->entindex());
+		const Vector known = e ? Vector( e->pos.x, e->pos.y, e->pos.z ) : sf->pev->origin;
+		Vector toReb = reb->pev->origin - known;
+		toReb.z = 0.0f;
+		toReb = toReb.Length() > 1.0f ? toReb.Normalize() : Vector( 1, 0, 0 );
+		const Vector centre = known + Vector( 0, 0, 17.0f ) + toReb * ( (float)atof( CMD_ARGV( 4 )) * kUnitsPerMeter );
+		g_t.burstAt = centre;
+		g_t.burstDone = true;
+		CPlayerGrenade *gr = CPlayerGrenade::Throw( NULL, *fd, centre, g_vecZero, 1.5f, "test" );
+		gr->pev->movetype = MOVETYPE_NONE;
+		gr->Detonate();
+		Line( "burst", true, "at=(%.0f %.0f %.0f) known=%d sf-real-dist=%.1fm", centre.x, centre.y, centre.z, e ? 1 : 0, ( sf->pev->origin - centre ).Length() / kUnitsPerMeter );
 		return;
 	}
 	if( !strcmp( stage, "goal" ) && CMD_ARGC() >= 5 )
@@ -442,6 +472,24 @@ void Cmd_TestGhostRebel_f( void )
 		if( !strcmp( what, "run" ))
 		{
 			Line( "run", g_t.maxSpeed >= 150.0f, "top-speed=%.1f u/s (>= 150) nearest-sf=%.1fm", g_t.maxSpeed, g.nearestU > 1e8f ? -1.0f : g.nearestU / kUnitsPerMeter );
+			return;
+		}
+		if( !strcmp( what, "flashguess" ) && CMD_ARGC() >= 6 )
+		{
+			const bool want = atoi( CMD_ARGV( 5 )) != 0 || !strcmp( CMD_ARGV( 5 ), "yes" );
+			const bool made = g.guessesTotal > g_t.guessBase && g.blindGuessUntil[sf->entindex()] > 0.0f;
+			Line( "flashguess", made == want, "guesses=%d want=%s", g.guessesTotal - g_t.guessBase, want ? "yes" : "no" );
+			return;
+		}
+		if( !strcmp( what, "flashcharge" ))
+		{
+			Line( "flashcharge", g.flashChargesTotal > g_t.fcBase && fmaxf( g_t.maxSpeed, g_t.atkTop ) >= 200.0f, "flash-guess charges=%d top-speed=%.1f", g.flashChargesTotal - g_t.fcBase, fmaxf( g_t.maxSpeed, g_t.atkTop ));
+			return;
+		}
+		if( !strcmp( what, "noreal" ))
+		{
+			const float realD = ( sf->pev->origin - g_t.burstAt ).Length();
+			Line( "noreal", g_t.burstDone && g.guessesTotal > g_t.guessBase && !tf_radar_server::IsFlashed( sf, now ) && realD > 15.0f * kUnitsPerMeter, "guess made, the dummy really stood %.1fm from the burst and is not flashed", realD / kUnitsPerMeter );
 			return;
 		}
 		if( !strcmp( what, "charge" ))

@@ -257,10 +257,17 @@ public:
 		float approachBestU = 1e9f, approachBestAt = 0.0f, approachPathUntil = 0.0f;		// the straight approach that makes no headway for 1.5 s goes along the graph for 3 s
 		bool backHeld = false;		// the target is held (not seen: the back-style bot has its back to him)
 		tf_bot::GhostApproachStep loggedStep = tf_bot::GhostApproachStep::Stalk;
+		// P15cl.4: the guess of who a flashbang blinded (what the bot knows, never the real state): the time each Special Force player is guessed blind until
+		float blindGuessUntil[33] = {};
+		int lastBurstId = 0, guessesTotal = 0, flashChargesTotal = 0;
+		bool guessing = false;		// the current attack target is a guessed-blind one
+		float guessLeft = 0.0f;
 	};
 	const GhostRebel &RebelNow( void ) const { return m_gr; }
 	float MoveCapNow( void ) const { return m_moveCap; }
 	void GhostRebelStep( CBasePlayer *pl, float now );		// D10.3 - D10.9, 10 Hz (after the brain): run / walk / still, the attack test, the flee state
+	void GhostNoticeBursts( CBasePlayer *pl, float now );		// P15cl.4 (D3): the guess of who a flashbang blinded
+	int GhostGuessTarget( CBasePlayer *pl, float now, float &leftOut );	// P15cl.4 (D4): the nearest guessed-blind player worth the run, 0 = none
 	void GhostWeaponStep( CBasePlayer *pl, float now );		// P15cj.1 (D8): a ghost bot with the shield: the shield in hand for the front approach, else the knife (the shield on its back)
 	bool GhostRebelMove( CBasePlayer *pl, float dt );		// every frame: true when the flee, the wait, the circle or the stalk took this frame's command
 #ifdef TF_DEV_TESTS
