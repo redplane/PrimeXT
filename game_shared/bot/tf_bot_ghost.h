@@ -32,13 +32,13 @@ CheckMode CheckModeFor( WeaponKind k, bool hasSemi );	// D9.7: a shotgun fires i
 const char *CheckModeName( CheckMode m );			// "semi" "tap" "shotgun"
 struct Cue { int ghost; Vec3 pos; float time; float dist; };
 int PickCue( const Cue *c, int n, float now );		// D9.7: the freshest cue not older than kCueMaxAge (ties: the nearest); -1 none
-enum class CheckPhase : unsigned char { Listen = 0, Check, Attack };
+enum class CheckPhase : unsigned char { Listen = 0, Check, Attack, Probe };	// P15cl.3: Probe appended (a probing shot at a place with no cue)
 struct CheckState { CheckPhase phase = CheckPhase::Listen; int ghost = 0; Vec3 point = {}; int shotsLeft = 0; float nextShotAt = 0.0f, attackUntil = 0.0f, lastCheckEnd = -100.0f; };
 void OnCue( CheckState &s, const Cue &c, int shots, float now, bool fighting, bool blind );	// Listen -> Check, unless fighting, blind, no shots or checked less than kCheckRearm ago
 void OnShotFired( CheckState &s, float now );		// Check: one shot less, the next one kCheckShotGap later; none left -> Listen (lastCheckEnd = now)
 void OnHitGhost( CheckState &s, int ghost, const Vec3 &at, float now );	// any phase -> Attack, attackUntil = now + kAttackWindow (a new hit restarts it)
 void Tick( CheckState &s, float now );			// Attack past attackUntil -> Listen (lastCheckEnd = now)
-const char *CheckPhaseName( CheckPhase p );		// "listen" "check" "attack"
+const char *CheckPhaseName( CheckPhase p );		// "listen" "check" "attack" "probe"
 
 // ---- P15cf.10: Rebel bots play as ghosts (D10.3 - D10.9) ----
 constexpr float kSfFresh = 3.0f, kSafeRunM = 20.0f, kSfViewHalfDeg = 50.0f, kRunHold = 1.0f;				// D10.2, D10.3

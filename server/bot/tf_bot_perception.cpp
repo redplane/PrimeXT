@@ -27,6 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_perception.h"
 #include "bot/tf_bot_combat.h"
+#include "bot/tf_bot_ghost_probe.h"
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_shieldcarry.h"
 #include "entities/armoury_entity.h"
@@ -358,6 +359,13 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 			if( why == tf_bot::NoticeWhy::None )
 				continue;
 			bot.NoteGhostNoticed( e->entindex(), now, why, gd );
+			// P15cl.3 (D1, human 2026-12-25): only a running ghost in sight (or one that just hit the bot) is focused; a walking ghost, or one that brushes past, is a guess: a cue, never a Seen target
+			if( tf_bot::FocusFor( why, tf_ghost_server::IsRunning( gh )) != tf_bot::GhostFocus::Focus )
+			{
+				bot.OnGhostGlimpse( e->entindex(), gh->pev->origin, gd, now );
+				continue;
+			}
+			bot.NoteGhostFocus( e->entindex(), now );
 		}
 		else if( !Sees( pl, e ))
 			continue;

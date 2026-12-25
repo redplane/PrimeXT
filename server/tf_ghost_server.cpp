@@ -328,6 +328,11 @@ bool StepsHeard( const CBasePlayer *pl )
 	return ((( pl->pev->flags & FL_ONGROUND ) != 0 ) || ladder ) && tf_speed::FootstepHeard( ladder, sp );
 }
 
+bool IsRunning( const CBasePlayer *pl )
+{
+	return pl && const_cast<CBasePlayer *>( pl )->IsAlive() && StepsHeard( pl );
+}
+
 bool NoShadow( const edict_t *ent )
 {
 	return IsGhostEdict( ent );

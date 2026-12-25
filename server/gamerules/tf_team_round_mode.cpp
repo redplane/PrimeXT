@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_team.h"
 #include "tf_locked_server.h"
 #include "tf_ghost_server.h"
+#include "bot/tf_bot_ghost_server.h"
 
 extern cvar_t mp_roundtime_cvar, mp_freezetime_cvar, tf_rounds_target_cvar, mp_round_restart_delay_cvar;	// tf_mode.cpp (P15f round settings)
 extern void respawn( CBaseEntity *pClient, BOOL fCopyCorpse );
@@ -269,6 +270,13 @@ void CTeamRoundModeBase::PlayerKilled( CBasePlayer *victim, entvars_t *killer )
 {
 	if( victim )
 		tf_bot_team::OnPlayerKilled( (int)victim->m_tfTeam, victim->pev->origin );
+	// P15cl.3: a Special Force player killed by a ghost is a sign of a ghost near for the bots around (probe gap and probe points)
+	if( victim && tf_ghost_server::MatchOn() && victim->m_tfTeam == tf_teams::Team::SpecialForce )
+	{
+		CBaseEntity *k = killer ? CBaseEntity::Instance( killer ) : nullptr;
+		if( k && k->IsPlayer() && tf_ghost_server::IsGhost( (CBasePlayer *)k ))
+			tf_ghost_bot::OnSfKilledByGhost( victim->pev->origin, gpGlobals->time );
+	}
 }
 
 // R2: one place for the end of a round. A win or a loss shows the P15h mission-result image; a draw shows "Round draw" (the human's text, no image).

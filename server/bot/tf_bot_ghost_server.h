@@ -14,6 +14,9 @@ namespace tf_ghost_bot
 void Frame( void );		// D9.5: every server frame of a Ghost match, a cue for each Special Force bot that hears a running ghost
 int SfSeenBy( int ghostIndex, float now );	// P15cf.10 (D10.8 "seen"): the Special Force bots that notice him now plus the human Special Force players who have him (moving) in view
 int SfAware( int ghostIndex, float now );	// P15cf.10 (D10.8 "aware"): SfAwareOf plus the human part
+void OnSfKilledByGhost( const Vector &where, float now );	// P15cl.3: a Special Force player killed by a ghost there (probe evidence for the bots within 15 m for 20 s)
+bool SfDeathNear( const Vector &from, float now, Vector &at );	// P15cl.3: the nearest such death within 15 m and 20 s
+void ResetDeaths( void );
 void OnFlashBurst( const Vector &center, int thrower, float radiusU, float effectTime );	// P15cl.4 (D1): a flashbang burst of a Ghost match: stored (a ring of 4) for the ghost bots to guess from
 // P15cl.5: the ghost groups (living ghosts, bots and humans, each within 8 m of another member), rebuilt by Frame twice a second; P15cl.6 reads them too
 int GroupOf( int entindex );			// the group id (0..) of a living ghost, -1 none

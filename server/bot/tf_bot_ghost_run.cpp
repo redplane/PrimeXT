@@ -31,6 +31,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_ghost_server.h"
+#include "bot/tf_bot_ghost_probe.h"
 #include "bot/tf_bot_perception.h"
 #include "tf_flash_trace.h"
 #include "weapons/tf_flashbang.h"
@@ -84,6 +85,7 @@ void CTfBot::NoteGhostCue( const Cue &c )
 	if( c.time - m_ghs.cueAt[c.ghost] < kCueGap )
 		return;
 	m_ghs.cueAt[c.ghost] = c.time;
+	GhostEvidence( Vector( c.pos.x, c.pos.y, c.pos.z ), c.time );		// P15cl.3: a cue is a sign that a ghost is around
 	// one slot per ghost (the newest replaces the old one), else the oldest slot
 	int slot = -1;
 	for( int i = 0; i < m_ghs.cueCount; i++ )
@@ -143,7 +145,7 @@ bool CTfBot::GhostNoticed( int ghost, float now ) const
 void CTfBot::OnGhostDamaged( int ghost, const Vector &at, float now )
 {
 	// the fight on a noticed ghost is the normal one: only an unnoticed ghost hit by a checking (or a lucky) shot starts the attack window
-	if( GhostNoticed( ghost, now ))
+	if( GhostFocused( ghost, now ))
 		return;
 	const bool restart = m_ghs.check.phase == CheckPhase::Attack;
 	OnHitGhost( m_ghs.check, ghost, ToVec3( at ), now );
@@ -151,6 +153,16 @@ void CTfBot::OnGhostDamaged( int ghost, const Vector &at, float now )
 	m_gsLastUntil = m_ghs.check.attackUntil;
 	if( !restart )
 		m_gsAttacks++;
+	// P15cl.3: the last known position is fresh again (the guess radius restarts at its base), a new burst is drawn, and the Special Force bots near with a line to the point learn it (D5)
+	m_gp.knownAt = now;
+	m_gp.burstLeft = 0;
+	GhostEvidence( at, now );
+	for( int bi = 1; bi <= gpGlobals->maxClients; bi++ )
+	{
+		CTfBot *other = tf_bot_manager::Find( bi );
+		if( other && other != this )
+			other->OnGhostTeamCue( m_index, ghost, at, now );
+	}
 	ALERT( at_console, "TFBOT ghost-hit slot=%d ghost=%d until=+%.1f%s\n", m_index, ghost, kAttackWindow, restart ? " restart=1" : "" );
 }
 
@@ -161,6 +173,8 @@ void CTfBot::GhostEndAttack( const char *why, float now )
 	m_ghs.check.phase = CheckPhase::Listen;
 	m_ghs.check.lastCheckEnd = now;
 	m_triggerDown = false;
+	m_gp.burstLeft = 0;
+	m_gp.atkClip = -1;
 }
 
 // D9.8: the fight at the attack point with the P15cf.4 behaviour: the band from the distance, the fire mode and the zoom of the weapon kind; the aim error is the worse one against a ghost
@@ -171,7 +185,38 @@ bool CTfBot::GhostAttackFire( CBasePlayer *pl, float dt, float now )
 	const int wclass = ClassOf( act );
 	if( !w || !w->m_pWeaponContext || !IsGunClass( wclass ) || w->m_pWeaponContext->m_iClip <= 0 )
 		return false;
-	const Vector point = Vector( m_ghs.check.point.x, m_ghs.check.point.y, m_ghs.check.point.z + 12.0f );
+	// P15cl.3 (D4): the attack guesses. Each burst aims at a new point drawn around the last known position within a radius that grows with its age (the P15cl.2 cut applies on top in AimShot)
+	GhostProbe &gp = m_gp;
+	{
+		const int clipNow = w->m_pWeaponContext->m_iClip;
+		if( gp.burstLeft > 0 && gp.atkClip >= 0 && clipNow < gp.atkClip )
+		{
+			gp.burstLeft -= gp.atkClip - clipNow;
+			gp.guessRounds += gp.atkClip - clipNow;
+			if( gp.burstLeft <= 0 )
+			{
+				gp.burstLeft = 0;
+				gp.nextBurstAt = now + kGuessGap;
+			}
+		}
+		gp.atkClip = clipNow;
+		if( gp.burstLeft <= 0 && now >= gp.nextBurstAt )
+		{
+			const float age = now - gp.knownAt;
+			gp.guess = GuessPoint( m_ghs.check.point, age, RANDOM_FLOAT( 0.0f, 1.0f ), RANDOM_FLOAT( 0.0f, 1.0f ));
+			gp.burstLeft = GuessBurst( KindOf( ClassOf( act )), RANDOM_FLOAT( 0.0f, 1.0f ));
+			gp.guesses++;
+			gp.prevGuessPoint = gp.lastGuessPoint;
+			gp.lastGuessPoint = gp.guess;
+			gp.lastGuessRadius = GuessRadius( age );
+			if( now - gp.guessLogAt >= 0.5f )
+			{
+				gp.guessLogAt = now;
+				ALERT( at_console, "TFBOT ghost-guess slot=%d ghost=%d age=%.1f radius=%.0f rounds=%d\n", m_index, m_ghs.check.ghost, age, gp.lastGuessRadius, gp.burstLeft );
+			}
+		}
+	}
+	const Vector point = Vector( gp.guess.x, gp.guess.y, gp.guess.z + 12.0f );
 	const Vector eye = pl->EyePosition();
 	Vector axis = point - eye;
 	const float dist = axis.Length();
@@ -208,8 +253,8 @@ bool CTfBot::GhostAttackFire( CBasePlayer *pl, float dt, float now )
 	}
 	in.zoomWant = (signed char)ZoomWant( kind, m_band );
 	FireOutput out = DecideFire( in );
-	if( !modeOk )
-		out.attack = false;
+	if( !modeOk || gp.burstLeft <= 0 )
+		out.attack = false;		// P15cl.3: between two bursts the bot only turns to the next guess
 	m_triggerDown = out.attack;
 	if( gunCtx && out.attack )
 		m_gsModes |= (int)gunCtx->GetTriggerMode();
@@ -247,7 +292,7 @@ bool CTfBot::GhostCheckStep( CBasePlayer *pl, float dt )
 	// a hit by a ghost the bot cannot (any more) see: after the notice window the hit position is a cue (D9.6)
 	for( int gi = 1; gi < 33; gi++ )
 	{
-		if( g.hitCued[gi] || now - g.hitAt[gi] < kHitNoticeSeconds || GhostNoticed( gi, now ))
+		if( g.hitCued[gi] || now - g.hitAt[gi] < kHitNoticeSeconds || GhostFocused( gi, now ))
 			continue;		// not yet over, or he is still noticed (then the fight has him)
 		g.hitCued[gi] = true;
 		const Vector hp( g.hitPosX[gi], g.hitPosY[gi], g.hitPosZ[gi] );
@@ -262,7 +307,17 @@ bool CTfBot::GhostCheckStep( CBasePlayer *pl, float dt )
 	const bool gun = w && w->m_pWeaponContext && IsGunClass( wclass );
 	const int clip = gun ? w->m_pWeaponContext->m_iClip : -1;
 	// a checking press that fired a round: one shot done (the hit, if any, was reported while the command ran)
-	if( g.pressed && g.clip >= 0 && clip >= 0 && clip < g.clip )
+	if( g.pressed && g.clip >= 0 && clip >= 0 && clip < g.clip && s.phase == CheckPhase::Probe )
+	{
+		// P15cl.3: a probing round (counted apart from the checking shots)
+		g.pressed = false;
+		m_gp.probeShots++;
+		s.shotsLeft--;
+		s.nextShotAt = now + kCheckShotGap;
+		if( s.shotsLeft <= 0 )
+			GhostProbeEnd( pl, now, "done" );
+	}
+	else if( g.pressed && g.clip >= 0 && clip >= 0 && clip < g.clip )
 	{
 		g.shotsDone++;
 		m_gsShotsTotal++;
@@ -281,15 +336,17 @@ bool CTfBot::GhostCheckStep( CBasePlayer *pl, float dt )
 	const bool blind = SightNow( now ) != Sight::Clear;
 	if( busy )
 	{
-		if( s.phase == CheckPhase::Attack && GhostNoticed( s.ghost, now ) && fightingSeen )
+		if( s.phase == CheckPhase::Attack && GhostFocused( s.ghost, now ) && fightingSeen )
 			GhostEndAttack( "noticed", now );
 		else if( s.phase == CheckPhase::Check )
 			s.phase = CheckPhase::Listen;
+		else if( s.phase == CheckPhase::Probe )
+			GhostProbeEnd( pl, now, "busy" );
 		if( fightingSeen || cur == TaskId::AnswerHit )
 			g.cueCount = 0;
 		return false;
 	}
-	if( s.phase == CheckPhase::Attack && GhostNoticed( s.ghost, now ))
+	if( s.phase == CheckPhase::Attack && GhostFocused( s.ghost, now ))
 	{
 		GhostEndAttack( "noticed", now );
 		return false;
@@ -300,6 +357,9 @@ bool CTfBot::GhostCheckStep( CBasePlayer *pl, float dt )
 			return false;
 		return GhostAttackFire( pl, dt, now );
 	}
+	// P15cl.3 (D3): a cue is better information than a probe: it ends the probe and a check starts at once
+	if( s.phase == CheckPhase::Probe && ( !gun || blind || PickCue( g.cues, g.cueCount, now ) >= 0 ))
+		GhostProbeEnd( pl, now, blind ? "blind" : ( gun ? "cue" : "no-gun" ));
 	if( s.phase == CheckPhase::Listen )
 	{
 		g.pressed = false;
@@ -307,7 +367,12 @@ bool CTfBot::GhostCheckStep( CBasePlayer *pl, float dt )
 			return false;
 		const int pick = PickCue( g.cues, g.cueCount, now );
 		if( pick < 0 )
-			return false;
+		{
+			if( !GhostProbeStart( pl, now, w, wclass, clip ))
+				return false;
+			// the probe began: its first shot comes in this same step (the Check code below)
+			goto fire;
+		}
 		const WeaponKind kind = KindOf( wclass );
 		const int shots = CheckShots( kind, RANDOM_FLOAT( 0.0f, 1.0f ));
 		const CBasePlayerGun *gunCtx = w->m_pWeaponContext->AsGun();
@@ -324,13 +389,19 @@ bool CTfBot::GhostCheckStep( CBasePlayer *pl, float dt )
 		m_gsChecks++;
 		ALERT( at_console, "TFBOT ghost-check slot=%d ghost=%d shots=%d mode=%s\n", m_index, s.ghost, shots, mode );
 	}
-	// ---- Check: turn to the cue point, then one single shot every kCheckShotGap ----
-	if( s.phase != CheckPhase::Check )
+fire:
+	// ---- Check (or Probe): turn to the point, then one single shot every kCheckShotGap ----
+	if( s.phase != CheckPhase::Check && s.phase != CheckPhase::Probe )
 		return false;
 	if( !gun || blind || clip <= 0 || now - g.checkStart > kCheckGiveUp )
 	{
-		s.phase = CheckPhase::Listen;
-		s.lastCheckEnd = now;
+		if( s.phase == CheckPhase::Probe )
+			GhostProbeEnd( pl, now, "give-up" );
+		else
+		{
+			s.phase = CheckPhase::Listen;
+			s.lastCheckEnd = now;
+		}
 		return false;
 	}
 	const Vector point( s.point.x, s.point.y, s.point.z + 28.0f );
@@ -339,8 +410,13 @@ bool CTfBot::GhostCheckStep( CBasePlayer *pl, float dt )
 	const float dist = axis.Length();
 	if( dist < 1.0f )
 	{
-		s.phase = CheckPhase::Listen;
-		s.lastCheckEnd = now;
+		if( s.phase == CheckPhase::Probe )
+			GhostProbeEnd( pl, now, "give-up" );
+		else
+		{
+			s.phase = CheckPhase::Listen;
+			s.lastCheckEnd = now;
+		}
 		return false;
 	}
 	axis = axis * ( 1.0f / dist );
@@ -372,7 +448,7 @@ bool CTfBot::GhostCheckStep( CBasePlayer *pl, float dt )
 		m_firePitch = atan2f( -d.z, sqrtf( d.x * d.x + d.y * d.y )) * kRad2Deg;
 		m_hasFire = true;
 #ifdef TF_DEV_TESTS
-		ALERT( at_console, "TFBOT aim slot=%d dist=%.0f accuracy=%.0f%% cone=%.2fdeg ghost=1 source=check\n", m_index, dist, acc, cone );
+		ALERT( at_console, "TFBOT aim slot=%d dist=%.0f accuracy=%.0f%% cone=%.2fdeg ghost=1 source=%s\n", m_index, dist, acc, cone, s.phase == CheckPhase::Probe ? "probe" : "check" );
 #endif
 	}
 	Send( pl, 0.0f, 0.0f, 0.0f, ButtonsFor( 0, true, attack, false, false, false ), dt );

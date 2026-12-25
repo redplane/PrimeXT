@@ -52,6 +52,7 @@ bool IsGhostEdict( const edict_t *ent );	// D7.9 / D7.10 helper: ent is a living
 // (tf_speed::FootstepHeard: on the ground above the run threshold, or moving on a ladder; a walking ghost is silent)
 bool IsStill( const CBasePlayer *pl );
 bool StepsHeard( const CBasePlayer *pl );
+bool IsRunning( const CBasePlayer *pl );		// P15cl.3 (D1): a living ghost whose footsteps are heard now (above tf_speed::kRunThreshold on the ground, or moving on a ladder): the focus rule
 #ifdef TF_DEV_TESTS
 // D6.6 (test build only): the give and tf_test_give commands open this so evidence runs can still give a Rebel anything; the real game has no bypass
 struct DevGrantScope { DevGrantScope(); ~DevGrantScope(); };
