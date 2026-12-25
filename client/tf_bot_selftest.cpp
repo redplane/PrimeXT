@@ -4400,6 +4400,25 @@ void TestGrenadeHumanGuard( void )
 }
 
 // P15ci.5b (gap 2): the spot is chosen first and every bot is assigned to a spot it can reach in the countdown
+// Task zombie-bot-group-4: the meeting point of a bot and its nearest mates
+void TestMeetingCentre( void )
+{
+	const GroupPos b[5] = { { 0, 0, 0 }, { 100, 0, 0 }, { 0, 300, 0 }, { 1000, 0, 0 }, { 5000, 5000, 90 } };
+	GroupPos c = { -1, -1, -1 };
+	int used = 0;
+	Check( MeetingCentre( b, 5, 0, 1, c, &used ) && c.x == 50.0f && c.y == 0.0f && c.z == 0.0f && used == 2, "meeting centre: a bot and its nearest mate: the midpoint" );
+	Check( MeetingCentre( b, 5, 0, 2, c, &used ) && fabsf( c.x - 100.0f / 3.0f ) < 0.01f && fabsf( c.y - 100.0f ) < 0.01f && used == 3, "meeting centre: three bots: the centre of the seed and its two nearest" );
+	Check( MeetingCentre( b, 5, 0, 3, c, &used ) && fabsf( c.x - 275.0f ) < 0.01f && fabsf( c.y - 75.0f ) < 0.01f && used == 4, "meeting centre: four bots (the largest group): the fourth is the next nearest, not the farthest" );
+	Check( MeetingCentre( b, 5, 4, 1, c, nullptr ) && c.z > 44.0f && c.z < 46.0f, "meeting centre: the seed may be the lone far bot, no `used` asked" );
+	Check( !MeetingCentre( b, 5, 0, 4, c, &used ) && !MeetingCentre( b, 5, 0, kGroupMax, c, &used ), "meeting centre: more mates than a group holds (kGroupMax - 1): no" );
+	Check( !MeetingCentre( b, 5, 0, 0, c, &used ) && !MeetingCentre( b, 5, 0, -1, c, &used ), "meeting centre: no mates: no" );
+	Check( !MeetingCentre( b, 2, 0, 2, c, &used ) && MeetingCentre( b, 2, 1, 1, c, &used ) && c.x == 50.0f, "meeting centre: fewer other bots than mates: no; two bots: the midpoint" );
+	Check( !MeetingCentre( nullptr, 5, 0, 1, c, &used ) && !MeetingCentre( b, 0, 0, 1, c, &used ) && !MeetingCentre( b, 5, -1, 1, c, &used ) && !MeetingCentre( b, 5, 5, 1, c, &used ) && !MeetingCentre( b, 65, 0, 1, c, &used ), "meeting centre: no bots, a seed out of range or too many bots: no" );
+	const GroupPos nan[2] = { { 0, 0, 0 }, { NAN, 0, 0 } };
+	Check( !MeetingCentre( nan, 2, 0, 1, c, &used ), "meeting centre: a NaN position: no" );
+	Check( kGroupMax == 4, "groups hold up to 4 human bots" );
+}
+
 void TestSpotAssignment( void )
 {
 	Check( SpotBudgetU( 133.0f, 20.0f ) == 133.0f * kSpotTravelShare * ( 20.0f - kSpotStartupS ), "spot budget: the run speed, the travel share, the countdown after the start-up" );
@@ -4717,6 +4736,7 @@ void BotSelfTest_f( void )
 	TestGrenadeHumanGuard();
 	TestZombieThrow();		// P15ci.5b
 	TestSpotAssignment();
+	TestMeetingCentre();
 	TestZombiePhase();		// P15ci.6
 	TestPickIsolatedHuman();
 	TestPickSwarmTarget();

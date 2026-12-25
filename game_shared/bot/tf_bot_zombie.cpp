@@ -136,6 +136,49 @@ int MakeGroups( const GroupPos *p, int n, int *group )
 	return groups;
 }
 
+bool MeetingCentre( const GroupPos *p, int n, int seed, int mates, GroupPos &centre, int *used )
+{
+	if( !p || n <= 0 || seed < 0 || seed >= n || mates < 1 || mates > n - 1 || mates > kGroupMax - 1 )
+		return false;
+	bool taken[64] = {};
+	if( n > 64 )
+		return false;
+	taken[seed] = true;
+	float sx = p[seed].x, sy = p[seed].y, sz = p[seed].z;
+	for( int m = 0; m < mates; m++ )
+	{
+		int best = -1;
+		float bestD = 0.0f;
+		for( int j = 0; j < n; j++ )
+		{
+			if( taken[j] )
+				continue;
+			const float dx = p[j].x - p[seed].x, dy = p[j].y - p[seed].y, dz = p[j].z - p[seed].z;
+			const float d = dx * dx + dy * dy + dz * dz;
+			if( !( d == d ))
+				return false;
+			if( best < 0 || d < bestD )
+			{
+				best = j;
+				bestD = d;
+			}
+		}
+		if( best < 0 )
+			return false;
+		taken[best] = true;
+		sx += p[best].x;
+		sy += p[best].y;
+		sz += p[best].z;
+	}
+	const float k = 1.0f / (float)( mates + 1 );
+	if( !( sx == sx ) || !( sy == sy ) || !( sz == sz ))
+		return false;
+	centre = { sx * k, sy * k, sz * k };
+	if( used )
+		*used = mates + 1;
+	return true;
+}
+
 float SpotBudgetU( float runSpeed, float left )
 {
 	if( !( runSpeed == runSpeed ) || !( left == left ) || runSpeed <= 0.0f || left <= kSpotStartupS )
