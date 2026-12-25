@@ -29,9 +29,8 @@ struct Decision { Winner winner; Why why; };
 // 6 both teams have players, everybody dead, no bomb planted: draw; 7 the round clock expired, no bomb planted: Special Force (target saved).
 // P15az.1: a wiped-out team loses also when the other team has nobody (rows 4 and 5); the draw needs both teams. With nobody on a team there is no round and no decision.
 // A planted bomb stops the clock and leaves rows 5 and 6 to the bomb.
-// P15cl.1b (Ghost game play only, human 2026-12-25 "if bomb placed and special force dies, ghost will win"): ghostPlantedWin true: with the bomb planted and every Special Force dead the
-// Rebels win at once (sf-eliminated) also when every Rebel is dead too (every other game keeps waiting for the bomb).
-Decision Decide( const Counts &c, const BombState &b, bool clockExpired, bool roundsWithOneTeam, bool ghostPlantedWin = false );
+// P15cl.1b / P15cl.1c (human 2026-12-25, every bomb round): with the bomb planted and every Special Force dead the Rebels win at once (sf-eliminated), also when every Rebel is dead too.
+Decision Decide( const Counts &c, const BombState &b, bool clockExpired, bool roundsWithOneTeam );
 // P15az.1: the elimination rows (4, 5, 6) of every team round, one function: Decide calls it, and the fy_ / aim_ / cs_ team rounds (P15az.7) call it with bombPlanted false.
 // Winner::None when no row applies.
 Decision Eliminated( const Counts &c, bool bombPlanted );
