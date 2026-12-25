@@ -2052,6 +2052,87 @@ void TestFlashChargeWorth( void )
 	Check( !FlashChargeWorth( nan, 5.0f ) && !FlashChargeWorth( 5.0f * M, nan ) && !FlashChargeWorth( -1.0f, 5.0f ), "flash charge: NaN or a negative path -> not worth" );
 }
 
+// P15cl.5 (L5.1): the ghost groups
+void TestGhostGroups( void )
+{
+	const float M = kUnitsPerMeter;
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	int g[8];
+	GhostGroupPos two[2] = { { 0, 0, 0 }, { 7.9f * M, 0, 0 } };
+	Check( GhostGroups( two, 2, kGhostGroupLinkM * M, kGhostGroupDzU, g ) == 1 && g[0] == g[1], "groups: two ghosts 7.9 m apart -> one group" );
+	two[1].x = 8.1f * M;
+	Check( GhostGroups( two, 2, kGhostGroupLinkM * M, kGhostGroupDzU, g ) == 2 && g[0] != g[1], "groups: 8.1 m apart -> two groups" );
+	two[1].x = 8.0f * M;
+	Check( GhostGroups( two, 2, kGhostGroupLinkM * M, kGhostGroupDzU, g ) == 1, "groups: exactly 8 m -> linked (inclusive)" );
+	GhostGroupPos chain[3] = { { 0, 0, 0 }, { 7.0f * M, 0, 0 }, { 14.0f * M, 0, 0 } };
+	Check( GhostGroups( chain, 3, kGhostGroupLinkM * M, kGhostGroupDzU, g ) == 1 && g[0] == g[2], "groups: a chain of 3 at 7 m steps -> one group" );
+	GhostGroupPos hi[2] = { { 0, 0, 0 }, { 2.0f * M, 0, 100.0f } };
+	Check( GhostGroups( hi, 2, kGhostGroupLinkM * M, kGhostGroupDzU, g ) == 2, "groups: 100 u apart in height -> two groups" );
+	hi[1].z = 95.0f;
+	Check( GhostGroups( hi, 2, kGhostGroupLinkM * M, kGhostGroupDzU, g ) == 1, "groups: 95 u apart in height -> one group" );
+	GhostGroupPos nn[3] = { { 0, 0, 0 }, { nan, 0, 0 }, { 1.0f * M, 0, 0 } };
+	const int cnt = GhostGroups( nn, 3, kGhostGroupLinkM * M, kGhostGroupDzU, g );
+	Check( cnt == 2 && g[0] == g[2] && g[1] != g[0], "groups: a NaN position is alone" );
+	Check( GhostGroups( nn, 0, kGhostGroupLinkM * M, kGhostGroupDzU, g ) == 0, "groups: n = 0 -> 0" );
+	Check( GhostGroups( nn, 1, kGhostGroupLinkM * M, kGhostGroupDzU, g ) == 1 && g[0] == 0, "groups: one ghost -> one group of 1, id 0" );
+	GhostGroupPos ids[4] = { { 0, 0, 0 }, { 100.0f * M, 0, 0 }, { 1.0f * M, 0, 0 }, { 101.0f * M, 0, 0 } };
+	Check( GhostGroups( ids, 4, kGhostGroupLinkM * M, kGhostGroupDzU, g ) == 2 && g[0] == 0 && g[1] == 1 && g[2] == 0 && g[3] == 1, "groups: ids 0.. in order of the first member" );
+}
+
+// P15cl.5 (L5.3): who attacks whom
+void TestPickGroupTarget( void )
+{
+	const float M = kUnitsPerMeter;
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	float d[2] = { 5.0f * M, 8.0f * M }, left[2] = { 3.0f, 3.0f };
+	int a[2] = { 0, 0 };
+	Check( PickGroupTarget( d, a, left, 2 ) == 0, "pick: nobody attacks yet -> the nearest" );
+	a[0] = 1;
+	Check( PickGroupTarget( d, a, left, 2 ) == 0, "pick: one attacker on the nearest -> still the nearest (cap is 2)" );
+	a[0] = 2;
+	Check( PickGroupTarget( d, a, left, 2 ) == 1, "pick: the nearest has 2 attackers -> the second player (spread)" );
+	a[1] = 2;
+	Check( PickGroupTarget( d, a, left, 2 ) == 0, "pick: both have 2 -> the nearest" );
+	a[0] = 0; a[1] = 0; left[0] = 0.0f;
+	Check( PickGroupTarget( d, a, left, 2 ) == 1, "pick: the nearest has no time left -> never picked" );
+	left[1] = 0.0f;
+	Check( PickGroupTarget( d, a, left, 2 ) == -1, "pick: nobody reachable in time -> -1" );
+	Check( PickGroupTarget( d, a, left, 0 ) == -1, "pick: empty -> -1" );
+	float t[2] = { 5.0f * M, 5.0f * M }, l2[2] = { 2.0f, 2.0f };
+	Check( PickGroupTarget( t, a, l2, 2 ) == 0, "pick: a tie -> the lower index" );
+	float dn[2] = { nan, 5.0f * M };
+	Check( PickGroupTarget( dn, a, l2, 2 ) == 1, "pick: a NaN distance is never picked" );
+	Check( kGroupAttackersPerSf == 2, "pick: the cap is 2 attackers per player" );
+}
+
+// P15cl.5 (L5.4): the group charge although watchers see a member
+void TestGroupChargeSafe( void )
+{
+	Check( !GroupChargeSafe( 1, 0 ) && !GroupChargeSafe( 0, 0 ), "group charge: fewer than 2 members -> false" );
+	Check( GroupChargeSafe( 2, 0 ) && GroupChargeSafe( 2, 1 ), "group charge: 2 vs 0 and 2 vs 1 -> true" );
+	Check( !GroupChargeSafe( 2, 2 ) && !GroupChargeSafe( 2, 3 ), "group charge: 2 vs 2 -> false (needs more members than watchers)" );
+	Check( GroupChargeSafe( 3, 2 ) && !GroupChargeSafe( 3, 3 ), "group charge: 3 vs 2 -> true, 3 vs 3 -> false" );
+	Check( !GroupChargeSafe( 3, -1 ), "group charge: a negative count -> false" );
+}
+
+// P15cl.5 (L5.5): which member throws the group's flash
+void TestGroupFlashStartAsk( void )
+{
+	const float M = kUnitsPerMeter;
+	float d[3] = { 9.0f * M, 6.0f * M, 3.0f * M };
+	bool h[3] = { true, true, false };
+	Check( GroupFlashStartAsk( d, h, 3, false ) == 1, "flash start: the nearest member that holds a flashbang throws" );
+	Check( GroupFlashStartAsk( d, h, 3, true ) == -1, "flash start: the group's flash is on the way -> nobody" );
+	h[0] = h[1] = false;
+	Check( GroupFlashStartAsk( d, h, 3, false ) == -1, "flash start: nobody holds a flashbang -> none" );
+	float farD[2] = { 12.0f * M, 12.1f * M };
+	bool both[2] = { true, true };
+	Check( GroupFlashStartAsk( farD, both, 2, false ) == 0, "flash start: exactly 12 m counts" );
+	farD[0] = 12.1f * M;
+	Check( GroupFlashStartAsk( farD, both, 2, false ) == -1, "flash start: beyond 12 m -> none" );
+	Check( GroupFlashStartAsk( farD, both, 0, false ) == -1, "flash start: no members -> none" );
+}
+
 // P15cl.4 (D4): the guess-blind rule of the approach step
 void TestGhostApproachGuessBlind( void )
 {
@@ -4826,6 +4907,10 @@ void BotSelfTest_f( void )
 	TestGhostApproach();		// P15cj.1
 	TestGuessBlindLeft();		// P15cl.4
 	TestFlashChargeWorth();		// P15cl.4
+	TestGhostGroups();		// P15cl.5
+	TestPickGroupTarget();		// P15cl.5
+	TestGroupChargeSafe();		// P15cl.5
+	TestGroupFlashStartAsk();		// P15cl.5
 	TestGhostApproachGuessBlind();	// P15cl.4
 	TestBotGrenadePitch();
 	TestBotThrowWill();

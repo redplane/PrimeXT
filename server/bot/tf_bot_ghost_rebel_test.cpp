@@ -21,6 +21,11 @@ The Rebel bot is the one under test (it plays freely, health 1000, god mode off)
   check flashguess yes|no       (P15cl.4) the Rebel bot made a guess of the dummy being blind (ghost-flashguess, left > 0) / made none since setup
   check flashcharge             (P15cl.4) a charge with why=flash-guess began and the top speed was >= 200 u/s
   check noreal                  (P15cl.4) a guess was made although the dummy was NOT really blinded (it stood beyond the burst radius: evict it, then burst at the remembered place)
+  group <rebel2#> seen|unseen|flash|away   (P15cl.5) a second Rebel bot stands 2.5 m beside the first (one ghost group): seen = it looks the same way and knows the dummy, unseen = it has never seen him, flash = both hold a flashbang
+  check groupformed             (P15cl.5) both Rebel bots are in the same group (TFGHOST group)
+  check groupguess              (P15cl.5) the second bot guesses the dummy blind (shared from the first) although it never saw him
+  check groupcharge             (P15cl.5) the second bot charged with why=group-flash within 0.6 s of the burst
+  check onegroupflash           (P15cl.5) of the two bots only one threw a flashbang and the other skipped (group-flash-busy)
   check still                   the Rebel bot stood still at some moment since setup (IsStill)
   check flee                    a flee began (the spot, its path above 15 m)
   check spot                    the Rebel bot reached the spot (still), the spot is not visible from the dummy's eye and its path was above 15 m
@@ -72,6 +77,9 @@ struct Track { bool on = false; int rebel = 0, sf = 0; float maxSpeed = 0.0f, ma
 Track g_t;
 struct Cam { bool on = false; int host = 1, rebel = 0, sf = 0; float back = 130.0f, up = 50.0f, side = 40.0f; };
 Cam g_cam;
+// P15cl.5: the second Rebel bot of the group stages
+struct Group2 { int reb2 = 0, chargeBase = 0, flashBase2 = 0, skipBase = 0; float burstAt = -100.0f, chargeAt = -100.0f; bool unseen = false, knewAtBurst = false; };
+Group2 g_g2;
 
 void Line( const char *stage, bool ok, const char *fmt, ... )
 {
@@ -342,6 +350,76 @@ void Cmd_TestGhostRebel_f( void )
 		Line( "shield", rb->ShieldCarrier() == ( atoi( CMD_ARGV( 4 )) != 0 ), "carries-shield=%d", rb->ShieldCarrier() ? 1 : 0 );
 		return;
 	}
+	if( !strcmp( stage, "group" ) && CMD_ARGC() >= 6 )
+	{
+		CBasePlayer *r2 = (CBasePlayer *)UTIL_PlayerByIndex( atoi( CMD_ARGV( 4 )));
+		CTfBot *rb2 = r2 ? tf_bot_manager::Find( r2->entindex()) : nullptr;
+		if( !rb2 || !r2->IsAlive() || r2 == reb || r2 == sf || r2->m_tfTeam != tf_teams::Team::Rebel )
+		{
+			Line( "group", false, "no living second Rebel bot %s", CMD_ARGV( 4 ));
+			return;
+		}
+		const char *how = CMD_ARGV( 5 );
+		if( !strcmp( how, "away" ))
+		{
+			// the second bot goes 90 m away: the first one is a lone ghost again (the host stays out of the 8 m too: use evict of the camera)
+			Vector farSpot;
+			bool moved = false;
+			const float radii[4] = { 90.0f, 60.0f, 40.0f, 25.0f };
+			for( int ri = 0; ri < 4 && !moved; ri++ )
+				for( int k = 0; k < 72 && !moved; k++ )
+					if( FloorSpot( reb->pev->origin + Vector( cosf( k * 5.0f / kRad2Deg ), sinf( k * 5.0f / kRad2Deg ), 0 ) * ( radii[ri] * kUnitsPerMeter ), r2, farSpot ))
+					{
+						UTIL_SetOrigin( r2, farSpot );
+						moved = true;
+					}
+			r2->pev->velocity = g_vecZero;
+			g_g2 = Group2();
+			g_g2.reb2 = r2->entindex();
+			Line( "group", moved, "rebel2=%d away %.1fm", r2->entindex(), ( r2->pev->origin - reb->pev->origin ).Length() / kUnitsPerMeter );
+			return;
+		}
+		UTIL_MakeVectors( reb->pev->v_angle );
+		Vector org;
+		bool placed = false;
+		const float offs[4] = { 100.0f, -100.0f, 80.0f, -80.0f };
+		for( int k = 0; k < 4 && !placed; k++ )
+			placed = FloorSpot( reb->pev->origin + gpGlobals->v_right * offs[k] - Vector( 0, 0, 36 ), r2, org );
+		if( !placed )
+		{
+			Line( "group", false, "no floor beside the Rebel bot" );
+			return;
+		}
+		rb2->TestRebelReset();
+		rb2->SetPaused( false );
+		rb2->SetStand( false );
+		r2->pev->health = 1000.0f;
+		r2->pev->flags &= ~( FL_GODMODE | FL_NOTARGET );
+		UTIL_SetOrigin( r2, org );
+		r2->pev->velocity = g_vecZero;
+		rb2->ClearKnowledge();
+		const bool unseen = !strcmp( how, "unseen" );
+		const float yaw = unseen ? reb->pev->v_angle.y + 180.0f : reb->pev->v_angle.y;
+		rb2->SetView( yaw );
+		r2->pev->angles = Vector( 0, yaw, 0 );
+		r2->pev->v_angle = r2->pev->angles;
+		r2->pev->fixangle = 1;
+		if( !strcmp( how, "flash" ))
+		{
+			rb->GiveRoundGrenades( reb, "test" );
+			rb2->GiveRoundGrenades( r2, "test" );
+		}
+		g_g2 = Group2();
+		g_g2.reb2 = r2->entindex();
+		g_g2.unseen = unseen;
+		g_g2.chargeBase = rb2->RebelNow().groupCharges;
+		g_g2.flashBase2 = rb2->RebelNow().flashesTotal;
+		g_g2.skipBase = g.groupFlashSkips + rb2->RebelNow().groupFlashSkips;
+		tf_ghost_bot::RefreshGroups();
+		g_t.flashBase = g.flashesTotal;
+		Line( "group", true, "rebel2=%d how=%s dist-to-rebel=%.1fm", r2->entindex(), how, ( r2->pev->origin - reb->pev->origin ).Length() / kUnitsPerMeter );
+		return;
+	}
 	if( !strcmp( stage, "flash" ) && CMD_ARGC() >= 5 )
 	{
 		const tf_grenade::Def *fd = tf_grenade::DefFor( WEAPON_FLASHBANG );
@@ -368,6 +446,9 @@ void Cmd_TestGhostRebel_f( void )
 		toReb = toReb.Length() > 1.0f ? toReb.Normalize() : Vector( 1, 0, 0 );
 		const Vector centre = known + Vector( 0, 0, 17.0f ) + toReb * ( (float)atof( CMD_ARGV( 4 )) * kUnitsPerMeter );
 		g_t.burstAt = centre;
+		g_g2.burstAt = now;
+		if( CTfBot *b2 = g_g2.reb2 > 0 ? tf_bot_manager::Find( g_g2.reb2 ) : nullptr )
+			g_g2.knewAtBurst = b2->Mem().LastKnown( sf->entindex()) != nullptr;		// what the second bot knew when the flash went off
 		g_t.burstDone = true;
 		CPlayerGrenade *gr = CPlayerGrenade::Throw( NULL, *fd, centre, g_vecZero, 1.5f, "test" );
 		gr->pev->movetype = MOVETYPE_NONE;
@@ -473,6 +554,36 @@ void Cmd_TestGhostRebel_f( void )
 		{
 			Line( "run", g_t.maxSpeed >= 150.0f, "top-speed=%.1f u/s (>= 150) nearest-sf=%.1fm", g_t.maxSpeed, g.nearestU > 1e8f ? -1.0f : g.nearestU / kUnitsPerMeter );
 			return;
+		}
+		{
+			CBasePlayer *r2 = (CBasePlayer *)UTIL_PlayerByIndex( g_g2.reb2 );
+			CTfBot *rb2 = r2 ? tf_bot_manager::Find( g_g2.reb2 ) : nullptr;
+			if( !strcmp( what, "groupformed" ))
+			{
+				const int a = tf_ghost_bot::GroupOf( reb->entindex()), b2 = tf_ghost_bot::GroupOf( g_g2.reb2 );
+				Line( "groupformed", rb2 && a >= 0 && a == b2 && tf_ghost_bot::GroupSize( a ) >= 2, "group=%d/%d size=%d", a, b2, a >= 0 ? tf_ghost_bot::GroupSize( a ) : 0 );
+				return;
+			}
+			if( !strcmp( what, "groupguess" ))
+			{
+				const bool neverSaw = !g_g2.unseen || rb2->RebelNow().groupShared > 0;		// unseen: the guess came from the group
+				const bool has = rb2 && rb2->RebelNow().blindGuessUntil[sf->entindex()] > 0.0f;
+				Line( "groupguess", rb2 && has && neverSaw, "second bot guess=%d shared-from-the-group=%d (unseen setup=%d)", has ? 1 : 0, neverSaw ? 1 : 0, g_g2.unseen ? 1 : 0 );
+				return;
+			}
+			if( !strcmp( what, "groupcharge" ))
+			{
+				const float dt = g_g2.chargeAt - g_g2.burstAt;
+				Line( "groupcharge", rb2 && g_g2.chargeAt > 0.0f && rb2->RebelNow().groupCharges > g_g2.chargeBase && dt <= 0.6f, "second bot group charges=%d burst-to-charge=%.2f s", rb2 ? rb2->RebelNow().groupCharges - g_g2.chargeBase : -1, g_g2.chargeAt > 0.0f ? dt : -1.0f );
+				return;
+			}
+			if( !strcmp( what, "onegroupflash" ))
+			{
+				const int thrown = ( g.flashesTotal - g_t.flashBase ) + ( rb2 ? rb2->RebelNow().flashesTotal - g_g2.flashBase2 : 0 );
+				const int skips = g.groupFlashSkips + ( rb2 ? rb2->RebelNow().groupFlashSkips : 0 ) - g_g2.skipBase;
+				Line( "onegroupflash", rb2 && thrown == 1 && skips >= 1, "thrown=%d skipped=%d", thrown, skips );
+				return;
+			}
 		}
 		if( !strcmp( what, "flashguess" ) && CMD_ARGC() >= 6 )
 		{
@@ -581,6 +692,10 @@ void TF_GhostRebel_TestFrame( void )
 			host->pev->fixangle = 1;
 		}
 	}
+	if( g_g2.reb2 > 0 && g_g2.chargeAt < 0.0f )
+		if( CTfBot *rb2 = tf_bot_manager::Find( g_g2.reb2 ))
+			if( rb2->RebelNow().groupCharges > g_g2.chargeBase )
+				g_g2.chargeAt = gpGlobals->time;
 	if( !g_t.on )
 		return;
 	CBasePlayer *reb = (CBasePlayer *)UTIL_PlayerByIndex( g_t.rebel );
