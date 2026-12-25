@@ -46,8 +46,10 @@ struct Resolution
 	bool ghost = false;		// P15cf.2: multiplayer, setting ghost and a de_ / cs_ / as_ map: the Rebels are the ghosts (the mission is the prefix one, as Default)
 	bool ghostRefused = false;	// P15cf.2: multiplayer, setting ghost but the map does not allow it: plays that map's Default mode
 	bool zombieRefused = false;	// P15ci.1: multiplayer, setting zombie but the map does not allow it: plays that map's Default mode
+	bool zombieAssetsMissing = false;	// multiplayer, setting zombie, the map allows it but a file the match needs is not installed (tf_zombie_assets): plays that map's Default mode, the server says which file
 };
-Resolution Resolve( const char *setting, const char *map, bool multiplayer );
+// zombieAssetsPresent: the zombie player model and hand model are installed (tf_zombie_assets); false turns a Zombie game play that would start into the map's Default mode with zombieAssetsMissing set
+Resolution Resolve( const char *setting, const char *map, bool multiplayer, bool zombieAssetsPresent = true );
 bool IsGhostSetting( const char *value );	// P15cf.2: the word "ghost", spaces around and letter case ignored
 bool IsZombieSetting( const char *value );	// P15ci.1: the word "zombie", spaces around and letter case ignored
 bool MapAllowsZombie( const char *map );	// P15ci.1 (Z2): the map prefix is de_, cs_, as_ or zm_ (letter case ignored); nullptr and "" false (tf_zombie_rules::MapAllowsZombie forwards here)

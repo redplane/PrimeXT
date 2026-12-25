@@ -120,6 +120,7 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_weather_skies.cpp"	# P15ck.3
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_weather_fog.cpp"	# P15ck.6
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_zombie_class.cpp"	# P15ci.2
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_zombie_assets.cpp"	# a missing zombie model is an error
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_viewmodel_opacity.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_vip_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_locked_rules.cpp"

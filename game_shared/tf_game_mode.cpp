@@ -145,14 +145,14 @@ bool IsGhostSetting( const char *value )
 	return WordIs( b, e, "ghost" );
 }
 
-Resolution Resolve( const char *setting, const char *map, bool multiplayer )
+Resolution Resolve( const char *setting, const char *map, bool multiplayer, bool zombieAssetsPresent )
 {
 	Resolution r = { Mode::Classic, Source::Default, Missing::None, false, Mode::Classic };
 	Mode m;
 	bool known;
 	const bool ghostSetting = IsGhostSetting( setting );
 	const bool zombieSetting = IsZombieSetting( setting );
-	if( zombieSetting && multiplayer && MapAllowsZombie( map ))
+	if( zombieSetting && multiplayer && MapAllowsZombie( map ) && zombieAssetsPresent )
 	{
 		// P15ci.1: Zombie is a mode of its own (the setting only, never a prefix)
 		r.mode = Mode::Zombie;
@@ -163,7 +163,8 @@ Resolution Resolve( const char *setting, const char *map, bool multiplayer )
 		// a map that does not fit (or single-player): the prefix resolution, the setting itself is a known one
 		r.mode = FromMapName( map, r.missing );
 		r.source = Source::Setting;
-		r.zombieRefused = multiplayer;
+		r.zombieAssetsMissing = multiplayer && MapAllowsZombie( map ) && !zombieAssetsPresent;
+		r.zombieRefused = multiplayer && !r.zombieAssetsMissing;
 		if( !multiplayer )
 			r.mode = Mode::Zombie;	// downgraded below: spDowngraded, requested Zombie
 	}

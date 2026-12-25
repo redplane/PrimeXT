@@ -476,7 +476,10 @@ CGameRules *InstallGameRules( void )
 	const bool bMultiplayer = gpGlobals->deathmatch ? true : false;
 	const char *pszMap = STRING( gpGlobals->mapname );
 	const char *pszSetting = tf_mode::Setting();
-	const tf_game_mode::Resolution res = tf_game_mode::Resolve( pszSetting, pszMap, bMultiplayer );
+	// the zombie model and the zombie hand are required: a Zombie match that would start without them is refused (the map plays its own game play, the host is told which file is missing)
+	const bool bWantZombie = bMultiplayer && tf_game_mode::IsZombieSetting( pszSetting ) && tf_game_mode::MapAllowsZombie( pszMap );
+	const bool bZombieAssets = tf_zombie_server::CheckAssets( pszMap, bWantZombie );
+	const tf_game_mode::Resolution res = tf_game_mode::Resolve( pszSetting, pszMap, bMultiplayer, bZombieAssets );
 
 	CGameRules *pRules = bMultiplayer ? (CGameRules *)new CHalfLifeMultiplay : (CGameRules *)new CHalfLifeRules;
 	pRules->SetMode( tf_mode::Create( res.mode ));
@@ -495,6 +498,8 @@ CGameRules *InstallGameRules( void )
 	}
 	if ( res.zombieRefused )
 		ALERT( at_console, "TFMODE zombie refused map=%s reason=prefix\n", pszMap );
+	if ( res.zombieAssetsMissing )
+		ALERT( at_console, "TFMODE zombie refused map=%s reason=assets\n", pszMap );
 	if ( res.spDowngraded )
 		ALERT( at_console, "TFMODE singleplayer: %s is multiplayer only, using classic map=%s source=%s\n", tf_game_mode::Name( res.requested ), pszMap, tf_game_mode::SourceName( res.source ));
 	return pRules;

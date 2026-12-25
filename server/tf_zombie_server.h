@@ -38,6 +38,9 @@ const tf_zombie_class::Def *ClassOf( const CBasePlayer *pl );	// the class row o
 // Precache: ClientPrecache calls it in a Zombie match: the zombie player model, the hand model and the class sounds, each only when the file is installed (one TFZOMBIE warning per missing
 // asset per map; the knife's own v_ model and the look model are used then)
 void Precache( void );
+bool CheckAssets( const char *map, bool wanted );	// InstallGameRules, before Resolve: wanted (multiplayer, tf_mode zombie, a map that allows it) checks the required files (tf_zombie_assets); true = every file is there (or not wanted). A missing one logs "TFZOMBIE error: ..." and keeps the text for the clients
+bool AssetsPresent( void );	// the last CheckAssets found nothing missing
+const char *AssetsError( void );	// the full error text of the last CheckAssets ("" when nothing is missing)
 bool PlayerModelInstalled( void );
 const char *PlayerModelPath( void );	// models/player/zombie/zombie.mdl
 // D2.3: turns a living human into the zombie `c` in place (no respawn, no teleport: origin, angles, velocity and duck state are kept): moves him to the Zombie side, removes every weapon, ammo and

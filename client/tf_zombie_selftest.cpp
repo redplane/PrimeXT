@@ -28,6 +28,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_loadout_choice.h"
 #include "bot/tf_bot_shieldcarry.h"
 #include "tf_zombie_class.h"
+#include "tf_zombie_assets.h"
 #include "weapons/tf_speed.h"
 #include "tf_zombie_hud.h"
 #include "tf_scaled_text.h"
@@ -764,6 +765,65 @@ void TestRoundDecisions( void )
 	Check( Is( DecideZombie( { 1, 1, 0, 0, false }, false ), Winner::None, Why::None ), "decide: one human alone waits (fewer than 2)" );
 }
 
+void TestZombieAssets( void )
+{
+	using namespace tf_zombie_assets;
+	Required req[kMaxRequired];
+	const int n = RequiredFiles( req, kMaxRequired );
+	int rows = 0;
+	const tf_zombie_class::Def *table = tf_zombie_class::Table( rows );
+	Check( n == 1 + rows && n >= 2, "assets: the zombie player model plus the hand model of every class" );
+	Check( req[0].kind == Kind::PlayerModel && !strcmp( req[0].path, "models/player/zombie/zombie.mdl" ), "assets: the first file is the Classic player model models/player/zombie/zombie.mdl" );
+	bool handsOk = true;
+	for( int i = 0; i < rows; i++ )
+		handsOk = handsOk && req[1 + i].kind == Kind::HandModel && !strcmp( req[1 + i].path, table[i].handModel );
+	Check( handsOk && !strcmp( req[1].path, "models/weapons/zombie-classic/v_zombie-classic.mdl" ), "assets: then the v_ hand model of each class row, in table order (Classic: models/weapons/zombie-classic/v_zombie-classic.mdl)" );
+	Check( tf_zombie_class::Find( tf_zombie_class::ClassId::Classic ) && !strcmp( req[0].path + 14, "zombie/zombie.mdl" ), "assets: the player model path follows the class table's model key" );
+	Check( RequiredFiles( req, 1 ) == 1 && RequiredFiles( req, 0 ) == 0 && RequiredFiles( req, -3 ) == 0 && RequiredFiles( nullptr, 8 ) == 0, "assets: a short list is cut, no room or no list gives 0" );
+	bool all[kMaxRequired], noModel[kMaxRequired], noHand[kMaxRequired], both[kMaxRequired];
+	for( int i = 0; i < kMaxRequired; i++ )
+		all[i] = noModel[i] = noHand[i] = both[i] = true;
+	noModel[0] = false;
+	noHand[1] = false;
+	both[0] = both[1] = false;
+	Check( FirstMissing( all, n ) == -1, "assets: every file present -> nothing missing (the match may start)" );
+	Check( FirstMissing( noModel, n ) == 0, "assets: the zombie player model missing -> index 0" );
+	Check( FirstMissing( noHand, n ) == 1, "assets: the hand model missing -> index 1" );
+	Check( FirstMissing( both, n ) == 0, "assets: both missing -> the first one is named" );
+	Check( FirstMissing( nullptr, n ) == -1 && FirstMissing( all, 0 ) == -1 && FirstMissing( all, -1 ) == -1, "assets: no list or no files -> -1" );
+	char buf[kErrorMax];
+	const int len = ErrorText( buf, sizeof( buf ), req[0], "de_dust2_cz" );
+	Check( len == (int)strlen( buf ) && strstr( buf, "de_dust2_cz" ) && strstr( buf, "models/player/zombie/zombie.mdl" ) && strstr( buf, "zombie player model" ) && strstr( buf, "scripts\\import-dev-assets.bat" ) && strstr( buf, "restart" ), "assets: the error names the map, the missing file and how to fix it (run scripts\\import-dev-assets.bat)" );
+	ErrorText( buf, sizeof( buf ), req[1], nullptr );
+	Check( !strncmp( buf, "Zombie mode is off: the zombie hand model (v_ knife) models/weapons/zombie-classic/v_zombie-classic.mdl", 100 ) && strstr( buf, "import-dev-assets.bat" ), "assets: with no map the text starts 'Zombie mode is off:' and names the hand model" );
+	ErrorText( buf, sizeof( buf ), req[1], "" );
+	Check( !strncmp( buf, "Zombie mode is off: ", 20 ), "assets: an empty map name reads like no map" );
+	char tiny[16];
+	Check( ErrorText( tiny, sizeof( tiny ), req[0], "x" ) == 15 && tiny[15] == 0, "assets: the text is cut to the buffer and terminated" );
+	Check( ErrorText( nullptr, 10, req[0], "x" ) == 0 && ErrorText( buf, 0, req[0], "x" ) == 0 && ChatLine( nullptr, 10, req[0], 0 ) == 0 && ChatLine( buf, 0, req[0], 0 ) == 0 && ShortText( nullptr, 10, req[0] ) == 0 && ShortText( buf, -1, req[0] ) == 0, "assets: a null buffer or no size writes nothing" );
+	char line0[160], line1[160];
+	ChatLine( line0, sizeof( line0 ), req[0], 0 );
+	ChatLine( line1, sizeof( line1 ), req[0], 1 );
+	Check( strstr( line0, "zombie player model" ) && strstr( line0, "zombie.mdl" ) && strstr( line1, "scripts\\import-dev-assets.bat" ) && strlen( line0 ) < 150 && strlen( line1 ) < 150, "assets: the chat is two lines, the file and the fix, each short enough for a user message" );
+	char shortText[96];
+	ShortText( shortText, sizeof( shortText ), req[1] );
+	Check( !strcmp( shortText, "Zombie mode is off: zombie hand model (v_ knife) missing" ), "assets: the centre-of-screen text names the kind of file" );
+	Check( !strcmp( KindName( Kind::PlayerModel ), "zombie player model" ) && !strcmp( KindName( Kind::HandModel ), "zombie hand model (v_ knife)" ) && !strcmp( KindName( (Kind)9 ), "file" ), "assets: kind names (an unknown kind is 'file')" );
+	// the game mode: Zombie is refused for the missing file, the map plays its own game play (never Zombie), the sibling flags tell the reason
+	using namespace tf_game_mode;
+	const Resolution ok = Resolve( "zombie", "de_dust2_cz", true, true );
+	const Resolution missing = Resolve( "zombie", "de_dust2_cz", true, false );
+	Check( ok.mode == Mode::Zombie && !ok.zombieAssetsMissing && !ok.zombieRefused, "resolve: files present -> Zombie" );
+	Check( missing.mode == Mode::BombDefuse && missing.zombieAssetsMissing && !missing.zombieRefused && missing.source == Source::Setting, "resolve: a file missing -> the map's own mode (de_ = bomb defuse), zombieAssetsMissing, not 'refused for the map'" );
+	Check( Resolve( "zombie", "de_dust2_cz", true ).mode == Mode::Zombie, "resolve: the default for zombieAssetsPresent is true (every caller that does not ask keeps working)" );
+	const Resolution badMap = Resolve( "zombie", "fy_iceworld", true, false );
+	Check( badMap.mode != Mode::Zombie && badMap.zombieRefused && !badMap.zombieAssetsMissing, "resolve: a map that does not fit is refused for the map, not for the file" );
+	const Resolution sp = Resolve( "zombie", "de_dust2_cz", false, false );
+	Check( sp.spDowngraded && !sp.zombieAssetsMissing && !sp.zombieRefused && sp.mode == Mode::Classic, "resolve: single-player never reports a missing zombie file (Zombie is multiplayer only)" );
+	Check( Resolve( "classic", "de_dust2_cz", true, false ).mode == Mode::Classic && !Resolve( "classic", "de_dust2_cz", true, false ).zombieAssetsMissing, "resolve: another game play ignores the zombie files" );
+	Check( Resolve( "ghost", "de_dust2_cz", true, false ).ghost && !Resolve( "ghost", "de_dust2_cz", true, false ).zombieAssetsMissing, "resolve: the Ghost game play ignores the zombie files" );
+}
+
 void ZombieSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -794,6 +854,7 @@ void ZombieSelfTest_f( void )
 	TestCentreText();
 	TestCountdownText();
 	TestRoundDecisions();
+	TestZombieAssets();
 	gEngfuncs.Con_Printf( "tf_zombie_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
