@@ -29,6 +29,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_combat.h"
 #include "bot/tf_bot_weapon_tactics.h"
 #include "bot/tf_bot_ghost.h"
+#include "bot/tf_bot_ghost_probe.h"
 #include "bot/tf_bot_zombie.h"
 #include "bot/tf_bot_reroute.h"
 #include "weapons/tf_trigger_mode.h"
@@ -4260,6 +4261,132 @@ void TestCheckState( void )
 	Check( !strcmp( CheckPhaseName( CheckPhase::Listen ), "listen" ) && !strcmp( CheckPhaseName( CheckPhase::Check ), "check" ) && !strcmp( CheckPhaseName( CheckPhase::Attack ), "attack" ), "check state: the phase names" );
 }
 
+// ---- P15cl.3: probing fire, guess fire, focus rule ----
+void TestGhostFocus( void )
+{
+	Check( FocusFor( NoticeWhy::Hit, false ) == GhostFocus::Focus && FocusFor( NoticeWhy::Hit, true ) == GhostFocus::Focus, "ghost focus: a hit on the bot is always focused" );
+	Check( FocusFor( NoticeWhy::Sight, true ) == GhostFocus::Focus, "ghost focus: a running ghost in sight is focused" );
+	Check( FocusFor( NoticeWhy::Sight, false ) == GhostFocus::Glimpse, "ghost focus: a walking ghost in sight is a glimpse (a guess), not a lock" );
+	Check( FocusFor( NoticeWhy::Touch, true ) == GhostFocus::Focus, "ghost focus: a running ghost within 3 m (his steps are heard) is focused" );
+	Check( FocusFor( NoticeWhy::Touch, false ) == GhostFocus::Glimpse, "ghost focus: a walking ghost brushing past within 3 m is a glimpse" );
+	Check( FocusFor( NoticeWhy::None, true ) == GhostFocus::None && FocusFor( NoticeWhy::None, false ) == GhostFocus::None, "ghost focus: nothing noticed -> none" );
+	Check( !strcmp( GhostFocusName( GhostFocus::None ), "none" ) && !strcmp( GhostFocusName( GhostFocus::Glimpse ), "glimpse" ) && !strcmp( GhostFocusName( GhostFocus::Focus ), "focus" ), "ghost focus: the names" );
+}
+
+void TestProbeGap( void )
+{
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	Check( fabsf( ProbeGap( Difficulty::Normal, false, 0.0f ) - 4.0f ) < 0.001f && fabsf( ProbeGap( Difficulty::Normal, false, 1.0f ) - 8.0f ) < 0.001f, "probe gap: 4 s at roll 0, 8 s at roll 1" );
+	Check( fabsf( ProbeGap( Difficulty::Hard, true, 0.0f ) - 2.0f ) < 0.001f && fabsf( ProbeGap( Difficulty::Hard, true, 1.0f ) - 4.0f ) < 0.001f, "probe gap: evidence near halves it (2 - 4 s)" );
+	Check( fabsf( ProbeGap( Difficulty::Easy, false, 0.0f ) - 6.0f ) < 0.001f && fabsf( ProbeGap( Difficulty::Easy, true, 1.0f ) - 6.0f ) < 0.001f, "probe gap: an Easy bot waits 1.5 times as long" );
+	Check( fabsf( ProbeGap( Difficulty::Expert, false, nan ) - 4.0f ) < 0.001f && fabsf( ProbeGap( Difficulty::Expert, false, 5.0f ) - 8.0f ) < 0.001f && fabsf( ProbeGap( Difficulty::Expert, false, -1.0f ) - 4.0f ) < 0.001f, "probe gap: a NaN roll is 0, a roll is clamped to 0..1" );
+}
+
+void TestScoreProbePoint( void )
+{
+	const float m = 39.37f, nan = std::numeric_limits<float>::quiet_NaN();
+	ProbePointIn in = {};
+	in.distU = 8.0f * m;
+	in.clearLine = true;
+	Check( fabsf( ScoreProbePoint( in ) - 1.5f ) < 0.001f, "probe point: a plain seen point 8 m away scores 1 + 0.5 (5 - 10 m)" );
+	in.distU = 12.0f * m;
+	Check( fabsf( ScoreProbePoint( in ) - 1.0f ) < 0.001f, "probe point: a plain point at 12 m scores 1" );
+	in.distU = 2.9f * m;
+	Check( ScoreProbePoint( in ) == -1.0f, "probe point: below 3 m is no candidate" );
+	in.distU = 3.0f * m;
+	Check( ScoreProbePoint( in ) == 1.0f, "probe point: exactly 3 m is a candidate" );
+	in.distU = 15.0f * m;
+	Check( ScoreProbePoint( in ) == 1.0f, "probe point: exactly 15 m is a candidate" );
+	in.distU = 15.1f * m;
+	Check( ScoreProbePoint( in ) == -1.0f, "probe point: above 15 m is no candidate" );
+	in.distU = nan;
+	Check( ScoreProbePoint( in ) == -1.0f, "probe point: a NaN distance is no candidate" );
+	in.distU = 12.0f * m;
+	ProbePointIn t = in;
+	t.clearLine = false;
+	Check( ScoreProbePoint( t ) == -1.0f, "probe point: no clear line" );
+	t = in; t.nearTeammate = true;
+	Check( ScoreProbePoint( t ) == -1.0f, "probe point: near a teammate" );
+	t = in; t.inTeammateLine = true;
+	Check( ScoreProbePoint( t ) == -1.0f, "probe point: in a teammate's line" );
+	t = in; t.probedRecently = true;
+	Check( ScoreProbePoint( t ) == -1.0f, "probe point: probed in the last 10 s" );
+	t = in; t.behind = true;
+	Check( fabsf( ScoreProbePoint( t ) - 2.5f ) < 0.001f, "probe point: behind the bot +1.5" );
+	t = in; t.nearEvidence = true;
+	Check( fabsf( ScoreProbePoint( t ) - 3.0f ) < 0.001f, "probe point: near the evidence +2" );
+	t = in; t.narrow = true;
+	Check( fabsf( ScoreProbePoint( t ) - 1.5f ) < 0.001f, "probe point: a narrow spot +0.5" );
+	t = in; t.distU = 7.0f * m; t.behind = t.nearEvidence = t.narrow = true;
+	Check( fabsf( ScoreProbePoint( t ) - 5.5f ) < 0.001f, "probe point: every bonus together 1 + 1.5 + 2 + 0.5 + 0.5" );
+}
+
+void TestPickProbePoint( void )
+{
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	const float none[3] = { -1.0f, -1.0f, 0.0f };
+	Check( PickProbePoint( none, 0, 0.5f ) == -1 && PickProbePoint( nullptr, 3, 0.5f ) == -1, "pick probe point: no points -> -1" );
+	Check( PickProbePoint( none, 3, 0.5f ) == -1, "pick probe point: every score -1 or 0 -> -1" );
+	const float one[4] = { -1.0f, 2.0f, -1.0f, -1.0f };
+	Check( PickProbePoint( one, 4, 0.0f ) == 1 && PickProbePoint( one, 4, 0.999f ) == 1, "pick probe point: a single candidate is always picked" );
+	// four candidates: 1, 1, 3, 2: the three best are index 2 (3), 3 (2), 0 (1; the tie goes to the lower index): index 1 is never picked
+	const float s4[4] = { 1.0f, 1.0f, 3.0f, 2.0f };
+	Check( PickProbePoint( s4, 4, 0.0f ) == 2, "pick probe point: roll 0 -> the best" );
+	Check( PickProbePoint( s4, 4, 0.55f ) == 3, "pick probe point: roll 0.55 (3.3 of 6) -> the second best" );
+	Check( PickProbePoint( s4, 4, 0.999f ) == 0, "pick probe point: roll 0.999 -> the third best (the lower index of the tie)" );
+	bool seen1 = false;
+	for( int i = 0; i < 100; i++ )
+		seen1 = seen1 || PickProbePoint( s4, 4, i / 100.0f ) == 1;
+	Check( !seen1, "pick probe point: only the 3 best are drawn" );
+	Check( PickProbePoint( s4, 4, nan ) == 2, "pick probe point: a NaN roll counts as 0" );
+}
+
+void TestProbeShots( void )
+{
+	Check( ProbeShots( WeaponKind::Shotgun, 0.0f ) == 1 && ProbeShots( WeaponKind::Shotgun, 0.9f ) == 1, "probe shots: a shotgun fires 1" );
+	Check( ProbeShots( WeaponKind::Rifle, 0.49f ) == 1 && ProbeShots( WeaponKind::Rifle, 0.5f ) == 2 && ProbeShots( WeaponKind::Pistol, 0.9f ) == 2, "probe shots: 1 below roll 0.5, else 2" );
+	Check( ProbeShots( WeaponKind::Smg, std::numeric_limits<float>::quiet_NaN()) == 2, "probe shots: a NaN roll -> 2" );
+}
+
+void TestProbeAllowed( void )
+{
+	Check( ProbeAllowed( 10, 30 ) && !ProbeAllowed( 9, 30 ), "probe allowed: a magazine of 30 needs 10 rounds" );
+	Check( ProbeAllowed( 1, 1 ) && !ProbeAllowed( 0, 1 ), "probe allowed: a magazine of 1 needs the 1 round" );
+	Check( ProbeAllowed( 3, 7 ) && !ProbeAllowed( 2, 7 ), "probe allowed: a third rounds up (7 -> 3)" );
+	Check( !ProbeAllowed( 5, 0 ) && !ProbeAllowed( -1, 30 ), "probe allowed: no magazine or a negative clip -> no" );
+}
+
+void TestGuessPoint( void )
+{
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	Check( GuessRadius( 0.0f ) == 16.0f && fabsf( GuessRadius( 1.0f ) - 84.75f ) < 0.001f, "guess: radius 16 at age 0, 84.75 at 1 s (16 + the walking speed)" );
+	Check( GuessRadius( 2.0f ) == 120.0f && GuessRadius( 100.0f ) == 120.0f, "guess: the radius is capped at 120" );
+	Check( GuessRadius( nan ) == 120.0f && GuessRadius( -3.0f ) == 16.0f, "guess: a NaN age -> the cap, a negative age -> 16" );
+	const Vec3 c = { 100.0f, 200.0f, 30.0f };
+	Vec3 p = GuessPoint( c, 100.0f, 0.0f, 0.0f );
+	Check( p.x == 100.0f && p.y == 200.0f && p.z == 30.0f, "guess point: roll 0 is the last known position" );
+	p = GuessPoint( c, 100.0f, 1.0f, 0.0f );
+	Check( fabsf( p.x - 220.0f ) < 0.01f && fabsf( p.y - 200.0f ) < 0.01f, "guess point: roll 1, angle 0 is the radius along x" );
+	bool inside = true, spread = false;
+	for( int i = 0; i < 50; i++ )
+	{
+		const Vec3 q = GuessPoint( c, 0.0f, ( i % 10 ) / 10.0f, ( i / 10 ) / 5.0f );
+		const float d = sqrtf(( q.x - c.x ) * ( q.x - c.x ) + ( q.y - c.y ) * ( q.y - c.y ));
+		inside = inside && d <= 16.001f && q.z == c.z;
+		spread = spread || d > 8.0f;
+	}
+	Check( inside && spread, "guess point: at age 0 every point is inside the 16 u disc, the height unchanged" );
+}
+
+void TestGuessBurst( void )
+{
+	Check( GuessBurst( WeaponKind::Rifle, 0.0f ) == 2 && GuessBurst( WeaponKind::Rifle, 0.9f ) == 3 && GuessBurst( WeaponKind::Smg, 0.9f ) == 3, "guess burst: a rifle or SMG fires 2 or 3" );
+	Check( GuessBurst( WeaponKind::Pistol, 0.0f ) == 1 && GuessBurst( WeaponKind::Pistol, 0.9f ) == 2, "guess burst: a pistol fires 1 or 2" );
+	Check( GuessBurst( WeaponKind::Shotgun, 0.9f ) == 1 && GuessBurst( WeaponKind::Sniper, 0.9f ) == 1 && GuessBurst( WeaponKind::Marksman, 0.9f ) == 1 && GuessBurst( WeaponKind::Other, 0.9f ) == 1, "guess burst: a shotgun, sniper, marksman or other fires 1" );
+	Check( GuessBurst( WeaponKind::Rifle, std::numeric_limits<float>::quiet_NaN()) == 2, "guess burst: a NaN roll -> the low count" );
+	Check( !strcmp( CheckPhaseName( CheckPhase::Probe ), "probe" ), "probe: the phase name" );
+}
+
 // P15cf.10 (D10.3): the Rebel bot walks unless it is safe to run
 void TestSafeToRun( void )
 {
@@ -4988,6 +5115,14 @@ void BotSelfTest_f( void )
 	TestCheckMode();
 	TestPickCue();
 	TestCheckState();
+	TestGhostFocus();	// P15cl.3
+	TestProbeGap();
+	TestScoreProbePoint();
+	TestPickProbePoint();
+	TestProbeShots();
+	TestProbeAllowed();
+	TestGuessPoint();
+	TestGuessBurst();
 	TestSafeToRun();	// P15cf.10
 	TestInSfView();
 	TestGhostAttackSafe();

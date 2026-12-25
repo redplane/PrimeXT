@@ -36,6 +36,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_nav_blockers.h"
 
 class CBasePlayer;
+class CBasePlayerWeapon;
 
 class CTfBot
 {
@@ -198,7 +199,7 @@ public:
 		tf_bot::CheckState check;
 		tf_bot::Cue cues[6];
 		int cueCount = 0;
-		float cueAt[33], hitAt[33], noticedAt[33], noticeLogAt[33], hitPosX[33], hitPosY[33], hitPosZ[33];
+		float cueAt[33], hitAt[33], noticedAt[33], noticeLogAt[33], hitPosX[33], hitPosY[33], hitPosZ[33], focusAt[33];		// P15cl.3: focusAt = a Focus notice (the normal fight has him)
 		bool hitCued[33];
 		int clip = -1, shotsTotal = 0, shotsDone = 0;
 		float pressAt = -100.0f, checkStart = 0.0f, aimLogAt = 0.0f, shotRoll = 0.0f;
@@ -207,12 +208,35 @@ public:
 		{
 			for( int i = 0; i < 33; i++ )
 			{
-				cueAt[i] = hitAt[i] = noticedAt[i] = noticeLogAt[i] = -100.0f;
+				cueAt[i] = hitAt[i] = noticedAt[i] = noticeLogAt[i] = focusAt[i] = -100.0f;
 				hitPosX[i] = hitPosY[i] = hitPosZ[i] = 0.0f;
 				hitCued[i] = true;
 			}
 		}
 	};
+	// P15cl.3: the probing fire, the guess fire and the evidence of ghosts (server/bot/tf_bot_ghost_probe.cpp; the pure rules are in game_shared/bot/tf_bot_ghost_probe.h)
+	struct GhostProbe
+	{
+		float nextProbeAt = -1.0f;			// < 0: the first gap is not drawn yet
+		tf_bot::Vec3 ring[4];				// the last probe points (kProbeRepeatS)
+		float ringAt[4] = { -100.0f, -100.0f, -100.0f, -100.0f };
+		int ringNext = 0;
+		float evidenceAt = -100.0f;			// the newest sign of a ghost this bot got (a cue, a notice, a hit)
+		tf_bot::Vec3 evidence = {};
+		float knownAt = -100.0f;			// the Attack: when the last known position (check.point) was learned
+		tf_bot::Vec3 guess = {};			// the Attack: the point of the burst in progress
+		int burstLeft = 0, atkClip = -1;
+		float nextBurstAt = 0.0f, guessLogAt = -100.0f, reloadAt = -100.0f, lastProbeDist = 0.0f, lastProbeScore = 0.0f;
+		bool lastProbeBehind = false, lastProbeEvidence = false, lastProbeNarrow = false;
+		int probes = 0, probeShots = 0, guesses = 0, guessRounds = 0, teamCues = 0, glimpses = 0, shotsDone = 0, shotsTotal = 0;
+		tf_bot::Vec3 lastPoint = {}, lastGuessPoint = {}, prevGuessPoint = {};
+		float lastGuessRadius = 0.0f;
+	};
+	const GhostProbe &GhostProbeNow( void ) const { return m_gp; }
+	bool GhostFocused( int ghost, float now ) const;	// P15cl.3: a Focus notice within the last perception ticks (the normal fight has him)
+	void NoteGhostFocus( int ghost, float now );
+	void OnGhostGlimpse( int ghost, const Vector &at, float distU, float now );	// P15cl.3 (D1): a walking ghost in sight (or brushing past): a cue, never a lock
+	void OnGhostTeamCue( int fromSlot, int ghost, const Vector &at, float now );	// P15cl.3 (D5): a teammate's shot hurt a ghost there
 	bool GhostCheckStep( CBasePlayer *pl, float dt );	// D9.7 / D9.8: true when the check or the attack took this frame's command
 	void NoteGhostCue( const tf_bot::Cue &c );		// D9.5: a ghost's footsteps heard
 	void NoteGhostHitBy( int ghost, const Vector &at, float now );	// D9.3 / D9.6: a ghost hit this bot (the attacker's position at the hit)
@@ -222,7 +246,7 @@ public:
 	void OnGhostDamaged( int ghost, const Vector &at, float now );	// D9.8: this bot's bullet hurt that ghost
 	const GhostSense &GhostNow( void ) const { return m_ghs; }
 #ifdef TF_DEV_TESTS
-	void TestGhostReset( void ) { m_ghs = GhostSense(); m_gsShotsTotal = m_gsChecks = m_gsAttacks = m_gsModes = 0; m_gsLastUntil = 0.0f; m_gsLastHitAt = m_gsLastEnd = -100.0f; }
+	void TestGhostReset( void ) { m_ghs = GhostSense(); m_gp = GhostProbe(); m_gsShotsTotal = m_gsChecks = m_gsAttacks = m_gsModes = 0; m_gsLastUntil = 0.0f; m_gsLastHitAt = m_gsLastEnd = -100.0f; }
 	int GhostShotsFired( void ) const { return m_gsShotsTotal; }
 	int GhostChecksStarted( void ) const { return m_gsChecks; }
 	int GhostAttacksStarted( void ) const { return m_gsAttacks; }
@@ -384,6 +408,11 @@ private:
 	bool CheckOutmatched( CBasePlayer *pl, float now );	// a crouched bot hit by its target: true = it stood up and began the retreat (this tick is spent)
 	// P15cf.9 (tf_bot_ghost_run.cpp)
 	GhostSense m_ghs;
+	GhostProbe m_gp;
+	bool GhostProbeStart( CBasePlayer *pl, float now, CBasePlayerWeapon *w, int wclass, int clip );	// P15cl.3 (D3): the gap is over: pick a point; true = the Probe phase began
+	void GhostProbeEnd( CBasePlayer *pl, float now, const char *why );	// back to Listen, the next probe one gap later
+	bool GhostEvidenceNear( CBasePlayer *pl, float now, Vector &at );	// a sign of a ghost near (own, fresh) or a Special Force player killed by one within kEvidenceNearM
+	void GhostEvidence( const Vector &at, float now );
 	int m_gsShotsTotal = 0, m_gsChecks = 0, m_gsAttacks = 0, m_gsModes = 0;
 	float m_gsLastUntil = 0.0f, m_gsLastHitAt = -100.0f, m_gsLastEnd = -100.0f;
 	void GhostEndAttack( const char *why, float now );

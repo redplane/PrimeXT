@@ -72,6 +72,7 @@ int g_kitCarriers[3] = {};		// the carriers given in this round start so far, pe
 bool g_roundCarrier[33] = {};		// round modes: the bots the round start picked
 int g_shieldSkipKey = -1;		// the round (or 1000000 for the map) the skip line was printed for
 #ifdef TF_DEV_TESTS
+cvar_t tf_dev_ghost_probe_cvar = { "tf_dev_ghost_probe", "1", 0 };	// P15cl.3: 0 = a Special Force bot fires no probing shot (the live tests that count checking shots)
 cvar_t tf_dev_ghost_hitcut_cvar = { "tf_dev_ghost_hitcut", "1", 0 };	// P15cl.2: 0 = the Special Force aim cut against a ghost is off (the A/B live measurement)
 cvar_t tf_dev_bot_shieldcount_cvar = { "tf_dev_bot_shieldcount", "-1", 0 };	// -1 the random rule, 0 none, 1 to 4 fixed (the regression runs)
 #endif
@@ -882,6 +883,7 @@ void tf_bot_manager::RegisterCvars( void )
 	CVAR_REGISTER( &tf_dev_bot_blindfire_cvar );
 	CVAR_REGISTER( &tf_dev_bot_shieldcount_cvar );
 	CVAR_REGISTER( &tf_dev_ghost_hitcut_cvar );
+	CVAR_REGISTER( &tf_dev_ghost_probe_cvar );
 	TF_Bot_RegisterShieldCarryTest();
 	CVAR_REGISTER( &tf_dev_bot_throwwill_cvar );
 	CVAR_REGISTER( &tf_dev_bot_throwhold_cvar );

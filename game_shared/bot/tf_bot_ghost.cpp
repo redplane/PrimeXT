@@ -251,7 +251,7 @@ const char *GhostApproachStepName( GhostApproachStep s )
 
 const char *CheckPhaseName( CheckPhase p )
 {
-	return p == CheckPhase::Check ? "check" : ( p == CheckPhase::Attack ? "attack" : "listen" );
+	return p == CheckPhase::Check ? "check" : ( p == CheckPhase::Attack ? "attack" : ( p == CheckPhase::Probe ? "probe" : "listen" ));
 }
 
 float GuessBlindLeft( const tf_grenade::Def &flash, const GuessBlindIn &in )

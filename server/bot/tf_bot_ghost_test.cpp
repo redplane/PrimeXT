@@ -1,7 +1,7 @@
 /*
 tf_bot_ghost_test.cpp - Tactical Force P15cf.9: the live checks of the Special Force bots' hunt for ghosts (test build only)
 tf_test_ghostsf <sf bot#> <ghost#> <stage> [args], every result a line "TFGHOSTSFTEST stage=<s> ... ok|FAIL" and a summary line (the ghost is a Rebel, normally a paused bot):
-  setup <code> <m> <front|back|side> <still|walk|run>  the SF bot holds only that gun and the knife (god mode, never walks), the Rebel (health 1000) is placed that far away on a clear line, in front of the bot
+  setup <code> <m> <front|back|side> <still|walk|run> [probe]  the SF bot holds only that gun and the knife (god mode, never walks), the Rebel (health 1000) is placed that far away on a clear line, in front of the bot
                                        or behind it, standing still or walking / running to and fro across the line (+-40 u); every counter is cleared. The first seconds after a spawn
                                        are the spawn protection and the freeze time: wait for them first.
   hit                                  the bot's bullet hurts the ghost through the real CBasePlayer::TakeDamage (8 damage, DMG_BULLET): the attack window starts or restarts
@@ -17,6 +17,14 @@ tf_test_ghostsf <sf bot#> <ghost#> <stage> [args], every result a line "TFGHOSTS
   check attack                         ok when the bot is in the Attack phase
   check attackend <seconds>            ok when the last attack ended that long (+-0.4 s) after the last hit
   check nocheck                        ok when no check ever started
+  check probe <min>                    P15cl.3: ok when the bot started at least that many probes and fired a probing round (probing is on only when setup got the word "probe")
+  check noprobe                        ok when no probe started
+  check probepoint                     ok when the last probe point is 3 - 15 m from the bot's eye, has a clear line and has no living teammate within 2 m
+  check teamcue <slot>                 ok when that bot got a team cue (a teammate's shot hurt the ghost)
+  check glimpse                        ok when a glimpse cue was made (a walking ghost in sight is a guess, never a lock)
+  check guess                          ok when the attack drew at least 2 guess points, they differ and the last one lies within the guess radius of the last known position
+  check focus <yes|no>                 ok when the bot has the ghost as a seen target (yes) / does not (no)
+  mate <slot> <m>                      P15cl.3: another Special Force bot (paused, god mode) is placed that far from the ghost with a clear line to him (a team cue receiver)
   cam [back] [up] [side]               the host (slot 1, noclip) stands behind and beside the bot looking at the ghost, for the screenshots
   status                               prints the state
 Summary: "TFGHOSTSFTEST summary pass=<n> fail=<n>" after every check.
@@ -188,6 +196,7 @@ void Cmd_TestGhostSf_f( void )
 		bot->SelectItem( we->classname, tf_weapon_switch::How::Instant );
 		bb->ClearKnowledge();
 		bb->TestGhostReset();
+		CVAR_SET_FLOAT( "tf_dev_ghost_probe", ( CMD_ARGC() >= 9 && !strcmp( CMD_ARGV( 8 ), "probe" )) ? 1.0f : 0.0f );		// P15cl.3: probing only when asked
 		bb->SetPaused( false );
 		bb->SetStand( true );
 		bb->SetDuck( false );
@@ -274,6 +283,38 @@ void Cmd_TestGhostSf_f( void )
 		Line( "strike", bot->pev->health < before, "bot health %.0f -> %.0f since-hit=%.2f", before, bot->pev->health, bb->SinceHitByGhost( gi, now ));
 		return;
 	}
+	if( !strcmp( stage, "mate" ) && CMD_ARGC() >= 6 )
+	{
+		CBasePlayer *mate = (CBasePlayer *)UTIL_PlayerByIndex( atoi( CMD_ARGV( 4 )));
+		const float dist = (float)atof( CMD_ARGV( 5 )) * kUnitsPerMeter;
+		bool ok = false;
+		if( mate && mate->IsAlive() && mate != bot && mate != gh )
+		{
+			for( int k = 0; k < 72 && !ok; k++ )
+			{
+				const float r = k * 5.0f / kRad2Deg;
+				Vector o;
+				if( !FloorSpot( gh->pev->origin + Vector( cosf( r ), sinf( r ), 0 ) * dist, mate, o ))
+					continue;
+				TraceResult tr;
+				UTIL_TraceLine( o + mate->pev->view_ofs, gh->pev->origin + Vector( 0, 0, 28 ), ignore_monsters, mate->edict(), &tr );
+				if( tr.flFraction < 1.0f )
+					continue;
+				UTIL_SetOrigin( mate, o );
+				mate->pev->velocity = g_vecZero;
+				mate->pev->flags |= FL_GODMODE;
+				if( CTfBot *mb = tf_bot_manager::Find( mate->entindex()))
+				{
+					mb->ClearKnowledge();
+					mb->TestGhostReset();
+					mb->SetPaused( true );
+				}
+				ok = true;
+			}
+		}
+		Line( "mate", ok, "slot=%s %.1fm from the ghost, sf=%d", CMD_ARGV( 4 ), dist / kUnitsPerMeter, mate && mate->m_tfTeam == tf_teams::Team::SpecialForce ? 1 : 0 );
+		return;
+	}
 	if( !strcmp( stage, "evict" ))
 	{
 		g_tread.on = false;
@@ -345,7 +386,7 @@ void Cmd_TestGhostSf_f( void )
 		}
 		if( !strcmp( what, "notice" ) && CMD_ARGC() >= 6 )
 		{
-			const bool noticed = g.noticedAt[gi] > 0.0f && k && k->src != KnowSource::Heard;
+			const bool noticed = g.noticedAt[gi] > 0.0f && !( k && k->src == KnowSource::Heard );		// P15cl.3: a glimpsed (walking) ghost is noticed but has no memory entry
 			const bool want = strcmp( CMD_ARGV( 5 ), "none" ) != 0;
 			Line( "notice", noticed == want, "expect=%s noticed=%d dist=%.2fm since-hit=%.2f", CMD_ARGV( 5 ), noticed ? 1 : 0, distM, bb->SinceHitByGhost( gi, now ));
 			return;
@@ -383,6 +424,59 @@ void Cmd_TestGhostSf_f( void )
 		{
 			const float want = (float)atof( CMD_ARGV( 5 )), got = bb->GhostLastAttackEnd() - bb->GhostLastHitAt();
 			Line( "attackend", g.check.phase == CheckPhase::Listen && bb->GhostLastAttackEnd() > bb->GhostLastHitAt() && fabsf( got - want ) < 0.4f, "last-hit-to-end=%.2fs expect=%.1fs phase=%s", got, want, CheckPhaseName( g.check.phase ));
+			return;
+		}
+		const CTfBot::GhostProbe &pr = bb->GhostProbeNow();
+		if( !strcmp( what, "probe" ) && CMD_ARGC() >= 6 )
+		{
+			Line( "probe", pr.probes >= atoi( CMD_ARGV( 5 )) && pr.probeShots > 0, "probes=%d probe-shots=%d min=%s last-dist=%.1fm score=%.1f behind=%d evidence=%d narrow=%d", pr.probes, pr.probeShots, CMD_ARGV( 5 ), pr.lastProbeDist / kUnitsPerMeter, pr.lastProbeScore,
+				pr.lastProbeBehind ? 1 : 0, pr.lastProbeEvidence ? 1 : 0, pr.lastProbeNarrow ? 1 : 0 );
+			return;
+		}
+		if( !strcmp( what, "noprobe" ))
+		{
+			Line( "noprobe", pr.probes == 0 && pr.probeShots == 0, "probes=%d probe-shots=%d", pr.probes, pr.probeShots );
+			return;
+		}
+		if( !strcmp( what, "probepoint" ))
+		{
+			const Vector pt( pr.lastPoint.x, pr.lastPoint.y, pr.lastPoint.z + 28.0f );
+			const Vector eye = bot->EyePosition();
+			const float d = ( pt - eye ).Length() / kUnitsPerMeter;
+			TraceResult tr;
+			UTIL_TraceLine( eye, pt, ignore_monsters, bot->edict(), &tr );
+			bool mate = false;
+			for( int i = 1; i <= gpGlobals->maxClients; i++ )
+			{
+				CBasePlayer *o = (CBasePlayer *)UTIL_PlayerByIndex( i );
+				if( o && o != bot && o->IsAlive() && o->m_tfTeam == bot->m_tfTeam && ( o->pev->origin - Vector( pr.lastPoint.x, pr.lastPoint.y, pr.lastPoint.z )).Length() < 2.0f * kUnitsPerMeter )
+					mate = true;
+			}
+			Line( "probepoint", pr.probes > 0 && d >= 2.95f && d <= 15.05f && tr.flFraction >= 1.0f && !mate, "probes=%d dist=%.1fm clear=%d teammate-near=%d", pr.probes, d, tr.flFraction >= 1.0f ? 1 : 0, mate ? 1 : 0 );
+			return;
+		}
+		if( !strcmp( what, "teamcue" ) && CMD_ARGC() >= 6 )
+		{
+			CTfBot *tb = tf_bot_manager::Find( atoi( CMD_ARGV( 5 )));
+			Line( "teamcue", tb && tb->GhostProbeNow().teamCues > 0, "slot=%s team-cues=%d", CMD_ARGV( 5 ), tb ? tb->GhostProbeNow().teamCues : -1 );
+			return;
+		}
+		if( !strcmp( what, "glimpse" ))
+		{
+			Line( "glimpse", pr.glimpses > 0, "glimpses=%d dist=%.2fm", pr.glimpses, distM );
+			return;
+		}
+		if( !strcmp( what, "guess" ))
+		{
+			const float off = sqrtf(( pr.lastGuessPoint.x - g.check.point.x ) * ( pr.lastGuessPoint.x - g.check.point.x ) + ( pr.lastGuessPoint.y - g.check.point.y ) * ( pr.lastGuessPoint.y - g.check.point.y ));
+			const bool differ = pr.lastGuessPoint.x != pr.prevGuessPoint.x || pr.lastGuessPoint.y != pr.prevGuessPoint.y;
+			Line( "guess", pr.guesses >= 2 && differ && off <= pr.lastGuessRadius + 1.0f, "guesses=%d rounds=%d differ=%d off=%.0fu radius=%.0fu", pr.guesses, pr.guessRounds, differ ? 1 : 0, off, pr.lastGuessRadius );
+			return;
+		}
+		if( !strcmp( what, "focus" ) && CMD_ARGC() >= 6 )
+		{
+			const bool focused = k && k->src == KnowSource::Seen && now - k->time < 1.0f;
+			Line( "focus", focused == ( strcmp( CMD_ARGV( 5 ), "yes" ) == 0 ), "expect=%s seen-target=%d dist=%.2fm", CMD_ARGV( 5 ), focused ? 1 : 0, distM );
 			return;
 		}
 		if( !strcmp( what, "nocheck" ))
