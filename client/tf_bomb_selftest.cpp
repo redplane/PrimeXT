@@ -372,7 +372,7 @@ void TestRoundDecide()
 
 	// row 6: everybody dead
 	Check( Is( Decide( Cn( 1, 0, 1, 0 ), none, false, true ), Winner::Draw, Why::AllDead ), "round: everybody dead, no bomb -> draw (all-dead)" );
-	Check( Decide( Cn( 1, 0, 1, 0 ), planted, false, true ).winner == Winner::None, "round: everybody dead with the bomb planted -> no decision (the bomb decides)" );
+	Check( Is( Decide( Cn( 1, 0, 1, 0 ), planted, false, true ), Winner::Rebel, Why::SfEliminated ), "round: everybody dead with the bomb planted -> Rebel win at once (sf-eliminated; P15cl.1c, human 2026-12-25: was: the bomb decides)" );
 	Check( Is( Decide( Cn( 1, 0, 1, 0 ), none, true, true ), Winner::Draw, Why::AllDead ), "round: everybody dead beats the time-out (draw)" );
 
 	// row 7: the clock
@@ -420,16 +420,14 @@ void TestPlantedGhostsDead()
 	Check( Decide( Cn( 3, 0, 3, 3 ), planted, true, true ).winner == Winner::None, "ghosts dead: ... also with the clock expired (a planted bomb stops it)" );
 	Check( Is( Decide( Cn( 3, 0, 3, 3 ), plantedExploded, false, true ), Winner::Rebel, Why::TargetBombed ), "ghosts dead: the bomb explodes -> Rebel win (target-bombed), every ghost dead" );
 	Check( Is( Decide( Cn( 3, 0, 3, 3 ), plantedDefused, false, true ), Winner::SpecialForce, Why::BombDefused ), "ghosts dead: the bomb is defused -> Special Force win (bomb-defused)" );
-	Check( Decide( Cn( 3, 0, 3, 0 ), planted, false, true ).winner == Winner::None, "ghosts dead: Default game play: every Rebel and every Special Force dead, planted -> the bomb decides" );
-	// P15cl.1b (Ghost game play only): the bomb planted and every Special Force dead -> the Rebels win at once, also with every ghost dead
-	Check( Is( Decide( Cn( 3, 0, 3, 0 ), planted, false, true, true ), Winner::Rebel, Why::SfEliminated ), "ghost play: every ghost and every Special Force dead, planted -> Rebel win at once (sf-eliminated)" );
-	Check( Is( Decide( Cn( 3, 1, 3, 0 ), planted, false, true, true ), Winner::Rebel, Why::SfEliminated ), "ghost play: a ghost alive, every Special Force dead, planted -> Rebel win (row 4)" );
-	Check( Decide( Cn( 3, 0, 3, 0 ), none, false, true, true ).winner == Winner::Draw, "ghost play: everybody dead with no bomb planted -> still a draw (the rule needs the plant)" );
-	Check( Decide( Cn( 3, 0, 3, 1 ), planted, false, true, true ).winner == Winner::None, "ghost play: every ghost dead, a Special Force alive, planted -> the bomb decides" );
-	Check( Is( Decide( Cn( 3, 0, 3, 0 ), plantedDefused, false, true, true ), Winner::SpecialForce, Why::BombDefused ), "ghost play: defused beats the all-dead win" );
-	Check( Is( Decide( Cn( 3, 0, 3, 0 ), plantedExploded, false, true, true ), Winner::Rebel, Why::TargetBombed ), "ghost play: exploded keeps target-bombed" );
-	Check( Decide( Cn( 3, 0, 0, 0 ), planted, false, true, true ).winner == Winner::None, "ghost play: no Special Force on the map, every ghost dead, planted -> the bomb decides" );
-	Check( Decide( Cn( 3, 0, 3, 0 ), planted, false, true, false ).winner == Winner::None, "default play: the same counts with the flag off -> the bomb decides (unchanged)" );
+	Check( Is( Decide( Cn( 3, 0, 3, 0 ), planted, false, true ), Winner::Rebel, Why::SfEliminated ), "ghosts dead: every Rebel and every Special Force dead, planted -> Rebel win at once (P15cl.1c, every bomb round)" );
+	// P15cl.1b / P15cl.1c (every bomb round): the bomb planted and every Special Force dead -> the Rebels win at once, also with every ghost dead
+	Check( Is( Decide( Cn( 3, 1, 3, 0 ), planted, false, true ), Winner::Rebel, Why::SfEliminated ), "all dead: a ghost alive, every Special Force dead, planted -> Rebel win (row 4)" );
+	Check( Decide( Cn( 3, 0, 3, 0 ), none, false, true ).winner == Winner::Draw, "all dead: everybody dead with no bomb planted -> still a draw (the rule needs the plant)" );
+	Check( Decide( Cn( 3, 0, 3, 1 ), planted, false, true ).winner == Winner::None, "all dead: every ghost dead, a Special Force alive, planted -> the bomb decides" );
+	Check( Is( Decide( Cn( 3, 0, 3, 0 ), plantedDefused, false, true ), Winner::SpecialForce, Why::BombDefused ), "all dead: defused beats the all-dead win" );
+	Check( Is( Decide( Cn( 3, 0, 3, 0 ), plantedExploded, false, true ), Winner::Rebel, Why::TargetBombed ), "all dead: exploded keeps target-bombed" );
+	Check( Decide( Cn( 3, 0, 0, 0 ), planted, false, true ).winner == Winner::None, "all dead: no Special Force on the map, every ghost dead, planted -> the bomb decides" );
 	Check( Is( Decide( Cn( 3, 0, 3, 0 ), plantedExploded, false, true ), Winner::Rebel, Why::TargetBombed ), "ghosts dead: everybody dead, the bomb explodes -> Rebel win" );
 	Check( Decide( Cn( 1, 0, 3, 2 ), planted, false, true ).winner == Winner::None, "ghosts dead: the lone planter dies after the plant -> the round goes on" );
 	Check( Is( Decide( Cn( 3, 0, 3, 3 ), none, false, true ), Winner::SpecialForce, Why::RebelsEliminated ), "ghosts dead: no bomb planted -> Special Force win (rebels-eliminated)" );
