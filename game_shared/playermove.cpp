@@ -1815,7 +1815,8 @@ void PM_Duck( void )
 		// P15cf.8 / P15cf.11: a ghost's crouch is 10 % faster (not the 250 u/s run factor): the physics key tfgh ("1" for a living ghost) selects the factors, the same on the server and in the prediction
 		// P15ci.2: a Classic zombie's crouch is the same +10 % (key tfzm "1" / "1s"), read the same way
 		const tf_speed::SpeedFactors factors = tf_speed::FactorsFromKeys( pmove->PM_Info_ValueForKey( pmove->physinfo, tf_speed::kGhostPhysKey ),
-			pmove->PM_Info_ValueForKey( pmove->physinfo, tf_speed::kZombiePhysKey ));
+			pmove->PM_Info_ValueForKey( pmove->physinfo, tf_speed::kZombiePhysKey ),
+			pmove->PM_Info_ValueForKey( pmove->physinfo, tf_speed::kZombieStaggerPhysKey ));	// P15ci.8: the stagger after a human's hit
 		const float crouchScale = tf_speed::CrouchMoveScale( pmove->maxspeed, factors );
 		// P15az.12: the walk key has no effect crouched: the horizontal input is normalised to the crouch top speed (a walk-shrunk command would stall in friction)
 		const float moveScale = tf_speed::CrouchCommandScale( pmove->maxspeed,

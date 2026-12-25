@@ -53,6 +53,8 @@ void TF_VmFlash_Retarget( const Vector &pos );	// entity.cpp (P15ca.11)
 #include <string>
 #include "tf_load_entity.h"
 #include "tf_weather_client.h"
+#include "tf_zombie_rules.h"
+#include "weapons/tf_occlusion.h"
 #include <vector>
 
 #define LIGHT_INTERP_UPDATE	0.1f
@@ -4291,6 +4293,18 @@ void CStudioModelRenderer :: DrawSingleMesh( CSolidEntry *entry, bool force, boo
 			if( FBitSet( mat->flags, STUDIO_NF_ADDITIVE ) && !FBitSet( mat->flags, STUDIO_NF_TF_ADDITIVE_BLEND ))
 				a = 0.65f; // FIXME: 0.5 looks ugly
 			u->SetValue( r, g, b, a );
+			break;
+		case UT_TFBODYTINT:
+		case UT_TFBODYTINTPARM:
+			{
+				// P15ci.8: a visible living zombie below 20 % blinks red for a human (renderfx 75 from the server): his own body recoloured in the shader, strength by client time
+				const tf_zombie_rules::BodyTint tint = tf_zombie_rules::LowHealthTint();
+				const bool blink = e->curstate.renderfx == tf_occlusion::kRenderFxTfLowHealth && TF_StudioIsPlayer( e );
+				const float strength = blink ? tf_zombie_rules::BlinkStrength( (float)tr.time ) : 0.0f;
+				if( u->type == UT_TFBODYTINT )
+					u->SetValue( tint.r, tint.g, tint.b, tint.maxMix * strength );
+				else u->SetValue( tint.gain, tint.floor );
+			}
 			break;
 		case UT_SMOOTHNESS:
 			u->SetValue( mat->smoothness );

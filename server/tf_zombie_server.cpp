@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "player.h"
 #include "gamerules.h"
 #include "tf_zombie_server.h"
+#include "tf_knockback.h"
 #include "tf_zombie_rules.h"
 #include "tf_zombie_mode.h"
 #include "tf_zombie_assets.h"
@@ -40,6 +41,13 @@ tf_zombie_rules::HealClock g_heal[kMaxP];
 tf_ghost_rules::StillTrack g_still[kMaxP];
 int g_prevHealth[kMaxP];
 float g_lastHurt[kMaxP];
+// P15ci.8: the last slash or stab of each zombie, the last shove (-1 never), the end of the stagger, what the logs last said
+float g_lastAttack[kMaxP];
+float g_lastShove[kMaxP];
+float g_staggerUntil[kMaxP];
+bool g_staggerLogged[kMaxP];
+int g_blockWhy[kMaxP];	// 0 none, 1 hurt, 2 attack, 3 move
+bool g_lowLogged[kMaxP];
 int g_sentHealth[kMaxP];
 float g_sentAt[kMaxP];
 char g_modelPath[96] = "";
@@ -92,6 +100,20 @@ bool Living( const CBasePlayer *pl )
 {
 	CBasePlayer *p = const_cast<CBasePlayer *>( pl );
 	return p->IsAlive() && !( p->m_afPhysicsFlags & PFLAG_OBSERVER );
+}
+
+// P15ci.8 (D8.13): the clocks of damage, attack, shove and stagger (death, Zombify, Humanize, the round and the map start clean)
+void ResetPain( int i )
+{
+	if( i <= 0 || i >= kMaxP )
+		return;
+	g_lastHurt[i] = -1.0f;
+	g_lastAttack[i] = -1.0f;
+	g_lastShove[i] = -1.0f;
+	g_staggerUntil[i] = 0.0f;
+	g_staggerLogged[i] = false;
+	g_blockWhy[i] = 0;
+	g_lowLogged[i] = false;
 }
 
 // P15ci.3: a round sound is precached and played only when its file is installed (a dev asset); one warning per missing file per map
@@ -159,6 +181,7 @@ void BeginMap( const tf_game_mode::Resolution &res )
 #endif
 		g_prevHealth[i] = 0;
 		g_lastHurt[i] = -1.0f;
+		ResetPain( i );
 		g_sentHealth[i] = -2;
 		g_sentAt[i] = -1.0f;
 		g_sentPhase[i] = -1;
@@ -381,7 +404,9 @@ void Precache( void )
 	ALERT( at_console, "TFZOMBIE precache model=%d hand=%d handsounds=%d painsounds=%d regain=%d\n", g_modelOk ? 1 : 0, g_handOk ? 1 : 0, g_handSoundsOk ? 1 : 0, g_hurtSoundsOk ? 1 : 0, g_regainOk ? 1 : 0 );
 }
 
-void SyncPhysKey( CBasePlayer *pl )
+namespace
+{
+void SyncClassKey( CBasePlayer *pl )
 {
 	if( !pl || !pl->edict())
 		return;
@@ -397,6 +422,29 @@ void SyncPhysKey( CBasePlayer *pl )
 	if( g_matchOn )
 		ALERT( at_console, "TFZOMBIE speedkey player=%d value=%s\n", pl->entindex(), want );
 }
+}
+
+bool Staggered( const CBasePlayer *pl )
+{
+	const int i = pl ? const_cast<CBasePlayer *>( pl )->entindex() : 0;
+	return i > 0 && i < kMaxP && g_matchOn && gpGlobals->time < g_staggerUntil[i] && ClassOf( pl ) && Living( pl );
+}
+
+void SyncPhysKey( CBasePlayer *pl )
+{
+	if( !pl || !pl->edict())
+		return;
+	SyncClassKey( pl );
+	// P15ci.8: the stagger key ("1" for 0.15 s after a shove, else "0"), read by the prediction and PM_Duck like tfzm
+	const char *want = Staggered( pl ) ? "1" : "0";
+	char *info = (char *)g_engfuncs.pfnGetPhysicsInfoString( pl->edict());
+	const char *have = info ? g_engfuncs.pfnInfoKeyValue( info, tf_speed::kZombieStaggerPhysKey ) : "";
+	if( have && !strcmp( have, want ))
+		return;
+	if( want[0] == '0' && ( !have || !have[0] ))
+		return;
+	g_engfuncs.pfnSetPhysicsKeyValue( pl->edict(), tf_speed::kZombieStaggerPhysKey, want );
+}
 
 float SpeedFactor( const CBasePlayer *pl )
 {
@@ -404,7 +452,7 @@ float SpeedFactor( const CBasePlayer *pl )
 	if( !d || !Living( pl ))
 		return 1.0f;
 	const float speed = ( SkillActive( pl ) && d->skill.speed > d->runSpeed ) ? d->skill.speed : d->runSpeed;	// P15ci.4: 275 while the sprint runs
-	return speed / tf_speed::kBaseMaxSpeed;
+	return speed / tf_speed::kBaseMaxSpeed * ( Staggered( pl ) ? tf_speed::kZombieStaggerRunFactor : 1.0f );	// P15ci.8: a fifth for 0.15 s after a shove
 }
 
 namespace
@@ -466,7 +514,7 @@ bool Zombify( CBasePlayer *pl, tf_zombie_class::ClassId c, int startHealth, cons
 		g_heal[i] = tf_zombie_rules::HealClock();
 		g_still[i] = tf_ghost_rules::StillTrack();
 		g_prevHealth[i] = hp;
-		g_lastHurt[i] = -1.0f;
+		ResetPain( i );
 		ResetSkill( i, "zombify" );
 	}
 	ALERT( at_console, "TFZOMBIE zombify player=%d class=%s health=%d why=%s\n", pl->entindex(), d->code, hp, why ? why : "" );
@@ -481,6 +529,7 @@ void Humanize( CBasePlayer *pl, const char *why )
 	const bool wasZombie = IsZombie( pl );
 	if( wasZombie )
 		ResetSkill( pl->entindex(), "humanize" );
+	ResetPain( pl->entindex());	// P15ci.8
 	pl->m_tfZombieClass = -1;
 	if( (int)pl->m_tfTeam != tf_zombie_rules::kHumanTeam )
 		tf_zombie_mode::MoveToSide( pl, tf_zombie_rules::kHumanTeam, why );
@@ -600,6 +649,9 @@ void SendState( CBasePlayer *pl, bool force )
 
 void Frame( void )
 {
+#ifdef TF_DEV_TESTS
+	TF_Zombie_TestFrame();
+#endif
 	RefuseFrame();	// a Zombie match refused for a missing file: the server is stopped or the host sent back to the menu
 	if( !g_matchOn )
 		return;
@@ -627,6 +679,7 @@ void Frame( void )
 			ResetSkill( i, "gone" );	// P15ci.4: death, Humanize and the round start clear the skill and its cooldown
 			g_still[i] = tf_ghost_rules::StillTrack();
 			g_heal[i] = tf_zombie_rules::HealClock();
+			ResetPain( i );	// P15ci.8
 			SendState( pl, false );
 			continue;
 		}
@@ -634,7 +687,20 @@ void Frame( void )
 		if( hp < g_prevHealth[i] )
 			g_lastHurt[i] = gpGlobals->time;	// hurt: the healing starts again
 		const bool still = tf_ghost_rules::UpdateStill( g_still[i], RelSpeed2D( pl ), ( pl->pev->flags & FL_ONGROUND ) != 0, gpGlobals->time, -1.0f );
-		const int add = tf_zombie_rules::HealStep( g_heal[i], gpGlobals->time, g_lastHurt[i], still, hp, (int)pl->pev->max_health, d->heal );
+		const float now = gpGlobals->time;
+		// P15ci.8: why he does not heal, logged on a change of reason only (hurt, attack or move within the heal delay)
+		int why = 0;
+		if( g_lastHurt[i] >= 0.0f && now - g_lastHurt[i] < d->heal.delay ) why = 1;
+		else if( g_lastAttack[i] >= 0.0f && now - g_lastAttack[i] < d->heal.delay ) why = 2;
+		else if( !still ) why = 3;
+		if( why != g_blockWhy[i] )
+		{
+			g_blockWhy[i] = why;
+			if( why )
+				ALERT( at_aiconsole, "TFZOMBIE heal-block player=%d why=%s\n", i, why == 1 ? "hurt" : ( why == 2 ? "attack" : "move" ));
+		}
+		const tf_zombie_rules::HealInputs hin = { still, g_lastHurt[i], g_lastAttack[i] };
+		const int add = tf_zombie_rules::HealStep( g_heal[i], now, hin, hp, (int)pl->pev->max_health, d->heal );
 		if( add > 0 )
 		{
 			pl->pev->health = (float)tf_zombie_rules::ClampHealth( hp + add );
@@ -647,6 +713,17 @@ void Frame( void )
 			ALERT( at_console, "TFZOMBIE heal player=%d +%d health=%d\n", i, add, (int)pl->pev->health );
 		}
 		g_prevHealth[i] = (int)pl->pev->health;
+		const bool low = tf_zombie_rules::IsLowHealth( (int)pl->pev->health, (int)pl->pev->max_health );
+		if( low != g_lowLogged[i] )
+		{
+			g_lowLogged[i] = low;
+			ALERT( at_console, "TFZOMBIE lowhp player=%d %s health=%d max=%d\n", i, low ? "on" : "off", (int)pl->pev->health, (int)pl->pev->max_health );
+		}
+		if( g_staggerLogged[i] && now >= g_staggerUntil[i] )
+		{
+			g_staggerLogged[i] = false;
+			ALERT( at_aiconsole, "TFZOMBIE stagger player=%d off\n", i );
+		}
 		const bool wasActive = g_skillWasActive[i];
 		tf_zombie_class::SkillTick( g_skill[i], gpGlobals->time, d->skill );
 		g_skillWasActive[i] = tf_zombie_class::SkillActiveAt( g_skill[i], gpGlobals->time );
@@ -654,6 +731,68 @@ void Frame( void )
 			ALERT( at_console, "TFZOMBIE skill end player=%d why=time\n", i );
 		SendState( pl, false );
 	}
+}
+
+// ---- P15ci.8 ----
+bool Shove( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attacker, tf_damage_kind::Kind k, float damage )
+{
+	const int i = victim ? victim->entindex() : 0;
+	if( !g_matchOn || i <= 0 || i >= kMaxP || !inflictor || !attacker || !IsZombie( victim ) || !Living( victim ))
+		return false;
+	if( !RoundLive() || g_phase != tf_zombie_rules::ZPhase::Live )	// the first zombies are picked
+		return false;
+	CBaseEntity *who = CBaseEntity::Instance( attacker );
+	if( !who || !who->IsPlayer() || who == (CBaseEntity *)victim )
+		return false;
+	CBasePlayer *human = (CBasePlayer *)who;
+	if( !IsHuman( human ) || !Living( human ))
+		return false;
+	const Vector src = k == tf_damage_kind::Kind::Explosion ? inflictor->origin : attacker->origin;	// from the blast for a grenade
+	float ax = victim->pev->origin.x - src.x, ay = victim->pev->origin.y - src.y;
+	if( ax * ax + ay * ay < 1.0f )	// on top of the source: along the attacker's view
+	{
+		ax = cosf( attacker->v_angle.y * 3.14159265f / 180.0f );
+		ay = sinf( attacker->v_angle.y * 3.14159265f / 180.0f );
+	}
+	const Vector v = victim->GetAbsVelocity();
+	const tf_knockback::ShoveIn in = { k, damage, v.x, v.y, ax, ay, gpGlobals->time, g_lastShove[i] };
+	const tf_knockback::ShoveOut out = tf_knockback::ZombieShove( in );
+	if( !out.shoved )
+		return false;
+	victim->SetAbsVelocity( Vector( out.vx, out.vy, v.z ));	// the vertical speed is never changed
+	g_lastShove[i] = gpGlobals->time;
+	g_staggerUntil[i] = out.staggerUntil;
+	g_staggerLogged[i] = true;
+	SyncPhysKey( victim );	// "1" now, not at the next PostThink
+	ALERT( at_aiconsole, "TFZOMBIE shove victim=%d attacker=%d kind=%s dmg=%.1f push=%.1f before=%.1f,%.1f,%.1f after=%.1f,%.1f,%.1f\n", i, human->entindex(), tf_damage_kind::Name( k ), damage, out.push,
+		v.x, v.y, v.z, out.vx, out.vy, v.z );
+	ALERT( at_aiconsole, "TFZOMBIE stagger player=%d on\n", i );
+	return true;
+}
+
+void NoteDamage( CBasePlayer *victim, float damage )
+{
+	const int i = victim ? victim->entindex() : 0;
+	if( !g_matchOn || i <= 0 || i >= kMaxP || !( damage > 0.0f ) || !IsZombie( victim ) || !Living( victim ) || FBitSet( victim->pev->flags, FL_GODMODE ))
+		return;
+	g_lastHurt[i] = gpGlobals->time;
+}
+
+void OnStrike( CBasePlayer *pl )
+{
+	const int i = pl ? pl->entindex() : 0;
+	if( !g_matchOn || i <= 0 || i >= kMaxP || !IsZombie( pl ) || !Living( pl ))
+		return;
+	g_lastAttack[i] = gpGlobals->time;
+}
+
+bool LowHealthFor( const CBasePlayer *target, const CBasePlayer *viewer )
+{
+	if( !g_matchOn || !target )
+		return false;
+	const bool zombie = IsZombie( target ) && Living( target );
+	const int team = viewer ? (int)viewer->m_tfTeam : 0;
+	return tf_zombie_rules::LowHealthBlinkShown( true, zombie, (int)target->pev->health, (int)target->pev->max_health, team, target == viewer );
 }
 
 // ---- P15ci.4 ----
@@ -894,6 +1033,15 @@ float DevFirstHealAt( const CBasePlayer *pl )
 	return ( i > 0 && i < kMaxP ) ? g_firstHealAt[i] : -1.0f;
 }
 
+void DevClocks( const CBasePlayer *pl, float &lastHurt, float &lastAttack, float &lastShove )
+{
+	const int i = pl ? const_cast<CBasePlayer *>( pl )->entindex() : 0;
+	const bool ok = i > 0 && i < kMaxP;
+	lastHurt = ok ? g_lastHurt[i] : -1.0f;
+	lastAttack = ok ? g_lastAttack[i] : -1.0f;
+	lastShove = ok ? g_lastShove[i] : -1.0f;
+}
+
 void DevResetHeal( CBasePlayer *pl )
 {
 	const int i = pl ? pl->entindex() : 0;
@@ -903,7 +1051,7 @@ void DevResetHeal( CBasePlayer *pl )
 	g_still[i] = tf_ghost_rules::StillTrack();
 	g_healCount[i] = 0;
 	g_firstHealAt[i] = -1.0f;
-	g_lastHurt[i] = -1.0f;
+	ResetPain( i );
 	g_prevHealth[i] = (int)pl->pev->health;
 }
 #endif

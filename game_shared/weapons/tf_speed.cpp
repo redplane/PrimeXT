@@ -63,6 +63,22 @@ SpeedFactors FactorsFromKeys( const char *ghostValue, const char *zombieValue )
 	return { speed / kBaseMaxSpeed, z->crouchFactor };
 }
 
+SpeedFactors FactorsFromKeys( const char *ghostValue, const char *zombieValue, const char *staggerValue )
+{
+	SpeedFactors f = FactorsFromKeys( ghostValue, zombieValue );
+	if( f.run == kPlainFactors.run && f.crouch == kPlainFactors.crouch )	// no ghost, no zombie: the stagger key means nothing
+		return f;
+	const SpeedFactors ghost = FactorsFromKey( ghostValue );
+	if( ghost.run != kPlainFactors.run || ghost.crouch != kPlainFactors.crouch )	// a ghost is never staggered
+		return f;
+	if( staggerValue && staggerValue[0] == '1' && staggerValue[1] == '\0' )
+	{
+		f.run *= kZombieStaggerRunFactor;
+		f.crouch *= kZombieStaggerRunFactor;
+	}
+	return f;
+}
+
 float CrouchMoveScale( float maxspeed, SpeedFactors f )
 {
 	if( !( maxspeed > 0.0f ) || IsFrozenSpeed( maxspeed ))	// no limit, NaN, negative, or the plant / defuse freeze

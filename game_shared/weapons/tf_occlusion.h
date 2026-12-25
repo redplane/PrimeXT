@@ -66,6 +66,7 @@ bool TakeBudget( int &usedThisFrame, int cost, int maxPerFrame );	// false when 
 // P13q 4.8: lighting
 constexpr int kRenderFxTfCameraOnly = 74;	// P15cg.2 (D2.2): a sent player that nobody draws: the camera of the Rebel spectator watching a hidden ghost (renderamt 0, no gear; HUD_AddEntity drops it)
 constexpr int kRenderFxTfShadowOnly = 73;	// player state of a hidden player whose shadow falls where the host can see: draw into shadow maps only
+constexpr int kRenderFxTfLowHealth = 75;	// P15ci.8: a visible living zombie below 20 % of his start health, for a viewer who may see it blink (a human or a viewer with no side): the client tints the body red
 constexpr int kFxDynamicLight = 71, kFxCinemaLight = 72;	// = the engine kRenderFxDynamicLight / kRenderFxCinemaLight (common/const.h, checked by the self-test)
 constexpr float kShadowReach = 160.0f;		// u, how far a shadow is followed from the player
 constexpr float kShadowSurfaceBack = 2.0f;	// u, a shadow hit is moved this far back toward the light

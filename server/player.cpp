@@ -431,6 +431,7 @@ int CBasePlayer :: TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, 
 	const float tfHealthBefore = pev->health;		// P15cb.5
 	if ( pAttacker && pAttacker->IsPlayer() && pAttacker != this )
 		tf_bot_manager::OnDamageDealt( (CBasePlayer *)pAttacker, this, flDamage );	// P15cf.9 (D9.8): a Special Force bot's bullet hurt a ghost
+	tf_zombie_server::NoteDamage( this, flDamage );	// P15ci.8: any damage the server accepted holds a zombie's healing for 3 s
 	fTookDamage = CBaseMonster::TakeDamage(pevInflictor, pevAttacker, (int)flDamage, bitsDamageType);
 	if( fTookDamage && pev->health < tfHealthBefore )
 		tf_nav_learn::OnHurt( this, pevAttacker, tfHealthBefore - pev->health );		// P15cb.5

@@ -38,6 +38,8 @@ constexpr float kZombieClassicRunSpeed = 250.0f;
 constexpr float kZombieClassicSkillSpeed = 275.0f;
 // the physics info key both sides read (the ghost's way): the server sets it for a living zombie: "" or "0" plain, "1" a Classic zombie, "1s" a Classic zombie with his skill running (P15ci.4); the prediction, PM_Duck and the knife's hand model read it
 constexpr const char *kZombiePhysKey = "tfzm";
+// P15ci.8: the stagger key: the server sets "1" for 0.15 s after a human's hit shoved a zombie, "0" otherwise; the run and crouch factors of a zombie are then times kZombieStaggerFactor (a fifth). Honoured only with a zombie key.
+constexpr const char *kZombieStaggerPhysKey = "tfzk";
 
 // the two factors of a player: run (the top speed after the weapon penalty) and crouch (the crouch floor). A Special Force player and every non-Ghost player is kPlainFactors.
 struct SpeedFactors { float run; float crouch; };
@@ -50,6 +52,9 @@ float GhostFactorFromKey( const char *value );
 // P15ci.2: the factors of a player from his two physics keys: a ghost key "1" -> the ghost's; else a zombie key ("1", "1s") -> the class's { runSpeed / kBaseMaxSpeed (275 / kBaseMaxSpeed in skill), crouchFactor }; else plain.
 // A player is never both a ghost and a zombie (the two matches never run together): the ghost key wins.
 SpeedFactors FactorsFromKeys( const char *ghostValue, const char *zombieValue );
+// P15ci.8: the same with the stagger key: "1" multiplies a zombie's run and crouch by 0.2 (tf_knockback::kZombieStaggerFactor); any other value, a ghost and a plain player: unchanged
+SpeedFactors FactorsFromKeys( const char *ghostValue, const char *zombieValue, const char *staggerValue );
+constexpr float kZombieStaggerRunFactor = 0.2f;	// = tf_knockback::kZombieStaggerFactor (pinned by the self-test)
 
 // P14c (human, 2026-12-01): a weapon's speed penalty comes from its weight. Calibrated on the AWP: its unscoped penalty (40 at the base 225,
 // scaled to the real base: 26.2) at its weight (7.0 kg) gives the penalty per kilogram; every other weapon's penalty is its weight times that.

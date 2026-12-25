@@ -313,6 +313,8 @@ static uniformTable_t glsl_uniformTable[] =
 { "u_NumVisibleModels",	UT_NUMVISIBLEMODELS,	UFL_GLOBAL_PARM },
 { "u_SkyBrightness",	UT_SKYBRIGHTNESS,	0 },
 { "u_WeatherLight",	UT_WEATHERLIGHT,	0 },
+{ "u_TFBodyTint",		UT_TFBODYTINT,		0 },
+{ "u_TFBodyTintParm",	UT_TFBODYTINTPARM,	0 },
 { "u_Undefined",		UT_UNDEFINED,		0 },
 };
 

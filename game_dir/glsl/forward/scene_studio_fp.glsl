@@ -33,6 +33,8 @@ uniform sampler2D	u_DetailMap;
 uniform sampler2D	u_DepthMap;
 
 uniform vec4	u_RenderColor;
+uniform vec4	u_TFBodyTint;		// P15ci.8: low-health blink of a zombie: rgb = the red, a = mix (0 = off)
+uniform vec2	u_TFBodyTintParm;	// P15ci.8: x = gain, y = floor
 uniform float	u_Smoothness;
 uniform float	u_ReflectScale;
 uniform vec4	u_FogParams;
@@ -218,6 +220,13 @@ lighting.diffuse += var_AmbientLight;
 	float distortScale = step(gl_FragCoord.z, distortedDepth);
 	result.rgb = mix(GetScreenColor(N, distortScale), result.rgb, result.a);
 #endif
+
+	// P15ci.8: the body of a nearly dead zombie, recoloured red (its own shading, not an overlay); the floor keeps it red at night; fog is applied after, so it fades with the body
+	if( u_TFBodyTint.a > 0.0 )
+	{
+		float tfLuma = dot( result.rgb, vec3( 0.299, 0.587, 0.114 ));
+		result.rgb = mix( result.rgb, u_TFBodyTint.rgb * ( u_TFBodyTintParm.y + tfLuma * u_TFBodyTintParm.x ), u_TFBodyTint.a );
+	}
 
 #if defined( APPLY_FOG_EXP )
 	result.rgb = CalculateFog(result.rgb, u_FogParams, gl_FragCoord.z / gl_FragCoord.w);
