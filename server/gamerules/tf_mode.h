@@ -72,6 +72,9 @@ public:
 	// P15ca.6: the kill mark. KillMarkEpoch changes when a new round (match) starts: the next counted kill is a "first kill" again. IsMatchWinningKill: this kill reached the team deathmatch kill limit or the free-for-all frag limit (asked at the end of PlayerKilled, the scores are updated).
 	virtual int KillMarkEpoch() const { return 0; }
 	virtual bool IsMatchWinningKill( CBasePlayer *killer ) const { return false; }
+#ifdef TF_DEV_TESTS
+	virtual int DevRoundWinner() const { return -1; }	// P15cl.1: tf_round_rules::Winner of the round that ran last (-1 = no rounds)
+#endif
 };
 
 namespace tf_mode

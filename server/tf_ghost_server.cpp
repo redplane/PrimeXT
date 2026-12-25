@@ -29,6 +29,10 @@ the Free Software Foundation, either version 3 of the License, or
 cvar_t tf_dev_ghost_reveal = { "tf_dev_ghost_reveal", "0", FCVAR_SERVER };	// P15cf.7 test build: 1 send ghosts at 100 % to everyone, 2 at the enemy opacity also when still
 #endif
 
+#ifdef TF_DEV_TESTS
+void TF_GhostBombRound_Frame( void );	// server/tf_ghost_test.cpp
+#endif
+
 namespace tf_ghost_server
 {
 namespace
@@ -235,6 +239,9 @@ void Cmd_Strike_f( void )
 
 void Frame( void )
 {
+#ifdef TF_DEV_TESTS
+	TF_GhostBombRound_Frame();	// P15cl.1: tf_test_ghost bombround
+#endif
 	static bool s_init = false;
 	if( !s_init )
 	{

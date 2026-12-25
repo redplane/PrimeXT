@@ -208,6 +208,13 @@ protected:
 	tf_round_rules::Decision DecideRound( const tf_round_rules::Counts &c, bool clockExpired ) override
 	{
 		const tf_round_rules::BombState b = { m_bombState == tf_bomb::StatePlanted, m_bombExploded, m_bombDefused };
+		// P15cl.1: every Rebel (every ghost of a Ghost match) is dead and the bomb is planted: the round goes on, the bomb decides (tf_round_rules::Decide); one line per round
+		if( b.planted && !m_loggedRebelsDead && c.rebels > 0 && c.rebelsAlive <= 0 )
+		{
+			m_loggedRebelsDead = true;
+			CPlantedC4 *bomb = tf_bomb::Planted();
+			ALERT( at_console, "TFROUND rebels-dead bomb=planted left=%.1f\n", bomb ? bomb->SecondsLeft() : 0.0f );
+		}
 		return tf_round_rules::Decide( c, b, clockExpired, true );
 	}
 	const char *MatchKind( void ) const override { return "bomb-defuse"; }
@@ -215,6 +222,7 @@ protected:
 	void OnRoundReset( void ) override
 	{
 		m_bombExploded = m_bombDefused = false;
+		m_loggedRebelsDead = false;
 		m_bombState = tf_bomb::StateNone;
 		tf_bomb_drop::Reset();	// P15cf.1: the drop, the Special Force latch, the fetch and the guards of the last round
 	}
@@ -269,6 +277,7 @@ protected:
 private:
 	bool m_bombExploded = false;
 	bool m_bombDefused = false;
+	bool m_loggedRebelsDead = false;	// P15cl.1
 	int m_bombState = 0;	// P15e: tf_bomb::BombState, for the late joiner
 
 	// the C4 is taken from whoever still carries it (the next carrier is drawn again)
