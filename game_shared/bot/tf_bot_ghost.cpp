@@ -8,6 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #include "tf_bot_ghost.h"
 #include "weapons/tf_speed.h"
+#include "weapons/tf_flashbang.h"
 
 namespace tf_bot
 {
@@ -202,6 +203,8 @@ GhostApproachStep NextGhostApproach( const GhostApproachIn &in )
 		return GhostApproachStep::Stalk;
 	if( in.flashWaiting )
 		return GhostApproachStep::Flash;
+	if( in.guessBlind && in.distU <= kFlashChargeM * kUnitsPerMeter )
+		return GhostApproachStep::Charge;		// P15cl.4: no shield step, no flash: he is guessed blind
 	if( in.distU > kGhostApproachM * kUnitsPerMeter )
 		return GhostApproachStep::Stalk;
 	if( in.hasFlash && !in.flashDone && in.distU <= kGhostFlashM * kUnitsPerMeter )
@@ -230,5 +233,29 @@ const char *GhostApproachStepName( GhostApproachStep s )
 const char *CheckPhaseName( CheckPhase p )
 {
 	return p == CheckPhase::Check ? "check" : ( p == CheckPhase::Attack ? "attack" : "listen" );
+}
+
+float GuessBlindLeft( const tf_grenade::Def &flash, const GuessBlindIn &in )
+{
+	if( !( in.distU >= 0.0f ) || !( in.wallU >= 0.0f ) || !( in.sinceBurst >= 0.0f ))
+		return 0.0f;		// also false for a NaN
+	tf_flashbang::StrengthIn si;
+	si.distance = in.distU;
+	si.wallU = in.wallU;
+	si.eyeBlocked = in.eyeBlocked;
+	si.viewForward = { 1.0f, 0.0f, 0.0f };
+	si.eyeToBlast = { 1.0f, 0.0f, 0.0f };		// the guess assumes he faced the burst
+	const float strength = tf_flashbang::StrengthFor( flash, si ).afterimage;
+	if( !( strength >= kGuessBlindMin ))
+		return 0.0f;
+	const float left = kGuessBlindShare * tf_flashbang::EffectDuration( strength, flash.effectTime ) - in.sinceBurst;
+	return left > 0.0f ? left : 0.0f;
+}
+
+bool FlashChargeWorth( float pathU, float leftS )
+{
+	if( !( pathU >= 0.0f ) || !( leftS > 0.0f ) || pathU > kFlashChargeM * kUnitsPerMeter )
+		return false;
+	return pathU / tf_speed::kGhostRunSpeed + kFlashChargeSlack <= leftS;
 }
 }

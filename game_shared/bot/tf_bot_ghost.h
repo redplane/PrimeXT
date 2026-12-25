@@ -11,6 +11,7 @@ the Free Software Foundation, either version 3 of the License, or
 #pragma once
 #include "tf_bot_types.h"
 #include "tf_bot_weapon_tactics.h"
+#include "weapons/tf_grenade.h"
 
 namespace tf_bot
 {
@@ -68,10 +69,20 @@ constexpr float kGhostShieldDropM = 4.0f;			// a front-shield bot with no flashb
 constexpr float kGhostFlashWaitMax = 3.0f;			// s: the wait for a throw in progress and for the burst (the throw animation plus the 1.5 s fuse)
 constexpr float kGhostFlashSearchS = 2.0f;			// s: no landing found in this time: the flash is given up (flashDone, why=no-landing)
 enum class GhostApproachStep : unsigned char { Stalk = 0, ShieldFront, ShieldBack, Flash, Charge };
-struct GhostApproachIn { GhostShieldStyle style; bool hasFlash, flashDone, flashWaiting; float distU; bool attackSafe, targetAware; };
-// D8: what the ghost bot does on its way to the Special Force target this step. First match wins: (0) a NaN distance -> Stalk; (1) flashWaiting -> Flash; (1b) beyond kGhostApproachM -> Stalk;
+struct GhostApproachIn { GhostShieldStyle style; bool hasFlash, flashDone, flashWaiting; float distU; bool attackSafe, targetAware; bool guessBlind = false; };	// P15cl.4: guessBlind appended (default false: the order is unchanged)
+// D8: what the ghost bot does on its way to the Special Force target this step. First match wins: (0) a NaN distance -> Stalk; (1) flashWaiting -> Flash; (1a) P15cl.4: guessBlind within kFlashChargeM -> Charge; (1b) beyond kGhostApproachM -> Stalk;
 // (2) a flashbang not thrown yet within kGhostFlashM -> Flash; (3) attackSafe and (flash thrown or none) -> Charge; (4) style Front: beyond kGhostShieldDropM -> ShieldFront, within it -> Charge;
 // (5) style Back and the target aware of the bot -> ShieldBack; (6) otherwise Stalk (P15cf.10: stalk to his back, wait or circle). The edges 12 m and 4 m are inclusive.
 GhostApproachStep NextGhostApproach( const GhostApproachIn &in );
 const char *GhostApproachStepName( GhostApproachStep s );	// "stalk" "shield-front" "shield-back" "flash" "charge"
+
+// ---- P15cl.4 (human 2026-12-25): a ghost bot attacks the Special Force players it GUESSES a flashbang blinded ----
+constexpr float kGuessBlindMin = 0.5f, kGuessBlindShare = 0.8f, kFlashChargeM = 15.0f, kFlashChargeSlack = 0.5f, kBurstNoticeM = 25.0f;	// L4.3 L4.5; kSfFresh (3 s) is the age of what it knows
+// what the bot knows: the burst to his LAST KNOWN eye (distance, wall thickness and a blocked eye line from a world trace), the time since the burst. Nothing here is a player's real state.
+struct GuessBlindIn { float distU; float wallU; bool eyeBlocked; float sinceBurst; };
+// seconds of guessed blindness left, 0 = not blind: the strength the flashbang gives at that distance and wall, facing the burst (facing changes only 5 %); under kGuessBlindMin -> 0;
+// else kGuessBlindShare x the effect time of that strength - sinceBurst, at least 0. A NaN or negative input -> 0.
+float GuessBlindLeft( const tf_grenade::Def &flash, const GuessBlindIn &in );
+// the charge is worth it: the path is at most kFlashChargeM (inclusive) and the run at tf_speed::kGhostRunSpeed plus kFlashChargeSlack fits in the guessed time left. NaN -> false.
+bool FlashChargeWorth( float pathU, float leftS );
 }
