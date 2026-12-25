@@ -72,6 +72,9 @@ bool FewWaysIn( float waysIn );			// 0 <= waysIn <= kHighWaysMax; NaN false
 float HighGroundScore( float overlookDropU, float waysIn );		// D2: < 0 when not high ground (drop under kHighGroundMinU) or an unusable input
 // D3: like AssignSpots, but the best score first (each spot takes up to maxPerSpot bots that reach it, the cheapest routes first); same arrays and return
 int AssignHighSpots( const float *costU, int nBots, int nCands, const GroupPos *cand, const float *score, const float *budgetU, int maxPerSpot, float separationU, const GroupPos *taken, int nTaken, int *spotOf );
+// P15ci.5d (C1, pass B): like AssignHighSpots, but the nearest first: costS[b * nCands + c] is the learned trip time (T80, seconds) of bot b to spot c, availS[b] the time it has; the cheapest pair first,
+// the spot's score only breaks a tie; each spot takes up to maxPerSpot bots that reach it. Same arrays and return as AssignHighSpots.
+int AssignNearestHighSpots( const float *costS, int nBots, int nCands, const GroupPos *cand, const float *score, const float *availS, int maxPerSpot, float separationU, const GroupPos *taken, int nTaken, int *spotOf );
 bool KeepWalkingToSpot( float sinceCountdownEndS );			// D4: [0, kLateWalkS); NaN false
 float HuntQuietFor( Personality p );					// D7 (HG2): an aggressive bot kHuntQuietS, every other kNeverHunt
 // D7: true when the trait's quiet time is reached and the bot is settled (at its place, or its late walk is over); quietOverrideS > 0 replaces the real quiet time (the test build's tf_dev_bot_zombie_quiet); NaN false

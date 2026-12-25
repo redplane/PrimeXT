@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_navmesh_world.h"
 #include "nav/tf_navmesh_debug.h"
 #include "nav/tf_nav_learn.h"
+#include "nav/tf_nav_climb_server.h"
 #include "nav/tf_nav_noprogress.h"
 #include "weapons/tf_speed.h"
 #include <chrono>
@@ -268,6 +269,7 @@ bool TakeoffReady( edict_t *agent, const Vector &feet, const Vector &target, boo
 void LevelShutdown( void )
 {
 	tf_nav_learn::LevelShutdown();		// P15cb.5: saves what was learned
+	tf_nav_climb::LevelShutdown();		// P15ci.5d: saves what the zombie-match bots learned of the climbs
 	tf_navmesh_world::Abort();			// P15cb.2: a map change during a build drops the job; nothing is written
 	tf_navmesh_world::ClearCurrentMesh();
 	g_graph.Clear();
@@ -483,6 +485,7 @@ void LevelInit( void )
 {
 	InitLevel( false );
 	tf_nav_learn::LevelInit( STRING( gpGlobals->mapname ));		// P15cb.5
+	tf_nav_climb::LevelInit( STRING( gpGlobals->mapname ));		// P15ci.5d
 }
 
 #ifdef TF_DEV_TESTS
@@ -772,6 +775,7 @@ void StartFrame( void )
 {
 	g_searches = 0;
 	tf_nav_learn::StartFrame();			// P15cb.5
+	tf_nav_climb::StartFrame();			// P15ci.5d
 	if( g_building )
 	{
 		// P15cb.2: the background build, a few milliseconds per frame
@@ -948,6 +952,7 @@ void tf_nav_world::RegisterCvars( void )
 	CVAR_REGISTER( &tf_nav_debug );
 	tf_navmesh_world::RegisterCvars();		// P15cb.2
 	tf_nav_learn::RegisterCvars();			// P15cb.5
+	tf_nav_climb::RegisterCvars();			// P15ci.5d
 	g_engfuncs.pfnAddServerCommand( "tf_nav_info", Info_f );
 	g_engfuncs.pfnAddServerCommand( "tf_nav_nearest", Nearest_f );
 	g_engfuncs.pfnAddServerCommand( "tf_nav_path", Path_f );

@@ -69,6 +69,8 @@ the Free Software Foundation, either version 3 of the License, or
 
 using namespace tf_bot;
 
+extern void TF_Climb_SelfTest( int &passed, int &failed );
+
 namespace
 {
 int g_passed, g_failed;
@@ -5191,6 +5193,12 @@ void BotSelfTest_f( void )
 	TestZombieFleeResume();
 	TestLastStand();
 	TestSkillUseFor();
+	{
+		int cp = 0, cf = 0;
+		TF_Climb_SelfTest( cp, cf );		// P15ci.5d: the learning store and the high-ground decisions (client/tf_climb_selftest.cpp)
+		g_passed += cp;
+		g_failed += cf;
+	}
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

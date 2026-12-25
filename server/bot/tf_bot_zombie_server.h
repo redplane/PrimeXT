@@ -12,6 +12,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "extdll.h"
 #include "util.h"
 #include "bot/tf_bot_zombie.h"
+#include "bot/tf_bot_learn.h"
+#include "nav/tf_nav_search.h"
 
 class CBasePlayer;
 
@@ -23,6 +25,8 @@ struct Group
 	int id = -1, n = 0, members[4] = { 0, 0, 0, 0 }, node = -1;
 	Vector spot = Vector( 0, 0, 0 );
 	float score = 0.0f, pathU = 0.0f, lookYaw = 0.0f;
+	int fallbackNode = -1;		// P15ci.5d (C2): the high spot this group held before it moved up (-1 none)
+	float upgradeAt = 0.0f;		// the next time the group looks at an upgrade
 	const char *source = "none";	// "waypoint" (a zombie-mode camp node), "waypoint-camp" (a camp or sniper waypoint), "mesh" (a mesh cover or sniper spot), "none"
 };
 void LevelStart( void );		// a new map: nothing is kept
@@ -49,6 +53,16 @@ float GroupQuietS( int group, float now );	// D6: now - the group's last contact
 float CountdownEndedAt( void );		// D4: the time the countdown of this round ended (-1 before)
 void OnInfected( CBasePlayer *victim );	// tf_zombie_server::Infect: the victim bot (if it is one) counts one infected round
 void Note( CBasePlayer *pl );		// test build: nothing; kept so the manager has one call
+// ---- P15ci.5d: learned trips, nearest first, the upgrade and the give-up ----
+tf_bot_learn::TripEstimate EstimatePath( const tf_nav::Path &p, float runSpeed, tf_bot_learn::Phase ph, const tf_bot_learn::TripKey &key );		// B3: the route's tight links and the trip's own record
+float TripAvailS( bool live, float sinceCountdownEndS );		// C1, C2: countdown left + the late walk; after the countdown the rest of the late walk
+bool SlotTrip( int entIndex, tf_bot_learn::TripKey &key, float &t80, float &p );		// the trip this bot sets out on at the build (false: none)
+int MemberRev( int entIndex );		// P15ci.5d: raised when the group moved up (the member takes the new place)
+bool BadSpot( int node );		// a spot dropped for the map (P15ci.5b; P15ci.5d: only when no route leads to it)
+int GroupFallback( int group );		// C2: the group's previous high spot (-1 none)
+bool SpotFree( int node, int exceptGroup );		// C2: no other group holds this high spot or is within the spot separation of it
+void NoteTripEnd( int entIndex, tf_bot_learn::TripResult r );		// B5: the bot's trip ends (OnInfected)
+void UpgradeFrame( float now );		// C2: twice a second, the groups that hold a lower high spot look at the best free one
 
 // ---- P15ci.6: the team of the zombie bots (tf_bot_zombie_team.cpp): the phase, the swarm's target group and gather point ----
 struct Swarm

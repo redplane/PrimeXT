@@ -28,6 +28,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_combat.h"
 #include "nav/tf_nav_world.h"
 #include "nav/tf_nav_learn.h"
+#include "nav/tf_nav_climb_server.h"
 #include "weapons/awp.h"
 #ifdef TF_DEV_TESTS
 #include "nav/tf_nav_debug.h"
@@ -48,6 +49,18 @@ class BotBreakCost : public tf_nav::ILinkCost
 public:
 	bool Allowed( int from, int slot ) const override { ( void )from; ( void )slot; return true; }
 	float ExtraCost( int from, int slot ) const override { ( void )from; ( void )slot; return 150.0f; }
+};
+
+// P15ci.5d (B3): a careful climber's link cost: the caller's cost plus the expected retries of a tight climb link (the learned success and time), a closed one at the closed cost
+class ClimbLinkCost : public tf_nav::ILinkCost
+{
+public:
+	ClimbLinkCost( const tf_nav::ILinkCost *inner, float speed ) : m_inner( inner ), m_speed( speed ) {}
+	bool Allowed( int from, int slot ) const override { return m_inner->Allowed( from, slot ); }
+	float ExtraCost( int from, int slot ) const override { return m_inner->ExtraCost( from, slot ) + tf_nav_climb::LinkCost( from, slot, m_speed ); }
+private:
+	const tf_nav::ILinkCost *m_inner;
+	float m_speed;
 };
 
 CTfBot::CTfBot( edict_t *e, tf_bot::Difficulty d, tf_bot::Personality p ) : m_edict( e ), m_index( e ? ENTINDEX( e ) : 0 ), m_difficulty( d ), m_personality( p )
@@ -149,6 +162,13 @@ void CTfBot::RunDead( CBasePlayer *pl, float dt )
 		if( m_gr.flee != 0 )
 			ALERT( at_console, "TFBOT ghost-flee slot=%d died state=%s since=%.1f\n", m_index, m_gr.flee == 1 ? "fleeing" : "hiding", gpGlobals->time - m_gr.fleeStartAt );
 		m_follower.Clear();
+		ZombieTripEnd( pl, tf_bot_learn::TripResult::Killed, "dead" );		// P15ci.5d (B5)
+		ClimbEnd( pl, false );
+		if( m_climbHoldFrom >= 0 )
+		{
+			tf_nav_climb::Release( m_climbHoldFrom, m_climbHoldTo, pl->entindex(), gpGlobals->time, 0.5f );
+			m_climbHoldFrom = -1;
+		}
 		ClearKnowledge();		// what it knew dies with it
 		ResetLife();
 		m_respawnAt = gpGlobals->time + 1.0f + RANDOM_FLOAT( 0.0f, 2.0f );
@@ -433,7 +453,9 @@ SearchResult CTfBot::PlanToResult( CBasePlayer *pl, int goal, bool ignoreLearned
 		return from < 0 ? SearchResult::BadStart : SearchResult::BadGoal;
 	Path *path = new Path();
 	static const BotBreakCost s_breakCost;
-	const SearchResult r = tf_nav_world::FindPath( from, goal, tf_bot_nav::kMask, &m_blacklist, gpGlobals->time, *path, m_planCost ? m_planCost : &s_breakCost, (int)pl->m_tfTeam, ignoreLearned );		// P15cb.5: the learned danger of the bot's own team
+	const tf_nav::ILinkCost *baseCost = m_planCost ? m_planCost : &s_breakCost;
+	const ClimbLinkCost climbCost( baseCost, pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed );
+	const SearchResult r = tf_nav_world::FindPath( from, goal, tf_bot_nav::kMask, &m_blacklist, gpGlobals->time, *path, ClimbCareful() ? (const tf_nav::ILinkCost *)&climbCost : baseCost, (int)pl->m_tfTeam, ignoreLearned );		// P15cb.5: the learned danger of the bot's own team
 	bool ok = false;
 	if( r == SearchResult::Found && path->count > 0 )
 	{
@@ -510,7 +532,8 @@ void CTfBot::HandleStuck( CBasePlayer *pl, const Steer &s )
 	}
 	if( s.blockedFrom >= 0 && s.blockedTo >= 0 )
 	{
-		tf_nav_world::ReportStuck( tf_bot_nav::kMask, s.blockedFrom, s.blockedTo, pl->entindex());		// P15cg.1: two different bots close a link for the map
+		if( !( ClimbCareful() && tf_nav_climb::State( s.blockedFrom, s.blockedTo ) == tf_nav_climb::PlanState::Valid ))		// P15ci.5d (A4): a planned climb link's failures are learned, not ledgered
+			tf_nav_world::ReportStuck( tf_bot_nav::kMask, s.blockedFrom, s.blockedTo, pl->entindex());		// P15cg.1: two different bots close a link for the map
 		m_blacklist.Add( s.blockedFrom, s.blockedTo, gpGlobals->time + 30.0f );
 	}
 	if( BotDebug() >= 1 )
@@ -585,6 +608,8 @@ void CTfBot::StepWalk( CBasePlayer *pl, float dt )
 		if( m_follower.GoalNode() >= 0 && PlanToResult( pl, m_follower.GoalNode(), true ) != SearchResult::Found )
 			m_follower.Resume( gpGlobals->time );
 	}
+	if( ClimbStep( pl, dt ))
+		return;		// P15ci.5d: the climb executor took this frame (queue, run-up, take-off, landing)
 	const Steer s = m_follower.Update( tf_nav_world::Graph(), as, &tf_nav_world::HullProbe( m_edict ), prm );
 	switch( s.status )
 	{
@@ -693,7 +718,9 @@ void CTfBot::StepWalk( CBasePlayer *pl, float dt )
 		up = delta.z > 8.0f ? speed : ( delta.z < -8.0f ? -speed : 0.0f );
 	int navStyle = (int)s.style;
 	const bool onGround = FBitSet( pl->pev->flags, FL_ONGROUND ) != 0;
-	if(( s.style == MoveStyle::Jump || s.style == MoveStyle::CrouchJump ) && onGround && !tf_nav_world::TakeoffReady( pl->edict(), feet, target, s.style == MoveStyle::CrouchJump, true, pl->pev->velocity.Length2D()))
+	if(( s.style == MoveStyle::Jump || s.style == MoveStyle::CrouchJump ) && m_climb.state != 0 )
+		navStyle = (int)MoveStyle::Walk;		// P15ci.5d: the climb executor holds this link (it waits for its turn or its run-up): no jump from where the follower stands
+	else if(( s.style == MoveStyle::Jump || s.style == MoveStyle::CrouchJump ) && onGround && !tf_nav_world::TakeoffReady( pl->edict(), feet, target, s.style == MoveStyle::CrouchJump, true, pl->pev->velocity.Length2D()))
 		navStyle = (int)MoveStyle::Walk;		// P15cb.6: not at the ledge yet: walk on, the jump comes at the ledge
 	unsigned short buttons = tf_bot::ButtonsFor( navStyle, onGround, false, false, false, false );
 	if( gpGlobals->time - m_jumpAt < 0.1f && FBitSet( pl->pev->flags, FL_ONGROUND ))

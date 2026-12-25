@@ -21,6 +21,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_speed.h"
 #include "nav/tf_nav_world.h"
 #include "nav/tf_nav_search.h"
+#include "nav/tf_nav_climb_server.h"
+#include "bot/tf_bot_learn.h"
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_manager.h"
@@ -85,7 +87,16 @@ namespace tf_bot_zombie_server
 {
 namespace
 {
-struct Slot { int serial = -1, group = -1, slot = -1, node = -1; Vector pos = Vector( 0, 0, 0 ); float cost = 0.0f; };
+struct Slot
+{
+	int serial = -1, group = -1, slot = -1, node = -1;
+	Vector pos = Vector( 0, 0, 0 );
+	float cost = 0.0f;
+	int rev = 0;
+	bool trip = false;		// P15ci.5d: the trip this bot sets out on at the build (a high spot of the countdown): its key, learned time and chance
+	float t80 = 0.0f, p = 0.0f;
+	tf_bot_learn::TripKey key = {};
+};
 Slot g_slot[kMaxP];
 Group g_group[kMaxGroups];
 int g_nGroups = 0, g_serial = 0;
@@ -206,6 +217,39 @@ void SpotWays( int node, int &walk, int &jump )
 	}
 }
 
+tf_bot_learn::Store g_emptyStore;		// the route model alone: record-only mode, or no learning (single-player never gets here)
+
+constexpr float kBestShare = 0.8f;		// P15ci.5d (C1): the "best high ground" of pass A: the spots scoring at least this share of the best score
+
+bool Live( void ) { return CountdownOver(); }
+}
+
+// P15ci.5d (B3): the learned estimate of a route: its tight climb links (the store's chance and time, else the prior) and the trip's own record
+tf_bot_learn::TripEstimate EstimatePath( const tf_nav::Path &p, float runSpeed, tf_bot_learn::Phase ph, const tf_bot_learn::TripKey &key )
+{
+	tf_bot_learn::Store &st = tf_nav_climb::Decide() ? tf_nav_climb::Learn() : g_emptyStore;
+	tf_bot_learn::LinkEstimate links[16];
+	int nl = 0;
+	for( int i = 0; i + 1 < p.count && nl < 16; i++ )
+	{
+		float rise = 0.0f;
+		if( tf_nav_climb::TightLinkOf( p.nodes[i], p.nodes[i + 1], rise ))
+			links[nl++] = st.Link( tf_nav_climb::KeyOf( p.nodes[i], p.nodes[i + 1] ));
+	}
+	tf_bot_learn::TripRecView rec;
+	const bool have = st.Trip( key, rec );
+	return tf_bot_learn::EstimateTrip( p.cost, runSpeed, st.WalkFactor(), links, nl, ph, have ? &rec : nullptr );
+}
+
+float TripAvailS( bool live, float since )
+{
+	if( !live )
+		return fmaxf( 0.0f, (float)tf_zombie_server::CountdownLeft() + kLateWalkS );
+	return fmaxf( 0.0f, kLateWalkS - since );		// the late walk's rest
+}
+
+namespace
+{
 void BuildHighSpots( void )
 {
 	g_highBuilt = true;
@@ -347,7 +391,7 @@ void Build( void )
 	if( !g_highBuilt )
 		BuildHighSpots();
 	int startNode[32];
-	float budget[32], highBudget[32], meanZ = 0.0f, slowest = tf_speed::kBaseMaxSpeed;
+	float budget[32], meanZ = 0.0f, slowest = tf_speed::kBaseMaxSpeed;
 	Vector feetOf[32];
 	int nodeOfEnt[kMaxP];
 	for( int i = 0; i < kMaxP; i++ )
@@ -361,7 +405,6 @@ void Build( void )
 		if( speed < slowest )
 			slowest = speed;
 		budget[i] = SpotBudgetU( speed, cdLeft );
-		highBudget[i] = SpotBudgetU( speed, cdLeft + kHighExtraS );		// P15ci.5c (HG4): the high ground is worth 10 s of running more than the countdown
 		startNode[i] = tf_bot_nav::Available() ? tf_nav_world::NearestReachableNode( feetOf[i], tf_bot_nav::kMask, p->edict()) : -1;
 		nodeOfEnt[ents[i]] = startNode[i];
 	}
@@ -465,18 +508,132 @@ void Build( void )
 				spotSrc[i] = src;
 			}
 	};
-	// tier 0 (P15ci.5c): the high ground of the map first: the best score first, every bot that can run there in the countdown + 10 s (the late walk covers the rest)
+	// tier 0 (P15ci.5d, C1): the high ground of the map first, by what the bots learned: for each bot and each high spot its route, the learned trip time (T80) and chance (P). Pass A: the best high ground
+	// (the spots scoring within kBestShare of the best), the best score first, for every bot whose trip passes GoNow( P, T80, countdown left - startup + the late walk ). Pass B: the bots left take the nearest
+	// high ground they can reach in time (the cheapest T80 first, the score only breaks a tie); a group in pass B moves up to the best high ground later (the upgrade, C2).
+	float spotT80[32], spotP[32];
+	const char *spotPass[32];
+	for( int i = 0; i < n; i++ )
+	{
+		spotT80[i] = spotP[i] = 0.0f;
+		spotPass[i] = "";
+	}
 	{
 		int hn[kMaxHigh];
-		float hs[kMaxHigh];
+		float hs[kMaxHigh], bestScore = 0.0f;
 		int nh = 0;
 		for( int h = 0; h < g_nHigh; h++ )
 			if( !g_badSpot[g_high[h].node] )
 			{
 				hn[nh] = g_high[h].node;
-				hs[nh++] = g_high[h].score;
+				hs[nh] = g_high[h].score;
+				if( hs[nh] > bestScore )
+					bestScore = hs[nh];
+				nh++;
 			}
-		Tier( hn, nh, "high", 1.0f, hs, highBudget );
+		static float t80[32 * kMaxHigh], pOf[32 * kMaxHigh], ucost[32 * kMaxHigh];
+		const float availS = fmaxf( 0.0f, cdLeft - kSpotStartupS + kLateWalkS );
+		for( int i = 0; i < n; i++ )
+		{
+			CBasePlayer *p = PlayerAt( ents[i] );
+			const float speed = p->pev->maxspeed > 1.0f ? p->pev->maxspeed : tf_speed::kBaseMaxSpeed;
+			const float straightU = SpotBudgetU( speed, cdLeft + kLateWalkS );
+			const tf_bot_learn::Key3 cell = tf_bot_learn::StartCell( feetOf[i].x, feetOf[i].y, feetOf[i].z );
+			for( int h = 0; h < nh; h++ )
+			{
+				t80[i * nh + h] = -1.0f;
+				pOf[i * nh + h] = 0.0f;
+				ucost[i * nh + h] = 0.0f;
+				if( startNode[i] < 0 || tf_bot_nav::Component( hn[h] ) != tf_bot_nav::Component( startNode[i] ) || ( tf_nav_world::ToVector( gr.At( hn[h] ).floor ) - feetOf[i] ).Length() > straightU || searches >= kMaxSearches )
+					continue;
+				searches++;
+				if( tf_nav::FindPath( gr, startNode[i], hn[h], tf_bot_nav::kMask, nullptr, *scratch, *path ) != tf_nav::SearchResult::Found )
+					continue;
+				tf_bot_learn::TripKey key = {};
+				key.origin = cell;
+				key.dest = tf_nav_climb::NodeKey( hn[h] );
+				key.phase = tf_bot_learn::Phase::Countdown;
+				key.originKind = 0;
+				const tf_bot_learn::TripEstimate e = EstimatePath( *path, speed, tf_bot_learn::Phase::Countdown, key );
+				ucost[i * nh + h] = path->cost;
+				pOf[i * nh + h] = e.P;
+				if( tf_bot_learn::GoNow( e.P, e.T80, availS ))
+					t80[i * nh + h] = e.T80;
+			}
+		}
+		auto Offer = [&]( const int *idx, int nIdx, bool nearest )
+		{
+			if( nIdx <= 0 )
+				return;
+			static float ocost[32 * kMaxHigh], oav[32];
+			static GroupPos cpos[kMaxHigh];
+			static float cscore[kMaxHigh];
+			GroupPos taken[32];
+			int nTaken = 0;
+			for( int i = 0; i < n; i++ )
+				if( spotNode[i] >= 0 )
+				{
+					const Vector f = tf_nav_world::ToVector( gr.At( spotNode[i] ).floor );
+					taken[nTaken++] = { f.x, f.y, f.z };
+				}
+			for( int c = 0; c < nIdx; c++ )
+			{
+				const Vector f = tf_nav_world::ToVector( gr.At( hn[idx[c]] ).floor );
+				cpos[c] = { f.x, f.y, f.z };
+				cscore[c] = hs[idx[c]];
+			}
+			int open[32], map[32], nOpen = 0;
+			for( int i = 0; i < n; i++ )
+			{
+				if( spotNode[i] >= 0 || startNode[i] < 0 )
+					continue;
+				for( int c = 0; c < nIdx; c++ )
+					ocost[nOpen * nIdx + c] = t80[i * nh + idx[c]];
+				oav[nOpen] = availS;
+				open[nOpen] = -1;
+				map[nOpen++] = i;
+			}
+			if( nOpen == 0 )
+				return;
+			if( nearest )
+				AssignNearestHighSpots( ocost, nOpen, nIdx, cpos, cscore, oav, kGroupMax, kSpotSeparationM * kUnitsPerMeter, taken, nTaken, open );
+			else
+				AssignHighSpots( ocost, nOpen, nIdx, cpos, cscore, oav, kGroupMax, kSpotSeparationM * kUnitsPerMeter, taken, nTaken, open );
+			for( int k = 0; k < nOpen; k++ )
+				if( open[k] >= 0 )
+				{
+					const int i = map[k], h = idx[open[k]];
+					spotNode[i] = hn[h];
+					spotCostU[i] = ucost[i * nh + h];
+					spotScore[i] = hs[h];
+					spotSrc[i] = "high";
+					spotT80[i] = t80[i * nh + h];
+					spotP[i] = pOf[i * nh + h];
+					spotPass[i] = nearest ? "nearest" : "best";
+				}
+		};
+		int idxBest[kMaxHigh], idxAll[kMaxHigh], nBest = 0, nAll = 0;
+		for( int h = 0; h < nh; h++ )
+		{
+			idxAll[nAll++] = h;
+			if( hs[h] >= kBestShare * bestScore )
+				idxBest[nBest++] = h;
+		}
+		Offer( idxBest, nBest, false );
+		Offer( idxAll, nAll, true );
+		for( int i = 0; i < n; i++ )
+			if( spotNode[i] >= 0 && !strcmp( spotSrc[i], "high" ))
+			{
+				Slot &s = g_slot[ents[i]];
+				s.trip = true;
+				s.t80 = spotT80[i];
+				s.p = spotP[i];
+				s.key.origin = tf_bot_learn::StartCell( feetOf[i].x, feetOf[i].y, feetOf[i].z );
+				s.key.dest = tf_nav_climb::NodeKey( spotNode[i] );
+				s.key.phase = tf_bot_learn::Phase::Countdown;
+				s.key.originKind = 0;
+				ALERT( at_console, "TFBOTZ plan bot=%d spot=%d pass=%s T80=%.1f p=%.2f avail=%.1f route=%.0f score=%.1f\n", ents[i], spotNode[i], spotPass[i], spotT80[i], spotP[i], availS, spotCostU[i], spotScore[i] );
+			}
 	}
 	// tier 1: the camp / sniper / zombie-camp waypoints (the best by their own score when there are more than kMaxTierNodes)
 	int tier1[kMaxTierNodes];
@@ -907,6 +1064,7 @@ void Frame( void )
 		}
 		ALERT( at_console, "TFBOTZ countdown-end serial=%d groups=%d with-spot=%d all-at-spot=%d members=%d members-at-spot=%d strict-at-place=%d no-spot=%d percent=%d\n", g_serial, g_nGroups, total, reached, members, membersAt, strictAt, noSpot, members > 0 ? membersAt * 100 / members : 0 );
 	}
+	UpgradeFrame( now );		// P15ci.5d (C2)
 	if( g_inCd && !g_built && now >= g_cdStart + 0.5f )
 		Build();
 	else if( g_inCd && g_built && now >= g_lateAt )
@@ -975,7 +1133,175 @@ void OnInfected( CBasePlayer *victim )
 		NoteZombieContact( GroupOf( victim->entindex()), gpGlobals->time );		// P15ci.5c (D6): a member infected is zombie contact for its group
 	CTfBot *b = victim ? tf_bot_manager::Find( victim->entindex()) : nullptr;
 	if( b )
+	{
 		b->ZombieNoteInfected( g_serial );
+		b->ZombieTripEnd( victim, tf_bot_learn::TripResult::Infected, "infected" );		// B5: infected on the way (or at the place: only an active trip counts)
+	}
+}
+
+bool SlotTrip( int e, tf_bot_learn::TripKey &key, float &t80, float &p )
+{
+	if( e <= 0 || e >= kMaxP || g_slot[e].serial != g_serial || !g_slot[e].trip )
+		return false;
+	key = g_slot[e].key;
+	t80 = g_slot[e].t80;
+	p = g_slot[e].p;
+	return true;
+}
+
+bool BadSpot( int node ) { return node >= 0 && node < tf_nav::kMaxNodes && g_badSpot[node]; }
+int MemberRev( int e ) { return ( e > 0 && e < kMaxP && g_slot[e].serial == g_serial ) ? g_slot[e].rev : 0; }
+int GroupFallback( int g ) { return ( g >= 0 && g < g_nGroups ) ? g_group[g].fallbackNode : -1; }
+
+bool SpotFree( int node, int exceptGroup )
+{
+	const tf_nav::Graph &gr = tf_nav_world::Graph();
+	if( !gr.Valid( node ))
+		return false;
+	const Vector f = tf_nav_world::ToVector( gr.At( node ).floor );
+	for( int g = 0; g < g_nGroups; g++ )
+		if( g != exceptGroup && g_group[g].node >= 0 && ( g_group[g].spot - f ).Length() < kSpotSeparationM * kUnitsPerMeter )
+			return false;
+	return true;
+}
+
+void NoteTripEnd( int e, tf_bot_learn::TripResult r )
+{
+	CTfBot *b = tf_bot_manager::Find( e );
+	CBasePlayer *p = PlayerAt( e );
+	if( b && p )
+		b->ZombieTripEnd( p, r, "note" );
+}
+
+// P15ci.5d (C2): the places of a group's living members around its new spot: the spot itself, then the nearest other nodes within 3 m at least 1.5 m apart (never on a ledge), else the spot
+static void PlaceMembers( Group &G )
+{
+	const tf_nav::Graph &gr = tf_nav_world::Graph();
+	Vector used[4];
+	int nu = 0;
+	for( int m = 0; m < G.n; m++ )
+	{
+		int node = G.node;
+		Vector at = G.spot;
+		if( m > 0 )
+		{
+			float bestD = 1e9f;
+			for( int i = 0; i < gr.Count(); i++ )
+			{
+				if( tf_bot_nav::Component( i ) != tf_bot_nav::Component( G.node ) || g_badSpot[i] )
+					continue;
+				const Vector f = tf_nav_world::ToVector( gr.At( i ).floor );
+				const float d = ( f - G.spot ).Length();
+				if( d > 3.0f * kUnitsPerMeter || d >= bestD || !EdgeSafe( f ))
+					continue;
+				bool tooNear = false;
+				for( int u = 0; u < nu; u++ )
+					if(( used[u] - f ).Length() < 1.5f * kUnitsPerMeter )
+						tooNear = true;
+				if( !tooNear )
+				{
+					bestD = d;
+					node = i;
+					at = f;
+				}
+			}
+		}
+		used[nu++] = at;
+		Slot &s = g_slot[G.members[m]];
+		s.node = node;
+		s.pos = at;
+		s.rev++;
+	}
+}
+
+void UpgradeFrame( float now )
+{
+	static float nextAt = 0.0f;
+	static tf_nav::SearchScratch *scratch = nullptr;
+	if( now < nextAt || !g_built || !tf_zombie_server::RoundLive() || !g_highBuilt || g_nHigh == 0 || !tf_bot_nav::Available())
+		return;
+	nextAt = now + 0.5f;
+	const tf_nav::Graph &gr = tf_nav_world::Graph();
+	if( !scratch )
+		scratch = tf_nav::CreateScratch();
+	const bool over = g_over;
+	const float since = over && g_endedAt >= 0.0f ? now - g_endedAt : 0.0f;
+	const bool liveRule = over && since >= kLateWalkS;
+	for( int g = 0; g < g_nGroups; g++ )
+	{
+		Group &G = g_group[g];
+		if( G.node < 0 || strcmp( G.source, "high" ) || now < G.upgradeAt )
+			continue;
+		G.upgradeAt = now + 2.0f;
+		int living = 0;
+		bool all = true;
+		float speed = 1e9f;
+		for( int m = 0; m < G.n; m++ )
+		{
+			CBasePlayer *p = PlayerAt( G.members[m] );
+			CTfBot *b = tf_bot_manager::Find( G.members[m] );
+			if( !p || !p->IsAlive() || !b || !tf_zombie_server::IsHuman( p ))
+				continue;
+			living++;
+			if( !b->ZombieArrived() || b->ZombieRole() != HumanRole::Holder || b->TripNow().active )
+				all = false;
+			const float sp = p->pev->maxspeed > 1.0f ? p->pev->maxspeed : tf_speed::kBaseMaxSpeed;
+			if( sp < speed )
+				speed = sp;
+		}
+		if( living == 0 || !all )
+			continue;
+		const float quiet = GroupQuietS( g, now );
+		if( liveRule && quiet < tf_bot_learn::kUpgradeQuietS )
+			continue;
+		const float avail = liveRule ? tf_bot_learn::kLiveTripMaxS : TripAvailS( over, since );
+		int searched = 0;
+		for( int h = 0; h < g_nHigh && searched < 3; h++ )
+		{
+			const HighSpot &hs = g_high[h];
+			if( g_badSpot[hs.node] || hs.score <= G.score + 0.05f || !SpotFree( hs.node, g ))
+				continue;
+			const Vector f = tf_nav_world::ToVector( gr.At( hs.node ).floor );
+			if(( f - G.spot ).Length() > speed * kSpotTravelShare * avail || tf_bot_nav::Component( hs.node ) != tf_bot_nav::Component( G.node ))
+				continue;
+			searched++;
+			tf_nav::Path *path = new tf_nav::Path();
+			const bool found = tf_nav::FindPath( gr, G.node, hs.node, tf_bot_nav::kMask, nullptr, *scratch, *path ) == tf_nav::SearchResult::Found;
+			if( found )
+			{
+				tf_bot_learn::TripKey key = {};
+				key.origin = tf_nav_climb::NodeKey( G.node );
+				key.dest = tf_nav_climb::NodeKey( hs.node );
+				key.phase = over ? tf_bot_learn::Phase::Live : tf_bot_learn::Phase::Countdown;
+				key.originKind = 1;
+				const tf_bot_learn::TripEstimate e = EstimatePath( *path, speed, key.phase, key );
+				const bool go = liveRule ? tf_bot_learn::UpgradeLive( e.P, e.T80, quiet ) : tf_bot_learn::GoNow( e.P, e.T80, avail );
+				if( go )
+				{
+					const int old = G.node;
+					G.fallbackNode = old;
+					G.node = hs.node;
+					G.spot = f;
+					G.score = hs.score;
+					G.pathU = path->cost;
+					PlaceMembers( G );
+					for( int m = 0; m < G.n; m++ )
+					{
+						Slot &s = g_slot[G.members[m]];
+						s.trip = true;
+						s.t80 = e.T80;
+						s.p = e.P;
+						s.key = key;
+						s.cost = path->cost;
+					}
+					ALERT( at_console, "TFBOTZ upgrade group=%d from=%d to=%d T80=%.1f p=%.2f phase=%s quiet=%.1f avail=%.1f route=%.0f\n", g, old, hs.node, e.T80, e.P, over ? "live" : "countdown", quiet, avail, path->cost );
+					delete path;
+					break;
+				}
+			}
+			delete path;
+		}
+	}
 }
 
 void Note( CBasePlayer * ) {}
@@ -1078,6 +1404,7 @@ void CTfBot::TestZombieGoto( int node )
 	if( m_zRole == HumanRole::Hunter )
 		m_zRole = HumanRole::Holder;
 	m_zLateOk = false;
+	ZombieTripEnd( pl, tf_bot_learn::TripResult::RoundEnd, "test-goto" );		// a redirected bot's trip is no record of the trip it was given
 	ZombieSetHold( pl, tf_nav_world::ToVector( g.At( node ).floor ), node );
 }
 
@@ -1119,6 +1446,9 @@ void CTfBot::ZombieHumanThink( CBasePlayer *pl, float now )
 		m_zHuntStartAt = -1.0f;
 		m_zHuntFought = false;
 		m_zHuntEnt = 0;
+		m_zSlotRev = 0;
+		ZombieTripEnd( pl, tf_bot_learn::TripResult::RoundEnd, "round" );
+		m_zTrip = HighTrip();
 		const tf_bot::Personality d = DriftedTrait( m_basePersonality, m_zInfectedRounds );
 		if( d != m_personality )
 		{
@@ -1134,6 +1464,7 @@ void CTfBot::ZombieHumanThink( CBasePlayer *pl, float now )
 		m_zWasHuman = false;
 		m_zRole = HumanRole::None;
 		m_zHasHold = false;
+		ZombieTripEnd( pl, tf_bot_learn::TripResult::RoundEnd, "zombie" );
 		return;
 	}
 	m_zWasHuman = true;
@@ -1155,12 +1486,40 @@ void CTfBot::ZombieHumanThink( CBasePlayer *pl, float now )
 			const int node = zs::MemberNode( m_index );
 			m_zGroup = g;
 			m_zCrouch = ( zs::MemberSlot( m_index ) & 1 ) != 0;
+			m_zSlotRev = zs::MemberRev( m_index );
 			if( node >= 0 )
+			{
 				ZombieSetHold( pl, zs::MemberPos( m_index ), node );
+				tf_bot_learn::TripKey key = {};
+				float t80 = 0.0f, pr = 0.0f;
+				if( zs::SlotTrip( m_index, key, t80, pr ) && !m_zArrived )
+					ZombieTripBegin( pl, node, key, t80, pr, zs::MemberCostU( m_index ), now );		// B5: the countdown trip of the build
+			}
 			else
 				ZombieSetHold( pl, FeetOf( pl ), -1 );
 		}
 	}
+	// C2: the group moved up to a better high spot: this member takes its new place and sets out
+	if( m_zGroup >= 0 && m_zHasHold && m_zRole != HumanRole::Hunter && zs::MemberRev( m_index ) != m_zSlotRev && zs::MemberNode( m_index ) >= 0 )
+	{
+		m_zSlotRev = zs::MemberRev( m_index );
+		const int node = zs::MemberNode( m_index );
+		ZombieTripEnd( pl, tf_bot_learn::TripResult::RoundEnd, "upgrade" );
+		const bool over = zs::CountdownOver();
+		const float since = over ? now - zs::CountdownEndedAt() : 0.0f;
+		ZombieSetHold( pl, zs::MemberPos( m_index ), node );
+		m_zLateOk = !over || KeepWalkingToSpot( since );
+		m_zCrouch = ( zs::MemberSlot( m_index ) & 1 ) != 0;
+		tf_bot_learn::TripKey key = {};
+		float t80 = 0.0f, pr = 0.0f;
+		if( zs::SlotTrip( m_index, key, t80, pr ) && !m_zArrived )
+			ZombieTripBegin( pl, node, key, t80, pr, zs::MemberCostU( m_index ), now );
+		ALERT( at_console, "TFBOTZ upgrade-go bot=%d group=%d node=%d\n", m_index, m_zGroup, node );
+	}
+	// B5: the trip ends when the bot is at its place; C3: a trip that took too long or spent its climb tries gives up
+	if( m_zTrip.active && m_zArrived )
+		ZombieTripEnd( pl, tf_bot_learn::TripResult::Arrived, "arrived" );
+	ZombieGiveUpCheck( pl, now );
 	if( !zs::CountdownOver() || !tf_zombie_server::RoundLive())
 		return;
 	// P15ci.5c (D5): no roll at the countdown's end: every human bot is a holder, a bot still on its way keeps walking for kLateWalkS (D4)
@@ -1186,8 +1545,11 @@ void CTfBot::ZombieHumanThink( CBasePlayer *pl, float now )
 	if( m_zLateOk && m_zRole == HumanRole::Holder && m_zHasHold && !m_zArrived && !KeepWalkingToSpot( now - ended ))
 	{
 		// the walk took too long even with the late walk: the group stops where it is
-		const bool tooFar = ZombieHoldDistM( pl ) >= kLateBadM;
+		float hiDrop = 0.0f, hiWays = 0.0f;
+		const bool highSpot = zs::HighInfo( m_zHoldNode, hiDrop, hiWays );
+		const bool tooFar = ZombieHoldDistM( pl ) >= kLateBadM && !( highSpot && HighSpotRouteExists( pl, m_zHoldNode ));		// P15ci.5d (A5): a high spot a route leads to stays: the failed trip is learned
 		ALERT( at_console, "TFBOTZ stop bot=%d group=%d dist=%.1fm why=late bad-spot=%d\n", m_index, m_zGroup, ZombieHoldDistM( pl ), tooFar ? 1 : 0 );
+		ZombieTripEnd( pl, tf_bot_learn::TripResult::GaveUp, "late" );
 		if( tooFar )
 			zs::NoteBadSpot( m_zHoldNode );		// P15ci.5b: a spot its member could not get near is not offered again on this map
 		ZombieSetHold( pl, FeetOf( pl ), -1 );
@@ -1252,6 +1614,7 @@ void CTfBot::ZombieHumanThink( CBasePlayer *pl, float now )
 			if( m_zGroup >= 0 && zs::MemberNode( m_index ) >= 0 && ( zs::GroupSize( m_zGroup ) <= 1 || zs::LivingMates( m_zGroup, m_index ) > 0 ))
 			{
 				m_zCrouch = ( zs::MemberSlot( m_index ) & 1 ) != 0;
+				m_zSlotRev = zs::MemberRev( m_index );
 				ZombieSetHold( pl, zs::MemberPos( m_index ), zs::MemberNode( m_index ));		// back to its slot of the group's place
 			}
 			else
@@ -1325,8 +1688,12 @@ bool CTfBot::ZombieHumanMove( CBasePlayer *pl, float dt )
 				m_zPlanFails++;
 				if( m_zPlanFails >= kPlanTries )
 				{
-					tf_bot_zombie_server::NoteBadSpot( m_zHoldNode );
-					ALERT( at_console, "TFBOTZ unreachable bot=%d group=%d node=%d dist=%.1fm tries=%d\n", m_index, m_zGroup, m_zHoldNode, d2 / kUnitsPerMeter, m_zPlanFails );
+					float hiDrop = 0.0f, hiWays = 0.0f;
+					const bool keepSpot = tf_bot_zombie_server::HighInfo( m_zHoldNode, hiDrop, hiWays ) && HighSpotRouteExists( pl, m_zHoldNode );		// P15ci.5d (A5)
+					if( !keepSpot )
+						tf_bot_zombie_server::NoteBadSpot( m_zHoldNode );
+					ZombieTripEnd( pl, tf_bot_learn::TripResult::GaveUp, "unreachable" );
+					ALERT( at_console, "TFBOTZ unreachable bot=%d group=%d node=%d dist=%.1fm tries=%d kept=%d\n", m_index, m_zGroup, m_zHoldNode, d2 / kUnitsPerMeter, m_zPlanFails, keepSpot ? 1 : 0 );
 					ZombieSetHold( pl, FeetOf( pl ), -1 );
 					m_zArrived = true;
 				}
@@ -1419,4 +1786,129 @@ bool CTfBot::ZombieBackAway( CBasePlayer *pl, unsigned short buttons, float dt )
 	}
 	Send( pl, fwd, side, 0.0f, buttons, dt );
 	return true;
+}
+
+// ================= P15ci.5d: the high-ground trips of a human bot (B5, C3) =================
+void CTfBot::ZombieTripBegin( CBasePlayer *pl, int dest, const tf_bot_learn::TripKey &key, float T80, float P, float routeU, float now )
+{
+	( void )pl;
+	m_zTrip = HighTrip();
+	m_zTrip.active = true;
+	m_zTrip.dest = dest;
+	m_zTrip.key = key;
+	m_zTrip.startedAt = now;
+	m_zTrip.T80 = T80;
+	m_zTrip.P = P;
+	m_zTrip.routeU = routeU;
+	m_climb.tries = 0;
+	m_climb.triesFrom = m_climb.triesTo = -1;
+}
+
+void CTfBot::ZombieTripEnd( CBasePlayer *pl, tf_bot_learn::TripResult r, const char *why )
+{
+	if( !m_zTrip.active )
+		return;
+	m_zTrip.active = false;
+	const float now = gpGlobals->time;
+	const float elapsed = now - m_zTrip.startedAt;
+	const float speed = pl && pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed;
+	if( tf_nav_climb::Active())
+	{
+		tf_nav_climb::Learn().AddTrip( m_zTrip.key, r, elapsed * speed );
+		if( r == tf_bot_learn::TripResult::Arrived && m_zTrip.routeU > 1.0f )
+		{
+			const float planned = m_zTrip.routeU / ( speed * tf_bot_learn::kTripSpeedShare );
+			const float observed = elapsed - m_zTrip.climbS;
+			if( observed > 0.5f )
+				tf_nav_climb::Learn().AddWalk( observed, planned );
+		}
+	}
+	ALERT( at_console, "TFCLIMB trip bot=%d from=%d,%d,%d to=%d phase=%s result=%s s=%.1f expected=%.1f p=%.2f climb=%.1f why=%s\n", m_index, (int)m_zTrip.key.origin.x, (int)m_zTrip.key.origin.y, (int)m_zTrip.key.origin.z, m_zTrip.dest,
+		m_zTrip.key.phase == tf_bot_learn::Phase::Live ? "live" : "countdown", tf_bot_learn::TripResultName( r ), elapsed, m_zTrip.T80, m_zTrip.P, m_zTrip.climbS, why ? why : "" );
+}
+
+void CTfBot::ZombieGiveUpCheck( CBasePlayer *pl, float now )
+{
+	namespace zs = tf_bot_zombie_server;
+	if( !m_zTrip.active || m_zArrived || !m_zHasHold )
+		return;
+	const float elapsed = now - m_zTrip.startedAt;
+	if( !tf_bot_learn::GiveUp( elapsed, m_zTrip.T80, m_zTrip.triesMax ))
+		return;
+	const bool tries = m_zTrip.triesMax >= tf_bot_learn::kClimbTries;
+	const int failedDest = m_zTrip.dest;
+	ZombieTripEnd( pl, tf_bot_learn::TripResult::GaveUp, tries ? "tries" : "time" );
+	const bool over = zs::CountdownOver();
+	const float since = over ? now - zs::CountdownEndedAt() : 0.0f;
+	float avail = zs::TripAvailS( over, since );
+	if( over && since >= kLateWalkS )
+		avail = tf_bot_learn::kLiveTripMaxS;
+	const tf_bot_learn::Phase ph = over ? tf_bot_learn::Phase::Live : tf_bot_learn::Phase::Countdown;
+	const Vector feet = FeetOf( pl );
+	const float speed = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed;
+	const tf_nav::Graph &gr = tf_nav_world::Graph();
+	const int from = tf_nav_world::NearestReachableNode( feet, tf_bot_nav::kMask, m_edict );
+	int best = -1;
+	float bestT = 1e9f, bestP = 0.0f, bestRoute = 0.0f;
+	tf_bot_learn::TripKey bestKey = {};
+	const tf_bot_zombie_server::HighSpot *spots = nullptr;
+	const int nSpots = zs::HighSpots( spots );
+	int searched = 0;
+	if( from >= 0 )
+		for( int h = 0; h < nSpots && searched < 4; h++ )
+		{
+			const int node = spots[h].node;
+			if( node == failedDest || node == m_zHoldNode || zs::BadSpot( node ) || tf_bot_nav::Component( node ) != tf_bot_nav::Component( from ))
+				continue;
+			if(( tf_nav_world::ToVector( gr.At( node ).floor ) - feet ).Length() > speed * kSpotTravelShare * avail )
+				continue;
+			searched++;
+			tf_nav::Path *path = new tf_nav::Path();
+			const tf_nav::SearchResult r = tf_nav_world::FindPath( from, node, tf_bot_nav::kMask, &m_blacklist, now, *path, nullptr, (int)pl->m_tfTeam, false );
+			if( r == tf_nav::SearchResult::Found )
+			{
+				tf_bot_learn::TripKey key = {};
+				key.origin = tf_bot_learn::StartCell( feet.x, feet.y, feet.z );
+				key.dest = tf_nav_climb::NodeKey( node );
+				key.phase = ph;
+				key.originKind = 0;
+				const tf_bot_learn::TripEstimate e = zs::EstimatePath( *path, speed, ph, key );
+				if( tf_bot_learn::GoNow( e.P, e.T80, avail ) && e.T80 < bestT )
+				{
+					best = node;
+					bestT = e.T80;
+					bestP = e.P;
+					bestRoute = path->cost;
+					bestKey = key;
+				}
+			}
+			delete path;
+			if( r == tf_nav::SearchResult::Busy )
+				break;
+		}
+	const char *to = "hold";
+	int toNode = -1;
+	const int fb = zs::GroupFallback( m_zGroup );
+	if( best >= 0 )
+	{
+		to = "nearest";
+		toNode = best;
+		ZombieSetHold( pl, tf_nav_world::ToVector( gr.At( best ).floor ), best );
+		m_zLateOk = !over || KeepWalkingToSpot( since );
+		ZombieTripBegin( pl, best, bestKey, bestT, bestP, bestRoute, now );
+	}
+	else if( fb >= 0 && fb != failedDest && gr.Valid( fb ) && !zs::BadSpot( fb ) && HighSpotRouteExists( pl, fb ))
+	{
+		to = "fallback";
+		toNode = fb;
+		ZombieSetHold( pl, tf_nav_world::ToVector( gr.At( fb ).floor ), fb );
+		m_zLateOk = !over || KeepWalkingToSpot( since );
+	}
+	else
+	{
+		ZombieSetHold( pl, feet, -1 );
+		m_zArrived = true;
+		m_zLateOk = false;
+	}
+	ALERT( at_console, "TFBOTZ giveup bot=%d to=%d why=%s elapsed=%.1f -> %s node=%d T80=%.1f avail=%.1f\n", m_index, failedDest, tries ? "tries" : "time", elapsed, to, toNode, bestT < 1e8f ? bestT : 0.0f, avail );
 }

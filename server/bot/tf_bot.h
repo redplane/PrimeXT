@@ -33,6 +33,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_ghost.h"
 #include "bot/tf_bot_zombie.h"
 #include "bot/tf_bot_reroute.h"
+#include "bot/tf_bot_learn.h"
+#include "nav/tf_nav_climb.h"
 #include "nav/tf_nav_blockers.h"
 
 class CBasePlayer;
@@ -336,6 +338,26 @@ public:
 	float ZombieQuietS( float now ) const;		// the quiet time of this bot's group (its own clock when it has no group)
 	bool ClimbCareful( void ) const;		// P15ci.5c (D9): the careful climb of the balcony route (land on the ledge, slow approach, 4 s stuck window, no strafe on a jump link): a zombie bot or a human bot of a Zombie match
 	float ZombieHuntStartAt( void ) const { return m_zHuntStartAt; }
+	// P15ci.5d: a careful climber on a tight jump link takes off from the planned run-up (tf_bot_climb_run.cpp) and the human bots learn their high-ground trips (B5, C3)
+	struct ClimbRun
+	{
+		int from = -1, to = -1, state = 0, tries = 0, triesFrom = -1, triesTo = -1;		// state: 0 none, 1 approach / queue, 2 align, 3 run, 4 air, 5 back
+		float startedAt = -1.0f, stateAt = -1.0f, takeoffAt = -1.0f, activeS = 0.0f, lastAt = -1.0f, linkFirstAt = -1.0f, triesAt = -100.0f, takeAlong = 0.0f, takeLat = 0.0f, takeSpeed = 0.0f, queuedAt = -1.0f, logAt = -100.0f, byFollowerAt = -1.0f;
+		bool queued = false, tookOff = false, claimed = false, byFollower = false;
+	};
+	struct HighTrip
+	{
+		bool active = false;
+		int dest = -1, triesMax = 0;
+		tf_bot_learn::TripKey key = {};
+		float startedAt = 0.0f, T80 = 0.0f, P = 0.0f, routeU = 0.0f, climbS = 0.0f;
+	};
+	const ClimbRun &ClimbNow( void ) const { return m_climb; }
+	const HighTrip &TripNow( void ) const { return m_zTrip; }
+	void ZombieTripBegin( CBasePlayer *pl, int dest, const tf_bot_learn::TripKey &key, float T80, float P, float routeU, float now );
+	void ZombieTripEnd( CBasePlayer *pl, tf_bot_learn::TripResult r, const char *why );
+	void ZombieGiveUpCheck( CBasePlayer *pl, float now );		// C3, 10 Hz
+	void ZombieUpgradeTo( CBasePlayer *pl, int node, const Vector &pos, bool countdown );		// C2: the group's new place
 #ifdef TF_DEV_TESTS
 	void TestZombieGoto( int node );		// P15ci.5c: the bot holds this node from now on (a scene)
 	void TestZombieSetTrait( tf_bot::Personality p ) { m_basePersonality = p; m_personality = p; }		// P15ci.5c: the scene sets the trait (the drift base too)
@@ -509,7 +531,7 @@ private:
 	tf_bot::Personality m_basePersonality = tf_bot::Personality::Normal;		// P15ci.5 (D5.3): the trait the bot was made with; m_personality drifts in a Zombie match
 	tf_bot::HumanRole m_zRole = tf_bot::HumanRole::None;
 	int m_zGroup = -1, m_zInfectedRounds = 0, m_zInfectedSerial = -1, m_zSerial = -1, m_zRoleSerial = -1, m_zBackSteps = 0, m_zHoldNode = -1, m_zHuntEnt = 0;
-	int m_zPlanFails = 0;
+	int m_zPlanFails = 0, m_zSlotRev = 0;		// P15ci.5d: the group place revision this bot has taken (an upgrade raises it)
 	float m_zBlockedSince = -1.0f;		// P15ci.5b: since when this bot has been held up near its place (-1 none)
 	bool m_zLateOk = false, m_zHuntFought = false, m_zPathDone = false, m_zGrouped = false, m_zArrived = false, m_zHasHold = false, m_zCrouch = false, m_zWasHuman = false;
 	Vector m_zHoldPos = Vector( 0, 0, 0 );
@@ -517,6 +539,15 @@ private:
 	float m_zBackLogAt = -100.0f, m_zModeLogAt = -100.0f, m_zHuntLogAt = -100.0f, m_zHuntAt = -100.0f;
 	int m_zLogMode = -1;
 	void ZombieSetHold( CBasePlayer *pl, const Vector &pos, int node );
+	ClimbRun m_climb;		// P15ci.5d (A2, A3)
+	int m_climbHoldFrom = -1, m_climbHoldTo = -1;		// the link this bot landed from and still holds shut until it has left the far floor (the next climber would land on it)
+	float m_climbHoldUntil = 0.0f, m_climbLandedAt = -100.0f;
+	HighTrip m_zTrip;		// P15ci.5d (B5, C3)
+	bool ClimbStep( CBasePlayer *pl, float dt );		// A2: true when the climb executor drove this frame
+	void ClimbEnd( CBasePlayer *pl, bool keepTries );
+	void ClimbMove( CBasePlayer *pl, const Vector &target, float speed, float lookYaw, bool back, unsigned short buttons, float dt );
+	void ClimbMoveImpl( CBasePlayer *pl, const Vector &target, float speed, float lookYaw, unsigned short buttons, float dt );
+	bool HighSpotRouteExists( CBasePlayer *pl, int node );		// A5: a route to the node exists even past the learned closures and this bot's own avoids
 	ZombieAi m_za;		// P15ci.6
 	const tf_nav::ILinkCost *m_planCost = nullptr;		// P15ci.6: a plan made now uses this link cost (the stalk's view cost) instead of the break cost
 	void ZombieSetState( tf_bot::ZombieState s, const char *why, float now );
