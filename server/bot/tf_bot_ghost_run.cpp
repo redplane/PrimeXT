@@ -850,7 +850,11 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		CBasePlayer *tp = (CBasePlayer *)UTIL_PlayerByIndex( tgt );
 		g.atkTarget = tgt;
 		g.backHeld = held;
-		const float dist = ( tp->pev->origin - chest ).Length();
+		Vector tNow = tp->pev->origin;
+		if( g.guessing && held )
+			if( const Entry *ke = m_mem.LastKnown( tgt ))
+				tNow = Vector( ke->pos.x, ke->pos.y, ke->pos.z );		// P15cl.4: a guessed-blind player it does not see is run to where it last knew him, not where he is
+		const float dist = ( tNow - chest ).Length();
 		g.atkDist = dist;
 		bool clear;
 		const float off = ViewOffDeg( tp, chest, clear );
@@ -1101,7 +1105,10 @@ bool CTfBot::GhostRebelMove( CBasePlayer *pl, float dt )
 	CBasePlayer *tp = (CBasePlayer *)UTIL_PlayerByIndex( g.atkTarget );
 	if( !SfAlive( tp ))
 		return false;
-	const Vector tpos = tp->pev->origin;
+	Vector tpos = tp->pev->origin;
+	if( g.guessing && g.backHeld )
+		if( const Entry *ke = m_mem.LastKnown( g.atkTarget ))
+			tpos = Vector( ke->pos.x, ke->pos.y, ke->pos.z );		// P15cl.4: where it last knew him
 	if( g.step == GhostApproachStep::Flash )
 	{
 		// P15cj.1 (D8, D11): the flash goes first: it waits still, facing him (the throw task, when planned, takes over from the brain tick), then for the burst

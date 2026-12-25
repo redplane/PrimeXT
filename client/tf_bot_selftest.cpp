@@ -2026,7 +2026,7 @@ void TestGuessBlindLeft( void )
 	Check( openLeft > 3.0f && openLeft <= kGuessBlindShare * fl->effectTime + 0.001f, "guess blind: 2 m, open, at the burst -> about 0.8 x the effect time (3 to 4 s)" );
 	Check( GuessBlindLeft( *fl, GuessBlindIn{ 14.0f * M, 0.0f, false, 0.0f } ) == 0.0f, "guess blind: 14 m (strength under 0.5) -> 0" );
 	const float walled = GuessBlindLeft( *fl, GuessBlindIn{ 2.0f * M, 0.3f * M, false, 0.0f } );
-	Check( walled < openLeft, "guess blind: 0.3 m of wall -> less than open" );
+	Check( walled == openLeft, "guess blind: wall thickness alone does not change the screen effect (only a blocked eye line does, the flashbang rule)" );
 	Check( GuessBlindLeft( *fl, GuessBlindIn{ 2.0f * M, 0.0f, true, 0.0f } ) == 0.0f, "guess blind: the eye line blocked -> 0" );
 	const float later = GuessBlindLeft( *fl, GuessBlindIn{ 2.0f * M, 0.0f, false, 1.0f } );
 	Check( fabsf( ( openLeft - later ) - 1.0f ) < 0.001f, "guess blind: each second since the burst takes a second off" );
