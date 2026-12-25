@@ -796,8 +796,8 @@ void TF_GhostBombRound_Frame( void )
 		if( g_br.end == 2 && g_br.step == 2 )
 		{
 			const int n = KillTeam( tf_teams::Team::SpecialForce );
-			Check( AliveTeam( tf_teams::Team::SpecialForce ) == 0, "bombround: %d living Special Force killed, none alive", n );
-			g_br.step = 4;
+			Check( n > 0 && AliveTeam( tf_teams::Team::SpecialForce ) == 0, "bombround: %d living Special Force killed (needs at least one), none alive", n );
+			g_br.step = tf_ghost_server::MatchOn() ? 5 : 4;	// P15cl.1b: a Ghost match ends at once (Rebel win), every other game waits for the bomb
 			g_br.t0 = now;
 			return;
 		}
@@ -808,6 +808,22 @@ void TF_GhostBombRound_Frame( void )
 			b->ForceDetonateNow();
 		g_br.step = 3;
 		g_br.t0 = now;
+		return;
+	}
+	if( g_br.step == 5 )
+	{
+		// P15cl.1b: Ghost game play, bomb planted, every ghost and every Special Force dead: the round ends at once, Rebel win
+		if( f.phase == tf_bot::Phase::Ended || f.round != g_br.round )
+		{
+			const int w = g_pGameRules->Mode()->DevRoundWinner();
+			Check( w == (int)tf_round_rules::Winner::Rebel, "bombround: Ghost play, every Special Force dead with the bomb planted: the round ends at once, winner %s (expected rebel), %.1f s after the last death", tf_round_rules::WinnerName( (tf_round_rules::Winner)w ), now - g_br.t0 );
+			BombRoundFinish( "done" );
+		}
+		else if( now - g_br.t0 > 2.0f )
+		{
+			Check( false, "bombround: Ghost play: the round did not end 2 s after every Special Force died with the bomb planted" );
+			BombRoundFinish( "timeout" );
+		}
 		return;
 	}
 	if( g_br.step == 3 )

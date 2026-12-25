@@ -29,7 +29,7 @@ Decision Eliminated( const Counts &c, bool bombPlanted )
 	return { Winner::None, Why::None };
 }
 
-Decision Decide( const Counts &c, const BombState &b, bool clockExpired, bool roundsWithOneTeam )
+Decision Decide( const Counts &c, const BombState &b, bool clockExpired, bool roundsWithOneTeam, bool ghostPlantedWin )
 {
 	const Decision none = { Winner::None, Why::None };
 	const bool both = c.rebels > 0 && c.sf > 0;
@@ -43,6 +43,10 @@ Decision Decide( const Counts &c, const BombState &b, bool clockExpired, bool ro
 		return { Winner::Rebel, Why::TargetBombed };
 	if( b.defused )
 		return { Winner::SpecialForce, Why::BombDefused };
+
+	// P15cl.1b: Ghost game play, bomb planted, every Special Force dead and every Rebel dead too: the Rebels win (row 4 already covers a Rebel alive)
+	if( ghostPlantedWin && b.planted && c.rebels > 0 && c.rebelsAlive <= 0 && c.sf > 0 && c.sfAlive <= 0 && c.sfDead > 0 )
+		return { Winner::Rebel, Why::SfEliminated };
 
 	const Decision e = Eliminated( c, b.planted );	// P15az.1: rows 4 to 6, shared with the team rounds of P15az.7
 	if( e.winner != Winner::None )
