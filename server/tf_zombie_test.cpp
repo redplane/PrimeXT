@@ -69,11 +69,13 @@ void TestMatch( void )
 	const bool mp = gpGlobals->deathmatch ? true : false;
 	const char *map = STRING( gpGlobals->mapname );
 	const char *setting = tf_mode::Setting();
-	const tf_game_mode::Resolution res = tf_game_mode::Resolve( setting, map, mp );
-	const bool wantOn = mp && tf_game_mode::IsZombieSetting( setting ) && tf_zombie_rules::MapAllowsZombie( map );
+	const tf_game_mode::Resolution res = tf_game_mode::Resolve( setting, map, mp, tf_zombie_server::AssetsPresent());
+	const bool wantOn = mp && tf_game_mode::IsZombieSetting( setting ) && tf_zombie_rules::MapAllowsZombie( map ) && tf_zombie_server::AssetsPresent();	// a missing zombie file refuses the match
 	ALERT( at_console, "TFZOMBIETEST state mp=%d setting=\"%s\" map=%s matchOn=%d mode=%s refused=%d spDowngraded=%d description=\"%s\"\n", mp ? 1 : 0, setting, map,
 		tf_zombie_server::MatchOn() ? 1 : 0, tf_game_mode::Name( res.mode ), res.zombieRefused ? 1 : 0, res.spDowngraded ? 1 : 0, g_pGameRules->GetGameDescription());
-	Check( tf_zombie_server::MatchOn() == wantOn, "MatchOn follows multiplayer, tf_mode zombie and the map prefix" );
+	Check( tf_zombie_server::MatchOn() == wantOn, "MatchOn follows multiplayer, tf_mode zombie, the map prefix and the zombie files" );
+	Check( res.zombieAssetsMissing == ( !tf_zombie_server::AssetsPresent() && mp && tf_game_mode::IsZombieSetting( setting ) && tf_zombie_rules::MapAllowsZombie( map )), "a missing zombie file is reported by Resolve and by AssetsPresent alike" );
+	Check( tf_zombie_server::AssetsPresent() == ( tf_zombie_server::AssetsError()[0] == 0 ), "AssetsPresent is true exactly when there is no error text" );
 	Check(( res.mode == tf_game_mode::Mode::Zombie ) == wantOn, "Resolve agrees with MatchOn" );
 	Check( tf_mode::Active() && tf_mode::Active()->Kind() == res.mode, "the active mode is the resolved one" );
 	Check( !strcmp( g_pGameRules->GetGameDescription(), wantOn ? "Tactical Force - Zombie" : tf_mode::Active()->GetGameDescription()), "GetGameDescription says Zombie only in a Zombie match" );

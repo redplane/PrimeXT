@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_zombie_server.h"
 #include "tf_zombie_rules.h"
 #include "tf_zombie_mode.h"
+#include "tf_zombie_assets.h"
 #include "tf_ghost_server.h"
 #include "tf_ghost_rules.h"
 #include "tf_vip_server.h"
@@ -42,6 +43,10 @@ float g_lastHurt[kMaxP];
 int g_sentHealth[kMaxP];
 float g_sentAt[kMaxP];
 char g_modelPath[96] = "";
+// a missing required file (tf_zombie_assets): the texts, and when each client is told next (-1 = not seen yet)
+char g_assetsError[tf_zombie_assets::kErrorMax] = "";
+tf_zombie_assets::Required g_missing = { tf_zombie_assets::Kind::PlayerModel, "" };
+float g_noticeAt[33];
 // P15ci.3: the round state the mode publishes, the sounds that are installed (precached), what each client was last sent
 bool g_roundLive = false;
 tf_zombie_rules::ZPhase g_phase = tf_zombie_rules::ZPhase::Countdown;
@@ -221,6 +226,86 @@ const tf_zombie_class::Def *ClassOf( const CBasePlayer *pl )
 		return nullptr;
 	const tf_zombie_class::Def *d = tf_zombie_class::Find( (tf_zombie_class::ClassId)pl->m_tfZombieClass );
 	return d ? d : tf_zombie_class::Find( tf_zombie_class::ClassId::Classic );	// a zombie with no class row yet is a Classic
+}
+
+// the file is in the mod's own folder (tactical-force/<path>), not only somewhere on the engine's search path: the Half-Life base folder holds a stock models/player/zombie/zombie.mdl
+// that would answer for a missing mod model and play the match with the wrong model
+bool InstalledInMod( const char *path )
+{
+	char dir[64] = "";
+	GET_GAME_DIR( dir );
+	char full[256];
+	snprintf( full, sizeof( full ), "%s/%s", dir[0] ? dir : "tactical-force", path );
+	FILE *f = fopen( full, "rb" );
+	if( !f )
+		return false;
+	fseek( f, 0, SEEK_END );
+	const long size = ftell( f );
+	fclose( f );
+	return size > 0;
+}
+
+bool CheckAssets( const char *map, bool wanted )
+{
+	g_assetsError[0] = '\0';
+	for( int i = 0; i < 33; i++ )
+		g_noticeAt[i] = -1.0f;
+	if( !wanted )
+		return true;
+	tf_zombie_assets::Required req[tf_zombie_assets::kMaxRequired];
+	bool present[tf_zombie_assets::kMaxRequired];
+	const int n = tf_zombie_assets::RequiredFiles( req, tf_zombie_assets::kMaxRequired );
+	for( int i = 0; i < n; i++ )
+		present[i] = InstalledInMod( req[i].path );
+	const int miss = tf_zombie_assets::FirstMissing( present, n );
+	if( miss < 0 )
+		return true;
+	g_missing = req[miss];
+	tf_zombie_assets::ErrorText( g_assetsError, sizeof( g_assetsError ), req[miss], map );
+	ALERT( at_error, "TFZOMBIE error: %s\n", g_assetsError );
+	char printed[tf_zombie_assets::kErrorMax + 32];
+	snprintf( printed, sizeof( printed ), "TFZOMBIE error: %s\n", g_assetsError );
+	g_engfuncs.pfnServerPrint( printed );	// always printed (the quiet real game too), whatever the developer level
+	return false;
+}
+
+bool AssetsPresent( void )
+{
+	return g_assetsError[0] == '\0';
+}
+
+const char *AssetsError( void )
+{
+	return g_assetsError;
+}
+
+// the host (and every player) sees the error: in the chat and the centre of the screen, 4 s after he is first seen (his HUD is up by then), again every 60 s while the map runs
+void NoticeFrame( void )
+{
+	if( g_assetsError[0] == '\0' )
+		return;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *pl = PlayerAt( i );
+		if( !pl || ( pl->pev->flags & FL_FAKECLIENT ))
+		{
+			g_noticeAt[i] = -1.0f;
+			continue;
+		}
+		if( g_noticeAt[i] < 0.0f )
+			g_noticeAt[i] = gpGlobals->time + 4.0f;
+		if( gpGlobals->time < g_noticeAt[i] )
+			continue;
+		g_noticeAt[i] = gpGlobals->time + 60.0f;
+		char line[160];
+		tf_zombie_assets::ChatLine( line, sizeof( line ), g_missing, 0 );
+		ClientPrint( pl->pev, HUD_PRINTTALK, line );
+		tf_zombie_assets::ChatLine( line, sizeof( line ), g_missing, 1 );
+		ClientPrint( pl->pev, HUD_PRINTTALK, line );
+		tf_zombie_assets::ShortText( line, sizeof( line ), g_missing );
+		ClientPrint( pl->pev, HUD_PRINTCENTER, line );
+		ALERT( at_console, "TFZOMBIE error-shown player=%d\n", i );
+	}
 }
 
 bool PlayerModelInstalled( void )
@@ -508,6 +593,7 @@ void SendState( CBasePlayer *pl, bool force )
 
 void Frame( void )
 {
+	NoticeFrame();	// a Zombie match refused for a missing file (no match runs): the players are told
 	if( !g_matchOn )
 		return;
 	// the server's sv_maxspeed would hold a 250 / 275 u/s zombie down (PM_CheckParamters takes the lower): raise it, once a second, only in a match
