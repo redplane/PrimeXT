@@ -22,23 +22,6 @@ const char *HumanRoleName( HumanRole r )
 	return r == HumanRole::Hunter ? "hunter" : r == HumanRole::Holder ? "holder" : "none";
 }
 
-float HuntChance( Personality p )
-{
-	return p == Personality::Rusher ? 0.8f : p == Personality::Careful ? 0.2f : 0.5f;
-}
-
-HumanRole RollRole( Personality p, float roll )
-{
-	if( !( roll == roll ))
-		return HumanRole::Holder;
-	return roll < HuntChance( p ) ? HumanRole::Hunter : HumanRole::Holder;
-}
-
-bool RerollAllowed( HumanRole r, int livingGroupMates, bool rerolled )
-{
-	return r == HumanRole::Holder && livingGroupMates <= 0 && !rerolled;
-}
-
 Personality DriftedTrait( Personality base, int infectedRounds )
 {
 	return ( base == Personality::Normal && infectedRounds >= kDriftInfectedRounds ) ? Personality::Careful : base;
@@ -267,6 +250,135 @@ int AssignSpots( const float *cost, int nBots, int nCands, const GroupPos *cand,
 			used[nUsed++] = cand[best];
 	}
 	return assigned;
+}
+
+// ---- P15ci.5c ----
+float OverlookDropU( const float *drops, int n )
+{
+	float best = 0.0f;
+	for( int i = 0; drops && i < n; i++ )
+		if( drops[i] == drops[i] && drops[i] > best )
+			best = drops[i];
+	return best;
+}
+
+bool HasRoom( int with, int tested )
+{
+	return tested > 0 && with >= 0 && with <= tested && with >= kRoomMinPoints;
+}
+
+float WaysIn( int walkLinksIn, int jumpLinksIn )
+{
+	if( walkLinksIn < 0 || jumpLinksIn < 0 )
+		return -1.0f;
+	return (float)walkLinksIn + kJumpWayWeight * (float)jumpLinksIn;
+}
+
+bool FewWaysIn( float ways )
+{
+	return ways == ways && ways >= 0.0f && ways <= kHighWaysMax;
+}
+
+float HighGroundScore( float drop, float ways )
+{
+	if( !( drop == drop ) || !( ways == ways ) || drop < kHighGroundMinU || ways < 0.0f )
+		return -1.0f;
+	const float d = drop > kHighDropCapU ? kHighDropCapU : drop;
+	const float w = ways > kWaysCap ? kWaysCap : ways;
+	return d / kCampHeightStepU + ( kWaysCap - w );
+}
+
+int AssignHighSpots( const float *cost, int nBots, int nCands, const GroupPos *cand, const float *score, const float *budget, int maxPerSpot, float sep, const GroupPos *taken, int nTaken, int *spotOf )
+{
+	if( !cost || !cand || !score || !budget || !spotOf || nBots <= 0 || nCands <= 0 || maxPerSpot <= 0 || nBots > 64 || nCands > 1024 )
+		return 0;
+	enum { kMaxUsed = 128 };
+	GroupPos used[kMaxUsed];
+	int nUsed = 0;
+	for( int i = 0; taken && i < nTaken && nUsed < kMaxUsed; i++ )
+		used[nUsed++] = taken[i];
+	bool candUsed[1024];
+	for( int c = 0; c < nCands; c++ )
+		candUsed[c] = false;
+	for( int b = 0; b < nBots; b++ )
+		if( spotOf[b] >= 0 && spotOf[b] < nCands )
+			candUsed[spotOf[b]] = true;
+	int assigned = 0;
+	for( ;; )
+	{
+		// the best score first, among the spots at least one free bot reaches
+		int best = -1;
+		for( int c = 0; c < nCands; c++ )
+		{
+			if( candUsed[c] || !( score[c] == score[c] ) || score[c] < 0.0f || ( best >= 0 && score[c] <= score[best] ))
+				continue;
+			bool near = false;
+			for( int u = 0; u < nUsed && !near; u++ )
+			{
+				const float dx = cand[c].x - used[u].x, dy = cand[c].y - used[u].y, dz = cand[c].z - used[u].z;
+				near = dx * dx + dy * dy + dz * dz < sep * sep;
+			}
+			if( near )
+				continue;
+			bool reached = false;
+			for( int b = 0; b < nBots && !reached; b++ )
+			{
+				const float k = cost[b * nCands + c];
+				reached = spotOf[b] < 0 && k == k && k >= 0.0f && k <= budget[b];
+			}
+			if( reached )
+				best = c;
+		}
+		if( best < 0 )
+			break;
+		for( int k = 0; k < maxPerSpot; k++ )
+		{
+			int pick = -1;
+			float pickCost = 0.0f;
+			for( int b = 0; b < nBots; b++ )
+			{
+				const float v = cost[b * nCands + best];
+				if( spotOf[b] < 0 && v == v && v >= 0.0f && v <= budget[b] && ( pick < 0 || v < pickCost ))
+				{
+					pick = b;
+					pickCost = v;
+				}
+			}
+			if( pick < 0 )
+				break;
+			spotOf[pick] = best;
+			assigned++;
+		}
+		candUsed[best] = true;
+		if( nUsed < kMaxUsed )
+			used[nUsed++] = cand[best];
+	}
+	return assigned;
+}
+
+bool KeepWalkingToSpot( float sinceEndS )
+{
+	return sinceEndS == sinceEndS && sinceEndS >= 0.0f && sinceEndS < kLateWalkS;
+}
+
+float HuntQuietFor( Personality p )
+{
+	return p == Personality::Rusher ? kHuntQuietS : kNeverHunt;
+}
+
+bool HuntDue( Personality p, float quietS, bool settled, float override )
+{
+	const float need = ( override == override && override > 0.0f ) ? override : HuntQuietFor( p );
+	return settled && quietS == quietS && need >= 0.0f && p == Personality::Rusher && quietS >= need;
+}
+
+bool HuntOver( bool targetAlive, bool fought, float sinceSeenS, float huntAgeS )
+{
+	if( !targetAlive )
+		return true;
+	if( !fought )
+		return huntAgeS == huntAgeS && huntAgeS >= kHuntGiveUpS;		// never got to fight: no route to the target, or a long way round
+	return sinceSeenS == sinceSeenS && sinceSeenS >= kHuntOverLostS;
 }
 
 // ---- P15ci.6 ----

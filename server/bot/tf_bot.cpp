@@ -563,9 +563,9 @@ void CTfBot::StepWalk( CBasePlayer *pl, float dt )
 	if( tf_bot::LegacyUnstuck())
 		prm.airborneStuck = false;		// evidence only: the behaviour before bot-stuck-crouch-jump
 #endif
-	prm.landJumps = m_za.on;		// italy-balcony-waypoints: a zombie reaches the node at the end of a jump link on the ground only
+	prm.landJumps = ClimbCareful();		// italy-balcony-waypoints: a zombie reaches the node at the end of a jump link on the ground only
 	prm.reachBelow = true;		// P15cg.1: standing over a node far below (the lip over de_dust2_cz node 396): it is passed, not hopped over
-	if( m_za.on && ( m_lastStyle == (int)MoveStyle::Jump || m_lastStyle == (int)MoveStyle::CrouchJump ))
+	if( ClimbCareful() && ( m_lastStyle == (int)MoveStyle::Jump || m_lastStyle == (int)MoveStyle::CrouchJump ))
 		prm.stuckWindow = 4.0f;		// italy-balcony-waypoints: a zombie at a ledge needs a few hops (a crouch-jump takes several tries); a stuck report closes the link for the map
 	if( gpGlobals->time - m_spaceHoldAt < 2.5f )
 		prm.stuckWindow = 3.0f;		// P15bb.5: a wait for a teammate is no sign of a blocked link
@@ -675,13 +675,13 @@ void CTfBot::StepWalk( CBasePlayer *pl, float dt )
 	float speed = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed;
 	float fwd, side;
 	tf_bot::MoveFromDirection( m_viewYaw, moveYaw, speed, fwd, side );
-	if( m_za.on && s.style == MoveStyle::CrouchJump && FBitSet( pl->pev->flags, FL_ONGROUND ) && dist2d < tf_bot_climb::kLedgeApproachU && speed > tf_bot_climb::kLedgeApproachSpeed )
+	if( ClimbCareful() && s.style == MoveStyle::CrouchJump && FBitSet( pl->pev->flags, FL_ONGROUND ) && dist2d < tf_bot_climb::kLedgeApproachU && speed > tf_bot_climb::kLedgeApproachSpeed )
 	{
 		const float k = tf_bot_climb::kLedgeApproachSpeed / speed;		// italy-balcony-waypoints: slow to the ledge, as a player does
 		fwd *= k;
 		side *= k;
 	}
-	const bool zombieJump = m_za.on && ( s.style == MoveStyle::Jump || s.style == MoveStyle::CrouchJump );		// italy-balcony-waypoints: zombies queueing on the facade ledge pushed each other along it (the teammate strafe), a jump link is taken straight
+	const bool zombieJump = ClimbCareful() && ( s.style == MoveStyle::Jump || s.style == MoveStyle::CrouchJump );		// italy-balcony-waypoints: zombies queueing on the facade ledge pushed each other along it (the teammate strafe), a jump link is taken straight
 	const float strafe = gpGlobals->time < m_strafeUntil ? m_strafeDir : ( zombieJump ? 0.0f : Avoid( pl, moveYaw ));
 	if( strafe != 0.0f )
 		side += strafe * speed * 0.7f;

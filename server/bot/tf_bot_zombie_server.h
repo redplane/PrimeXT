@@ -40,6 +40,13 @@ float MemberCostU( int entIndex );	// P15ci.5b: the route of this bot to its pla
 int MemberNode( int entIndex );		// the node this bot holds in the group's spot (-1 none)
 int LivingMates( int group, int exceptEnt );	// living human members of the group other than exceptEnt
 int GroupSize( int group );		// members at the build
+// ---- P15ci.5c: high ground first, the quiet clock of a group ----
+struct HighSpot { int node; float dropU, waysIn, score; };
+int HighSpots( const HighSpot *&out );		// D1: the map's list of high-ground nodes (built on the first Build of a map, cleared by LevelStart; the best score first)
+bool HighInfo( int node, float &dropU, float &waysIn );	// the drop and ways in of a listed node
+void NoteZombieContact( int group, float time );	// D6: a member saw, heard or was hit by a zombie at `time` (group -1: ignored, the bot keeps its own clock)
+float GroupQuietS( int group, float now );	// D6: now - the group's last contact (the countdown's end is the first); -1 for no such group
+float CountdownEndedAt( void );		// D4: the time the countdown of this round ended (-1 before)
 void OnInfected( CBasePlayer *victim );	// tf_zombie_server::Infect: the victim bot (if it is one) counts one infected round
 void Note( CBasePlayer *pl );		// test build: nothing; kept so the manager has one call
 

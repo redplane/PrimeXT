@@ -4282,31 +4282,106 @@ void TestWalkKindNames( void )
 }
 
 // ---- P15ci.5: the human bots of a Zombie match ----
-void TestZombieHuntRoll( void )
+void TestZombieHuntQuiet( void )
 {
-	const float eps = 0.0001f;
 	Check( !strcmp( ZombieTraitName( Personality::Normal ), "neutral" ) && !strcmp( ZombieTraitName( Personality::Rusher ), "aggressive" ) && !strcmp( ZombieTraitName( Personality::Careful ), "defensive" ) && !strcmp( ZombieTraitName( (Personality)9 ), "?" ), "zombie traits: neutral, aggressive, defensive (Z26), anything else ?" );
-	Check( Near( HuntChance( Personality::Rusher ), 0.8f ) && Near( HuntChance( Personality::Normal ), 0.5f ) && Near( HuntChance( Personality::Careful ), 0.2f ), "hunt chance: aggressive 80 %, neutral 50 %, defensive 20 % (Z27)" );
-	const Personality all[3] = { Personality::Rusher, Personality::Normal, Personality::Careful };
-	bool ok = true;
-	for( int i = 0; i < 3; i++ )
-	{
-		const float c = HuntChance( all[i] );
-		ok = ok && RollRole( all[i], 0.0f ) == HumanRole::Hunter && RollRole( all[i], c - eps ) == HumanRole::Hunter && RollRole( all[i], c ) == HumanRole::Holder && RollRole( all[i], 0.999f ) == HumanRole::Holder && RollRole( all[i], NAN ) == HumanRole::Holder;
-	}
-	Check( ok, "hunt roll: roll 0 and chance - eps hunt, chance, 0.999 and NaN hold, for every trait" );
-	Check( RollRole( Personality::Rusher, 0.79f ) == HumanRole::Hunter && RollRole( Personality::Normal, 0.79f ) == HumanRole::Holder && RollRole( Personality::Careful, 0.19f ) == HumanRole::Hunter && RollRole( Personality::Careful, 0.21f ) == HumanRole::Holder, "hunt roll: the same roll splits by trait" );
-	Check( RollRole( Personality::Normal, -1.0f ) == HumanRole::Hunter && RollRole( Personality::Normal, 5.0f ) == HumanRole::Holder, "hunt roll: a roll out of range clamps by the comparison" );
+	Check( Near( HuntQuietFor( Personality::Rusher ), 45.0f ) && HuntQuietFor( Personality::Normal ) < 0.0f && HuntQuietFor( Personality::Careful ) < 0.0f && kHuntQuietS == 45.0f, "hunt quiet: an aggressive bot waits 45 s, neutral and defensive never hunt (HG1, HG2)" );
+	Check( !HuntDue( Personality::Rusher, 44.9f, true ) && HuntDue( Personality::Rusher, 45.0f, true ) && HuntDue( Personality::Rusher, 300.0f, true ), "hunt due: an aggressive bot at 44.9 s no, at 45 s yes" );
+	Check( !HuntDue( Personality::Rusher, 100.0f, false ), "hunt due: not while the bot is not settled at its place" );
+	Check( !HuntDue( Personality::Rusher, NAN, true ) && !HuntDue( Personality::Rusher, -1.0f, true ) && !HuntDue( Personality::Rusher, 0.0f, true ), "hunt due: NaN, negative or zero quiet time is not due" );
+	bool never = true;
+	const float at[4] = { 0.0f, 45.0f, 1000.0f, 1e9f };
+	for( int i = 0; i < 4; i++ )
+		never = never && !HuntDue( Personality::Normal, at[i], true ) && !HuntDue( Personality::Careful, at[i], true ) && !HuntDue( Personality::Normal, at[i], true, 5.0f ) && !HuntDue( Personality::Careful, at[i], true, 5.0f );
+	Check( never, "hunt due: neutral and defensive never hunt (at 0, 45, 1000 s), with or without the test override" );
+	Check( HuntDue( Personality::Rusher, 5.0f, true, 5.0f ) && !HuntDue( Personality::Rusher, 4.9f, true, 5.0f ) && !HuntDue( Personality::Rusher, 44.0f, true, NAN ) && HuntDue( Personality::Rusher, 45.0f, true, NAN ) && HuntDue( Personality::Rusher, 45.0f, true, -3.0f ), "hunt due: the test override replaces the quiet time; NaN or negative keeps the real 45 s" );
 	Check( !strcmp( HumanRoleName( HumanRole::Hunter ), "hunter" ) && !strcmp( HumanRoleName( HumanRole::Holder ), "holder" ) && !strcmp( HumanRoleName( HumanRole::None ), "none" ), "human role names" );
 }
 
-void TestZombieReroll( void )
+void TestHuntOver( void )
 {
-	Check( RerollAllowed( HumanRole::Holder, 0, false ), "reroll: a holder whose group is all gone rolls once more" );
-	Check( !RerollAllowed( HumanRole::Holder, 1, false ) && !RerollAllowed( HumanRole::Holder, 3, false ), "reroll: not while a group mate lives" );
-	Check( !RerollAllowed( HumanRole::Holder, 0, true ), "reroll: only once" );
-	Check( !RerollAllowed( HumanRole::Hunter, 0, false ) && !RerollAllowed( HumanRole::None, 0, false ), "reroll: a hunter or a bot with no role does not" );
-	Check( RerollAllowed( HumanRole::Holder, -1, false ), "reroll: a negative mate count counts as none" );
+	Check( HuntOver( false, false, 0.0f ) && HuntOver( false, true, 0.0f ) && HuntOver( false, false, NAN ), "hunt over: the target is dead" );
+	Check( HuntOver( true, true, kHuntOverLostS ) && HuntOver( true, true, 60.0f ) && !HuntOver( true, true, kHuntOverLostS - 0.1f ) && !HuntOver( true, true, 0.0f ), "hunt over: fought and 10 s with no zombie seen, not at 9.9 s" );
+	Check( !HuntOver( true, false, 60.0f ) && !HuntOver( true, false, 1000.0f ), "hunt over: a bot that has not fought is still walking to it" );
+	Check( !HuntOver( true, true, NAN ) && !HuntOver( true, true, -5.0f ), "hunt over: NaN or a negative time is not over" );
+	Check( HuntOver( true, false, 0.0f, kHuntGiveUpS ) && HuntOver( true, false, 0.0f, 600.0f ) && !HuntOver( true, false, 0.0f, kHuntGiveUpS - 0.1f ) && !HuntOver( true, false, 0.0f, NAN ), "hunt over: a hunt that never fought ends at 90 s (a target no route leads to), not at 89.9 s, NaN no" );
+	Check( !HuntOver( true, true, 0.0f, 600.0f ) && HuntOver( false, false, 0.0f, 0.0f ) && kHuntGiveUpS == 90.0f, "hunt over: the hunt age does not end a hunt that is fighting; the target's death always does" );
+}
+
+void TestOverlookAndRoom( void )
+{
+	const float one[16] = { -1, -1, -1, -1, -1, -1, -1, 160.0f, -1, -1, -1, -1, -1, -1, -1, -1 };
+	Check( Near( OverlookDropU( one, 16 ), 160.0f ), "overlook: one open drop of 160 u" );
+	const float none[4] = { -1, -1, -1, -1 };
+	Check( OverlookDropU( none, 4 ) == 0.0f, "overlook: every direction blocked -> 0" );
+	const float nanOne[4] = { NAN, 120.0f, NAN, -1 };
+	Check( Near( OverlookDropU( nanOne, 4 ), 120.0f ), "overlook: a NaN entry is skipped" );
+	const float several[5] = { 100.0f, 300.0f, 220.0f, -1, 96.0f };
+	Check( Near( OverlookDropU( several, 5 ), 300.0f ), "overlook: the largest of several" );
+	Check( OverlookDropU( nullptr, 5 ) == 0.0f && OverlookDropU( several, 0 ) == 0.0f && OverlookDropU( several, -3 ) == 0.0f, "overlook: no list or no count -> 0" );
+	Check( !HasRoom( 2, 8 ) && HasRoom( 3, 8 ) && HasRoom( 8, 8 ) && HasRoom( 4, 4 ), "room: 2 of 8 no, 3 of 8 yes, 8 of 8, 4 of 4" );
+	Check( !HasRoom( -1, 8 ) && !HasRoom( 9, 8 ) && !HasRoom( 3, 0 ) && !HasRoom( 3, -8 ) && !HasRoom( 0, 0 ), "room: a negative or too large count is false" );
+	Check( FewWaysIn( 0.0f ) && FewWaysIn( 0.5f ) && FewWaysIn( 4.0f ) && !FewWaysIn( 4.1f ) && !FewWaysIn( 6.5f ) && !FewWaysIn( -1.0f ) && !FewWaysIn( NAN ), "few ways in: 0 to 4 yes, 4.1, 6.5, negative, NaN no" );
+	Check( Near( WaysIn( 2, 1 ), 2.5f ) && WaysIn( 0, 0 ) == 0.0f && Near( WaysIn( 0, 1 ), 0.5f ) && Near( WaysIn( 5, 0 ), 5.0f ), "ways in: a walk link counts 1, a jump 0.5" );
+	Check( WaysIn( -1, 0 ) == -1.0f && WaysIn( 0, -2 ) == -1.0f, "ways in: a negative count -> -1" );
+}
+
+void TestHighGroundScore( void )
+{
+	Check( HighGroundScore( 95.9f, 0.0f ) < 0.0f && HighGroundScore( 96.0f, 0.0f ) >= 0.0f && HighGroundScore( 0.0f, 0.0f ) < 0.0f, "high ground score: below 96 u is not high ground, 96 u is" );
+	Check( HighGroundScore( 192.0f, 2.0f ) > HighGroundScore( 120.0f, 2.0f ) && HighGroundScore( 384.0f, 2.0f ) > HighGroundScore( 300.0f, 2.0f ), "high ground score: higher is better up to 384 u" );
+	Check( Near( HighGroundScore( 384.0f, 2.0f ), HighGroundScore( 900.0f, 2.0f )), "high ground score: equal above 384 u" );
+	Check( HighGroundScore( 200.0f, 1.0f ) > HighGroundScore( 200.0f, 3.0f ) && Near( HighGroundScore( 200.0f, 8.0f ), HighGroundScore( 200.0f, 40.0f )), "high ground score: fewer ways in is better, equal from 8" );
+	Check( HighGroundScore( 320.0f, 0.5f ) > HighGroundScore( 160.0f, 5.0f ) && Near( HighGroundScore( 320.0f, 0.5f ), 320.0f / 48.0f + 7.5f ), "high ground score: the balcony (320 u, 0.5 ways) beats a street over a market (160 u, 5 ways)" );
+	Check( HighGroundScore( NAN, 1.0f ) < 0.0f && HighGroundScore( 200.0f, NAN ) < 0.0f && HighGroundScore( 200.0f, -1.0f ) < 0.0f, "high ground score: NaN or negative ways < 0" );
+}
+
+void TestHighSpotAssignment( void )
+{
+	// spot 0: the best score, only bot 3 reaches it; spot 1: three bots reach it; spot 2: a lower score, bots 0..2
+	const GroupPos cand[3] = { { 0, 0, 0 }, { 1000, 0, 0 }, { 2000, 0, 0 } };
+	const float score[3] = { 14.0f, 8.0f, 6.0f };
+	const float bud[4] = { 1500.0f, 1500.0f, 1500.0f, 1500.0f };
+	const float inf = -1.0f;
+	const float cost[12] = {
+		inf, 400.0f, 300.0f,		// bot 0
+		inf, 300.0f, 500.0f,		// bot 1
+		inf, 500.0f, 200.0f,		// bot 2
+		900.0f, inf, inf };		// bot 3
+	int spot[4] = { -1, -1, -1, -1 };
+	int n = AssignHighSpots( cost, 4, 3, cand, score, bud, kGroupMax, 6.0f * kUnitsPerMeter, nullptr, 0, spot );
+	Check( n == 4 && spot[3] == 0 && spot[0] == 1 && spot[1] == 1 && spot[2] == 1, "high spots: the best score first even when a lower spot is reachable by more bots" );
+	int s2[4] = { -1, -1, -1, -1 };
+	const float score2[3] = { 5.0f, 9.0f, 7.0f };
+	n = AssignHighSpots( cost, 4, 3, cand, score2, bud, 2, 6.0f * kUnitsPerMeter, nullptr, 0, s2 );
+	Check( n == 4 && s2[0] == 1 && s2[1] == 1 && s2[2] == 2 && s2[3] == 0, "high spots: at most maxPerSpot, the cheapest routes first, then the next best spot" );
+	const float tight[4] = { 450.0f, 350.0f, 550.0f, 850.0f };
+	int s3[4] = { -1, -1, -1, -1 };
+	n = AssignHighSpots( cost, 4, 3, cand, score, tight, 4, 6.0f * kUnitsPerMeter, nullptr, 0, s3 );
+	Check( s3[3] == -1 && s3[1] == 1 && s3[0] == 1 && s3[2] == 1 && n == 3, "high spots: a bot over its budget is left for the next tier (-1)" );
+	int s4[4] = { -1, -1, -1, -1 };
+	const GroupPos taken[1] = { { 1000, 100, 0 } };
+	n = AssignHighSpots( cost, 4, 3, cand, score, bud, 4, 6.0f * kUnitsPerMeter, taken, 1, s4 );
+	Check( s4[0] != 1 && s4[1] != 1 && s4[2] == 2 && s4[3] == 0, "high spots: a spot within the separation of a taken one is skipped" );
+	int s5[4] = { -1, -1, -1, -1 };
+	const GroupPos close[3] = { { 0, 0, 0 }, { 100, 0, 0 }, { 2000, 0, 0 } };
+	n = AssignHighSpots( cost, 4, 3, close, score, bud, 4, 6.0f * kUnitsPerMeter, nullptr, 0, s5 );
+	Check( s5[3] == 0 && s5[0] == 2 && s5[1] == 2 && s5[2] == 2, "high spots: the next spot is at least the separation from the one given" );
+	int s6[4] = { -1, 0, -1, -1 };
+	n = AssignHighSpots( cost, 4, 3, cand, score, bud, 4, 6.0f * kUnitsPerMeter, nullptr, 0, s6 );
+	Check( s6[1] == 0 && s6[3] == -1 && s6[0] == 1 && s6[2] == 1 && n == 2, "high spots: an earlier assignment is kept and its spot not offered again" );
+	int s7[4] = { -1, -1, -1, -1 };
+	Check( AssignHighSpots( nullptr, 4, 3, cand, score, bud, 4, 100.0f, nullptr, 0, s7 ) == 0 && AssignHighSpots( cost, 0, 3, cand, score, bud, 4, 100.0f, nullptr, 0, s7 ) == 0 && AssignHighSpots( cost, 4, 0, cand, score, bud, 4, 100.0f, nullptr, 0, s7 ) == 0 && AssignHighSpots( cost, 4, 3, cand, score, bud, 0, 100.0f, nullptr, 0, s7 ) == 0 && AssignHighSpots( cost, 4, 3, cand, score, bud, 4, 100.0f, nullptr, 0, nullptr ) == 0, "high spots: null or zero inputs return 0" );
+	const float nanScore[3] = { NAN, -1.0f, 3.0f };
+	int s8[4] = { -1, -1, -1, -1 };
+	n = AssignHighSpots( cost, 4, 3, cand, nanScore, bud, 4, 100.0f, nullptr, 0, s8 );
+	Check( n == 3 && s8[3] == -1 && s8[0] == 2, "high spots: a NaN or negative spot score is never used" );
+}
+
+void TestLateWalk( void )
+{
+	Check( KeepWalkingToSpot( 0.0f ) && KeepWalkingToSpot( 14.9f ) && !KeepWalkingToSpot( 15.0f ) && !KeepWalkingToSpot( 60.0f ), "late walk: 0 to 14.9 s after the countdown yes, 15 s no" );
+	Check( !KeepWalkingToSpot( -0.1f ) && !KeepWalkingToSpot( NAN ) && kLateWalkS == 15.0f, "late walk: before the end or NaN no" );
 }
 
 void TestZombieDrift( void )
@@ -4725,8 +4800,12 @@ void BotSelfTest_f( void )
 	TestFailedStretch();
 	TestLadder();
 	TestWalkKindNames();
-	TestZombieHuntRoll();		// P15ci.5
-	TestZombieReroll();
+	TestZombieHuntQuiet();		// P15ci.5 / P15ci.5c
+	TestHuntOver();
+	TestOverlookAndRoom();
+	TestHighGroundScore();
+	TestHighSpotAssignment();
+	TestLateWalk();
 	TestZombieDrift();
 	TestCampSpotScore();
 	TestIsGrouped();
