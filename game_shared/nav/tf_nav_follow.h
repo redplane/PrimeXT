@@ -63,6 +63,8 @@ public:
 	float RemainingLength( const Graph &g, const Vec3 &feet ) const;
 	// P15cg.1: the link being walked (PrevNode -> CurrentNode); false while heading for the first node
 	bool CurrentLink( int &from, int &to ) const;
+	// P15ci.5d: the agent climbed the link into `node` on its own (the climb executor): the follower heads for that node (it landed beside it: the next link starts from there as after any landing); false when the node is not in the rest of the path
+	bool SkipPast( int node, float now );
 
 private:
 	float Rand01( void );

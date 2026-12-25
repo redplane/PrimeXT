@@ -26,6 +26,8 @@ the Free Software Foundation, either version 3 of the License, or
 
 using namespace tf_nav;
 
+extern void TF_Climb_SelfTest( int &passed, int &failed );
+
 namespace
 {
 int g_passed, g_failed;
@@ -1024,6 +1026,12 @@ void NavSelfTest_f( void )
 	TestNavLimits();	// P15cb.7
 	TestPwfLimit();
 	TestRealFile();
+	{
+		int cp = 0, cf = 0;
+		TF_Climb_SelfTest( cp, cf );		// P15ci.5d: the climb plan, the learning store and the decisions (client/tf_climb_selftest.cpp)
+		g_passed += cp;
+		g_failed += cf;
+	}
 	gEngfuncs.Con_Printf( "tf_nav_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

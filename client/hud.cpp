@@ -21,6 +21,7 @@ extern void TF_HudTexture_RegisterSelfTest( void );	// P15ca.19
 extern void TF_Occlusion_RegisterSelfTest( void );	// P13q
 extern void TF_Killcam_RegisterSelfTest( void );	// P15ca.14
 extern void TF_Nav_RegisterSelfTest( void );	// P14b
+extern void TF_Climb_RegisterSelfTest( void );	// P15ci.5d
 extern void TF_NavMesh_RegisterSelfTest( void );	// P15cb.1
 extern void TF_NavDanger_RegisterSelfTest( void );	// P15cb.5
 extern void TF_Bot_RegisterSelfTest( void );	// P15o
@@ -112,6 +113,7 @@ void CHud :: Init( void )
 	TF_Occlusion_RegisterSelfTest();	// P13q
 	TF_Killcam_RegisterSelfTest();	// P15ca.14
 	TF_Nav_RegisterSelfTest();	// P14b
+	TF_Climb_RegisterSelfTest();	// P15ci.5d
 	TF_NavMesh_RegisterSelfTest();	// P15cb.1
 	TF_NavDanger_RegisterSelfTest();	// P15cb.5
 	TF_Bot_RegisterSelfTest();	// P15o

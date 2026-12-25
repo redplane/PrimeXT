@@ -89,6 +89,22 @@ bool PathFollower::CurrentLink( int &from, int &to ) const
 	return true;
 }
 
+bool PathFollower::SkipPast( int node, float now )
+{
+	if( !m_active )
+		return false;
+	for( int i = m_idx; i < m_count; i++ )
+		if( m_nodes[i] == node )
+		{
+			m_idx = i;		// heading for the node it landed at: the follower walks on from there as after any landing
+			m_targetSet = false;
+			m_progressInit = false;
+			m_progressTime = now;
+			return true;
+		}
+	return false;
+}
+
 int PathFollower::RemainingWindow( int *nodes, int maxNodes ) const
 {
 	if( !m_active || !nodes || maxNodes <= 0 )
