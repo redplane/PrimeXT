@@ -22,6 +22,10 @@ enum class NoticeWhy : unsigned char { None = 0, Hit, Touch, Sight };
 NoticeWhy NoticesGhost( bool still, float distU, bool sees, float sinceHitByHim );
 const char *NoticeWhyName( NoticeWhy w );		// "none" "hit" "touch" "sight"
 float GhostAimAccuracy( float accuracyPct );		// D9.4: x kGhostAimFactor, clamped 0..100, NaN -> 0
+// P15cl.2 (human 2026-12-25): a Special Force bot lands 30 % fewer aimed shots on a ghost than the P15cf.9 rule gives, at every distance (the share at the real distance of the shot)
+constexpr float kGhostSfHitCut = 0.70f, kGhostSfMinDistU = 32.0f;
+// the aim cone (degrees) whose modelled hit share at distU is kGhostSfHitCut x the share of today's cone; accuracyPct is the 20 m share after GhostAimAccuracy. distU NaN or < 32 -> 32 u; at most kMaxDeviationDeg; accuracy 0 / NaN -> the cap
+float GhostSfAimConeDeg( float accuracyPct, float distU, bool targetCrouched );
 int CheckShots( WeaponKind k, float roll );		// D9.7: a shotgun 1, else 2 (roll < 0.5) or 3
 enum class CheckMode : unsigned char { Semi = 0, Tap, Shotgun };
 CheckMode CheckModeFor( WeaponKind k, bool hasSemi );	// D9.7: a shotgun fires its one shot; a weapon with a semi-auto mode uses it; an auto-only weapon taps single shots (one command each)

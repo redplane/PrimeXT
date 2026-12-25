@@ -4065,6 +4065,50 @@ void TestGhostAim( void )
 	Check( GhostAimAccuracy( -20.0f ) == 0.0f && GhostAimAccuracy( std::numeric_limits<float>::quiet_NaN()) == 0.0f, "ghost aim: negative and NaN -> 0" );
 }
 
+void TestGhostSfHitCut( void )
+{
+	// P15cl.2: a Special Force bot lands 30 % fewer aimed shots on a ghost, at the shot's real distance
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	const float kPi = 3.14159265358979f;
+	Check( kGhostSfHitCut == 0.70f, "ghost sf cut: the factor is 0.70 (the human's 30 % fewer hits)" );
+	const float accs[3] = { 32.0f, 34.0f, 50.0f };
+	const float ds[5] = { 3.0f, 5.0f, 10.0f, 20.0f, 40.0f };
+	bool shareOk = true, widerOk = true, capOk = true;
+	for( int a = 0; a < 3; a++ )
+		for( int c = 0; c < 2; c++ )
+			for( int i = 0; i < 5; i++ )
+			{
+				const bool crouched = c == 1;
+				const float d = ds[i] * kUnitsPerMeter;
+				const float cone = GhostSfAimConeDeg( accs[a], d, crouched );
+				const float scale = kAimRefRange / d;
+				const float hw = kBodyHalfWidth * scale, hh = ( crouched ? kBodyHalfHeightCrouched : kBodyHalfHeight ) * scale;
+				const float s0 = DiscInRectShare( BotAimRadiusFor( accs[a], crouched ), hw, hh );
+				const float s1 = DiscInRectShare( kAimRefRange * tanf( cone * kPi / 180.0f ), hw, hh );
+				if( cone < tf_npc_aim::kMaxDeviationDeg - 0.01f && fabsf( s1 - kGhostSfHitCut * s0 ) > 0.01f )
+					shareOk = false;
+				// the aim error is an angle: the cut never gives a cone narrower than today's
+				if( cone + 0.001f < BotAimConeDeg( accs[a], crouched ))
+					widerOk = false;
+				if( cone > tf_npc_aim::kMaxDeviationDeg + 0.0001f || !( cone > 0.0f ))
+					capOk = false;
+			}
+	Check( shareOk, "ghost sf cut: the share of the cone is 0.70 x today's share at 3, 5, 10, 20 and 40 m (acc 32 / 34 / 50, standing and crouched), within 0.01" );
+	Check( widerOk, "ghost sf cut: the cone is never narrower than today's (the aim error is an angle)" );
+	Check( capOk, "ghost sf cut: the cone is positive and never above kMaxDeviationDeg" );
+	const float near32 = GhostSfAimConeDeg( 32.0f, kGhostSfMinDistU, false );
+	Check( GhostSfAimConeDeg( 32.0f, 0.0f, false ) == near32 && GhostSfAimConeDeg( 32.0f, -50.0f, false ) == near32 && GhostSfAimConeDeg( 32.0f, nan, false ) == near32 && GhostSfAimConeDeg( 32.0f, 10.0f, false ) == near32, "ghost sf cut: a distance of 0, negative, NaN or under 32 u counts as 32 u" );
+	Check( GhostSfAimConeDeg( 0.0f, 400.0f, false ) == tf_npc_aim::kMaxDeviationDeg && GhostSfAimConeDeg( nan, 400.0f, false ) == tf_npc_aim::kMaxDeviationDeg && GhostSfAimConeDeg( -5.0f, 400.0f, true ) == tf_npc_aim::kMaxDeviationDeg, "ghost sf cut: accuracy 0, negative or NaN -> the cap" );
+	// a target so near that every ray hits today (s0 = 1) keeps 70 % of them
+	{
+		const float d = 5.0f * kUnitsPerMeter, scale = kAimRefRange / d;
+		const float hw = kBodyHalfWidth * scale, hh = kBodyHalfHeight * scale;
+		Check( DiscInRectShare( BotAimRadiusFor( 32.0f, false ), hw, hh ) == 1.0f, "ghost sf cut: at 5 m an accuracy of 32 hits every ray today" );
+		const float s1 = DiscInRectShare( kAimRefRange * tanf( GhostSfAimConeDeg( 32.0f, d, false ) * kPi / 180.0f ), hw, hh );
+		Check( fabsf( s1 - 0.70f ) < 0.01f, "ghost sf cut: and 70 % of them with the cut" );
+	}
+}
+
 void TestCheckShots( void )
 {
 	Check( CheckShots( WeaponKind::Shotgun, 0.0f ) == 1 && CheckShots( WeaponKind::Shotgun, 0.49f ) == 1 && CheckShots( WeaponKind::Shotgun, 0.99f ) == 1, "check shots: a shotgun fires one shot, whatever the roll" );
@@ -4854,6 +4898,7 @@ void BotSelfTest_f( void )
 	TestOutmatched();
 	TestNoticesGhost();	// P15cf.9
 	TestGhostAim();
+	TestGhostSfHitCut();
 	TestCheckShots();
 	TestCheckMode();
 	TestPickCue();

@@ -7,8 +7,11 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "tf_bot_ghost.h"
+#include "tf_bot_aim.h"
+#include "npc/tf_npc_aim.h"
 #include "weapons/tf_speed.h"
 #include "weapons/tf_flashbang.h"
+#include <math.h>
 
 namespace tf_bot
 {
@@ -84,6 +87,22 @@ float GhostAimAccuracy( float accuracyPct )
 		return 0.0f;
 	const float a = accuracyPct * kGhostAimFactor;
 	return a < 0.0f ? 0.0f : ( a > 100.0f ? 100.0f : a );
+}
+
+float GhostSfAimConeDeg( float accuracyPct, float distU, bool targetCrouched )
+{
+	const float kPi = 3.14159265358979f;
+	const float capDeg = tf_npc_aim::kMaxDeviationDeg;
+	if( !( accuracyPct == accuracyPct ) || accuracyPct <= 0.0f )
+		return capDeg;
+	const float d = ( distU == distU && distU > kGhostSfMinDistU ) ? distU : kGhostSfMinDistU;
+	// the body rectangle seen from distance d, projected to the reference plane
+	const float scale = kAimRefRange / d;
+	const float hw = kBodyHalfWidth * scale, hh = ( targetCrouched ? kBodyHalfHeightCrouched : kBodyHalfHeight ) * scale;
+	const float s0 = DiscInRectShare( BotAimRadiusFor( accuracyPct, targetCrouched ), hw, hh );
+	const float r1 = BotAimRadius( 100.0f * kGhostSfHitCut * s0, hw, hh );
+	const float deg = atanf( r1 / kAimRefRange ) * 180.0f / kPi;
+	return deg > capDeg ? capDeg : deg;
 }
 
 int CheckShots( WeaponKind k, float roll )

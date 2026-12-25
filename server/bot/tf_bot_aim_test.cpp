@@ -316,6 +316,49 @@ void Cmd_TestBotAim_f( void )
 			dn, w ? STRING( w->pev->classname ) : "none", dist, crouched ? 1 : 0, n, acc[0], acc[1], BotAimConeDeg( acc[0], crouched ), BotAimConeDeg( acc[1], crouched ), share[0], share[1], box[0], box[1], rng.low, rng.high );
 		return;
 	}
+	if( !strcmp( stage, "ghost" ))
+	{
+		// ghost [n]: the P15cl.2 live check. n rays (default 400) through the real AimShot at the placed target, settled on it (long time on target), once as a plain target, once as
+		// a ghost of a Ghost match shot by a Special Force bot with the cut off (tf_dev_ghost_hitcut 0) and once with it on; ok when cut-on is between 0.55 and 0.90 x cut-off (the wanted 0.70 +- the model error: the model is a rectangle, the real hit boxes are not, and the real share of one cone varies by about 20 points with the target's placement and pose at 3 to 5 m)
+		// and the plain share is the same with the cvar at 0 and 1 (nothing else changes). Hits counted on the body hit groups 1-7 like the ray stage.
+		if( !g.placed || g.bot != bot->entindex() || g.target != tgt->entindex())
+		{
+			Line( "ghost", false, "run place first" );
+			return;
+		}
+		const int n = CMD_ARGC() > 4 ? atoi( CMD_ARGV( 4 )) : 400;
+		const bool crouched = ( tgt->pev->flags & FL_DUCKING ) != 0;
+		const Vector eye = bot->EyePosition();
+		const Vector centre = tgt->pev->origin + ( tgt->pev->mins + tgt->pev->maxs ) * 0.5f;
+		const float dist = ( centre - eye ).Length();
+		const Vec3 axis = { ( centre.x - eye.x ) / dist, ( centre.y - eye.y ) / dist, ( centre.z - eye.z ) / dist };
+		float share[4] = { 0, 0, 0, 0 }, cone[4] = { 0, 0, 0, 0 };
+		// 0 plain cut on, 1 plain cut off, 2 ghost cut off, 3 ghost cut on
+		for( int mode = 0; mode < 4; mode++ )
+		{
+			CVAR_SET_FLOAT( "tf_dev_ghost_hitcut", ( mode == 1 || mode == 2 ) ? 0.0f : 1.0f );
+			bb->TestForceGhostAim( mode >= 2 );
+			int hits = 0;
+			for( int i = 0; i < n; i++ )
+			{
+				const float rollA = ( i + 0.5f ) / n, rollB = fmodf( i * 0.6180339887f, 1.0f );
+				float acc = 0.0f, cn = 0.0f;
+				const Vec3 d = bb->TestAimShot( bot, tgt->entindex(), axis, dist, 1000.0f, rollA, rollB, acc, cn );
+				cone[mode] = cn;
+				TraceResult tr;
+				UTIL_TraceLine( eye, eye + Vector( d.x, d.y, d.z ) * ( dist * 1.6f ), dont_ignore_monsters, bot->edict(), &tr );
+				if( tr.pHit == tgt->edict() && tr.iHitgroup >= 1 && tr.iHitgroup <= 7 )
+					hits++;
+			}
+			share[mode] = 100.0f * hits / n;
+		}
+		bb->TestForceGhostAim( false );
+		CVAR_SET_FLOAT( "tf_dev_ghost_hitcut", 1.0f );
+		const bool ok = share[3] >= 0.55f * share[2] && share[3] <= 0.90f * share[2] && fabsf( share[0] - share[1] ) < 0.01f && share[2] > 0.0f;
+		Line( "ghost", ok, "difficulty=%s dist=%.0f m=%.1f crouch=%d n=%d plain=%.1f ghost-cut-off=%.1f ghost-cut-on=%.1f wanted=%.1f ratio=%.2f cone-cut-off=%.2f cone-cut-on=%.2f plain-cut-cvar-off=%.1f",
+			dn, dist, dist / 39.37f, crouched ? 1 : 0, n, share[0], share[2], share[3], 0.70f * share[2], share[2] > 0.0f ? share[3] / share[2] : 0.0f, cone[2], cone[3], share[1] );
+		return;
+	}
 	if( !strcmp( stage, "rayacc" ))
 	{
 		// rayacc <n> <p1> <p2> ...: the share of n rays for each accuracy p (percent), on the placed target; one line "TFBOTAIMRAYACC"
