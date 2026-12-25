@@ -41,8 +41,8 @@ constexpr float kArriveU = 32.0f, kLeaveU = 160.0f, kDirectMaxU = 200.0f;		// at
 constexpr float kGroupU = kGroupRadiusM * kUnitsPerMeter;
 constexpr int kMaxP = 33;
 constexpr int kTopSpots = 10;
-constexpr float kNearShare = 0.65f;		// P15ci.5b: the first pass of a tier offers a bot only the spots within this share of its budget
-constexpr int kMaxTierNodes = 48, kTier2PerBot = 6, kMaxSearches = 700;		// P15ci.5b: the candidate spots of one tier, the tier-2 spots a bot offers, the route searches of one build
+constexpr float kNearShare = 0.85f;		// P15ci.5b: the first pass of a tier offers a bot only the spots within this share of its budget
+constexpr int kMaxTierNodes = 48, kMaxMeetNodes = 40, kMaxCands = kMaxTierNodes + kMaxMeetNodes, kTier2PerBot = 6, kMaxSearches = 1400;		// P15ci.5b: the candidate spots of one tier, the tier-2 spots a bot offers, the route searches of one build
 
 Vector FeetOf( CBasePlayer *pl ) { return pl->pev->origin + Vector( 0, 0, pl->pev->mins.z ); }
 
@@ -195,9 +195,9 @@ void Build( void )
 	{
 		if( nNodes <= 0 )
 			return;
-		static float ocost[32 * kMaxTierNodes];
-		static GroupPos cpos[kMaxTierNodes];
-		static float cscore[kMaxTierNodes];
+		static float ocost[32 * kMaxCands];
+		static GroupPos cpos[kMaxCands];
+		static float cscore[kMaxCands];
 		GroupPos taken[32];
 		int nTaken = 0;
 		for( int i = 0; i < n; i++ )
@@ -304,8 +304,65 @@ void Build( void )
 			tier1[nt1++] = cands[bestC];
 		}
 	}
-	Tier( tier1, nt1, source, kNearShare );		// the cheap routes first: a bot with slack arrives, a bot at the limit of its budget is a coin flip
-	Tier( tier1, nt1, source, 1.0f );
+	// zombie-bot-group-4: meeting points join the camp waypoints. The spawns are random over the map, so a camp waypoint is rarely within the budget of three or four bots: for each bot and its
+	// 1, 2 and 3 nearest mates the centre is found and the best-scoring waypoint within kMeetSnapM of it (else the nearest waypoint) is a candidate. The assignment still takes the spot the most
+	// bots can reach first (at most kGroupMax), so a camp waypoint wins whenever it serves as many bots.
+	int tierAll[kMaxCands];
+	int ntAll = 0;
+	for( int c = 0; c < nt1; c++ )
+		tierAll[ntAll++] = tier1[c];
+	{
+		GroupPos bp[32];
+		for( int i = 0; i < n; i++ )
+			bp[i] = { feetOf[i].x, feetOf[i].y, feetOf[i].z };
+		for( int i = 0; i < n && ntAll < kMaxCands; i++ )
+		{
+			if( startNode[i] < 0 )
+				continue;
+			for( int mates = 1; mates < kGroupMax && ntAll < kMaxCands; mates++ )
+			{
+				GroupPos mc;
+				if( !MeetingCentre( bp, n, i, mates, mc, nullptr ))
+					break;
+				const Vector centreV( mc.x, mc.y, mc.z );
+				int bestNode = -1, nearNode = -1;
+				float bestS = -1.0f, nearD = 1e9f;
+				for( int k = 0; k < gr.Count(); k++ )
+				{
+					if( tf_bot_nav::Component( k ) != tf_bot_nav::Component( startNode[i] ) || g_badSpot[k] )
+						continue;
+					const Vector f = tf_nav_world::ToVector( gr.At( k ).floor );
+					const float d = ( f - centreV ).Length();
+					if( d < nearD )
+					{
+						nearD = d;
+						nearNode = k;
+					}
+					if( d <= kMeetSnapM * kUnitsPerMeter )
+					{
+						const float sc = CampSpotScore( f.z - meanZ, gr.At( k ).linkCount, 0.0f, 20.0f, 100.0f );
+						if( sc > bestS )
+						{
+							bestS = sc;
+							bestNode = k;
+						}
+					}
+				}
+				if( bestNode < 0 )
+					bestNode = nearNode;
+				if( bestNode < 0 )
+					continue;
+				bool dup = false;
+				for( int u = 0; u < ntAll; u++ )
+					if( tierAll[u] == bestNode )
+						dup = true;
+				if( !dup )
+					tierAll[ntAll++] = bestNode;
+			}
+		}
+	}
+	Tier( tierAll, ntAll, source, kNearShare );		// the cheap routes first: a bot with slack arrives, a bot at the limit of its budget is a coin flip
+	Tier( tierAll, ntAll, source, 1.0f );
 	// tier 2: a bot no camp waypoint is within reach of: the best-scoring waypoints within its own budget (high ground, few ways in), so no bot is sent where it cannot arrive
 	int unplaced = 0;
 	for( int i = 0; i < n; i++ )

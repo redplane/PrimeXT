@@ -53,6 +53,13 @@ bool ArrivedAtPlace( float distU, float speedU, float blockedForS, float arriveU
 // (a spot is never within separationU of another group's spot); spotOf[b] must be -1 on entry for a bot to assign (a value >= 0 is kept and its spot is not offered again). Returns the bots newly assigned.
 int AssignSpots( const float *costU, int nBots, int nCands, const GroupPos *cand, const float *score, const float *budgetU, int maxPerSpot, float separationU, const GroupPos *taken, int nTaken, int *spotOf );
 
+// Task zombie-bot-group-4: groups of up to kGroupMax (4) again. The spawns are scattered over the whole map, so a camp waypoint alone was rarely within the budget of three or four bots
+// (39 groups of 1 and 21 of 2 in 9 rounds). The spot candidates now also hold meeting points: the centre of a bot and its k nearest mates (k = 1 .. kGroupMax - 1), moved onto the best waypoint near it.
+// MeetingCentre: the centre of bot `seed` and its `mates` nearest other bots (straight line, the array order decides ties); false when the input is unusable (no bots, seed out of range, mates < 1,
+// fewer than `mates` other bots, NaN in a used position). `used` (optional, can be null) receives the number of bots in the centre.
+constexpr float kMeetSnapM = 10.0f;		// a meeting point is the best waypoint within this of the centre, else the waypoint nearest to it
+bool MeetingCentre( const GroupPos *p, int n, int seed, int mates, GroupPos &centre, int *used );
+
 // ---- P15ci.6: the zombie bots (D6.1 - D6.6). Server side: server/bot/tf_bot_zombie_team.cpp (the team) and tf_bot_zombie_ai_run.cpp (one bot) ----
 constexpr float kSwarmShare = 0.40f, kStalkWalkM = 20.0f, kZombieRushM = 5.0f, kSprintRushM = 15.0f;		// Z31, D6.2, D6.6 (kRushM is the weapon tactics' own)
 constexpr float kFleeShare = 0.30f, kHealResumeShare = 0.80f, kNoFleePassM = 5.0f, kCorneredM = 3.0f, kGatherMaxSeconds = 10.0f, kHealInterruptM = 10.0f;	// Z32, D6.4, D6.5, D6.3
