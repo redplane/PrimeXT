@@ -32,6 +32,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <math.h>
 #include <string.h>
 #include "tf_round_rules.h"
+#include "tf_ghost_server.h"
 #include "tf_mission_result.h"
 #include "bot/tf_bot_manager.h"
 #include "tf_locked_server.h"
@@ -215,7 +216,7 @@ protected:
 			CPlantedC4 *bomb = tf_bomb::Planted();
 			ALERT( at_console, "TFROUND rebels-dead bomb=planted left=%.1f\n", bomb ? bomb->SecondsLeft() : 0.0f );
 		}
-		return tf_round_rules::Decide( c, b, clockExpired, true );
+		return tf_round_rules::Decide( c, b, clockExpired, true, tf_ghost_server::MatchOn());	// P15cl.1b: the Ghost game play only
 	}
 	const char *MatchKind( void ) const override { return "bomb-defuse"; }
 
