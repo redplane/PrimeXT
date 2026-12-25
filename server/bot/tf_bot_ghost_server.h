@@ -15,5 +15,13 @@ void Frame( void );		// D9.5: every server frame of a Ghost match, a cue for eac
 int SfSeenBy( int ghostIndex, float now );	// P15cf.10 (D10.8 "seen"): the Special Force bots that notice him now plus the human Special Force players who have him (moving) in view
 int SfAware( int ghostIndex, float now );	// P15cf.10 (D10.8 "aware"): SfAwareOf plus the human part
 void OnFlashBurst( const Vector &center, int thrower, float radiusU, float effectTime );	// P15cl.4 (D1): a flashbang burst of a Ghost match: stored (a ring of 4) for the ghost bots to guess from
+// P15cl.5: the ghost groups (living ghosts, bots and humans, each within 8 m of another member), rebuilt by Frame twice a second; P15cl.6 reads them too
+int GroupOf( int entindex );			// the group id (0..) of a living ghost, -1 none
+int GroupSize( int group );			// the living ghosts of the group (0 for an unknown id)
+int GroupMembers( int group, int *out, int maxOut );	// the entity indices of the members, returns the count
+bool GroupKnows( int group, int sf, float now, Vector &pos );	// a member's fresh memory (Seen / LastSeen / Heard) of this Special Force player: where; the members' memories are only read
+bool GroupFlashBusy( int group, float now, int exceptEnt );	// a member other than exceptEnt has a flashbang on the way (asked, in the air)
+void RefreshGroups( void );		// rebuild the groups now (Frame does it every 0.5 s; the live checks call it after they place a bot)
+void NoteGroupFlash( int entindex, float until );		// this ghost's flashbang is on the way until `until` (0 = no longer)
 int SfAwareOf( int ghostIndex );	// D9.10: the Special Force bots that notice this ghost now (D9.3) or are in Attack on him
 }

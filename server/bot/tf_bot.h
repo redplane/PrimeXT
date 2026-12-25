@@ -262,12 +262,19 @@ public:
 		int lastBurstId = 0, guessesTotal = 0, flashChargesTotal = 0;
 		bool guessing = false;		// the current attack target is a guessed-blind one
 		float guessLeft = 0.0f;
+		// P15cl.5: the ghost group (rebuilt twice a second by tf_ghost_bot::Frame), the target this bot took in the group charge of burst groupPickBurst, and whether it holds a flashbang
+		int groupShared = 0, groupPick = 0, groupPickBurst = 0, groupFlashSkips = 0, groupCharges = 0;
+		bool hasFlashNow = false;
+		Vector guessPos = Vector( 0, 0, 0 );		// where the guessed-blind target was last known (own memory or a mate's)
 	};
+	bool GhostKnownSf( int sf, float &timeOut, Vector &posOut ) const;		// P15cl.5: this bot's newest Seen / LastSeen / Heard entry of a Special Force player (the group query reads it; nothing is written)
 	const GhostRebel &RebelNow( void ) const { return m_gr; }
 	float MoveCapNow( void ) const { return m_moveCap; }
 	void GhostRebelStep( CBasePlayer *pl, float now );		// D10.3 - D10.9, 10 Hz (after the brain): run / walk / still, the attack test, the flee state
 	void GhostNoticeBursts( CBasePlayer *pl, float now );		// P15cl.4 (D3): the guess of who a flashbang blinded
-	int GhostGuessTarget( CBasePlayer *pl, float now, float &leftOut );	// P15cl.4 (D4): the nearest guessed-blind player worth the run, 0 = none
+	int GhostGuessTarget( CBasePlayer *pl, float now, float &leftOut );
+	bool GhostGroupHolds( CBasePlayer *pl, float now );		// P15cl.5 (D4): another member throws the group's flash, this one waits for the burst
+	void GhostShareGuesses( CBasePlayer *pl, float now );		// P15cl.5 (D2): the guesses of the ghosts of this bot's group are its own too	// P15cl.4 (D4): the nearest guessed-blind player worth the run, 0 = none
 	void GhostWeaponStep( CBasePlayer *pl, float now );		// P15cj.1 (D8): a ghost bot with the shield: the shield in hand for the front approach, else the knife (the shield on its back)
 	bool GhostRebelMove( CBasePlayer *pl, float dt );		// every frame: true when the flee, the wait, the circle or the stalk took this frame's command
 #ifdef TF_DEV_TESTS

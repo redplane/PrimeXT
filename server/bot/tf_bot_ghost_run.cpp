@@ -401,6 +401,13 @@ constexpr float kEyeUp = 17.0f;			// u: the standing eye above the last known or
 FlashBurst g_bursts[kBurstRing];
 int g_burstCount = 0;
 
+// P15cl.5 (D1): the ghost groups, rebuilt every kGroupEvery by tf_ghost_bot::Frame. g_groupOf[ent] = the group id of a living ghost in a group of 2 or more, else -1
+constexpr float kGroupEvery = 0.5f, kGroupMemoryS = 8.0f;
+int g_groupOf[33];
+int g_groupCount = 0;
+float g_groupAt = -100.0f, g_flashUntil[33];
+bool g_groupInit = false;
+
 bool SfAlive( CBasePlayer *p )
 {
 	return p && p->IsPlayer() && p->IsAlive() && p->m_tfTeam == tf_teams::Team::SpecialForce;
@@ -602,6 +609,47 @@ int CTfBot::PickFleeSpot( CBasePlayer *pl )
 	return 0;
 }
 
+bool CTfBot::GhostKnownSf( int sf, float &timeOut, Vector &posOut ) const
+{
+	const Entry *e = m_mem.LastKnown( sf );
+	if( !e || ( e->src != KnowSource::Seen && e->src != KnowSource::LastSeen && e->src != KnowSource::Heard ))
+		return false;
+	timeOut = e->time;
+	posOut = Vector( e->pos.x, e->pos.y, e->pos.z );
+	return true;
+}
+
+// P15cl.5 (D2): what a ghost of this bot's group guesses, this bot guesses too (the longest guess of each Special Force player); nothing else of the mates' memories is copied
+void CTfBot::GhostShareGuesses( CBasePlayer *pl, float now )
+{
+	( void )pl;
+	const int me = ENTINDEX( m_edict );
+	const int grp = tf_ghost_bot::GroupOf( me );
+	if( grp < 0 )
+		return;
+	int mates[32];
+	const int nm = tf_ghost_bot::GroupMembers( grp, mates, 32 );
+	for( int mi = 0; mi < nm; mi++ )
+	{
+		CTfBot *mb = mates[mi] != me ? tf_bot_manager::Find( mates[mi] ) : nullptr;
+		if( !mb )
+			continue;
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			const float theirs = mb->m_gr.blindGuessUntil[i];
+			if( theirs > now && theirs > m_gr.blindGuessUntil[i] && i != me )
+			{
+				const bool fresh = !( m_gr.blindGuessUntil[i] > now );
+				m_gr.blindGuessUntil[i] = theirs;
+				if( fresh )
+					m_gr.groupShared++;
+				if( fresh )
+					ALERT( at_console, "TFBOT ghost-groupguess slot=%d from=%d sf=%d left=%.1f group=%d\n", m_index, mb->m_index, i, theirs - now, grp );
+			}
+		}
+	}
+}
+
 // P15cl.4 (D3): this bot reacts once to each burst of the last kBurstAge: it notices it within kBurstNoticeM (heard) or with a clear line from its eye (seen), then guesses, for each
 // Special Force player it knew of less than kSfFresh before the burst and who stood within the burst radius at his last known place, how long he is blind. Never the real state of anybody.
 void CTfBot::GhostNoticeBursts( CBasePlayer *pl, float now )
@@ -656,29 +704,102 @@ void CTfBot::GhostNoticeBursts( CBasePlayer *pl, float now )
 int CTfBot::GhostGuessTarget( CBasePlayer *pl, float now, float &leftOut )
 {
 	GhostRebel &g = m_gr;
-	int best = 0;
-	float bestD = 1e9f;
+	const int me = ENTINDEX( m_edict );
+	const int grp = tf_ghost_bot::GroupOf( me );
+	float distU[33], leftS[33];
+	int idx[33], attackers[33], n = 0;
+	Vector posOf[33];
 	for( int i = 1; i <= gpGlobals->maxClients; i++ )
 	{
 		const float left = g.blindGuessUntil[i] - now;
 		if( !( left > 0.0f ))
 			continue;
 		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
-		const Entry *e = SfAlive( p ) ? m_mem.LastKnown( i ) : nullptr;
-		if( !e || i == ENTINDEX( m_edict ))
+		Vector pos;
+		float t;
+		bool known = SfAlive( p ) && i != me && GhostKnownSf( i, t, pos );
+		if( !known && SfAlive( p ) && i != me && grp >= 0 )
+			known = tf_ghost_bot::GroupKnows( grp, i, now, pos );		// P15cl.5 (D2): a mate knows where he was
+		if( !known )
 		{
 			g.blindGuessUntil[i] = 0.0f;
 			continue;
 		}
-		const float d = ( Vector( e->pos.x, e->pos.y, e->pos.z ) - pl->pev->origin ).Length();
-		if( d < bestD && FlashChargeWorth( d * kRouteFactor, left ))
-		{
-			best = i;
-			bestD = d;
-			leftOut = left;
-		}
+		const float d = ( pos - pl->pev->origin ).Length();
+		idx[n] = i;
+		posOf[n] = pos;
+		distU[n] = d;
+		leftS[n] = FlashChargeWorth( d * kRouteFactor, left ) ? left : 0.0f;
+		attackers[n] = 0;
+		n++;
 	}
-	return best;
+	int pick = -1;
+	if( grp >= 0 )
+	{
+		int mates[32];
+		const int nm = tf_ghost_bot::GroupMembers( grp, mates, 32 );
+		for( int mi = 0; mi < nm; mi++ )
+		{
+			CTfBot *mb = mates[mi] != me ? tf_bot_manager::Find( mates[mi] ) : nullptr;
+			if( !mb || mb->m_gr.groupPick <= 0 )
+				continue;
+			for( int k = 0; k < n; k++ )
+				if( idx[k] == mb->m_gr.groupPick )
+					attackers[k]++;
+		}
+		for( int k = 0; k < n; k++ )
+			if( g.groupPick > 0 && idx[k] == g.groupPick && leftS[k] > 0.0f )
+				pick = k;		// the bot keeps the target it took
+		if( pick < 0 )
+			pick = PickGroupTarget( distU, attackers, leftS, n );
+	}
+	else
+	{
+		float bestD = 1e9f;
+		for( int k = 0; k < n; k++ )
+			if( leftS[k] > 0.0f && distU[k] < bestD )
+			{
+				pick = k;
+				bestD = distU[k];
+			}
+	}
+	if( pick < 0 )
+	{
+		g.groupPick = 0;
+		return 0;
+	}
+	leftOut = leftS[pick];
+	g.guessPos = posOf[pick];
+	g.groupPick = grp >= 0 ? idx[pick] : 0;
+	return idx[pick];
+}
+
+// P15cl.5 (D4, L5.5): true when this bot must not throw: the group's flash is on the way, or a member that holds a flashbang and has the same target is nearer to him (it throws, the others wait for the burst)
+bool CTfBot::GhostGroupHolds( CBasePlayer *pl, float now )
+{
+	( void )pl;
+	const int me = ENTINDEX( m_edict );
+	const int grp = tf_ghost_bot::GroupOf( me );
+	if( grp < 0 )
+		return false;
+	if( tf_ghost_bot::GroupFlashBusy( grp, now, me ))
+		return true;
+	int mates[32], ents[32], n = 0;
+	float dist[32];
+	bool has[32];
+	const int nm = tf_ghost_bot::GroupMembers( grp, mates, 32 );
+	for( int mi = 0; mi < nm; mi++ )
+	{
+		CTfBot *mb = mates[mi] == me ? this : tf_bot_manager::Find( mates[mi] );
+		if( !mb || mb->m_gr.atkTarget != m_gr.atkTarget )
+			continue;
+		ents[n] = mates[mi];
+		dist[n] = mb->m_gr.atkDist;
+		has[n] = mb->m_gr.hasFlashNow && !mb->m_gr.flashDone;
+		n++;
+	}
+	const int who = GroupFlashStartAsk( dist, has, n, false );
+	return who >= 0 && ents[who] != me;
 }
 
 // the 10 Hz step
@@ -805,12 +926,14 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 	g.style = GhostShieldStyleFor( ShieldCarrier(), m_personality );
 	g.step = GhostApproachStep::Stalk;
 	const bool hasFlash = GrenadeCount( pl, GrenadeKind::Flash ) > 0 && pl->HasNamedPlayerItem( "weapon_flashbang" );
+	g.hasFlashNow = hasFlash;
 	if( g.flashDone && now >= g.flashNextAt )
 		g.flashDone = false;		// a flash given up (no landing) is tried again 6 s later, on this or another target
 	int tgt = 0;
 	bool held = false;
 	// ---- P15cl.4 (D3): a flashbang burst: guess who it blinded (from what the bot knows only), then charge the nearest guessed-blind Special Force player it can reach in time ----
 	GhostNoticeBursts( pl, now );
+	GhostShareGuesses( pl, now );
 	g.guessing = false;
 	g.guessLeft = 0.0f;
 	if( g.flee == 0 )
@@ -823,6 +946,8 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 			const Entry *ge = m_mem.LastKnown( gt );
 			held = !( ge && ge->src == KnowSource::Seen && now - ge->time < 0.6f );
 		}
+		else
+			g.groupPick = 0;
 	}
 	if( g.flee == 0 && !g.guessing )
 	{
@@ -852,21 +977,29 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		g.backHeld = held;
 		Vector tNow = tp->pev->origin;
 		if( g.guessing && held )
-			if( const Entry *ke = m_mem.LastKnown( tgt ))
-				tNow = Vector( ke->pos.x, ke->pos.y, ke->pos.z );		// P15cl.4: a guessed-blind player it does not see is run to where it last knew him, not where he is
+			tNow = g.guessPos;		// P15cl.4: a guessed-blind player it does not see is run to where it last knew him (P15cl.5: or a mate did), not where he is
 		const float dist = ( tNow - chest ).Length();
 		g.atkDist = dist;
 		bool clear;
 		const float off = ViewOffDeg( tp, chest, clear );
 		const bool inHis = InSfView( off, clear );
 		bool others = false, nearTarget = false;
+		int watchers = 0;
 		for( int k = 0; k < nk; k++ )
 		{
 			if( ks[k].pl == tp )
 				continue;
-			others = others || ( ks[k].inView && !( g.blindGuessUntil[ks[k].pl->entindex()] > now ));		// P15cl.4: a player it guesses blind does not count as a watcher
+			const bool watches = ks[k].inView && !( g.blindGuessUntil[ks[k].pl->entindex()] > now );		// P15cl.4: a player it guesses blind does not count as a watcher
+			others = others || watches;
+			watchers += watches ? 1 : 0;
 			nearTarget = nearTarget || ( ks[k].pl->pev->origin - tp->pev->origin ).Length() <= kSafeRunM * kUnitsPerMeter;
 		}
+		const int groupSize = tf_ghost_bot::GroupSize( tf_ghost_bot::GroupOf( me ));
+		const bool groupCharge = g.guessing && groupSize >= 2;
+		if( groupCharge && others && GroupChargeSafe( groupSize, watchers ))
+			others = false;		// P15cl.5 (L5.4): a group bigger than the watchers who are not blind charges anyway
+		if( groupCharge && g.chargeWant && !g.flashAsk )
+			g.chargeWant = false;		// the burst has come: a waiting member goes now, not at the end of its wait
 		const bool reloading = Reloading( tp ), planting = tf_bomb::IsFrozen( tp ), blind = tf_radar_server::IsFlashed( tp, now );
 		const bool firing = ( tp->pev->button & IN_ATTACK ) != 0;
 		const GhostAttackIn in = { dist, inHis, reloading, planting, blind, firing, off, others };
@@ -890,7 +1023,13 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 				g.chargesTotal++;
 				const int vip = tf_mode::Active() ? tf_mode::Active()->VipIndex() : 0;
 				const char *w = ( vip > 0 && tgt == vip ) ? "vip" : ( !inHis ? ( off > 120.0f ? "behind" : "side" ) : ( g.fightBack ? "fight-back" : "busy" ));
-				if( g.guessing )
+				if( groupCharge )
+				{
+					g.flashChargesTotal++;
+					g.groupCharges++;
+					ALERT( at_console, "TFBOT ghost-attack slot=%d target=%d why=group-flash group=%d size=%d dist=%.1f left=%.1f watchers=%d style=%s flash=%d\n", m_index, tgt, tf_ghost_bot::GroupOf( me ), groupSize, dist / kUnitsPerMeter, g.guessLeft, watchers, GhostShieldStyleName( g.style ), hasFlash ? 1 : 0 );
+				}
+				else if( g.guessing )
 				{
 					g.flashChargesTotal++;
 					ALERT( at_console, "TFBOT ghost-attack slot=%d target=%d why=flash-guess dist=%.1f left=%.1f known=%d near=%d style=%s flash=%d\n", m_index, tgt, dist / kUnitsPerMeter, g.guessLeft, nk, nearTarget ? 1 : 0, GhostShieldStyleName( g.style ), hasFlash ? 1 : 0 );
@@ -913,15 +1052,27 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		}
 	}
 	// ---- P15cj.1 (D8, D11): the flash goes first. Begin: ask the grenade planner for a forced throw at the target; thrown: wait for the burst; no landing in kGhostFlashSearchS: give it up for 6 s ----
-	if( g.step == GhostApproachStep::Flash && !g.chargeWant && g.atkTarget > 0 && hasFlash )
+	if( g.step == GhostApproachStep::Flash && !g.chargeWant && g.atkTarget > 0 && hasFlash && GhostGroupHolds( pl, now ))
 	{
+		// P15cl.5 (D4): another member throws the group's flash (it is nearer to the target, or its flash is already on the way): this one keeps its flashbang and waits for the burst
+		g.chargeWant = true;
+		g.flashAsk = false;
+		g.flashWaitUntil = now + kGhostFlashSearchS + 0.5f;
+		g.flashDone = true;
+		g.flashNextAt = now + 6.0f;
+		g.groupFlashSkips++;
+		ALERT( at_console, "TFBOT ghost-flash slot=%d target=%d skipped why=group-flash-busy group=%d\n", m_index, g.atkTarget, tf_ghost_bot::GroupOf( me ));
+	}
+	else if( g.step == GhostApproachStep::Flash && !g.chargeWant && g.atkTarget > 0 && hasFlash )
+	{
+		tf_ghost_bot::NoteGroupFlash( me, now + kGhostFlashSearchS + 2.2f );
 		g.chargeWant = true;
 		g.flashAsk = true;
 		g.flashAskAt = now;
 		g.flashWaitUntil = now + kGhostFlashSearchS;
 		g.thrownBase = ThrownTotal();
 		g.flashTarget = g.atkTarget;
-		ALERT( at_console, "TFBOT ghost-flash slot=%d target=%d ask dist=%.1f style=%s\n", m_index, g.atkTarget, g.atkDist / kUnitsPerMeter, GhostShieldStyleName( g.style ));
+		ALERT( at_console, "TFBOT ghost-flash slot=%d target=%d ask dist=%.1f style=%s group=%d\n", m_index, g.atkTarget, g.atkDist / kUnitsPerMeter, GhostShieldStyleName( g.style ), tf_ghost_bot::GroupOf( me ));
 	}
 	if( g.chargeWant && g.flashAsk && m_throw.active )
 		g.flashWaitUntil = fmaxf( g.flashWaitUntil, now + 0.5f );		// the throw in progress keeps the charge waiting
@@ -930,6 +1081,7 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		g.flashesTotal++;
 		g.thrownBase = ThrownTotal();
 		g.flashAsk = false;
+		tf_ghost_bot::NoteGroupFlash( me, now + 2.2f );
 		g.flashWaitUntil = now + 1.8f;		// the 1.5 s fuse and the burst: the charge starts when the Special Force player is blind
 		ALERT( at_console, "TFBOT ghost-flash slot=%d target=%d thrown after=%.1f\n", m_index, g.flashTarget, now - g.flashAskAt );
 	}
@@ -939,6 +1091,7 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		g.chargeWant = false;
 		g.flashDone = true;
 		g.flashNextAt = now + 6.0f;
+		tf_ghost_bot::NoteGroupFlash( me, 0.0f );
 		ALERT( at_console, "TFBOT ghost-flash slot=%d target=%d skipped why=%s\n", m_index, g.flashTarget, hasFlash ? "no-landing" : "no-flash" );
 	}
 	if( g.chargeWant && !g.flashAsk && now >= g.flashWaitUntil )
@@ -1204,11 +1357,143 @@ void OnFlashBurst( const Vector &center, int thrower, float radiusU, float effec
 	ALERT( at_console, "TFBOT ghost-burst id=%d thrower=%d radius=%.1f\n", b.id, thrower, radiusU / kUnitsPerMeter );
 }
 
+int GroupOf( int entindex )
+{
+	return entindex > 0 && entindex < 33 && g_groupInit ? g_groupOf[entindex] : -1;
+}
+
+int GroupMembers( int group, int *out, int maxOut )
+{
+	int n = 0;
+	if( group < 0 || !g_groupInit )
+		return 0;
+	for( int i = 1; i < 33 && n < maxOut; i++ )
+		if( g_groupOf[i] == group )
+			out[n++] = i;
+	return n;
+}
+
+int GroupSize( int group )
+{
+	int out[32];
+	return GroupMembers( group, out, 32 );
+}
+
+bool GroupKnows( int group, int sf, float now, Vector &pos )
+{
+	int out[32];
+	const int n = GroupMembers( group, out, 32 );
+	float newest = -1e9f;
+	bool found = false;
+	for( int i = 0; i < n; i++ )
+	{
+		CTfBot *b = tf_bot_manager::Find( out[i] );
+		float t;
+		Vector p;
+		if( b && b->GhostKnownSf( sf, t, p ) && now - t <= kGroupMemoryS && t > newest )
+		{
+			newest = t;
+			pos = p;
+			found = true;
+		}
+	}
+	return found;
+}
+
+bool GroupFlashBusy( int group, float now, int exceptEnt )
+{
+	int out[32];
+	const int n = GroupMembers( group, out, 32 );
+	for( int i = 0; i < n; i++ )
+		if( out[i] != exceptEnt && g_flashUntil[out[i]] > now )
+			return true;
+	return false;
+}
+
+void NoteGroupFlash( int entindex, float until )
+{
+	if( entindex > 0 && entindex < 33 )
+		g_flashUntil[entindex] = until;
+}
+
+namespace
+{
+// rebuilds the groups of the living ghosts (bots and humans); a log line for every group that appears or changes
+void RebuildGroups( float now )
+{
+	static char prev[1024] = "";
+	GhostGroupPos pos[32];
+	int ent[32], grp[32], n = 0;
+	for( int i = 1; i <= gpGlobals->maxClients && n < 32; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && p->IsAlive() && tf_ghost_server::IsGhost( p ))
+		{
+			ent[n] = i;
+			pos[n] = { p->pev->origin.x, p->pev->origin.y, p->pev->origin.z };
+			n++;
+		}
+	}
+	for( int i = 0; i < 33; i++ )
+		g_groupOf[i] = -1;
+	const int raw = GhostGroups( pos, n, kGhostGroupLinkM * kUnitsPerMeter, kGhostGroupDzU, grp );
+	int remap[32], used = 0;
+	for( int r = 0; r < raw && r < 32; r++ )
+	{
+		int c = 0;
+		for( int k = 0; k < n; k++ )
+			c += grp[k] == r ? 1 : 0;
+		remap[r] = c >= 2 ? used++ : -1;
+	}
+	char now_s[1024] = "";
+	for( int u = 0; u < used; u++ )
+	{
+		char line[256];
+		int len = snprintf( line, sizeof( line ), "TFGHOST group id=%d members=", u );
+		bool first = true;
+		for( int k = 0; k < n; k++ )
+			if( grp[k] >= 0 && remap[grp[k]] == u )
+			{
+				g_groupOf[ent[k]] = u;
+				len += snprintf( line + len, sizeof( line ) - len, first ? "%d" : ",%d", ent[k] );
+				first = false;
+			}
+		strncat( now_s, line, sizeof( now_s ) - strlen( now_s ) - 2 );
+		strncat( now_s, "\n", sizeof( now_s ) - strlen( now_s ) - 1 );
+	}
+	g_groupCount = used;
+	g_groupInit = true;
+	if( strcmp( now_s, prev ))
+	{
+		strncpy( prev, now_s, sizeof( prev ) - 1 );
+		prev[sizeof( prev ) - 1] = 0;
+		if( used == 0 )
+			ALERT( at_console, "TFGHOST group none\n" );
+		else
+			ALERT( at_console, "%s", now_s );
+	}
+	( void )now;
+}
+}
+
+void RefreshGroups( void )
+{
+	if( !tf_ghost_server::MatchOn())
+		return;
+	g_groupAt = gpGlobals->time;
+	RebuildGroups( gpGlobals->time );
+}
+
 void Frame( void )
 {
 	if( !tf_ghost_server::MatchOn())
 		return;
 	const float now = gpGlobals->time;
+	if( now - g_groupAt >= kGroupEvery || now < g_groupAt )
+	{
+		g_groupAt = now;
+		RebuildGroups( now );
+	}
 	for( int gi = 1; gi <= gpGlobals->maxClients; gi++ )
 	{
 		CBasePlayer *gh = (CBasePlayer *)UTIL_PlayerByIndex( gi );

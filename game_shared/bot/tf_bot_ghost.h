@@ -89,4 +89,17 @@ struct GuessBlindIn { float distU; float wallU; bool eyeBlocked; float sinceBurs
 float GuessBlindLeft( const tf_grenade::Def &flash, const GuessBlindIn &in );
 // the charge is worth it: the path is at most kFlashChargeM (inclusive) and the run at tf_speed::kGhostRunSpeed plus kFlashChargeSlack fits in the guessed time left. NaN -> false.
 bool FlashChargeWorth( float pathU, float leftS );
+
+// ---- P15cl.5 (human 2026-12-25): ghosts that stay together are a group: they share what a flashbang guess says and rush together ----
+constexpr float kGhostGroupLinkM = 8.0f, kGhostGroupDzU = 96.0f, kGroupFlashStartM = 12.0f;	// L5.1: each member within 8 m (horizontal) of another and 96 u (height); a group's flash start is within the throw range
+constexpr int kGroupAttackersPerSf = 2;								// L5.3
+struct GhostGroupPos { float x, y, z; };
+// connected components of "within linkU horizontally and maxDzU in height" (inclusive); group[i] = 0.. in order of the first member; returns the group count; a NaN position is alone; n <= 0 -> 0
+int GhostGroups( const GhostGroupPos *p, int n, float linkU, float maxDzU, int *group );
+// L5.3: the index of the nearest player (distU) that is worth the run (leftS > 0 and not NaN distance) and has fewer than kGroupAttackersPerSf attackers; else the nearest worth; -1 none. Ties: the lower index.
+int PickGroupTarget( const float *distU, const int *attackers, const float *leftS, int n );
+// L5.4: a group of 2 or more charges although watchersNotBlind Special Force players who are not guessed blind see a member, while the group is bigger than they are. A negative count -> false.
+bool GroupChargeSafe( int groupSize, int watchersNotBlind );
+// L5.5: which member throws the group's flash: the nearest (distU) of those that hold a flashbang (hasFlash) within kGroupFlashStartM (inclusive); -1 when none or when the group's flash is already on the way (busy)
+int GroupFlashStartAsk( const float *distU, const bool *hasFlash, int n, bool busy );
 }

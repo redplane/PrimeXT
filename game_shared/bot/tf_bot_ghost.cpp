@@ -277,4 +277,74 @@ bool FlashChargeWorth( float pathU, float leftS )
 		return false;
 	return pathU / tf_speed::kGhostRunSpeed + kFlashChargeSlack <= leftS;
 }
+
+int GhostGroups( const GhostGroupPos *p, int n, float linkU, float maxDzU, int *group )
+{
+	if( n <= 0 )
+		return 0;
+	for( int i = 0; i < n; i++ )
+		group[i] = -1;
+	int count = 0;
+	int stack[64];
+	for( int i = 0; i < n; i++ )
+	{
+		if( group[i] >= 0 )
+			continue;
+		group[i] = count;
+		const bool ok = p[i].x == p[i].x && p[i].y == p[i].y && p[i].z == p[i].z;
+		if( ok )
+		{
+			int sp = 0;
+			stack[sp++] = i;
+			while( sp > 0 )
+			{
+				const int a = stack[--sp];
+				for( int j = 0; j < n; j++ )
+				{
+					if( group[j] >= 0 || !( p[j].x == p[j].x && p[j].y == p[j].y && p[j].z == p[j].z ))
+						continue;
+					const float dx = p[a].x - p[j].x, dy = p[a].y - p[j].y;
+					if( dx * dx + dy * dy <= linkU * linkU && fabsf( p[a].z - p[j].z ) <= maxDzU && sp < 64 )
+					{
+						group[j] = count;
+						stack[sp++] = j;
+					}
+				}
+			}
+		}
+		count++;
+	}
+	return count;
+}
+
+int PickGroupTarget( const float *distU, const int *attackers, const float *leftS, int n )
+{
+	int best = -1, bestAny = -1;
+	for( int i = 0; i < n; i++ )
+	{
+		if( !( distU[i] >= 0.0f ) || !( leftS[i] > 0.0f ))
+			continue;
+		if( bestAny < 0 || distU[i] < distU[bestAny] )
+			bestAny = i;
+		if( attackers[i] < kGroupAttackersPerSf && ( best < 0 || distU[i] < distU[best] ))
+			best = i;
+	}
+	return best >= 0 ? best : bestAny;
+}
+
+bool GroupChargeSafe( int groupSize, int watchersNotBlind )
+{
+	return groupSize >= 2 && watchersNotBlind >= 0 && groupSize > watchersNotBlind;
+}
+
+int GroupFlashStartAsk( const float *distU, const bool *hasFlash, int n, bool busy )
+{
+	if( busy )
+		return -1;
+	int best = -1;
+	for( int i = 0; i < n; i++ )
+		if( hasFlash[i] && distU[i] >= 0.0f && distU[i] <= kGroupFlashStartM * kUnitsPerMeter && ( best < 0 || distU[i] < distU[best] ))
+			best = i;
+	return best;
+}
 }
