@@ -412,6 +412,20 @@ void TestRoundDecide()
 	Check( strcmp( WinnerName( Winner::Rebel ), "rebel" ) == 0 && strcmp( WinnerName( Winner::SpecialForce ), "sf" ) == 0 && strcmp( WinnerName( Winner::Draw ), "draw" ) == 0 && strcmp( WinnerName( Winner::None ), "none" ) == 0, "round: the Winner names" );
 }
 
+// P15cl.1: in a Ghost match (the bomb defuse rule, the Ghosts are the Rebels) the planted bomb decides the round even when every ghost is dead
+void TestPlantedGhostsDead()
+{
+	const BombState none = { false, false, false }, planted = { true, false, false }, plantedExploded = { true, true, false }, plantedDefused = { true, false, true };
+	Check( Decide( Cn( 3, 0, 3, 3 ), planted, false, true ).winner == Winner::None, "ghosts dead: every Rebel dead with the bomb planted -> the round goes on" );
+	Check( Decide( Cn( 3, 0, 3, 3 ), planted, true, true ).winner == Winner::None, "ghosts dead: ... also with the clock expired (a planted bomb stops it)" );
+	Check( Is( Decide( Cn( 3, 0, 3, 3 ), plantedExploded, false, true ), Winner::Rebel, Why::TargetBombed ), "ghosts dead: the bomb explodes -> Rebel win (target-bombed), every ghost dead" );
+	Check( Is( Decide( Cn( 3, 0, 3, 3 ), plantedDefused, false, true ), Winner::SpecialForce, Why::BombDefused ), "ghosts dead: the bomb is defused -> Special Force win (bomb-defused)" );
+	Check( Decide( Cn( 3, 0, 3, 0 ), planted, false, true ).winner == Winner::None, "ghosts dead: every Rebel and every Special Force dead, planted -> the bomb decides" );
+	Check( Is( Decide( Cn( 3, 0, 3, 0 ), plantedExploded, false, true ), Winner::Rebel, Why::TargetBombed ), "ghosts dead: everybody dead, the bomb explodes -> Rebel win" );
+	Check( Decide( Cn( 1, 0, 3, 2 ), planted, false, true ).winner == Winner::None, "ghosts dead: the lone planter dies after the plant -> the round goes on" );
+	Check( Is( Decide( Cn( 3, 0, 3, 3 ), none, false, true ), Winner::SpecialForce, Why::RebelsEliminated ), "ghosts dead: no bomb planted -> Special Force win (rebels-eliminated)" );
+}
+
 void TestRoundSettings()
 {
 	Check( Near( kDefaultRoundTimeMin, 2.5f ) && Near( kDefaultFreeze, 0.0f ) && kDefaultMaxRounds == 9 && Near( kDefaultRestartDelay, 5.0f ), "round: defaults 2.5 min / 0 s freeze / 9 rounds / 5 s delay (the TFM values)" );
@@ -819,6 +833,7 @@ void TestBombSelfTest_f( void )
 	TestFrozenSpeed();
 	TestRoundDecide();
 	TestRoundDecideElimination();	// P15az.7
+	TestPlantedGhostsDead();	// P15cl.1
 	TestRoundSettings();
 	TestLateJoin();
 	TestRestartForJoiner();

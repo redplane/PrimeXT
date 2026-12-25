@@ -42,6 +42,7 @@ public:
 	int TimerSeconds( void ) const { return m_iTimer; }
 	float PlantTime( void ) const { return m_flPlantTime; }
 	void ForceDetonateNow( void );	// test build: blow now
+	void DevDefuseNow( void ) { FinishDefuse(); }	// P15cl.1 (test build): the real defuse end (the rules event, the mission result) with no defuser
 
 private:
 	void ReleaseDefuser( const char *why );

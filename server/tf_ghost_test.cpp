@@ -4,6 +4,7 @@ tf_ghost_test.cpp - Tactical Force P15cf.6: tf_test_ghost (test build only)
   tf_test_ghost view              (P15cf.7) a still ghost is not sent to Special Force, the opacity per state, the Rebel view, no shadow, the radar
   tf_test_ghost viewmodel         (P15cg.3) the view model code of a ghost (still 1, walk 14, run 27, strike 27) and a Special Force player (0)
   tf_test_ghost speed             (P15cf.8) maxspeed and the tfgh key of every player against the ghost speed rule
+  tf_test_ghost bombround <a|b|real> [defuse|explode|sfdead]  (P15cl.1) a planted bomb decides the round with every ghost dead
   tf_test_ghost pickup <client#>  a Rebel touches a dropped AK-47, a weaponbox, an armoury AWP, an M61, a flashbang, a shield and the C4 (each pick-up is the real touch path)
 P15cf.7 and P15cf.8 add sub-commands. Lines: TFGHOSTTEST ok|FAIL <what>, and "tf_test_ghost: n passed, m failed".
 
@@ -29,6 +30,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/flashbang.h"
 #include "tf_spectate.h"
 #include "tf_ghost_rules.h"
+#include "tf_bomb.h"
+#include "entities/tf_planted_c4.h"
+#include "tf_round_rules.h"
 #include "tf_teams.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_grenade.h"
@@ -653,10 +657,187 @@ void CmdBotShield( void )
 	}
 }
 
+// P15cl.1: tf_test_ghost bombround <a|b|real> [defuse|explode|sfdead]: a planted bomb decides the round even when every ghost is dead.
+// A frame stage (it runs over several seconds from tf_ghost_server::Frame): plant (a / b: an owner-less bomb at the site; real: wait until a ghost bot plants it),
+// kill every living Rebel through the real TakeDamage / Killed path, check for 3 s that the round is still Live with the bomb planted, then end the bomb
+// (defuse: the real FinishDefuse; explode: the real blast; sfdead: every Special Force dead first, then the blast) and check the winner.
+struct BombRoundRun
+{
+	int step = 0;		// 0 idle, 1 waiting for a natural plant, 2 ghosts dead (watching), 3 waiting for the end, 4 sfdead watch
+	char site = 'a';
+	bool real = false;
+	int end = 0;		// 0 defuse, 1 explode, 2 sfdead
+	int round = 0;
+	float t0 = 0.0f;
+} g_br;
+
+bool BombFacts( tf_bot::MissionFacts &f )
+{
+	f = tf_bot::MissionFacts{ false, tf_bot::Phase::NoMission, 0, 0.0f, 0, 0.0f };
+	if( !g_pGameRules || !g_pGameRules->Mode())
+		return false;
+	g_pGameRules->Mode()->GetMissionFacts( f );
+	return f.hasMission;
+}
+
+int KillTeam( tf_teams::Team team )
+{
+	int n = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = PlayerAt( i );
+		if( p && p->m_tfTeam == team && p->IsAlive())
+		{
+			p->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 9999.0f, DMG_GENERIC | DMG_NEVERGIB );
+			n++;
+		}
+	}
+	return n;
+}
+
+int AliveTeam( tf_teams::Team team )
+{
+	int n = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = PlayerAt( i );
+		if( p && p->m_tfTeam == team && p->IsAlive())
+			n++;
+	}
+	return n;
+}
+
+void BombRoundFinish( const char *why )
+{
+	g_br.step = 0;
+	ALERT( at_console, "TFGHOSTTEST bombround finished (%s)\n", why );
+	ALERT( at_console, "tf_test_ghost bombround: %d passed, %d failed\n", g_passed, g_failed );
+}
+
+void CmdBombRound( void )
+{
+	g_br = BombRoundRun();
+	const char *a = CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "a";
+	const char *e = CMD_ARGC() > 3 ? CMD_ARGV( 3 ) : "defuse";
+	g_br.real = !strcmp( a, "real" );
+	g_br.site = a[0] == 'b' ? 'b' : 'a';
+	g_br.end = !strcmp( e, "explode" ) ? 1 : ( !strcmp( e, "sfdead" ) ? 2 : 0 );
+	tf_bot::MissionFacts f;
+	if( !BombFacts( f ) || f.phase != tf_bot::Phase::Live )
+	{
+		Check( false, "bombround: needs a Live bomb-defuse round (a de_ map)" );
+		return;
+	}
+	g_br.round = f.round;
+	if( f.bombState != tf_bomb::StatePlanted && !g_br.real )
+	{
+		CBasePlayer *any = nullptr;
+		for( int i = 1; i <= gpGlobals->maxClients && !any; i++ )
+			any = PlayerAt( i );
+		char arg[2] = { g_br.site, 0 };
+		Check( any && tf_bomb::DevPlant( any, arg ), "bombround: the owner-less bomb is planted at site %c", g_br.site );
+	}
+	BombFacts( f );
+	if( g_br.real && f.bombState != tf_bomb::StatePlanted )
+	{
+		g_br.step = 1;
+		g_br.t0 = gpGlobals->time;
+		ALERT( at_console, "TFGHOSTTEST bombround waiting for a ghost bot to plant (150 s)\n" );
+		return;
+	}
+	g_br.step = 2;
+	g_br.t0 = gpGlobals->time;
+	Check( f.bombState == tf_bomb::StatePlanted && tf_bomb::Planted(), "bombround: the bomb is planted (state and entity)" );
+	const int n = KillTeam( tf_teams::Team::Rebel );
+	Check( AliveTeam( tf_teams::Team::Rebel ) == 0, "bombround: %d living Rebels (ghosts) killed, none alive", n );
+}
+}
+
+void TF_GhostBombRound_Frame( void )
+{
+	if( g_br.step == 0 )
+		return;
+	tf_bot::MissionFacts f;
+	if( !BombFacts( f ))
+		return;
+	const float now = gpGlobals->time;
+	if( g_br.step == 1 )
+	{
+		if( f.bombState == tf_bomb::StatePlanted )
+		{
+			g_br.step = 2;
+			g_br.t0 = now;
+			const int n = KillTeam( tf_teams::Team::Rebel );
+			Check( AliveTeam( tf_teams::Team::Rebel ) == 0, "bombround: a ghost bot planted, %d living Rebels killed, none alive", n );
+		}
+		else if( now - g_br.t0 > 150.0f || f.phase != tf_bot::Phase::Live || f.round != g_br.round )
+		{
+			Check( false, "bombround: no ghost bot planted within 150 s (phase %d round %d)", (int)f.phase, f.round );
+			BombRoundFinish( "no plant" );
+		}
+		return;
+	}
+	if( g_br.step == 2 || g_br.step == 4 )
+	{
+		// the invariant: every ghost dead, the bomb planted: the round never ends
+		const bool live = f.phase == tf_bot::Phase::Live && f.round == g_br.round;
+		const bool planted = f.bombState == tf_bomb::StatePlanted && tf_bomb::Planted();
+		if( !live || !planted )
+		{
+			Check( false, "bombround: the round ended or the bomb vanished with every ghost dead (phase %d round %d bomb state %d entity %d, winner %d)", (int)f.phase, f.round, f.bombState, tf_bomb::Planted() ? 1 : 0,
+				g_pGameRules->Mode()->DevRoundWinner());
+			BombRoundFinish( "invariant broken" );
+			return;
+		}
+		const float watch = g_br.step == 2 ? 3.0f : 1.5f;
+		if( now - g_br.t0 < watch )
+			return;
+		Check( true, "bombround: %.1f s with every ghost%s dead the round is still Live and the bomb planted (%.1f s left)", watch, g_br.step == 4 ? " and every Special Force" : "", f.bombLeft );
+		if( g_br.end == 2 && g_br.step == 2 )
+		{
+			const int n = KillTeam( tf_teams::Team::SpecialForce );
+			Check( AliveTeam( tf_teams::Team::SpecialForce ) == 0, "bombround: %d living Special Force killed, none alive", n );
+			g_br.step = 4;
+			g_br.t0 = now;
+			return;
+		}
+		CPlantedC4 *b = tf_bomb::Planted();
+		if( g_br.end == 0 )
+			b->DevDefuseNow();
+		else
+			b->ForceDetonateNow();
+		g_br.step = 3;
+		g_br.t0 = now;
+		return;
+	}
+	if( g_br.step == 3 )
+	{
+		if( f.phase == tf_bot::Phase::Ended || f.round != g_br.round )
+		{
+			const int w = g_pGameRules->Mode()->DevRoundWinner();
+			const int want = g_br.end == 0 ? (int)tf_round_rules::Winner::SpecialForce : (int)tf_round_rules::Winner::Rebel;
+			Check( w == want, "bombround: the %s ends the round: winner %s (expected %s)", g_br.end == 0 ? "defuse" : "blast", tf_round_rules::WinnerName( (tf_round_rules::Winner)w ), tf_round_rules::WinnerName( (tf_round_rules::Winner)want ));
+			BombRoundFinish( "done" );
+		}
+		else if( now - g_br.t0 > 8.0f )
+		{
+			Check( false, "bombround: the round did not end 8 s after the bomb ended (bomb state %d)", f.bombState );
+			BombRoundFinish( "timeout" );
+		}
+	}
+}
+
+namespace
+{
 void Cmd_TestGhost_f( void )
 {
 	g_passed = g_failed = 0;
 	const char *what = CMD_ARGC() > 1 ? CMD_ARGV( 1 ) : "equip";
+	if( !strcmp( what, "bombround" ))
+	{
+		CmdBombRound();	// P15cl.1: any bomb-defuse round, Ghost or not (the default game play is the regression check); a frame stage, its summary line is printed when it finishes
+		return;
+	}
 	if( !g_pGameRules || !tf_ghost_server::MatchOn())
 	{
 		ALERT( at_console, "TFGHOSTTEST FAIL no Ghost match (tf_mode ghost on a de_ / cs_ / as_ map, multiplayer)\n" );
@@ -680,7 +861,7 @@ void Cmd_TestGhost_f( void )
 		CmdBotShield();
 	else
 	{
-		ALERT( at_console, "TFGHOSTTEST FAIL unknown stage %s (equip, pickup, vipkit, view, speed, viewmodel, immune, botshield)\n", what );
+		ALERT( at_console, "TFGHOSTTEST FAIL unknown stage %s (equip, pickup, vipkit, view, speed, viewmodel, immune, botshield, bombround)\n", what );
 		return;
 	}
 	ALERT( at_console, "tf_test_ghost %s: %d passed, %d failed\n", what, g_passed, g_failed );
