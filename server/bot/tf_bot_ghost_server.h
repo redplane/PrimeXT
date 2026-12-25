@@ -26,5 +26,8 @@ bool GroupKnows( int group, int sf, float now, Vector &pos );	// a member's fres
 bool GroupFlashBusy( int group, float now, int exceptEnt );	// a member other than exceptEnt has a flashbang on the way (asked, in the air)
 void RefreshGroups( void );		// rebuild the groups now (Frame does it every 0.5 s; the live checks call it after they place a bot)
 void NoteGroupFlash( int entindex, float until );		// this ghost's flashbang is on the way until `until` (0 = no longer)
+// P15cl.6: a wounded ghost bot's group orders: every other ghost BOT of his group (humans are counted, never commanded) gets the order at its next 10 Hz step. The member list is taken at the call (a later rebuild cannot lose it)
+void OrderGroupFlee( int issuerEnt, float now, const Vector *from, int n );	// the group flees too (each to its own spot), remembering `from` (where the Special Force players were) for the later attack
+void OrderGroupAttack( int issuerEnt, float now, int target, int teammates, int enemies );	// the group charges this Special Force player
 int SfAwareOf( int ghostIndex );	// D9.10: the Special Force bots that notice this ghost now (D9.3) or are in Attack on him
 }

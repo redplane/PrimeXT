@@ -31,6 +31,9 @@ The Rebel bot is the one under test (it plays freely, health 1000, god mode off)
   check spot                    the Rebel bot reached the spot (still), the spot is not visible from the dummy's eye and its path was above 15 m
   check fleerun                 (P15cf.11) while fleeing (flee state 1) the top speed was >= 200 u/s (the ghost run is 250) and the walk cap was never on
   check resume                  the flee ended 10 s after the last sighting (+-1.5 s)
+  check lowflee2                (P15cl.6) a wounded Rebel bot (hurt) with ONE teammate (group of 2) and 2 known Special Force dummies (pair): both bots fled, the mate by the group order (ghost-flee why=group-order), within 0.6 s of each other
+  check lowpush                 (P15cl.6) a wounded Rebel bot with one teammate and ONE known dummy: it pushed (ghost-attack why=low-health-push, no flee), the mate got the order and charged too
+  check revenge                 (P15cl.6) after the flee and the 10 s quiet both bots took a revenge goal (ghost-resume goal=revenge) within 2 m of a dummy (the remembered position)
   check rush                    the C4 carrier runs (the risky plant: tf_dev_round_time 30 first; every Rebel bot is asked, the arguments are not used)
   cam [back] [up] [side] | cam off  the host (slot 1, noclip) follows the Rebel bot from behind, looking between it and the dummy (screenshots)
   status                        prints the state
@@ -80,6 +83,9 @@ Cam g_cam;
 // P15cl.5: the second Rebel bot of the group stages
 struct Group2 { int reb2 = 0, chargeBase = 0, flashBase2 = 0, skipBase = 0; float burstAt = -100.0f, chargeAt = -100.0f; bool unseen = false, knewAtBurst = false; };
 Group2 g_g2;
+// P15cl.6: the counters of both bots at the moment the group is placed (the low-health checks count from there), and the second dummy of the pair stage
+struct Low2 { int sf2 = 0, lowFlee1 = 0, lowPush1 = 0, grpFlee2 = 0, grpPush2 = 0, flee2 = 0, charge1 = 0, charge2 = 0, rev1 = 0, rev2 = 0; };
+Low2 g_low;
 
 void Line( const char *stage, bool ok, const char *fmt, ... )
 {
@@ -312,6 +318,7 @@ void Cmd_TestGhostRebel_f( void )
 		sb2->SetPaused( true );
 		sb2->SetStand( true );
 		Face( sf2, sb2, sf->pev->v_angle.y );
+		g_low.sf2 = sf2->entindex();
 		Line( "pair", true, "second dummy %d is %.1f m from the first", sf2->entindex(), ( sf2->pev->origin - sf->pev->origin ).Length() / kUnitsPerMeter );
 		return;
 	}
@@ -382,8 +389,8 @@ void Cmd_TestGhostRebel_f( void )
 		UTIL_MakeVectors( reb->pev->v_angle );
 		Vector org;
 		bool placed = false;
-		const float offs[4] = { 100.0f, -100.0f, 80.0f, -80.0f };
-		for( int k = 0; k < 4 && !placed; k++ )
+		const float offs[8] = { 100.0f, -100.0f, 80.0f, -80.0f, 60.0f, -60.0f, 130.0f, -130.0f };
+		for( int k = 0; k < 8 && !placed; k++ )
 			placed = FloorSpot( reb->pev->origin + gpGlobals->v_right * offs[k] - Vector( 0, 0, 36 ), r2, org );
 		if( !placed )
 		{
@@ -417,6 +424,20 @@ void Cmd_TestGhostRebel_f( void )
 		g_g2.skipBase = g.groupFlashSkips + rb2->RebelNow().groupFlashSkips;
 		tf_ghost_bot::RefreshGroups();
 		g_t.flashBase = g.flashesTotal;
+		{
+			const int sf2keep = g_low.sf2;
+			g_low = Low2();
+			g_low.sf2 = sf2keep;
+			g_low.lowFlee1 = g.lowFlees;
+			g_low.lowPush1 = g.lowPushes;
+			g_low.grpFlee2 = rb2->RebelNow().groupFlees;
+			g_low.grpPush2 = rb2->RebelNow().groupPushes;
+			g_low.flee2 = rb2->RebelNow().fleesTotal;
+			g_low.charge1 = g.chargesTotal;
+			g_low.charge2 = rb2->RebelNow().chargesTotal;
+			g_low.rev1 = g.revengeGoals;
+			g_low.rev2 = rb2->RebelNow().revengeGoals;
+		}
 		Line( "group", true, "rebel2=%d how=%s dist-to-rebel=%.1fm", r2->entindex(), how, ( r2->pev->origin - reb->pev->origin ).Length() / kUnitsPerMeter );
 		return;
 	}
@@ -662,6 +683,34 @@ void Cmd_TestGhostRebel_f( void )
 		if( !strcmp( what, "resume" ))
 		{
 			Line( "resume", g.resumesTotal > g_t.resumesBase && g.flee == 0 && fabsf( g.lastQuiet - 10.0f ) < 1.5f, "resumes=%d quiet=%.1fs flee-state=%d", g.resumesTotal - g_t.resumesBase, g.lastQuiet, g.flee );
+			return;
+		}
+		if( !strcmp( what, "lowflee2" ) || !strcmp( what, "lowpush" ) || !strcmp( what, "revenge" ))
+		{
+			CTfBot *rb2 = tf_bot_manager::Find( g_g2.reb2 );
+			if( !rb2 )
+			{
+				Line( what, false, "no second Rebel bot (run the group stage first)" );
+				return;
+			}
+			const CTfBot::GhostRebel &h = rb2->RebelNow();
+			if( !strcmp( what, "lowflee2" ))
+			{
+				const bool ok = g.lowFlees > g_low.lowFlee1 && g.fleesTotal > g_t.fleesBase && h.groupFlees > g_low.grpFlee2 && h.fleesTotal > g_low.flee2 && fabsf( h.lastFleeAt - g.lastFleeAt ) <= 0.6f;
+				Line( "lowflee2", ok, "wounded: low-flees=%d flees=%d | mate: group-flees=%d flees=%d | flee-start-gap=%.2f s (<= 0.6)", g.lowFlees - g_low.lowFlee1, g.fleesTotal - g_t.fleesBase, h.groupFlees - g_low.grpFlee2, h.fleesTotal - g_low.flee2, fabsf( h.lastFleeAt - g.lastFleeAt ));
+				return;
+			}
+			if( !strcmp( what, "lowpush" ))
+			{
+				const bool ok = g.lowPushes > g_low.lowPush1 && g.fleesTotal == g_t.fleesBase && h.groupPushes > g_low.grpPush2 && h.fleesTotal == g_low.flee2 && g.chargesTotal > g_low.charge1 && h.chargesTotal > g_low.charge2;
+				Line( "lowpush", ok, "wounded: pushes=%d flees=%d charges=%d | mate: group-pushes=%d flees=%d charges=%d", g.lowPushes - g_low.lowPush1, g.fleesTotal - g_t.fleesBase, g.chargesTotal - g_low.charge1, h.groupPushes - g_low.grpPush2, h.fleesTotal - g_low.flee2, h.chargesTotal - g_low.charge2 );
+				return;
+			}
+			CBasePlayer *s2 = g_low.sf2 > 0 ? (CBasePlayer *)UTIL_PlayerByIndex( g_low.sf2 ) : nullptr;
+			const float d1a = ( g.revengeGoal - sf->pev->origin ).Length(), d1b = s2 ? ( g.revengeGoal - s2->pev->origin ).Length() : 1e9f;
+			const float d2a = ( h.revengeGoal - sf->pev->origin ).Length(), d2b = s2 ? ( h.revengeGoal - s2->pev->origin ).Length() : 1e9f;
+			const float m1 = fminf( d1a, d1b ) / kUnitsPerMeter, m2 = fminf( d2a, d2b ) / kUnitsPerMeter;
+			Line( "revenge", g.revengeGoals > g_low.rev1 && h.revengeGoals > g_low.rev2 && m1 <= 2.0f && m2 <= 2.0f, "goals wounded=%d mate=%d | goal-to-nearest-dummy wounded=%.2f m mate=%.2f m (<= 2)", g.revengeGoals - g_low.rev1, h.revengeGoals - g_low.rev2, m1, m2 );
 			return;
 		}
 	}

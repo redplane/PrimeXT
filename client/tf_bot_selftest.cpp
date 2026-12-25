@@ -4445,6 +4445,38 @@ void TestShouldFlee( void )
 	Check( !ShouldFlee( std::numeric_limits<float>::quiet_NaN(), 3, 0, 100.0f ), "flee: a NaN health -> no" );
 }
 
+// P15cl.6 (L6.1 - L6.3): a wounded ghost weighs his teammates (without himself) against the Special Force near him
+void TestChooseLowHealth( void )
+{
+	const float R = 100.0f;		// seconds since the last resume: far past the cooldown
+	Check( ChooseLowHealth( 39.0f, 0, 1, R ) == LowHealthChoice::Flee, "low health 39: alone vs 1 -> flee" );
+	Check( ChooseLowHealth( 40.0f, 0, 1, R ) == LowHealthChoice::None, "low health 40: not low -> none" );
+	Check( ChooseLowHealth( 100.0f, 5, 1, R ) == LowHealthChoice::None, "low health 100 -> none" );
+	Check( ChooseLowHealth( 10.0f, 1, 1, R ) == LowHealthChoice::Attack, "1 teammate vs 1 enemy -> attack" );
+	Check( ChooseLowHealth( 10.0f, 1, 2, R ) == LowHealthChoice::Flee, "1 teammate vs 2 enemies -> flee" );
+	Check( ChooseLowHealth( 10.0f, 2, 2, R ) == LowHealthChoice::Attack, "2 teammates vs 2 enemies -> attack" );
+	Check( ChooseLowHealth( 10.0f, 2, 1, R ) == LowHealthChoice::Attack, "2 teammates vs 1 enemy -> attack" );
+	Check( ChooseLowHealth( 10.0f, 3, 2, R ) == LowHealthChoice::Attack, "3 teammates vs 2 enemies -> attack" );
+	Check( ChooseLowHealth( 10.0f, 0, 0, R ) == LowHealthChoice::None, "no enemy known -> none (the P15cf.10 rules go on)" );
+	Check( ChooseLowHealth( 10.0f, 0, -1, R ) == LowHealthChoice::None, "a negative enemy count -> none" );
+	Check( ChooseLowHealth( 10.0f, -2, 1, R ) == LowHealthChoice::Flee, "a negative teammate count is 0 -> flee" );
+	Check( ChooseLowHealth( 10.0f, 0, 1, 11.9f ) == LowHealthChoice::None, "cooldown (11.9 s after a resume): 0 vs 1 -> no flee" );
+	Check( ChooseLowHealth( 10.0f, 0, 1, 12.0f ) == LowHealthChoice::Flee, "12 s after a resume: 0 vs 1 -> flee" );
+	Check( ChooseLowHealth( 10.0f, 2, 1, 0.0f ) == LowHealthChoice::Attack, "cooldown: 2 vs 1 -> attack" );
+	Check( ChooseLowHealth( 10.0f, 1, 1, 5.0f ) == LowHealthChoice::Attack, "cooldown: 1 vs 1 -> attack" );
+	Check( ChooseLowHealth( std::numeric_limits<float>::quiet_NaN(), 3, 1, R ) == LowHealthChoice::None, "a NaN health -> none" );
+	Check( !strcmp( LowHealthChoiceName( LowHealthChoice::None ), "none" ) && !strcmp( LowHealthChoiceName( LowHealthChoice::Attack ), "attack" ) && !strcmp( LowHealthChoiceName( LowHealthChoice::Flee ), "flee" ), "low health choice names" );
+	Check( kLowHealthEnemyM == 20.0f && kRevengeSeconds == 30.0f && kRevengeMax == 3, "low health constants: 20 m, 30 s, 3 positions" );
+}
+
+// P15cl.6 (L6.6): the full-health "2 or more aware" flee is skipped by a group that is not smaller
+void TestAwareFleeStays( void )
+{
+	Check( AwareFleeStays( 2, 2 ) && AwareFleeStays( 3, 3 ) && AwareFleeStays( 4, 2 ), "aware flee: teammates >= aware -> stays" );
+	Check( !AwareFleeStays( 1, 2 ) && !AwareFleeStays( 0, 2 ), "aware flee: fewer teammates than aware -> flees" );
+	Check( !ShouldFlee( 100.0f, 0, 2, 5.0f ) && ShouldFlee( 100.0f, 0, 2, 12.0f ), "aware flee: ShouldFlee itself is unchanged (cooldown 12 s)" );
+}
+
 void TestFleeSpotAndResume( void )
 {
 	Check( !FleeSpotOk( 590.0f, false ), "flee spot: a path of 590 u (14.99 m) -> no" );
@@ -5127,6 +5159,8 @@ void BotSelfTest_f( void )
 	TestInSfView();
 	TestGhostAttackSafe();
 	TestShouldFlee();
+	TestChooseLowHealth();		// P15cl.6
+	TestAwareFleeStays();		// P15cl.6
 	TestFleeSpotAndResume();
 	TestCarrierMustRush();
 	TestGhostStepRuns();

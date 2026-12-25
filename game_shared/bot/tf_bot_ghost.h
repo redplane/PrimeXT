@@ -102,4 +102,15 @@ int PickGroupTarget( const float *distU, const int *attackers, const float *left
 bool GroupChargeSafe( int groupSize, int watchersNotBlind );
 // L5.5: which member throws the group's flash: the nearest (distU) of those that hold a flashbang (hasFlash) within kGroupFlashStartM (inclusive); -1 when none or when the group's flash is already on the way (busy)
 int GroupFlashStartAsk( const float *distU, const bool *hasFlash, int n, bool busy );
+
+// ---- P15cl.6 (human 2026-12-25, L6.1 - L6.6 "Defaults OK"): a wounded ghost weighs his teammates against the Special Force near him ----
+constexpr float kLowHealthEnemyM = 20.0f, kRevengeSeconds = 30.0f, kLowOrderValidS = 2.0f, kLowPushHoldS = 8.0f;	// the enemy radius, the stalk after a flee, how long a group order waits for a flee spot, how long a push target is kept
+constexpr int kRevengeMax = 3;
+enum class LowHealthChoice : unsigned char { None = 0, Attack, Flee };
+// L6.1 - L6.3: health < kFleeHealth and enemiesNear > 0 (the Special Force players the group knows within kLowHealthEnemyM); `teammates` = the other ghosts of his group (he is not counted; a negative count is 0).
+// Fewer teammates than enemies -> Flee; as many or more -> Attack. Within kFleeCooldown of the last resume a Flee becomes None (no flee in the cooldown, as P15cf.10); NaN health, health >= kFleeHealth or no enemy -> None.
+LowHealthChoice ChooseLowHealth( float health, int teammates, int enemiesNear, float sinceLastResume );
+const char *LowHealthChoiceName( LowHealthChoice c );	// "none" "attack" "flee"
+// L6.6: the full-health "2 or more aware" flee is skipped when the ghost has as many teammates as there are aware Special Force players or more
+bool AwareFleeStays( int teammates, int aware );
 }
