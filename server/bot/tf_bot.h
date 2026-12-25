@@ -388,7 +388,7 @@ private:
 	void GhostRebelResume( float now, const char *why );
 	bool GhostAttackFire( CBasePlayer *pl, float dt, float now );	// D9.8: the fight at the attack point
 	// P15bb.3: the aimed shot's direction: the accuracy of the difficulty and the weapon in hand as a hit share at 20 m (tf_bot_aim.h); acc and cone are returned for the log
-	tf_bot::Vec3 AimShot( CBasePlayer *pl, int targetEnt, const tf_bot::Vec3 &axis, float timeOnTarget, float rollA, float rollB, float &acc, float &cone );
+	tf_bot::Vec3 AimShot( CBasePlayer *pl, int targetEnt, const tf_bot::Vec3 &axis, float distU, float timeOnTarget, float rollA, float rollB, float &acc, float &cone );
 	void MeleeFightStep( CBasePlayer *pl, const tf_bot::Entry &te, float dt );		// P15as.4: the knife in hand: approach into reach, then slash (never stab)
 	// P15cj (tf_bot_climb.h): a zombie chases a target on higher ground: the goal node it can walk to, the last leg (a jump or a crouch-jump up a ledge) and the hop under a target out of reach
 	int ApproachNode( const Vector &point, bool loose );
@@ -689,6 +689,9 @@ public:
 	int TestDemotes( void ) const { return m_demoteCount; }
 	int TestSidesteps( void ) const { return m_sidestepCount; }
 	void TestSetTarget( int ent, float since ) { m_targetEnt = ent; m_targetSince = since; }
+	void TestForceGhostAim( bool on ) { m_testGhostAim = on; }	// P15cl.2 test stage: AimShot treats the target as a ghost of a Ghost match and this bot as Special Force
+	bool m_testGhostAim = false;
+	tf_bot::Vec3 TestAimShot( CBasePlayer *pl, int targetEnt, const tf_bot::Vec3 &axis, float distU, float timeOnTarget, float rollA, float rollB, float &acc, float &cone ) { return AimShot( pl, targetEnt, axis, distU, timeOnTarget, rollA, rollB, acc, cone ); }
 	void TestForceDuel( int ent, float lostAgo, float duelTime );	// P15bb.1 grace stage: a duel of duelTime s on the last target that ended lostAgo s ago (the Duel opportunity of GrenadeStep)
 #endif
 private:

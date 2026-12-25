@@ -37,6 +37,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_melee.h"
 #include "npc/tf_npc_melee.h"
 #include "tf_ghost_server.h"
+#include "tf_teams.h"
+#include "bot/tf_bot_ghost.h"
+#include "npc/tf_npc_aim.h"
 #include "tf_zombie_server.h"
 #include <math.h>
 
@@ -640,7 +643,7 @@ void CTfBot::RunTask( CBasePlayer *pl, float dt )
 
 constexpr float kFriendLineSidestep = 0.8f, kSidestepDist = 64.0f;		// P15bb.1 D5
 
-tf_bot::Vec3 CTfBot::AimShot( CBasePlayer *pl, int targetEnt, const tf_bot::Vec3 &axis, float timeOnTarget, float rollA, float rollB, float &acc, float &cone )
+tf_bot::Vec3 CTfBot::AimShot( CBasePlayer *pl, int targetEnt, const tf_bot::Vec3 &axis, float distU, float timeOnTarget, float rollA, float rollB, float &acc, float &cone )
 {
 	// P15bb.3: accuracy = the share of aim rays that land on the body at 20 m; the weapon's cone and the sustained-fire drop apply on top when the shot leaves the gun
 	const int wid = pl->m_pActiveItem ? pl->m_pActiveItem->iWeaponID() : 0;
@@ -648,11 +651,36 @@ tf_bot::Vec3 CTfBot::AimShot( CBasePlayer *pl, int targetEnt, const tf_bot::Vec3
 	const bool crouched = tgt && !FNullEnt( tgt ) && ( tgt->v.flags & FL_DUCKING );
 	acc = BotAimAccuracy( m_difficulty, wid, timeOnTarget );
 	// P15cf.9 (D9.4): a ghost's shimmer is far harder to hold the sight on: half the hit share
+	bool ghostTarget = false;
 	if( tf_ghost_server::MatchOn() && tgt && !FNullEnt( tgt ) && tgt->v.flags & FL_CLIENT )
 	{
 		CBaseEntity *tp = CBaseEntity::Instance( tgt );
 		if( tp && tp->IsPlayer() && tf_ghost_server::IsGhost( (CBasePlayer *)tp ))
-			acc = GhostAimAccuracy( acc );
+			ghostTarget = true;
+	}
+#ifdef TF_DEV_TESTS
+	if( m_testGhostAim )
+		ghostTarget = true;
+#endif
+	if( ghostTarget )
+		acc = GhostAimAccuracy( acc );
+	// P15cl.2 (human 2026-12-25): a Special Force bot lands 30 % fewer aimed shots on a ghost, at the real distance of the shot, on top of the half above
+	bool sfCut = ghostTarget && ( pl->m_tfTeam == tf_teams::Team::SpecialForce
+#ifdef TF_DEV_TESTS
+		|| m_testGhostAim
+#endif
+		);
+#ifdef TF_DEV_TESTS
+	if( sfCut && CVAR_GET_FLOAT( "tf_dev_ghost_hitcut" ) == 0.0f )
+		sfCut = false;
+#endif
+	if( sfCut )
+	{
+		cone = GhostSfAimConeDeg( acc, distU, crouched );
+#ifdef TF_DEV_TESTS
+		ALERT( at_console, "TFBOT ghostcut slot=%d dist=%.0f cut=%.2f accuracy=%.0f%% cone0=%.2fdeg cone=%.2fdeg\n", m_index, distU, kGhostSfHitCut, acc, BotAimConeDeg( acc, crouched ), cone );
+#endif
+		return tf_npc_aim::DeviateByCone( axis, cone, rollA, rollB );
 	}
 	cone = BotAimConeDeg( acc, crouched );
 	return BotAimDirection( axis, acc, crouched, rollA, rollB );
@@ -920,7 +948,7 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		// the bot's aim error, on top of the weapon's own cone and the sustained-fire rule (never instead of them)
 		const Vec3 ax = { axis.x, axis.y, axis.z };
 		float acc = 0.0f, cone = 0.0f;
-		const Vec3 d = AimShot( pl, m_targetEnt, ax, now - m_targetSince, m_aimRollA, m_aimRollB, acc, cone );
+		const Vec3 d = AimShot( pl, m_targetEnt, ax, dist, now - m_targetSince, m_aimRollA, m_aimRollB, acc, cone );
 		m_fireYaw = atan2f( d.y, d.x ) * kRad2Deg;
 		m_firePitch = atan2f( -d.z, sqrtf( d.x * d.x + d.y * d.y )) * kRad2Deg;
 		m_hasFire = true;
