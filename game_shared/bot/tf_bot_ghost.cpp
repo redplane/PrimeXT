@@ -337,6 +337,27 @@ bool GroupChargeSafe( int groupSize, int watchersNotBlind )
 	return groupSize >= 2 && watchersNotBlind >= 0 && groupSize > watchersNotBlind;
 }
 
+LowHealthChoice ChooseLowHealth( float health, int teammates, int enemiesNear, float sinceLastResume )
+{
+	if( !( health == health ) || health >= kFleeHealth || enemiesNear <= 0 )
+		return LowHealthChoice::None;
+	if( teammates < 0 )
+		teammates = 0;
+	if( teammates >= enemiesNear )
+		return LowHealthChoice::Attack;
+	return sinceLastResume < kFleeCooldown ? LowHealthChoice::None : LowHealthChoice::Flee;
+}
+
+const char *LowHealthChoiceName( LowHealthChoice c )
+{
+	return c == LowHealthChoice::Attack ? "attack" : ( c == LowHealthChoice::Flee ? "flee" : "none" );
+}
+
+bool AwareFleeStays( int teammates, int aware )
+{
+	return teammates >= aware;
+}
+
 int GroupFlashStartAsk( const float *distU, const bool *hasFlash, int n, bool busy )
 {
 	if( busy )

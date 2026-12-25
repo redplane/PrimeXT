@@ -558,6 +558,113 @@ void CTfBot::GhostRebelResume( float now, const char *why )
 	m_replanAt = 0.0f;
 	if( m_tasks.Current().id == TaskId::Normal && m_state != Roam::Dead )
 		m_state = tf_bot_nav::Available() ? Roam::NeedGoal : Roam::Hold;
+	// P15cl.6 (D3): the group fled from where the Special Force players were: it goes back there (a hunt goal, up to kRevengeSeconds), the normal approach and attack rules apply as soon as it sees one; the carrier goes straight back to his mission
+	if( g.nRevenge > 0 )
+	{
+		if( m_role == Role::Carry || m_role == Role::Rush )
+			ALERT( at_console, "TFBOT ghost-resume slot=%d goal=mission (the carrier skips the revenge)\n", m_index );
+		else
+		{
+			int best = 0;
+			float bestD = 1e9f;
+			for( int i = 0; i < g.nRevenge; i++ )
+			{
+				const float d = ( g.revengePos[i] - m_edict->v.origin ).Length();
+				if( d < bestD )
+				{
+					bestD = d;
+					best = i;
+				}
+			}
+			g.revengeGoal = g.revengePos[best];
+			g.revengeGoals++;
+			m_huntPos = g.revengeGoal;
+			m_huntUntil = now + kRevengeSeconds;
+			m_huntEnt = -1;
+			m_tasks.Push( TaskStack::Make( TaskId::HuntEnemy ));
+			ALERT( at_console, "TFBOT ghost-resume slot=%d quiet=%.1f goal=revenge pos=%.0f,%.0f,%.0f dist=%.1f for=%.0f\n", m_index, quiet, g.revengeGoal.x, g.revengeGoal.y, g.revengeGoal.z, bestD / kUnitsPerMeter, kRevengeSeconds );
+		}
+		g.nRevenge = 0;
+	}
+}
+
+// P15cl.6: a mate's order, read at this bot's next step
+void CTfBot::GhostGroupOrder( int kind, int fromEnt, float now, const Vector *pos, int n, int target, int teammates, int enemies )
+{
+	GhostRebel &g = m_gr;
+	g.orderKind = kind;
+	g.orderFrom = fromEnt;
+	g.orderAt = now;
+	g.orderTarget = target;
+	g.orderTeam = teammates;
+	g.orderEnemies = enemies;
+	g.nOrderPos = n > 3 ? 3 : n;
+	for( int i = 0; i < g.nOrderPos; i++ )
+		g.orderPos[i] = pos[i];
+}
+
+// P15cl.6 (L6.3): the Special Force players this bot or a ghost of its group knows (seen, last seen or heard, fresh within kSfFresh) within kLowHealthEnemyM of this bot, nearest first
+int CTfBot::GhostEnemiesNear( CBasePlayer *pl, float now, int *entOut, Vector *posOut, float *distOut, int maxOut ) const
+{
+	const int me = ENTINDEX( m_edict );
+	int mates[32];
+	int nm = tf_ghost_bot::GroupMembers( tf_ghost_bot::GroupOf( me ), mates, 32 );
+	if( nm <= 0 )
+	{
+		mates[0] = me;
+		nm = 1;
+	}
+	int n = 0;
+	int ev[32];
+	Vector pv[32];
+	float dv[32];
+	for( int s = 1; s <= gpGlobals->maxClients; s++ )
+	{
+		CBasePlayer *sp = (CBasePlayer *)UTIL_PlayerByIndex( s );
+		if( !SfAlive( sp ))
+			continue;
+		bool found = false;
+		float newest = -1e9f;
+		Vector at;
+		for( int k = 0; k < nm; k++ )
+		{
+			const CTfBot *mb = mates[k] == me ? this : tf_bot_manager::Find( mates[k] );
+			float t;
+			Vector p;
+			if( mb && mb->GhostKnownSf( s, t, p ) && now - t <= kSfFresh && t > newest )
+			{
+				newest = t;
+				at = p;
+				found = true;
+			}
+		}
+		if( !found )
+			continue;
+		const float d = ( at - pl->pev->origin ).Length();
+		if( d > kLowHealthEnemyM * kUnitsPerMeter )
+			continue;
+		if( n >= 32 )
+			break;
+		int pos = n;
+		while( pos > 0 && dv[pos - 1] > d )
+		{
+			ev[pos] = ev[pos - 1];
+			pv[pos] = pv[pos - 1];
+			dv[pos] = dv[pos - 1];
+			pos--;
+		}
+		ev[pos] = s;
+		pv[pos] = at;
+		dv[pos] = d;
+		n++;
+	}
+	for( int i = 0; i < n && i < maxOut; i++ )
+	{
+		entOut[i] = ev[i];
+		posOut[i] = pv[i];
+		distOut[i] = dv[i];
+	}
+	return n;
 }
 
 // D10.8: the nearest node (by straight line, then checked by its path) out of every aware player's sight, more than 15 m along the graph
@@ -592,6 +699,20 @@ int CTfBot::PickFleeSpot( CBasePlayer *pl )
 		{
 			nearEye = d;
 			threat = p->pev->origin;
+		}
+	}
+	if( m_gr.orderKind == 1 )
+	{
+		// P15cl.6: an ordered member flees from where the group last knew the Special Force players (an eye at each place) as well
+		for( int k = 0; k < m_gr.nOrderPos && ne < 8; k++ )
+		{
+			eyes[ne++] = m_gr.orderPos[k] + Vector( 0, 0, 17.0f );
+			const float d = ( m_gr.orderPos[k] - feet ).Length();
+			if( d < nearEye )
+			{
+				nearEye = d;
+				threat = m_gr.orderPos[k];
+			}
 		}
 	}
 	static int cand[48];
@@ -953,7 +1074,88 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 	// ---- D10.8: the flee ----
 	const int seen = tf_ghost_bot::SfSeenBy( me, now ) + ( hitRecently ? 1 : 0 );
 	const int aware = tf_ghost_bot::SfAware( me, now );
-	if( g.flee == 0 && now >= g.noSpotUntil && ( now < g.repickUntil || ShouldFlee( pl->pev->health, seen, aware, now - g.lastResume )))
+	// ---- P15cl.6: a wounded ghost weighs his teammates (the other ghosts of his group, not himself) against the Special Force players the group knows within 20 m ----
+	const int grpNow = tf_ghost_bot::GroupOf( me );
+	const int teammates = grpNow >= 0 ? ( tf_ghost_bot::GroupSize( grpNow ) > 1 ? tf_ghost_bot::GroupSize( grpNow ) - 1 : 0 ) : 0;
+	if( g.orderKind == 2 )
+	{
+		// a mate's push order: charge this player (the normal approach, the unaware-or-busy test skipped)
+		CBasePlayer *ot = (CBasePlayer *)UTIL_PlayerByIndex( g.orderTarget );
+		if( g.flee == 0 && SfAlive( ot ) && now - g.orderAt <= kLowOrderValidS )
+		{
+			g.pushTarget = g.orderTarget;
+			g.pushUntil = now + kLowPushHoldS;
+			g.pushTeam = g.orderTeam;
+			g.pushEnemies = g.orderEnemies;
+			g.groupPushes++;
+			ALERT( at_console, "TFBOT ghost-push slot=%d target=%d why=group-order from=%d teammates=%d enemies=%d\n", m_index, g.pushTarget, g.orderFrom, g.orderTeam, g.orderEnemies );
+		}
+		g.orderKind = 0;
+	}
+	if( g.pushUntil > 0.0f && ( now >= g.pushUntil || g.flee != 0 || !SfAlive( (CBasePlayer *)UTIL_PlayerByIndex( g.pushTarget ))))
+	{
+		g.pushUntil = 0.0f;
+		g.pushTarget = 0;
+	}
+	LowHealthChoice lh = LowHealthChoice::None;
+	if( g.flee == 0 && pl->pev->health < kFleeHealth && now >= g.pushUntil )
+	{
+		int ee[8];
+		Vector ep[8];
+		float ed[8];
+		const int ne = GhostEnemiesNear( pl, now, ee, ep, ed, 8 );
+		lh = ChooseLowHealth( pl->pev->health, teammates, ne, now - g.lastResume );
+		if( lh != LowHealthChoice::None && now >= g.lowOrderedUntil )
+		{
+			g.lowOrderedUntil = now + 5.0f;
+			ALERT( at_console, "TFBOT ghost-lowhealth slot=%d health=%.0f teammates=%d enemies=%d choice=%s nearest=%.1f\n", m_index, pl->pev->health, teammates, ne, LowHealthChoiceName( lh ), ed[0] / kUnitsPerMeter );
+			if( lh == LowHealthChoice::Flee )
+			{
+				g.nRevenge = ne < kRevengeMax ? ne : kRevengeMax;
+				for( int i = 0; i < g.nRevenge; i++ )
+					g.revengePos[i] = ep[i];
+				g.lowFlees++;
+				tf_ghost_bot::OrderGroupFlee( me, now, ep, g.nRevenge );
+			}
+			else
+			{
+				g.pushTarget = ee[0];
+				g.pushUntil = now + kLowPushHoldS;
+				g.pushTeam = teammates;
+				g.pushEnemies = ne;
+				g.lowPushes++;
+				tf_ghost_bot::OrderGroupAttack( me, now, ee[0], teammates, ne );
+			}
+		}
+	}
+	// a flee order of a mate (not for a carrier planting in a zone, nor for a bot already in a knife fight)
+	bool ordered = false;
+	if( g.orderKind == 1 )
+	{
+		const bool planting = ( m_role == Role::Carry || m_role == Role::Rush ) && HasC4( pl ) && tf_bomb::InZone( pl, nullptr );
+		const bool knifeFight = g.atkTarget > 0 && now < g.atkLatchUntil && g.atkDist < kMeleeLatchU;
+		if( now - g.orderAt > kLowOrderValidS || g.flee != 0 || planting || knifeFight )
+		{
+			if( now - g.orderAt <= kLowOrderValidS && g.flee == 0 )
+				ALERT( at_console, "TFBOT ghost-flee slot=%d order-ignored from=%d why=%s\n", m_index, g.orderFrom, planting ? "planting" : "knife-fight" );
+			g.orderKind = 0;
+		}
+		else
+		{
+			ordered = true;
+			g.nRevenge = g.nOrderPos;
+			for( int i = 0; i < g.nOrderPos; i++ )
+				g.revengePos[i] = g.orderPos[i];
+		}
+	}
+	bool wantFlee;
+	if( ordered || lh == LowHealthChoice::Flee )
+		wantFlee = true;
+	else if( lh == LowHealthChoice::Attack || now < g.pushUntil )
+		wantFlee = false;		// the group is strong enough (or a push is on): no flee
+	else
+		wantFlee = ShouldFlee( pl->pev->health, seen, 0, now - g.lastResume ) || ( ShouldFlee( kFleeHealth + 1.0f, 0, aware, now - g.lastResume ) && !AwareFleeStays( teammates, aware ));
+	if( g.flee == 0 && now >= g.noSpotUntil && ( now < g.repickUntil || wantFlee ))
 	{
 		const int r = PickFleeSpot( pl );
 		if( r < 0 && now >= g.fleeLogAt )
@@ -977,13 +1179,23 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 			m_goalNode = -1;
 			if( m_throw.active )
 				AbortThrow( "flee" );
-			ALERT( at_console, "TFBOT ghost-flee slot=%d health=%.0f seen=%d aware=%d spot=%d path=%.1f\n", m_index, pl->pev->health, seen, aware, g.fleeNode, g.fleePathU / kUnitsPerMeter );
+			ALERT( at_console, "TFBOT ghost-flee slot=%d health=%.0f seen=%d aware=%d spot=%d path=%.1f why=%s from=%d teammates=%d\n", m_index, pl->pev->health, seen, aware, g.fleeNode, g.fleePathU / kUnitsPerMeter, ordered ? "group-order" : ( lh == LowHealthChoice::Flee ? "low-health" : "health-or-aware" ), ordered ? g.orderFrom : m_index, teammates );
+			if( ordered )
+			{
+				g.groupFlees++;
+				g.orderKind = 0;
+			}
 		}
 		else if( r == 0 )
 		{
 			g.noSpotUntil = now + 2.0f;
 			g.noSpotTotal++;
 			ALERT( at_console, "TFBOT ghost-flee slot=%d health=%.0f seen=%d aware=%d spot=-1 path=0.0 note=no-spot-fights-back\n", m_index, pl->pev->health, seen, aware );
+			if( ordered )
+			{
+				g.orderKind = 0;
+				g.nRevenge = 0;
+			}
 		}
 	}
 	else if( g.flee == 1 && now - g.fleeStartAt > kFleeGiveUp )
@@ -1025,7 +1237,30 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		else
 			g.groupPick = 0;
 	}
-	if( g.flee == 0 && !g.guessing )
+	g.pushing = false;
+	if( g.flee == 0 && !g.guessing && g.pushTarget > 0 && now < g.pushUntil )
+	{
+		// P15cl.6 (D4): the low-health push: the nearest known Special Force player is the target (the flash first, then the charge); the unaware-or-busy test is skipped
+		CBasePlayer *pt = (CBasePlayer *)UTIL_PlayerByIndex( g.pushTarget );
+		if( SfAlive( pt ))
+		{
+			tgt = g.pushTarget;
+			g.pushing = true;
+			const Entry *pe = m_mem.LastKnown( tgt );
+			const bool seenNow = pe && pe->src == KnowSource::Seen && now - pe->time < 0.6f;
+			held = !seenNow;
+			Vector gp;
+			if( seenNow )
+				g.pushPos = pt->pev->origin;
+			else if( pe && ( pe->src == KnowSource::Seen || pe->src == KnowSource::LastSeen || pe->src == KnowSource::Heard ))
+				g.pushPos = Vector( pe->pos.x, pe->pos.y, pe->pos.z );
+			else if( tf_ghost_bot::GroupKnows( tf_ghost_bot::GroupOf( me ), tgt, now, gp ))
+				g.pushPos = gp;
+			else if( g.pushPos.Length() < 1.0f )
+				g.pushPos = pt->pev->origin;
+		}
+	}
+	if( g.flee == 0 && !g.guessing && !g.pushing )
 	{
 		if( m_targetEnt > 0 && m_targetEnt <= gpGlobals->maxClients )
 		{
@@ -1052,6 +1287,8 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		g.atkTarget = tgt;
 		g.backHeld = held;
 		Vector tNow = tp->pev->origin;
+		if( g.pushing && held )
+			tNow = g.pushPos;
 		if( g.guessing && held )
 			tNow = g.guessPos;		// P15cl.4: a guessed-blind player it does not see is run to where it last knew him (P15cl.5: or a mate did), not where he is
 		const float dist = ( tNow - chest ).Length();
@@ -1079,7 +1316,7 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		const bool reloading = Reloading( tp ), planting = tf_bomb::IsFrozen( tp ), blind = tf_radar_server::IsFlashed( tp, now );
 		const bool firing = ( tp->pev->button & IN_ATTACK ) != 0;
 		const GhostAttackIn in = { dist, inHis, reloading, planting, blind, firing, off, others };
-		const bool safe = GhostAttackSafe( in );
+		const bool safe = GhostAttackSafe( in ) || g.pushing;		// P15cl.6: a push goes although he is aware
 		// being hit on the way and close to the target: fight back (no freeze, D10.8)
 		g.fightBack = hitRecently && dist <= kChargeM * kUnitsPerMeter && now - m_hitAt < 1.5f;
 		const bool go = safe || g.fightBack || dist < kMeleeLatchU;
@@ -1104,6 +1341,10 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 					g.flashChargesTotal++;
 					g.groupCharges++;
 					ALERT( at_console, "TFBOT ghost-attack slot=%d target=%d why=group-flash group=%d size=%d dist=%.1f left=%.1f watchers=%d style=%s flash=%d\n", m_index, tgt, tf_ghost_bot::GroupOf( me ), groupSize, dist / kUnitsPerMeter, g.guessLeft, watchers, GhostShieldStyleName( g.style ), hasFlash ? 1 : 0 );
+				}
+				else if( g.pushing )
+				{
+					ALERT( at_console, "TFBOT ghost-attack slot=%d target=%d why=low-health-push dist=%.1f teammates=%d enemies=%d style=%s flash=%d\n", m_index, tgt, dist / kUnitsPerMeter, g.pushTeam, g.pushEnemies, GhostShieldStyleName( g.style ), hasFlash ? 1 : 0 );
 				}
 				else if( g.guessing )
 				{
@@ -1338,6 +1579,8 @@ bool CTfBot::GhostRebelMove( CBasePlayer *pl, float dt )
 	if( g.guessing && g.backHeld )
 		if( const Entry *ke = m_mem.LastKnown( g.atkTarget ))
 			tpos = Vector( ke->pos.x, ke->pos.y, ke->pos.z );		// P15cl.4: where it last knew him
+	if( g.pushing && g.backHeld )
+		tpos = g.pushPos;		// P15cl.6: where it (or a mate) last knew the push target
 	if( g.step == GhostApproachStep::Flash )
 	{
 		// P15cj.1 (D8, D11): the flash goes first: it waits still, facing him (the throw task, when planned, takes over from the brain tick), then for the burst
@@ -1369,7 +1612,7 @@ bool CTfBot::GhostRebelMove( CBasePlayer *pl, float dt )
 		WalkTo( pl, tpos, dt, clear && now >= g.approachPathUntil && g.atkDist < kGhostApproachM * kUnitsPerMeter, true );
 		return true;
 	}
-	if( g.atkSafe && g.guessing && g.backHeld )
+	if( g.atkSafe && ( g.guessing || g.pushing ) && g.backHeld )
 	{
 		WalkTo( pl, tpos, dt, false, true );		// P15cl.4: a guessed-blind player it does not see now: it runs to where he is (the knife fight takes over when it sees him)
 		return true;
@@ -1484,6 +1727,39 @@ bool GroupFlashBusy( int group, float now, int exceptEnt )
 		if( out[i] != exceptEnt && g_flashUntil[out[i]] > now )
 			return true;
 	return false;
+}
+
+// P15cl.6: the orders go to the other ghost bots of the issuer's group (humans are counted in the group but never commanded)
+void OrderGroupFlee( int issuerEnt, float now, const Vector *from, int n )
+{
+	int out[32];
+	const int cnt = GroupMembers( GroupOf( issuerEnt ), out, 32 );
+	int sent = 0;
+	for( int i = 0; i < cnt; i++ )
+	{
+		CTfBot *b = out[i] != issuerEnt ? tf_bot_manager::Find( out[i] ) : nullptr;
+		if( !b )
+			continue;
+		b->GhostGroupOrder( 1, issuerEnt, now, from, n, 0, 0, 0 );
+		sent++;
+	}
+	ALERT( at_console, "TFBOT ghost-order kind=flee from=%d group=%d members=%d sent=%d positions=%d\n", issuerEnt, GroupOf( issuerEnt ), cnt, sent, n );
+}
+
+void OrderGroupAttack( int issuerEnt, float now, int target, int teammates, int enemies )
+{
+	int out[32];
+	const int cnt = GroupMembers( GroupOf( issuerEnt ), out, 32 );
+	int sent = 0;
+	for( int i = 0; i < cnt; i++ )
+	{
+		CTfBot *b = out[i] != issuerEnt ? tf_bot_manager::Find( out[i] ) : nullptr;
+		if( !b )
+			continue;
+		b->GhostGroupOrder( 2, issuerEnt, now, nullptr, 0, target, teammates, enemies );
+		sent++;
+	}
+	ALERT( at_console, "TFBOT ghost-order kind=push from=%d group=%d members=%d sent=%d target=%d teammates=%d enemies=%d\n", issuerEnt, GroupOf( issuerEnt ), cnt, sent, target, teammates, enemies );
 }
 
 void NoteGroupFlash( int entindex, float until )

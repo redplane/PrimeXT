@@ -290,7 +290,19 @@ public:
 		int groupShared = 0, groupPick = 0, groupPickBurst = 0, groupFlashSkips = 0, groupCharges = 0;
 		bool hasFlashNow = false;
 		Vector guessPos = Vector( 0, 0, 0 );		// where the guessed-blind target was last known (own memory or a mate's)
+		// P15cl.6: the wounded ghost's group decision. A group order (orderKind 1 flee, 2 push) posted by a mate is read at the next step; revengePos = where the Special Force players were when the group fled
+		int orderKind = 0, orderFrom = 0, orderTarget = 0, nOrderPos = 0, orderTeam = 0, orderEnemies = 0;
+		float orderAt = -100.0f;
+		Vector orderPos[3];
+		Vector revengePos[3], revengeGoal = Vector( 0, 0, 0 );
+		int nRevenge = 0, pushTarget = 0, pushTeam = 0, pushEnemies = 0;
+		float pushUntil = 0.0f, lowOrderedUntil = 0.0f;
+		Vector pushPos = Vector( 0, 0, 0 );		// where the push target was last known (seen now, own memory, or a mate's)
+		bool pushing = false;		// the current attack target is the low-health push target (the unaware-or-busy test is skipped)
+		int lowFlees = 0, lowPushes = 0, groupFlees = 0, groupPushes = 0, revengeGoals = 0;
 	};
+	void GhostGroupOrder( int kind, int fromEnt, float now, const Vector *pos, int n, int target, int teammates, int enemies );		// P15cl.6: a mate's order (1 flee, 2 push); read at this bot's next step
+	int GhostEnemiesNear( CBasePlayer *pl, float now, int *entOut, Vector *posOut, float *distOut, int maxOut ) const;		// P15cl.6: the Special Force players this bot and its group know (fresh, within kLowHealthEnemyM), nearest first
 	bool GhostKnownSf( int sf, float &timeOut, Vector &posOut ) const;		// P15cl.5: this bot's newest Seen / LastSeen / Heard entry of a Special Force player (the group query reads it; nothing is written)
 	const GhostRebel &RebelNow( void ) const { return m_gr; }
 	float MoveCapNow( void ) const { return m_moveCap; }
