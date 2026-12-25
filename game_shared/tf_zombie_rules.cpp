@@ -123,7 +123,7 @@ float BlinkStrength( float t )
 
 BodyTint LowHealthTint( void )
 {
-	return { 1.0f, 0.04f, 0.02f, 1.2f, 0.30f, 0.90f };
+	return { 1.0f, 0.12f, 0.08f, 1.2f, 0.36f, 0.58f };
 }
 
 void ApplyBodyTint( const BodyTint &t, float s, float &r, float &g, float &b )
