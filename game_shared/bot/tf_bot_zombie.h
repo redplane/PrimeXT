@@ -67,6 +67,8 @@ constexpr float kHuntQuietS = 45.0f, kNeverHunt = -1.0f, kHuntOverLostS = 10.0f,
 float OverlookDropU( const float *drops, int n );
 bool HasRoom( int pointsWithFloor, int pointsTested );			// D1 (c): at least kRoomMinPoints points with floor; false for bad counts
 float WaysIn( int walkLinksIn, int jumpLinksIn );			// D1: walk + kJumpWayWeight x jump; a negative count -> -1
+constexpr float kHighWaysMax = 4.0f, kLateBadM = 15.0f;	// "few ways in": a spot with more ways in than this is no high ground (ways 6.5 on cs_italy_cz node 280 sent groups across the map for nothing); a member that stops this far from its place drops the spot for the map
+bool FewWaysIn( float waysIn );			// 0 <= waysIn <= kHighWaysMax; NaN false
 float HighGroundScore( float overlookDropU, float waysIn );		// D2: < 0 when not high ground (drop under kHighGroundMinU) or an unusable input
 // D3: like AssignSpots, but the best score first (each spot takes up to maxPerSpot bots that reach it, the cheapest routes first); same arrays and return
 int AssignHighSpots( const float *costU, int nBots, int nCands, const GroupPos *cand, const float *score, const float *budgetU, int maxPerSpot, float separationU, const GroupPos *taken, int nTaken, int *spotOf );

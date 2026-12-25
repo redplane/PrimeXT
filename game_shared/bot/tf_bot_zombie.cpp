@@ -274,6 +274,11 @@ float WaysIn( int walkLinksIn, int jumpLinksIn )
 	return (float)walkLinksIn + kJumpWayWeight * (float)jumpLinksIn;
 }
 
+bool FewWaysIn( float ways )
+{
+	return ways == ways && ways >= 0.0f && ways <= kHighWaysMax;
+}
+
 float HighGroundScore( float drop, float ways )
 {
 	if( !( drop == drop ) || !( ways == ways ) || drop < kHighGroundMinU || ways < 0.0f )

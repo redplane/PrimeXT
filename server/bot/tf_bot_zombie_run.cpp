@@ -250,7 +250,7 @@ void BuildHighSpots( void )
 		SpotWays( i, walk, jump );
 		HighSpot s = { i, drop, WaysIn( walk, jump ), 0.0f };
 		s.score = HighGroundScore( s.dropU, s.waysIn );
-		if( s.score >= 0.0f )
+		if( s.score >= 0.0f && FewWaysIn( s.waysIn ))
 			all.push_back( s );
 	}
 	nFiltered = (int)all.size();
@@ -1186,7 +1186,10 @@ void CTfBot::ZombieHumanThink( CBasePlayer *pl, float now )
 	if( m_zLateOk && m_zRole == HumanRole::Holder && m_zHasHold && !m_zArrived && !KeepWalkingToSpot( now - ended ))
 	{
 		// the walk took too long even with the late walk: the group stops where it is
-		ALERT( at_console, "TFBOTZ stop bot=%d group=%d dist=%.1fm why=late\n", m_index, m_zGroup, ZombieHoldDistM( pl ));
+		const bool tooFar = ZombieHoldDistM( pl ) >= kLateBadM;
+		ALERT( at_console, "TFBOTZ stop bot=%d group=%d dist=%.1fm why=late bad-spot=%d\n", m_index, m_zGroup, ZombieHoldDistM( pl ), tooFar ? 1 : 0 );
+		if( tooFar )
+			zs::NoteBadSpot( m_zHoldNode );		// P15ci.5b: a spot its member could not get near is not offered again on this map
 		ZombieSetHold( pl, FeetOf( pl ), -1 );
 		m_zArrived = true;
 		m_zLateOk = false;

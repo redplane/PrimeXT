@@ -4321,6 +4321,7 @@ void TestOverlookAndRoom( void )
 	Check( OverlookDropU( nullptr, 5 ) == 0.0f && OverlookDropU( several, 0 ) == 0.0f && OverlookDropU( several, -3 ) == 0.0f, "overlook: no list or no count -> 0" );
 	Check( !HasRoom( 2, 8 ) && HasRoom( 3, 8 ) && HasRoom( 8, 8 ) && HasRoom( 4, 4 ), "room: 2 of 8 no, 3 of 8 yes, 8 of 8, 4 of 4" );
 	Check( !HasRoom( -1, 8 ) && !HasRoom( 9, 8 ) && !HasRoom( 3, 0 ) && !HasRoom( 3, -8 ) && !HasRoom( 0, 0 ), "room: a negative or too large count is false" );
+	Check( FewWaysIn( 0.0f ) && FewWaysIn( 0.5f ) && FewWaysIn( 4.0f ) && !FewWaysIn( 4.1f ) && !FewWaysIn( 6.5f ) && !FewWaysIn( -1.0f ) && !FewWaysIn( NAN ), "few ways in: 0 to 4 yes, 4.1, 6.5, negative, NaN no" );
 	Check( Near( WaysIn( 2, 1 ), 2.5f ) && WaysIn( 0, 0 ) == 0.0f && Near( WaysIn( 0, 1 ), 0.5f ) && Near( WaysIn( 5, 0 ), 5.0f ), "ways in: a walk link counts 1, a jump 0.5" );
 	Check( WaysIn( -1, 0 ) == -1.0f && WaysIn( 0, -2 ) == -1.0f, "ways in: a negative count -> -1" );
 }
