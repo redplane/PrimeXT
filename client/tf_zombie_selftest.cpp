@@ -34,6 +34,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_scaled_text.h"
 #include "tf_mission_result.h"
 #include "tf_damage_kind.h"
+#include "tf_knockback.h"
+#include "tf_weather_light.h"
 #include <math.h>
 #include <limits>
 #include <string.h>
@@ -832,6 +834,162 @@ void TestZombieAssets( void )
 	Check( Resolve( "ghost", "de_dust2_cz", true, false ).ghost && !Resolve( "ghost", "de_dust2_cz", true, false ).zombieAssetsMissing, "resolve: the Ghost game play ignores the zombie files" );
 }
 
+// ---- P15ci.8 ----
+bool Near( float a, float b, float eps ) { return fabsf( a - b ) <= eps; }
+
+void TestZombieShove( void )
+{
+	using tf_damage_kind::Kind;
+	namespace kb = tf_knockback;
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	const float hit = 3.0f * 39.37f, blast = 4.0f * 39.37f;
+	Check( Near( kb::ZombieShoveSpeed( Kind::Bullet, 40 ), hit, 0.01f ) && Near( kb::ZombieShoveSpeed( Kind::Bullet, 20 ), hit * 0.5f, 0.01f ) && Near( kb::ZombieShoveSpeed( Kind::Bullet, 5 ), hit * 0.25f, 0.01f )
+		&& Near( kb::ZombieShoveSpeed( Kind::Melee, 200 ), hit, 0.01f ), "ZombieShoveSpeed: bullet 40 -> 118.1, 20 -> 59.0, 5 -> 29.5 (floor), melee 200 -> 118.1 (cap)" );
+	Check( Near( kb::ZombieShoveSpeed( Kind::Explosion, 100 ), blast, 0.01f ) && Near( kb::ZombieShoveSpeed( Kind::Explosion, 30 ), blast * 0.3f, 0.01f ) && Near( kb::ZombieShoveSpeed( Kind::Explosion, 10 ), blast * 0.25f, 0.01f ),
+		"ZombieShoveSpeed: explosion 100 -> 157.5, 30 -> 47.2, 10 -> 39.4 (floor)" );
+	Check( kb::ZombieShoveSpeed( Kind::Concussion, 100 ) == 0 && kb::ZombieShoveSpeed( Kind::Other, 100 ) == 0 && kb::ZombieShoveSpeed( Kind::Bullet, 0 ) == 0 && kb::ZombieShoveSpeed( Kind::Bullet, -5 ) == 0 && kb::ZombieShoveSpeed( Kind::Bullet, nan ) == 0,
+		"ZombieShoveSpeed: concussion, other, damage 0, negative and NaN -> 0" );
+	{	// standing: v = 118 along a
+		const kb::ShoveOut o = kb::ZombieShove( { Kind::Bullet, 40, 0, 0, 10, 0, 10.0f, -1.0f } );
+		Check( o.shoved && Near( o.vx, hit, 0.01f ) && Near( o.vy, 0, 0.01f ) && Near( o.push, hit, 0.01f ) && Near( o.staggerUntil, 10.15f, 0.0001f ), "ZombieShove: a standing zombie goes 118.1 u/s along the away direction, stagger until now + 0.15" );
+	}
+	{	// running at the attacker: toward part removed
+		const kb::ShoveOut o = kb::ZombieShove( { Kind::Bullet, 40, -250, 0, 1, 0, 10.0f, -1.0f } );
+		Check( o.shoved && Near( o.vx, hit, 0.01f ), "ZombieShove: a zombie running 250 at the attacker ends 118.1 away (the toward part removed)" );
+	}
+	{	// sideways kept; moving away capped
+		const kb::ShoveOut a = kb::ZombieShove( { Kind::Bullet, 40, 0, 100, 1, 0, 10.0f, -1.0f } );
+		const kb::ShoveOut b = kb::ZombieShove( { Kind::Bullet, 40, 200, 0, 1, 0, 10.0f, -1.0f } );
+		Check( Near( a.vy, 100, 0.01f ) && Near( a.vx, hit, 0.01f ) && Near( b.vx, hit, 0.01f ), "ZombieShove: sideways speed kept; speed away already 200 is capped to 118.1" );
+	}
+	{	// interval
+		const kb::ShoveOut a = kb::ZombieShove( { Kind::Bullet, 40, 5, 6, 1, 0, 10.99f, 10.0f } );
+		const kb::ShoveOut b = kb::ZombieShove( { Kind::Bullet, 40, 5, 6, 1, 0, 11.0f, 10.0f } );
+		Check( !a.shoved && a.vx == 5 && a.vy == 6 && b.shoved, "ZombieShove: inside 1.0 s of the last shove nothing (velocity unchanged); at 1.0 s shoved" );
+	}
+	{	// zero direction, NaN, concussion, diagonal
+		const kb::ShoveOut z = kb::ZombieShove( { Kind::Bullet, 40, 5, 6, 0, 0, 10.0f, -1.0f } );
+		const kb::ShoveOut c = kb::ZombieShove( { Kind::Concussion, 40, 5, 6, 1, 0, 10.0f, -1.0f } );
+		const kb::ShoveOut n = kb::ZombieShove( { Kind::Bullet, 40, 5, 6, 1, 0, std::numeric_limits<float>::quiet_NaN(), -1.0f } );
+		const kb::ShoveOut d = kb::ZombieShove( { Kind::Explosion, 100, 0, 0, 3, 4, 10.0f, -1.0f } );
+		Check( !z.shoved && !c.shoved && !n.shoved && d.shoved && Near( d.vx, blast * 0.6f, 0.01f ) && Near( d.vy, blast * 0.8f, 0.01f ), "ZombieShove: zero direction, concussion and NaN time are not shoved; an unnormalised direction (3, 4) is normalised" );
+	}
+}
+
+void TestStaggerKey( void )
+{
+	namespace sp = tf_speed;
+	const float run = 250.0f / sp::kBaseMaxSpeed;
+	const sp::SpeedFactors a = sp::FactorsFromKeys( "0", "1", "1" ), b = sp::FactorsFromKeys( "0", "1s", "1" ), c = sp::FactorsFromKeys( "0", "1", "0" ), d = sp::FactorsFromKeys( "0", "1" ), e = sp::FactorsFromKeys( "0", "0", "1" );
+	const sp::SpeedFactors g = sp::FactorsFromKeys( "1", "1", "1" ), f2 = sp::FactorsFromKeys( "0", "1", nullptr ), f3 = sp::FactorsFromKeys( "0", "1", "11" );
+	Check( Near( a.run, run * 0.2f, 0.0001f ) && Near( a.crouch, sp::FactorsFromKeys( "0", "1" ).crouch * 0.2f, 0.0001f ), "FactorsFromKeys: stagger key 1 on a zombie: run and crouch x 0.2 (250 -> 50 u/s)" );
+	Check( Near( b.run * sp::kBaseMaxSpeed, 55.0f, 0.01f ), "FactorsFromKeys: stagger on a zombie with his skill: 275 -> 55 u/s" );
+	Check( Near( c.run, run, 0.0001f ) && Near( d.run, run, 0.0001f ) && f2.run == d.run && f3.run == d.run, "FactorsFromKeys: stagger 0, the 2-argument form, no key and a bad key leave the zombie factors" );
+	Check( e.run == 1.0f && e.crouch == 1.0f, "FactorsFromKeys: a player with no zombie key (a human) is plain whatever the stagger key says" );
+	Check( g.run == sp::kGhostSpeedFactor, "FactorsFromKeys: a ghost is never staggered" );
+	Check( sp::kZombieStaggerRunFactor == tf_knockback::kZombieStaggerFactor, "the speed factor of the stagger equals tf_knockback::kZombieStaggerFactor" );
+}
+
+void TestHealInputs( void )
+{
+	using namespace tf_zombie_rules;
+	const tf_zombie_class::HealRow row = { 3.0f, 3.0f, 300 };
+	{	// still from 10, nothing else: +300 at 13
+		HealClock c;
+		HealStep( c, 10.0f, { true, -1.0f, -1.0f }, 1000, 2500, row );
+		const int a = HealStep( c, 12.9f, { true, -1.0f, -1.0f }, 1000, 2500, row ), b = HealStep( c, 13.0f, { true, -1.0f, -1.0f }, 1000, 2500, row );
+		Check( a == 0 && b == 300, "HealInputs: still from 10 s, no hurt, no attack: +300 at 13 s (as today)" );
+	}
+	{	// attack at 12: 0 at 14.9, +300 at 15
+		HealClock c;
+		HealStep( c, 10.0f, { true, -1.0f, -1.0f }, 1000, 2500, row );
+		const int a = HealStep( c, 12.5f, { true, -1.0f, 12.0f }, 1000, 2500, row ), b = HealStep( c, 14.9f, { true, -1.0f, 12.0f }, 1000, 2500, row ), d = HealStep( c, 15.0f, { true, -1.0f, 12.0f }, 1000, 2500, row );
+		Check( a == 0 && b == 0 && d == 300, "HealInputs: a swing at 12 s: nothing at 14.9 s, +300 at 15 s" );
+	}
+	{	// hurt 12, attack 13: +300 at 16
+		HealClock c;
+		HealStep( c, 10.0f, { true, -1.0f, -1.0f }, 1000, 2500, row );
+		const int a = HealStep( c, 15.0f, { true, 12.0f, 13.0f }, 1000, 2500, row ), b = HealStep( c, 15.9f, { true, 12.0f, 13.0f }, 1000, 2500, row ), d = HealStep( c, 16.0f, { true, 12.0f, 13.0f }, 1000, 2500, row );
+		Check( a == 0 && b == 0 && d == 300, "HealInputs: hurt at 12 s and a swing at 13 s: +300 at 16 s (the latest counts)" );
+	}
+	{	// hurt every 2 s from 10 to 20: 0 throughout, first heal at 23
+		HealClock c;
+		int sum = 0;
+		float last = -1.0f, firstAt = -1.0f;
+		for( float t = 10.0f; t <= 24.0f; t += 0.1f )
+		{
+			if( t >= 10.0f && t <= 20.05f && fmodf( t - 10.0f, 2.0f ) < 0.05f ) last = t;
+			const int add = HealStep( c, t, { true, last, -1.0f }, 1000, 2500, row );
+			sum += add;
+			if( add > 0 && firstAt < 0 ) firstAt = t;
+		}
+		Check( firstAt > 22.9f && firstAt < 23.3f && sum >= 300, "HealInputs: hurt every 2 s from 10 to 20 s: no heal, the first +300 at about 23 s" );
+	}
+	{	// move restarts (still false), then from the next still frame
+		HealClock c;
+		HealStep( c, 10.0f, { true, -1.0f, -1.0f }, 1000, 2500, row );
+		HealStep( c, 12.5f, { false, -1.0f, -1.0f }, 1000, 2500, row );
+		HealStep( c, 12.6f, { true, -1.0f, -1.0f }, 1000, 2500, row );
+		const int a = HealStep( c, 15.5f, { true, -1.0f, -1.0f }, 1000, 2500, row ), b = HealStep( c, 15.6f, { true, -1.0f, -1.0f }, 1000, 2500, row );
+		Check( a == 0 && b == 300, "HealInputs: moving at 12.5 s restarts the stretch (+300 3 s after he is still again)" );
+	}
+	{	// hurt between two ticks: tick at 13, hurt at 14 -> next at 17
+		HealClock c;
+		HealStep( c, 10.0f, { true, -1.0f, -1.0f }, 1000, 2500, row );
+		const int t1 = HealStep( c, 13.0f, { true, -1.0f, -1.0f }, 1000, 2500, row );
+		const int a = HealStep( c, 16.0f, { true, 14.0f, -1.0f }, 1300, 2500, row ), b = HealStep( c, 16.9f, { true, 14.0f, -1.0f }, 1300, 2500, row ), d = HealStep( c, 17.0f, { true, 14.0f, -1.0f }, 1300, 2500, row );
+		Check( t1 == 300 && a == 0 && b == 0 && d == 300, "HealInputs: a hit between two heals (13 s, hit 14 s): the next heal at 17 s" );
+	}
+	{	// dead, NaN, old signature
+		HealClock c;
+		HealStep( c, 10.0f, { true, -1.0f, -1.0f }, 1000, 2500, row );
+		const int dead = HealStep( c, 14.0f, { true, -1.0f, -1.0f }, 0, 2500, row );
+		HealClock c2, c3;
+		HealStep( c2, 10.0f, -1.0f, true, 1000, 2500, row );
+		HealStep( c3, 10.0f, { true, -1.0f, -1.0f }, 1000, 2500, row );
+		const int o = HealStep( c2, 13.0f, 11.0f, true, 1000, 2500, row ), n = HealStep( c3, 13.0f, { true, 11.0f, -1.0f }, 1000, 2500, row );
+		const int nanv = HealStep( c3, std::numeric_limits<float>::quiet_NaN(), { true, -1.0f, -1.0f }, 1000, 2500, row );
+		Check( dead == 0 && c.quietSince < 0 && o == n && nanv == 0, "HealInputs: dead gives 0 and resets; NaN time gives 0; the old signature equals lastAttack -1" );
+	}
+}
+
+void TestLowHealth( void )
+{
+	using namespace tf_zombie_rules;
+	Check( IsLowHealth( 499, 2500 ) && !IsLowHealth( 500, 2500 ) && IsLowHealth( 1, 2500 ) && !IsLowHealth( 0, 2500 ) && !IsLowHealth( -3, 2500 ), "IsLowHealth 2500: 499 yes, 500 no (exactly 20 %), 1 yes, 0 (dead) no" );
+	Check( IsLowHealth( 1599, 8000 ) && !IsLowHealth( 1600, 8000 ) && !IsLowHealth( 10, 0 ) && !IsLowHealth( 10, -5 ), "IsLowHealth 8000 (a first zombie): 1599 yes, 1600 no; max health 0 or negative no" );
+	Check( LowHealthBlinkShown( true, true, 400, 2500, kHumanTeam, false ) && !LowHealthBlinkShown( true, true, 400, 2500, kZombieTeam, false ) && LowHealthBlinkShown( true, true, 400, 2500, 0, false ),
+		"LowHealthBlinkShown: a human and a viewer with no side see it, a zombie does not" );
+	Check( !LowHealthBlinkShown( true, true, 400, 2500, kHumanTeam, true ) && !LowHealthBlinkShown( true, false, 400, 2500, kHumanTeam, false ) && !LowHealthBlinkShown( false, true, 400, 2500, kHumanTeam, false ) && !LowHealthBlinkShown( true, true, 500, 2500, kHumanTeam, false ),
+		"LowHealthBlinkShown: not the target himself, not a non-zombie, not outside a match, not at 20 %" );
+}
+
+void TestBlinkStrength( void )
+{
+	using tf_zombie_rules::BlinkStrength;
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	bool range = true;
+	for( float t = -3.0f; t < 3.0f; t += 0.013f )
+		range = range && BlinkStrength( t ) >= 0.0f && BlinkStrength( t ) <= 1.0f;
+	Check( BlinkStrength( 0.0f ) == 0.0f && Near( BlinkStrength( 0.025f ), 0.5f, 0.001f ) && Near( BlinkStrength( 0.05f ), 1.0f, 0.001f ) && BlinkStrength( 0.10f ) == 1.0f && Near( BlinkStrength( 0.20f ), 1.0f, 0.001f ) && BlinkStrength( 0.25f ) == 0.0f && BlinkStrength( 0.40f ) == 0.0f,
+		"BlinkStrength: 0 -> 1 in 0.05 s, 1 until 0.20 s, 0 at 0.25 s and after (0.40 s)" );
+	Check( Near( BlinkStrength( 0.5f + 0.1f ), BlinkStrength( 0.1f ), 0.001f ) && Near( BlinkStrength( -0.4f ), BlinkStrength( 0.1f ), 0.001f ) && BlinkStrength( nan ) == 0.0f && range, "BlinkStrength: periodic 0.5 s (2 Hz), negative times periodic, NaN -> 0, always within 0..1" );
+}
+
+void TestLowHealthTintNight( void )
+{
+	const tf_zombie_rules::BodyTint tint = tf_zombie_rules::LowHealthTint();
+	const tf_weather_light::Tint night = tf_weather_light::TintFor( tf_weather_rules::TimeOfDay::Night );
+	float r = 0.05f, g = 0.05f, b = 0.05f;	// a dark body pixel (luma 0.05) at night
+	const float r0 = r * night.r;
+	tf_zombie_rules::ApplyBodyTint( tint, 1.0f, r, g, b );
+	r *= night.r; g *= night.g; b *= night.b;
+	Check( r >= 2.5f * g && r >= 2.5f * b && r >= 4.0f * r0, "LowHealthTint at night: a dark pixel stays clearly red after the night tint (red >= 2.5 x green and blue, >= 4 x the unblinked red)" );
+	float r2 = 0.5f, g2 = 0.5f, b2 = 0.5f;
+	tf_zombie_rules::ApplyBodyTint( tint, 0.0f, r2, g2, b2 );
+	Check( r2 == 0.5f && g2 == 0.5f && b2 == 0.5f, "LowHealthTint: strength 0 leaves the pixel unchanged" );
+}
+
 void ZombieSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -863,6 +1021,12 @@ void ZombieSelfTest_f( void )
 	TestCountdownText();
 	TestRoundDecisions();
 	TestZombieAssets();
+	TestZombieShove();
+	TestStaggerKey();
+	TestHealInputs();
+	TestLowHealth();
+	TestBlinkStrength();
+	TestLowHealthTintNight();
 	gEngfuncs.Con_Printf( "tf_zombie_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

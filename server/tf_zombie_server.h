@@ -101,6 +101,16 @@ tf_zombie_class::SkillResult TryUseSkill( CBasePlayer *pl );
 bool SkillActive( const CBasePlayer *pl );	// a living zombie whose skill is running now (the sprint: 275 u/s)
 bool SkillReady( const CBasePlayer *pl );	// a living zombie whose skill could start now as far as the clock goes (health and the round are not asked)
 void OnButtons( CBasePlayer *pl );	// PostThink: the IN_ALT1 edge of a living zombie calls TryUseSkill
+// ---- P15ci.8: a human's hit shoves a zombie back, a nearly dead zombie blinks, a zombie heals only when unhurt, not attacking and still (D8.1 - D8.15) ----
+// D8.1 - D8.4: a living human's bullet, knife or explosion on a living zombie of a Live round shoves him gently (tf_knockback::ZombieShove): true = the push was handled here (the caller skips the P15cd.3 push);
+// false = the P15cd.3 push applies (not a zombie, not a human attacker, inside the 1.0 s interval, concussion, ...). Logs "TFZOMBIE shove ..." and starts the 0.15 s stagger (physics key tfzk).
+bool Shove( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attacker, tf_damage_kind::Kind k, float damage );
+bool Staggered( const CBasePlayer *pl );	// a living zombie inside the 0.15 s after a shove (his run is a fifth)
+// D8.11: damage the server accepted (final amount above 0) on a living zombie: the 3 s of healing start again. D8.12: a zombie's slash or stab started: the same
+void NoteDamage( CBasePlayer *victim, float damage );
+void OnStrike( CBasePlayer *pl );
+// D8.6: does this viewer see this target blink (AddToFullPack: renderfx kRenderFxTfLowHealth)? A viewer may be null (no side)
+bool LowHealthFor( const CBasePlayer *target, const CBasePlayer *viewer );
 #ifdef TF_DEV_TESTS
 float DevSkillTimeLeft( const CBasePlayer *pl );	// test build: seconds left of the Active or Cooldown state (0 Ready), for tf_test_zombie skill
 #endif
@@ -108,10 +118,12 @@ float DevSkillTimeLeft( const CBasePlayer *pl );	// test build: seconds left of 
 // test build: the healing events of a zombie since he was zombified (count, and the time of the first one, -1 none), for tf_test_zombie heal
 int DevHealCount( const CBasePlayer *pl );
 float DevFirstHealAt( const CBasePlayer *pl );
+void DevClocks( const CBasePlayer *pl, float &lastHurt, float &lastAttack, float &lastShove );	// P15ci.8: the three clocks (-1 never), for tf_test_zombie regen
 void DevResetHeal( CBasePlayer *pl );	// the clock and the counters start again (the next Frame counts the still stretch from now)
 #endif
 }
 
 #ifdef TF_DEV_TESTS
+void TF_Zombie_TestFrame( void );	// server/tf_zombie_test.cpp: the per-frame trace of tf_test_zombie knocktrace (called by tf_zombie_server::Frame)
 void TF_Zombie_RegisterTest( void );	// server/tf_zombie_test.cpp: tf_test_zombie
 #endif

@@ -153,7 +153,7 @@ void CWeaponPredictingContext::PostThink(local_state_t *from, local_state_t *to,
 	// P15e: a planting or defusing player is frozen by the server (1 u/s); the prediction follows the server's value, one command later
 	m_playerState.maxSpeed = tf_speed::EffectiveMaxSpeed(playerAlive, false, speedWeapon != nullptr,
 		speedWeapon ? speedWeapon->GetSpeedPenalty() : 0.0f, tf_speed::IsFrozenSpeed(from->client.maxspeed),
-		tf_speed::FactorsFromKeys(gEngfuncs.PhysInfo_ValueForKey(tf_speed::kGhostPhysKey), gEngfuncs.PhysInfo_ValueForKey(tf_speed::kZombiePhysKey)).run);	// P15cf.8 / P15cf.11: the ghost run factor (250 u/s with the knife), from the physics key the server sets; P15ci.2: a Classic zombie's (250 u/s, 275 with the skill) from the key tfzm
+		tf_speed::FactorsFromKeys(gEngfuncs.PhysInfo_ValueForKey(tf_speed::kGhostPhysKey), gEngfuncs.PhysInfo_ValueForKey(tf_speed::kZombiePhysKey), gEngfuncs.PhysInfo_ValueForKey(tf_speed::kZombieStaggerPhysKey)).run);	// P15cf.8 / P15cf.11: the ghost run factor (250 u/s with the knife), from the physics key the server sets; P15ci.2: a Classic zombie's (250 u/s, 275 with the skill) from the key tfzm
 
 	UpdatePlayerTimers(cmd);
 	WritePlayerState(to);

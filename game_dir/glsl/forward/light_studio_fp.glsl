@@ -40,6 +40,7 @@ uniform vec4		u_LightDir;
 uniform vec3		u_LightDiffuse;
 uniform vec4		u_RenderColor;	// P15cg.6: the entity renderamt (a = 1 for an opaque entity) scales the added light, so a faded ghost is not lit back to full opacity
 uniform vec4		u_LightOrigin;
+uniform vec4		u_TFBodyTint;	// P15ci.8: a blinking zombie takes less of a dynamic light, so a muzzle flash does not wash the red out (a = mix, 0 = off)
 uniform vec4		u_ShadowParams;
 uniform float		u_Smoothness;
 uniform float		u_RefractScale;
@@ -181,6 +182,7 @@ void main( void )
 #endif
 
 	diffuse.rgb += lighting.specular;
+	diffuse.rgb *= 1.0 - u_TFBodyTint.a;	// P15ci.8
 	diffuse.rgb *= u_RenderColor.a;	// P15cg.6: the light pass blends with GL_ONE, GL_ONE (alpha is not used): scale by the entity opacity
 	gl_FragColor = diffuse;
 }

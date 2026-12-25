@@ -7,6 +7,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "tf_zombie_rules.h"
+#include <math.h>
 #include "tf_game_mode.h"
 #include "tf_ghost_rules.h"
 #include <stdio.h>
@@ -86,6 +87,53 @@ int HealStep( HealClock &c, float now, float lastHurt, bool still, int health, i
 	c.lastTick = now;
 	const int room = maxHealth - health;
 	return row.amount < room ? row.amount : room;
+}
+
+int HealStep( HealClock &c, float now, const HealInputs &in, int health, int maxHealth, const tf_zombie_class::HealRow &row )
+{
+	const float latest = in.lastAttack > in.lastHurt ? in.lastAttack : in.lastHurt;	// -1 never; NaN compares false
+	return HealStep( c, now, latest, in.still, health, maxHealth, row );
+}
+
+bool IsLowHealth( int health, int maxHealth )
+{
+	return health >= 1 && maxHealth > 0 && (long long)health * 100 < (long long)maxHealth * kLowHealthPercent;
+}
+
+bool LowHealthBlinkShown( bool matchOn, bool targetLivingZombie, int health, int maxHealth, int viewerTeam, bool viewerIsTarget )
+{
+	return matchOn && targetLivingZombie && !viewerIsTarget && viewerTeam != kZombieTeam && IsLowHealth( health, maxHealth );
+}
+
+float BlinkStrength( float t )
+{
+	if( !( t == t ) || t > 3.0e38f || t < -3.0e38f )
+		return 0.0f;
+	float p = fmodf( t, kBlinkPeriod );
+	if( p < 0.0f )
+		p += kBlinkPeriod;
+	if( p < kBlinkEdge )
+		return p / kBlinkEdge;
+	if( p < kBlinkOn - kBlinkEdge )
+		return 1.0f;
+	if( p < kBlinkOn )
+		return ( kBlinkOn - p ) / kBlinkEdge;
+	return 0.0f;
+}
+
+BodyTint LowHealthTint( void )
+{
+	return { 1.0f, 0.04f, 0.02f, 1.2f, 0.30f, 0.90f };
+}
+
+void ApplyBodyTint( const BodyTint &t, float s, float &r, float &g, float &b )
+{
+	const float luma = 0.299f * r + 0.587f * g + 0.114f * b;
+	const float k = t.floor + luma * t.gain;	// the body keeps its shading on top of the floor
+	const float m = t.maxMix * s;
+	r = r + ( t.r * k - r ) * m;
+	g = g + ( t.g * k - g ) * m;
+	b = b + ( t.b * k - b ) * m;
 }
 
 float MaxSpeedCvarRaise( bool matchOn, float current )

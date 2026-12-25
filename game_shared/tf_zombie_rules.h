@@ -48,6 +48,24 @@ struct HealClock { float quietSince = -1.0f; float lastTick = -1.0f; };
 // the HP to add at `now`: 0 unless he has been still (the P15cf.7 still rule, `still`) and unhurt (`lastHurt` = the time of his last damage, -1 never) for row.delay seconds; then row.amount at the first
 // tick and again every row.period seconds, never above maxHealth (his start health) and never when he is dead (health < 1) or already at maxHealth. A NaN time gives 0 and leaves the clock alone.
 int HealStep( HealClock &c, float now, float lastHurt, bool still, int health, int maxHealth, const tf_zombie_class::HealRow &row );
+// P15ci.8 (human 2026-12-25): a zombie heals only while he is still (`still`), has not attacked (lastAttack = the time of his last slash or stab, -1 never) and has not been hurt (lastHurt) for row.delay seconds:
+// the quiet stretch starts at the latest of becoming still, lastHurt and lastAttack. Same rules as the overload above otherwise (lastAttack -1 is exactly that overload).
+struct HealInputs { bool still; float lastHurt; float lastAttack; };
+int HealStep( HealClock &c, float now, const HealInputs &in, int health, int maxHealth, const tf_zombie_class::HealRow &row );
+// the low-health blink: a living zombie below kLowHealthPercent % of his start health (maxHealth = pev->max_health)
+constexpr int kLowHealthPercent = 20;
+bool IsLowHealth( int health, int maxHealth );	// health >= 1, maxHealth > 0 and health * 100 < maxHealth * kLowHealthPercent (strictly below)
+// may this viewer see the target blink? Only in a Zombie match, for a living zombie below 20 %, never the zombie himself and never a viewer on the Zombie side (a Human or a viewer with no side sees it)
+bool LowHealthBlinkShown( bool matchOn, bool targetLivingZombie, int health, int maxHealth, int viewerTeam, bool viewerIsTarget );
+// the blink strength 0..1 at client time t: period 0.5 s (2 Hz); 0 -> 1 in 0.05 s, 1 for 0.15 s, 1 -> 0 in 0.05 s, 0 for 0.25 s; NaN gives 0; negative times are periodic
+constexpr float kBlinkPeriod = 0.5f, kBlinkEdge = 0.05f, kBlinkOn = 0.25f;
+float BlinkStrength( float t );
+// the tint of the blink (the renderer's uniform; tuned on screenshots): the body pixel becomes mix( pixel, kRed * ( floor + luma * gain ), maxMix * strength )
+struct BodyTint { float r, g, b, gain, floor, maxMix; };
+BodyTint LowHealthTint( void );
+// the same formula as the shader, for the self-test: one colour channel set after the blink at strength s
+void ApplyBodyTint( const BodyTint &t, float s, float &r, float &g, float &b );
+
 // the sv_maxspeed a Zombie match needs: the fastest class speed (the skill's 275) when matchOn and current is below it (NaN counts as too low), else 0 (leave it)
 float MaxSpeedCvarRaise( bool matchOn, float current );
 

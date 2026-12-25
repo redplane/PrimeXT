@@ -171,6 +171,8 @@ typedef enum
 	UT_NUMVISIBLEMODELS,
 	UT_SKYBRIGHTNESS,	// P15ck.3: the sky shader brightness factor (weather)
 	UT_WEATHERLIGHT,	// P15ck.4: the weather light factor, so the auto exposure does not undo the darkness
+	UT_TFBODYTINT,		// P15ci.8: the low-health blink of a zombie: ( red, green, blue, mix = max mix x strength )
+	UT_TFBODYTINTPARM,	// P15ci.8: ( gain, floor )
 	UT_UNDEFINED,
 } uniformType_t;
 

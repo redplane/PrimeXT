@@ -12,6 +12,10 @@ tf_zombie_test.cpp - Tactical Force P15ci.1: tf_test_zombie (test build only)
   tf_test_zombie flash|frag [zombie [thrower]]: (P15ci.3) a human's grenade at 2 m of a zombie: the damage, armour, push, blind; a human 2 m from the blast takes none
   tf_test_zombie skill arm|check|low [n]: (P15ci.4) arm presses the skill of a Ready zombie (Started, 500 HP paid); check (any time later) reads the clock against the time since: Active and 275 u/s up to 10 s,
                            250 u/s and a refused press in the cooldown, Ready from 30 s; low refuses a press at 500 HP and below (nothing paid)
+  tf_test_zombie knock [zombie [human]]: (P15ci.8) a human's bullet, frag, flashbang and fall damage on a zombie of a Live round: the shove, the cap, the stagger key, the 1.0 s interval
+  tf_test_zombie knock check [n]: the stagger key is off again (0.15 s or more after knock)
+  tf_test_zombie regen [zombie]: (P15ci.8) a simulated clock (Frame run with a fake time): hurt every 2 s, a 0.4 hit, refused damage, a swing, resets; the first heal against the last hit
+  tf_test_zombie blink [zombie [human]]: (P15ci.8) AddToFullPack sends renderfx 75 for a zombie below 20 % to a human host only; the heal across 20 %; no-side viewer
   tf_dev_zombie_skill <n>: (P15ci.4) the skill press of a zombie bot or a player, as the key (and P15ci.6) would
   tf_dev_zombie_countdown <s> (cvar): the countdown length of the next round (0 = 20); tf_dev_zombie_pick <player> (cvar): this player is the first zombie (0 = random)
   tf_dev_zombie_make <n> [health] / tf_dev_zombie_human <n>: turn a player into the Classic zombie / back to a human (evidence runs)
@@ -51,8 +55,12 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_loadout_server.h"
 #include "tf_round_rules.h"
 #include "tf_knockback.h"
+#include "weapons/tf_occlusion.h"
+#include "entity_state.h"
 #include <string.h>
 #include <math.h>
+
+int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *host, int hostflags, int player, unsigned char *pSet );
 
 namespace
 {
@@ -614,6 +622,301 @@ void TestGrenadeOnZombie( bool flash )
 		Check( other->pev->health == otherBefore, "a human 2 m from the blast takes no damage (humans never hurt humans)" );
 }
 
+// ---- P15ci.8 ----
+void SetFlat( CBasePlayer *z )
+{
+	z->pev->flags |= FL_ONGROUND;
+	z->pev->velocity = g_vecZero;
+}
+
+// one hit as a gun does it: the human's bullet is the inflictor and the attacker
+float HitZombie( CBasePlayer *z, CBasePlayer *h, float dmg, int bits )
+{
+	z->pev->velocity.z = 0.0f;
+	z->TakeDamage( h->pev, h->pev, dmg, bits );
+	return z->pev->velocity.Length2D();
+}
+
+void TestKnock( void )
+{
+	namespace kb = tf_knockback;
+	const char *sub = CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "";
+	if( !strcmp( sub, "check" ))
+	{
+		CBasePlayer *p = Target( 3 );
+		if( !p || !tf_zombie_server::IsZombie( p ))
+		{
+			Check( false, "knock check: the target is no living zombie" );
+			return;
+		}
+		ALERT( at_console, "TFZOMBIETEST knock check player=%d staggered=%d key=%s\n", p->entindex(), tf_zombie_server::Staggered( p ) ? 1 : 0, PhysValue( p, tf_speed::kZombieStaggerPhysKey ));
+		Check( !tf_zombie_server::Staggered( p ) && !strcmp( PhysValue( p, tf_speed::kZombieStaggerPhysKey ), "0" ), "knock check: the stagger is over and the key tfzk is 0" );
+		return;
+	}
+	if( !tf_zombie_server::MatchOn() || !tf_zombie_server::RoundLive() || tf_zombie_server::Phase() != tf_zombie_rules::ZPhase::Live )
+	{
+		Check( false, "knock: needs a Live Zombie round (the first zombies picked)" );
+		return;
+	}
+	CBasePlayer *z = ArgPlayer( 2 );
+	if( !z || !tf_zombie_server::IsZombie( z ))
+		z = ZombieOf( nullptr );
+	CBasePlayer *h = ArgPlayer( 3 ) ? ArgPlayer( 3 ) : Human( nullptr, nullptr );
+	if( !z || !h || !tf_zombie_server::IsHuman( h ))
+	{
+		Check( false, "knock: needs a living zombie and a living human" );
+		return;
+	}
+	const float cap = kb::kZombieHitMaxMps * kb::kInchesPerMeter, blastCap = kb::kZombieBlastMaxMps * kb::kInchesPerMeter;
+	z->pev->health = z->pev->max_health = 2500.0f;
+	// a: a standing zombie hit by a 40-damage bullet: 118.1 u/s along the line from the shooter, the vertical speed untouched, the stagger key on
+	Face( h, z );
+	tf_zombie_server::DevResetHeal( z );
+	z->pev->velocity = Vector( 0, 0, 37.0f );
+	Vector dir = z->pev->origin - h->pev->origin;
+	dir.z = 0.0f;
+	dir = dir.Normalize();
+	z->TakeDamage( h->pev, h->pev, 40.0f, DMG_BULLET );
+	Vector v = z->pev->velocity;
+	ALERT( at_console, "TFZOMBIETEST knock standing v=%.1f,%.1f,%.1f want %.1f along %.2f,%.2f\n", v.x, v.y, v.z, cap, dir.x, dir.y );
+	Check( fabsf( v.x * dir.x + v.y * dir.y - cap ) < 0.5f && fabsf( v.x * dir.y - v.y * dir.x ) < 0.5f, "knock: a standing zombie is shoved 118.1 +- 0.5 u/s straight away from the shooter" );
+	Check( v.z == 37.0f, "knock: his vertical speed is not changed" );
+	Check( tf_zombie_server::Staggered( z ) && !strcmp( PhysValue( z, tf_speed::kZombieStaggerPhysKey ), "1" ), "knock: the stagger starts and the key tfzk is 1" );
+	Check( fabsf( tf_zombie_server::SpeedFactor( z ) * tf_speed::kBaseMaxSpeed - 250.0f * 0.2f ) < 1.0f, "knock: his top speed is a fifth (50 u/s) while staggered" );
+	// b: a second hit 0 s later (inside the 1.0 s): the P15cd.3 push only (<= 9.84 u/s)
+	const Vector v1 = z->pev->velocity;
+	z->TakeDamage( h->pev, h->pev, 40.0f, DMG_BULLET );
+	Check(( z->pev->velocity - v1 ).Length2D() <= kb::kHitMaxMps * kb::kInchesPerMeter + 0.05f, "knock: a second hit inside the interval pushes by the P15cd.3 rule only (<= 9.84 u/s)" );
+	// c: running 250 at the shooter: the speed toward him is removed first
+	tf_zombie_server::DevResetHeal( z );
+	z->pev->velocity = Vector( -dir.x * 250.0f, -dir.y * 250.0f, 0 );
+	z->TakeDamage( h->pev, h->pev, 60.0f, DMG_BULLET );
+	v = z->pev->velocity;
+	Check( fabsf( v.x * dir.x + v.y * dir.y - cap ) < 0.5f, "knock: a zombie running 250 at the shooter ends 118.1 away (60 damage is capped at 40's value)" );
+	// d: a small hit (5 damage) gives the quarter floor
+	tf_zombie_server::DevResetHeal( z );
+	z->pev->velocity = g_vecZero;
+	z->TakeDamage( h->pev, h->pev, 5.0f, DMG_BULLET );
+	Check( fabsf( z->pev->velocity.x * dir.x + z->pev->velocity.y * dir.y - cap * 0.25f ) < 0.5f, "knock: 5 damage gives a quarter of the push (29.5 u/s)" );
+	// e: a frag (blast, 100 damage from the grenade at the shooter's place): 157.5 u/s
+	tf_zombie_server::DevResetHeal( z );
+	z->pev->velocity = g_vecZero;
+	z->TakeDamage( h->pev, h->pev, 100.0f, DMG_BLAST );
+	Check( fabsf( z->pev->velocity.x * dir.x + z->pev->velocity.y * dir.y - blastCap ) < 0.5f && z->pev->velocity.z == 0.0f, "knock: a frag of 100 damage shoves 157.5 u/s, never upward" );
+	// f: a flashbang (concussion) and a fall: no shove (concussion none; a fall keeps the P15cd.3 push)
+	tf_zombie_server::DevResetHeal( z );
+	z->pev->velocity = g_vecZero;
+	z->TakeDamage( h->pev, h->pev, 20.0f, DMG_CONCUSSION );
+	Check( z->pev->velocity.Length() < 0.5f && !tf_zombie_server::Staggered( z ), "knock: a flashbang does not push and does not stagger" );
+	z->pev->velocity = g_vecZero;
+	z->TakeDamage( h->pev, h->pev, 30.0f, DMG_FALL );
+	Check( !tf_zombie_server::Staggered( z ), "knock: fall damage does not stagger (the P15cd.3 push rule)" );
+	// g: a zombie's own self damage and a human victim keep P15cd.3
+	h->pev->health = 100.0f;
+	h->pev->velocity = g_vecZero;
+	h->TakeDamage( h->pev, h->pev, 40.0f, DMG_BULLET );
+	Check( h->pev->velocity.Length2D() <= kb::kHitMaxMps * kb::kInchesPerMeter + 0.05f && !strcmp( PhysValue( h, tf_speed::kZombieStaggerPhysKey ), "0" ) || !PhysValue( h, tf_speed::kZombieStaggerPhysKey )[0], "knock: a human hit keeps the P15cd.3 push (<= 9.84 u/s), no stagger" );
+	tf_zombie_server::DevResetHeal( z );
+	z->pev->velocity = g_vecZero;
+	z->pev->health = 2500.0f;
+	z->TakeDamage( z->pev, z->pev, 40.0f, DMG_BULLET );
+	Check( !tf_zombie_server::Staggered( z ), "knock: a zombie hurting himself is not shoved" );
+	tf_zombie_server::DevResetHeal( z );
+	z->pev->velocity = g_vecZero;
+	z->pev->health = z->pev->max_health = 2500.0f;
+	ALERT( at_console, "TFZOMBIETEST knock armed zombie=%d human=%d (tf_test_zombie knock check %d)\n", z->entindex(), h->entindex(), z->entindex() );
+	z->TakeDamage( h->pev, h->pev, 40.0f, DMG_BULLET );
+}
+
+// runs Frame with a fake clock for `seconds` from base: the zombie stands still on the ground; `events` fire at their times; returns the time of the first heal (-1 none)
+struct Event { float at; int kind; };	// 0 hit by the human (0.4 damage), 1 hit by a zombie (refused), 2 a swing, 3 a move (speed 100 for 0.1 s)
+float RunClock( CBasePlayer *z, CBasePlayer *h, CBasePlayer *z2, float base, float seconds, const Event *ev, int n )
+{
+	const float real = gpGlobals->time;
+	float first = -1.0f;
+	const int healsBefore = tf_zombie_server::DevHealCount( z );
+	for( float t = 0.0f; t <= seconds; t += 0.1f )
+	{
+		gpGlobals->time = base + t;
+		SetFlat( z );
+		for( int k = 0; k < n; k++ )
+		{
+			if( fabsf( ev[k].at - t ) > 0.05f )
+				continue;
+			if( ev[k].kind == 0 ) z->TakeDamage( h->pev, h->pev, 0.4f, DMG_BULLET );
+			else if( ev[k].kind == 1 && z2 ) z->TakeDamage( z2->pev, z2->pev, 5.0f, DMG_BULLET );
+			else if( ev[k].kind == 2 ) tf_zombie_server::OnStrike( z );
+			else if( ev[k].kind == 3 ) z->pev->velocity = Vector( 100.0f, 0, 0 );
+		}
+		tf_zombie_server::Frame();
+		if( first < 0.0f && tf_zombie_server::DevHealCount( z ) > healsBefore )
+			first = t;
+		if( tf_zombie_server::DevHealCount( z ) > healsBefore && first >= 0.0f )
+			z->pev->health = 1000.0f;	// the next scenario step is not about the second tick
+	}
+	gpGlobals->time = real;
+	return first;
+}
+
+void TestRegen( void )
+{
+	if( !tf_zombie_server::MatchOn())
+	{
+		Check( false, "regen: not a Zombie match" );
+		return;
+	}
+	CBasePlayer *z = ArgPlayer( 2 );
+	if( !z || !tf_zombie_server::IsZombie( z ))
+		z = ZombieOf( nullptr );
+	CBasePlayer *h = Human( nullptr, nullptr ), *z2 = ZombieOf( z );
+	if( !z || !h )
+	{
+		Check( false, "regen: needs a living zombie and a living human" );
+		return;
+	}
+	const float t0 = gpGlobals->time + 1000.0f;	// far from the real clock
+	// a: hurt every 2 s from 1 to 11 s (0.4 damage: the health shown does not change): no heal, the first heal 3 s after the last hit (14 s)
+	z->pev->health = 1000.0f; z->pev->max_health = 2500.0f;
+	tf_zombie_server::DevResetHeal( z );
+	{
+		const Event ev[] = { { 1.0f, 0 }, { 3.0f, 0 }, { 5.0f, 0 }, { 7.0f, 0 }, { 9.0f, 0 }, { 11.0f, 0 } };
+		const float first = RunClock( z, h, z2, t0, 20.0f, ev, 6 );
+		ALERT( at_console, "TFZOMBIETEST regen a first-heal=%.1f (hits at 1..11 every 2 s)\n", first );
+		Check( first > 13.8f && first < 14.4f, "regen: hurt every 2 s (a 0.4 hit leaves the shown health the same): no heal until 3 s after the last hit" );
+	}
+	// b: damage refused by the side gate (a zombie's hand) does not delay
+	z->pev->health = 1000.0f;
+	tf_zombie_server::DevResetHeal( z );
+	if( z2 )
+	{
+		const Event ev[] = { { 1.0f, 1 } };
+		const float first = RunClock( z, h, z2, t0 + 100.0f, 8.0f, ev, 1 );
+		ALERT( at_console, "TFZOMBIETEST regen b first-heal=%.1f (a zombie's hit at 1 s)\n", first );
+		Check( first > 3.0f && first < 3.6f, "regen: damage refused by the rules does not delay the healing (still 0.3 s + 3 s)" );
+	}
+	// c: a swing restarts the 3 s
+	z->pev->health = 1000.0f;
+	tf_zombie_server::DevResetHeal( z );
+	{
+		const Event ev[] = { { 2.0f, 2 } };
+		const float first = RunClock( z, h, z2, t0 + 200.0f, 8.0f, ev, 1 );
+		ALERT( at_console, "TFZOMBIETEST regen c first-heal=%.1f (a swing at 2 s)\n", first );
+		Check( first > 4.8f && first < 5.4f, "regen: a swing (hit or miss) restarts the 3 s: the first heal at about 5 s" );
+	}
+	// d: a move restarts it
+	z->pev->health = 1000.0f;
+	tf_zombie_server::DevResetHeal( z );
+	{
+		const Event ev[] = { { 2.0f, 3 } };
+		const float first = RunClock( z, h, z2, t0 + 300.0f, 9.0f, ev, 1 );
+		ALERT( at_console, "TFZOMBIETEST regen d first-heal=%.1f (a move at 2 s)\n", first );
+		Check( first > 5.0f && first < 5.9f, "regen: a move restarts it (still 0.3 s after the move, then 3 s)" );
+	}
+	// e: no event: the first heal 3.3 s after he is still
+	z->pev->health = 1000.0f;
+	tf_zombie_server::DevResetHeal( z );
+	{
+		const float first = RunClock( z, h, z2, t0 + 400.0f, 6.0f, nullptr, 0 );
+		Check( first > 3.0f && first < 3.6f, "regen: still and unhurt: the first heal at about 3.3 s (as before P15ci.8)" );
+	}
+	// f: the clocks are cleared by Humanize / Zombify / DevResetHeal
+	{
+		float hurt = 0, attack = 0, shove = 0;
+		tf_zombie_server::OnStrike( z );
+		z->TakeDamage( h->pev, h->pev, 40.0f, DMG_BULLET );
+		tf_zombie_server::DevClocks( z, hurt, attack, shove );
+		Check( hurt >= 0.0f && attack >= 0.0f && shove >= 0.0f, "regen: a hit, a swing and the shove are on the clocks" );
+		const int hp = (int)z->pev->max_health;
+		tf_zombie_server::Humanize( z, "test" );
+		tf_zombie_server::DevClocks( z, hurt, attack, shove );
+		Check( hurt < 0.0f && attack < 0.0f && shove < 0.0f && !tf_zombie_server::Staggered( z ), "regen: Humanize clears the hurt, attack and shove clocks and the stagger" );
+		tf_zombie_server::Zombify( z, tf_zombie_class::ClassId::Classic, hp, "test" );
+		tf_zombie_server::DevClocks( z, hurt, attack, shove );
+		Check( hurt < 0.0f && attack < 0.0f && shove < 0.0f, "regen: a new zombie starts with no pending block" );
+	}
+	tf_zombie_server::DevResetHeal( z );
+	z->pev->health = z->pev->max_health = 2500.0f;
+}
+
+void TestBlink( void )
+{
+	if( !tf_zombie_server::MatchOn())
+	{
+		Check( false, "blink: not a Zombie match" );
+		return;
+	}
+	CBasePlayer *z = ArgPlayer( 2 );
+	if( !z || !tf_zombie_server::IsZombie( z ))
+		z = ZombieOf( nullptr );
+	CBasePlayer *h = ArgPlayer( 3 ) ? ArgPlayer( 3 ) : Human( nullptr, nullptr );
+	CBasePlayer *z2 = ZombieOf( z );
+	if( !z || !h )
+	{
+		Check( false, "blink: needs a living zombie and a living human" );
+		return;
+	}
+	Face( h, z );
+	z->pev->max_health = 2500.0f;
+	struct entity_state_s st;
+	auto sent = [&]( CBasePlayer *target, CBasePlayer *viewer, bool &ok ) -> int
+	{
+		memset( &st, 0, sizeof( st ));
+		ok = AddToFullPack( &st, target->entindex(), target->edict(), viewer->edict(), 0, 1, NULL ) != 0;
+		return st.renderfx;
+	};
+	bool ok = false;
+	z->pev->health = 499.0f;
+	int fx = sent( z, h, ok );
+	Check( ok && fx == tf_occlusion::kRenderFxTfLowHealth, "blink: a zombie at 499 / 2500 is sent to a human host with renderfx 75" );
+	z->pev->health = 500.0f;
+	fx = sent( z, h, ok );
+	Check( ok && fx != tf_occlusion::kRenderFxTfLowHealth, "blink: at exactly 20 % (500 / 2500) he does not blink" );
+	z->pev->health = 1.0f;
+	fx = sent( z, h, ok );
+	Check( ok && fx == tf_occlusion::kRenderFxTfLowHealth, "blink: at 1 HP he blinks" );
+	if( z2 )
+	{
+		fx = sent( z, z2, ok );
+		Check( ok && fx != tf_occlusion::kRenderFxTfLowHealth, "blink: a zombie viewer is not sent the blink" );
+	}
+	Check( z->pev->renderfx == 0.0f || z->pev->renderfx != tf_occlusion::kRenderFxTfLowHealth, "blink: the zombie's own pev->renderfx is untouched" );
+	Check( tf_zombie_server::LowHealthFor( z, nullptr ) && !tf_zombie_server::LowHealthFor( z, z ), "blink: a viewer with no side sees it, the zombie himself does not" );
+	z->pev->health = 400.0f;
+	h->pev->health = 20.0f;
+	Check( !tf_zombie_server::LowHealthFor( h, z ) && !tf_zombie_server::LowHealthFor( h, h ), "blink: a human below 20 % never blinks" );
+	h->pev->health = 100.0f;
+	const int dead = z->pev->deadflag;
+	z->pev->deadflag = DEAD_DEAD;
+	Check( !tf_zombie_server::LowHealthFor( z, h ), "blink: a dead zombie does not blink" );
+	z->pev->deadflag = dead;
+	// a heal across 20 %: 400 + 300 = 700 stops it
+	z->pev->health = 700.0f;
+	fx = sent( z, h, ok );
+	Check( ok && fx != tf_occlusion::kRenderFxTfLowHealth, "blink: after a heal to 700 / 2500 he no longer blinks" );
+	z->pev->health = z->pev->max_health = 2500.0f;
+}
+
+// tf_test_zombie knocktrace [zombie [human]]: one bullet on a zombie that is running (a zombie bot hunting the human), then the zombie's speed and his distance to the shooter every frame for 1.2 s
+int g_traceZ = 0, g_traceH = 0;
+float g_traceStart = -1.0f;
+void TestKnockTrace( void )
+{
+	CBasePlayer *z = ArgPlayer( 2 );
+	if( !z || !tf_zombie_server::IsZombie( z ))
+		z = ZombieOf( nullptr );
+	CBasePlayer *h = ArgPlayer( 3 ) ? ArgPlayer( 3 ) : Human( nullptr, nullptr );
+	if( !tf_zombie_server::MatchOn() || !tf_zombie_server::RoundLive() || !z || !h )
+	{
+		Check( false, "knocktrace: needs a Live round, a living zombie and a living human" );
+		return;
+	}
+	g_traceZ = z->entindex();
+	g_traceH = h->entindex();
+	g_traceStart = gpGlobals->time;
+	ALERT( at_console, "TFZOMBIETEST trace start zombie=%d human=%d skill=%d\n", g_traceZ, g_traceH, tf_zombie_server::SkillActive( z ) ? 1 : 0 );
+	z->TakeDamage( h->pev, h->pev, 36.0f, DMG_BULLET );
+}
+
 void Cmd_DevZombieMake_f( void )
 {
 	CBasePlayer *p = Target( 1 );
@@ -742,13 +1045,35 @@ void Cmd_TestZombie_f( void )
 		TestGrenadeOnZombie( true );
 	else if( !strcmp( stage, "frag" ))
 		TestGrenadeOnZombie( false );
+	else if( !strcmp( stage, "knock" ))
+		TestKnock();
+	else if( !strcmp( stage, "regen" ))
+		TestRegen();
+	else if( !strcmp( stage, "blink" ))
+		TestBlink();
+	else if( !strcmp( stage, "knocktrace" ))
+		TestKnockTrace();
 	else
 	{
-		ALERT( at_console, "usage: tf_test_zombie <match|look|zombify|speed|heal|skill|round|infect|damage|flash|frag>\n" );
+		ALERT( at_console, "usage: tf_test_zombie <match|look|zombify|speed|heal|skill|round|infect|damage|flash|frag|knock|regen|blink>\n" );
 		return;
 	}
 	ALERT( at_console, "tf_test_zombie: %d passed, %d failed\n", g_passed, g_failed );
 }
+}
+
+void TF_Zombie_TestFrame( void )
+{
+	if( g_traceStart < 0.0f )
+		return;
+	const float t = gpGlobals->time - g_traceStart;
+	CBasePlayer *z = (CBasePlayer *)UTIL_PlayerByIndex( g_traceZ ), *h = (CBasePlayer *)UTIL_PlayerByIndex( g_traceH );
+	if( !z || !h || t > 1.2f )
+	{
+		g_traceStart = -1.0f;
+		return;
+	}
+	ALERT( at_console, "TFZOMBIETEST trace t=%.3f speed=%.1f dist=%.1f stagger=%d\n", t, z->pev->velocity.Length2D(), ( z->pev->origin - h->pev->origin ).Length2D(), tf_zombie_server::Staggered( z ) ? 1 : 0 );
 }
 
 static cvar_t tf_dev_zombie_countdown = { "tf_dev_zombie_countdown", "0", 0 };	// P15ci.3 test build: > 0 = the countdown of the next round in seconds (0 = 20)

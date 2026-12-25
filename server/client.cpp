@@ -1711,6 +1711,8 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 
 	if ( occlusion == tf_occlusion::Decision::ShadowOnly )
 		state->renderfx = tf_occlusion::kRenderFxTfShadowOnly;	// P13q: the client draws only his shadow
+	else if ( player && ent != host && tf_zombie_server::LowHealthFor( (CBasePlayer *)pEntity, (CBasePlayer *)CBaseEntity::Instance( host )))
+		state->renderfx = tf_occlusion::kRenderFxTfLowHealth;	// P15ci.8: a visible zombie below 20 %: one bit for a human or side-less viewer, no health number
 
 	// P15cf.7 (D7.4, D7.5): a living ghost casts no shadow for anybody; to an enemy he is faded to 5 - 10 %, to a Rebel 40 %
 	if ( player && tf_ghost_server::NoShadow( ent ))

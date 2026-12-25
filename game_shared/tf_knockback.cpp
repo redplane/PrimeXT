@@ -7,6 +7,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "tf_knockback.h"
+#include <math.h>
 
 namespace tf_knockback
 {
@@ -31,5 +32,63 @@ float PushSpeed( tf_damage_kind::Kind k, float damage, float legacyForce )
 		return 0.0f;
 	const float share = damage >= kFullPushDamage ? 1.0f : damage / kFullPushDamage;
 	return cap * share;
+}
+
+float ZombieShoveMax( tf_damage_kind::Kind k )
+{
+	switch( k )
+	{
+	case tf_damage_kind::Kind::Bullet:
+	case tf_damage_kind::Kind::Melee: return kZombieHitMaxMps * kInchesPerMeter;
+	case tf_damage_kind::Kind::Explosion: return kZombieBlastMaxMps * kInchesPerMeter;
+	default: return 0.0f;
+	}
+}
+
+float ZombieShoveSpeed( tf_damage_kind::Kind k, float damage )
+{
+	const float cap = ZombieShoveMax( k );
+	if( !( damage > 0.0f ) || !( cap > 0.0f ))
+		return 0.0f;
+	const float full = k == tf_damage_kind::Kind::Explosion ? kZombieBlastFullDamage : kZombieHitFullDamage;
+	float share = damage >= full ? 1.0f : damage / full;
+	if( share < kZombieMinShare )
+		share = kZombieMinShare;
+	return cap * share;
+}
+
+ShoveOut ZombieShove( const ShoveIn &in )
+{
+	ShoveOut o = { false, in.vx, in.vy, 0.0f, 0.0f };
+	if( !( in.now == in.now ) || ( in.lastShoveAt >= 0.0f && in.now - in.lastShoveAt < kZombieShoveInterval ))
+		return o;
+	const float len = sqrtf( in.awayX * in.awayX + in.awayY * in.awayY );
+	if( !( len > 1.0e-6f ) || len > 3.0e38f )
+		return o;
+	const float push = ZombieShoveSpeed( in.kind, in.damage );
+	if( !( push > 0.0f ) || !( in.vx == in.vx ) || !( in.vy == in.vy ))
+		return o;
+	const float ax = in.awayX / len, ay = in.awayY / len;
+	float vx = in.vx, vy = in.vy;
+	const float toward = -( vx * ax + vy * ay );	// his speed toward the attacker is removed first
+	if( toward > 0.0f )
+	{
+		vx += ax * toward;
+		vy += ay * toward;
+	}
+	vx += ax * push;
+	vy += ay * push;
+	const float cap = ZombieShoveMax( in.kind ), along = vx * ax + vy * ay;
+	if( along > cap )	// his speed away from the attacker never exceeds the maximum; the sideways part is kept
+	{
+		vx -= ax * ( along - cap );
+		vy -= ay * ( along - cap );
+	}
+	o.shoved = true;
+	o.vx = vx;
+	o.vy = vy;
+	o.push = push;
+	o.staggerUntil = in.now + kZombieStaggerSeconds;
+	return o;
 }
 }

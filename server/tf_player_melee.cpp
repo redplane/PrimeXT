@@ -188,6 +188,7 @@ tf_melee::SlashResult Slash( CBasePlayer *pl, const tf_melee::Def &dIn, const ch
 {
 	const tf_melee::Def d = tf_zombie_server::HandDef( pl, dIn );	// P15ci.2: a zombie's hand has its own swing, hit and wall sounds
 	tf_ghost_server::OnStrike( pl );	// P15cf.7: a ghost that slashes is seen at 10 % for 1 s
+	tf_zombie_server::OnStrike( pl );	// P15ci.8: a zombie's swing (hit or miss) holds his healing for 3 s
 	if( pl->m_pActiveItem ) tf_killcam_server::OnShot( pl, pl->m_pActiveItem->iWeaponID());	// P15ca.14: the slash sound in a killcam
 	TraceResult tr;
 	Hit h;
@@ -260,6 +261,7 @@ void StabSwing( CBasePlayer *pl, const tf_melee::Def &dIn, const char *weaponCod
 {
 	const tf_melee::Def d = tf_zombie_server::HandDef( pl, dIn );	// P15ci.2
 	tf_ghost_server::OnStrike( pl );	// P15cf.7: a ghost that stabs is seen at 10 % for 1 s
+	tf_zombie_server::OnStrike( pl );	// P15ci.8
 	if( pl->m_pActiveItem ) tf_killcam_server::OnShot( pl, pl->m_pActiveItem->iWeaponID());	// P15ce.4: a stab kill has the same shot record as a slash kill
 	EMIT_SOUND_DYN( ENT( pl->pev ), CHAN_WEAPON, PickOne( d.slashSound, 2 ), 1.0f, ATTN_NORM, 0, 94 + RANDOM_LONG( 0, 15 ));	// the whoosh, as a slash that misses
 	ALERT( at_aiconsole, "TFMELEE stab swing p=%d w=%s bot=%d\n", pl->entindex(), weaponCode, FBitSet( pl->pev->flags, FL_FAKECLIENT ) ? 1 : 0 );
