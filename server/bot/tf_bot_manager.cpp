@@ -823,6 +823,8 @@ cvar_t tf_bot_debug_cvar = { "tf_bot_debug", "0", 0 };
 cvar_t tf_dev_flash_spare_cvar = { "tf_dev_flash_spare_host", "0", 0 };		// P15ba.9: 1 = the host (slot 1) is not flashed (the evidence camera)
 cvar_t tf_dev_bot_throwwill_cvar = { "tf_dev_bot_throwwill", "-1", 0 };		// P15ba.10: -1 roll the throw once per opportunity, 0 never, 1 always
 cvar_t tf_dev_bot_throwhold_cvar = { "tf_dev_bot_throwhold", "0", 0 };		// P15ba.10: seconds the pin stays out before the release (the abort test)
+cvar_t tf_dev_bot_zombie_quiet_cvar = { "tf_dev_bot_zombie_quiet", "0", 0 };		// P15ci.5c: seconds of quiet before an aggressive human bot of a Zombie match hunts (0 = the real 45 s)
+cvar_t tf_dev_bot_climb_careful_cvar = { "tf_dev_bot_climb_careful", "1", 0 };		// P15ci.5c: 0 = a human bot of a Zombie match does not use the careful climb (the before of the evidence)
 cvar_t tf_dev_bot_blindfire_cvar = { "tf_dev_bot_blindfire", "-1", 0 };		// P15ba.9: -1 roll the blind fire once per flash, 0 never, 1 always
 void TF_Bot_RegisterBlindTest( void );
 void TF_Bot_RegisterGrenadeTest( void );
@@ -881,6 +883,8 @@ void tf_bot_manager::RegisterCvars( void )
 	TF_Bot_RegisterShieldCarryTest();
 	CVAR_REGISTER( &tf_dev_bot_throwwill_cvar );
 	CVAR_REGISTER( &tf_dev_bot_throwhold_cvar );
+	CVAR_REGISTER( &tf_dev_bot_zombie_quiet_cvar );
+	CVAR_REGISTER( &tf_dev_bot_climb_careful_cvar );
 	TF_Bot_RegisterGrenadeTest();
 	TF_Bot_RegisterShieldTest();
 	TF_Bot_RegisterReactTest();

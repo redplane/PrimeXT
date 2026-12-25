@@ -5,7 +5,13 @@ tf_test_botzombie human <stage> [args], every result a line "TFBOTZTEST stage=<s
   groups               (countdown, after the groups are built) every living human bot has a group of at most 4 (or the build found none), the spots are at least 6 m apart
   arrived              (end of the countdown) the share of groups whose members are all at the spot (the plan: 80 %)
   freeze               every zombie bot stands still (the back-away scene: no zombie reaches the bot)
-  roles                (after the countdown) every living human bot rolled (no human left counts as nothing to check); hunters and holders counted per trait
+  roles                (right after the countdown's end, P15ci.5c) every living human bot is a holder (no roll, no hunter yet); counted per trait
+  highground           the map's high-ground spots (P15ci.5c): the best ranks listed; on cs_italy_cz the best is on the west balcony deck (ways in 0.5) and the moulding, barrel and railing are no spots
+  onhigh               the bots of a "high" group are within 2.5 m of their assigned place (the group's, not where a late stop left them; read it after the countdown and the late walk)
+  goto <bot> <node>    the bot holds that node from now on (a scene: walks there, arrives, holds; its role becomes holder)
+  trait <bot> <aggressive|neutral|defensive>   sets the bot's trait for the scene (the drift base too)
+  quiet <group>        prints the group's quiet time (seconds since its last zombie contact)
+  hunter <bot> <0|1>   ok when the bot is (1) / is not (0) a hunter
   place <bot> <zombie> <metres>   puts the zombie that far in front of the bot on the floor, frozen (the zombie bot never walks), clears the bot's back-away count
   huddle <bot> <mate1> <mate2>    puts two living humans 1.5 m beside the bot: it is grouped (fire mode, back away)
   beside <player> <ref> <metres>  puts the player that far (along +y) from the reference player (the grenade guard scene)
@@ -178,6 +184,94 @@ void Arrived( void )
 	Line( "arrived", withSpot > 0 && all * 5 >= withSpot * 4, "groups-with-spot=%d all-arrived=%d share=%.0f%%", withSpot, all, withSpot ? 100.0f * (float)all / (float)withSpot : 0.0f );
 }
 
+void HighGround( void )
+{
+	namespace zs = tf_bot_zombie_server;
+	const zs::HighSpot *h = nullptr;
+	const int n = zs::HighSpots( h );
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	for( int i = 0; i < n && i < 12; i++ )
+	{
+		const Vector f = tf_nav_world::ToVector( g.At( h[i].node ).floor );
+		ALERT( at_console, "TFBOTZTEST highspot rank=%d node=%d drop=%.0f ways=%.1f score=%.1f pos=%.0f,%.0f,%.0f\n", i, h[i].node, h[i].dropU, h[i].waysIn, h[i].score, f.x, f.y, f.z );
+	}
+	bool ok = n > 0;
+	char why[160] = "";
+	if( !strcmp( STRING( gpGlobals->mapname ), "cs_italy_cz" ) && n > 0 )
+	{
+		const Vector f = tf_nav_world::ToVector( g.At( h[0].node ).floor );
+		const bool deck = f.x >= -1130.0f && f.x <= -600.0f && f.y >= 600.0f && f.y <= 850.0f && fabsf( f.z - 160.0f ) <= 24.0f;
+		bool bad = false;
+		for( int i = 0; i < n; i++ )
+			if( h[i].node == 482 || h[i].node == 483 )
+				bad = true;
+		ok = deck && fabsf( h[0].waysIn - 0.5f ) < 0.01f && !bad;
+		snprintf( why, sizeof( why ), " best-on-deck=%d ways=%.1f moulding-or-barrel-listed=%d", deck ? 1 : 0, h[0].waysIn, bad ? 1 : 0 );
+	}
+	Line( "highground", ok, "map=%s spots=%d%s", STRING( gpGlobals->mapname ), n, why );
+}
+
+void OnHigh( void )
+{
+	namespace zs = tf_bot_zombie_server;
+	int high = 0, at = 0, onDeck = 0, held = 0;
+	for( int g = 0; g < zs::GroupCount(); g++ )
+	{
+		const zs::Group *G = zs::GroupById( g );
+		if( G->node < 0 || strcmp( G->source, "high" ))
+			continue;
+		for( int m = 0; m < G->n; m++ )
+		{
+			CBasePlayer *p = PlayerAt( G->members[m] );
+			CTfBot *b = p ? tf_bot_manager::Find( G->members[m] ) : nullptr;
+			if( !p || !p->IsAlive() || !b || !tf_zombie_server::IsHuman( p ))
+				continue;
+			high++;
+			const Vector feet = p->pev->origin + Vector( 0, 0, p->pev->mins.z );
+			if(( tf_bot_zombie_server::MemberPos( G->members[m] ) - feet ).Length2D() <= 2.5f * tf_bot::kUnitsPerMeter && fabsf( tf_bot_zombie_server::MemberPos( G->members[m] ).z - feet.z ) <= 40.0f )
+				at++;
+			if( b->ZombieHoldDistM( p ) > 0.0f && b->ZombieHoldDistM( p ) <= 2.5f && b->ZombieArrived())
+				held++;
+			if( p->pev->origin.x >= -1130.0f && p->pev->origin.x <= -600.0f && p->pev->origin.y >= 600.0f && p->pev->origin.y <= 850.0f && p->pev->origin.z > 150.0f )
+				onDeck++;
+		}
+	}
+	Line( "onhigh", high > 0 && at == high, "bots-in-high-groups=%d at-their-assigned-place-2.5m=%d on-the-balcony-box=%d holding=%d", high, at, onDeck, held );
+}
+
+void GotoNode( int bi, int node )
+{
+	CBasePlayer *p = PlayerAt( bi );
+	CTfBot *b = p ? tf_bot_manager::Find( bi ) : nullptr;
+	const bool ok = b && tf_nav_world::Graph().Valid( node );
+	if( ok )
+		b->TestZombieGoto( node );
+	Line( "goto", ok, "bot=%d node=%d", bi, node );
+}
+
+void SetTrait( int bi, const char *name )
+{
+	CBasePlayer *p = PlayerAt( bi );
+	CTfBot *b = p ? tf_bot_manager::Find( bi ) : nullptr;
+	const tf_bot::Personality t = !strcmp( name, "aggressive" ) ? tf_bot::Personality::Rusher : !strcmp( name, "defensive" ) ? tf_bot::Personality::Careful : tf_bot::Personality::Normal;
+	if( b )
+		b->TestZombieSetTrait( t );
+	Line( "trait", b != nullptr, "bot=%d trait=%s", bi, name );
+}
+
+void QuietOf( int group )
+{
+	Line( "quiet", group >= 0 && group < tf_bot_zombie_server::GroupCount(), "group=%d quiet=%.1fs", group, tf_bot_zombie_server::GroupQuietS( group, gpGlobals->time ));
+}
+
+void HunterIs( int bi, int want )
+{
+	CBasePlayer *p = PlayerAt( bi );
+	CTfBot *b = p ? tf_bot_manager::Find( bi ) : nullptr;
+	const bool is = b && b->ZombieRole() == tf_bot::HumanRole::Hunter;
+	Line( "hunter", b && is == ( want != 0 ), "bot=%d role=%s expected-hunter=%d quiet=%.1fs", bi, b ? tf_bot::HumanRoleName( b->ZombieRole()) : "?", want, b ? b->ZombieQuietS( gpGlobals->time ) : -1.0f );
+}
+
 void Roles( void )
 {
 	int bots = 0, rolled = 0, hunters[3] = { 0, 0, 0 }, holders[3] = { 0, 0, 0 };
@@ -192,7 +286,7 @@ void Roles( void )
 		if( b->ZombieRole() == tf_bot::HumanRole::Hunter ) { rolled++; hunters[t]++; }
 		else if( b->ZombieRole() == tf_bot::HumanRole::Holder ) { rolled++; holders[t]++; }
 	}
-	Line( "roles", rolled == bots, "bots=%d rolled=%d neutral(hunt/hold)=%d/%d aggressive=%d/%d defensive=%d/%d", bots, rolled, hunters[0], holders[0], hunters[1], holders[1], hunters[2], holders[2] );
+	Line( "roles", rolled == bots && hunters[0] + hunters[1] + hunters[2] == 0, "bots=%d with-role=%d neutral(hunt/hold)=%d/%d aggressive=%d/%d defensive=%d/%d", bots, rolled, hunters[0], holders[0], hunters[1], holders[1], hunters[2], holders[2] );
 }
 
 void Place( int bi, int zi, float metres )
@@ -728,7 +822,7 @@ void Cmd_TestBotZombie_f( void )
 	}
 	if( CMD_ARGC() < 3 || strcmp( CMD_ARGV( 1 ), "human" ))
 	{
-		ALERT( at_console, "usage: tf_test_botzombie zombie status|phase|force|hurt|state|rushspread|healed|surround|frag|fragcheck|skill (P15ci.6); tf_test_botzombie human status|groups|arrived|roles|place <bot> <zombie> <m>|huddle <bot> <mate> <mate>|beside <player> <ref> <m>|backaway <bot> <zombie>|mode <bot>|drift <bot>|infect <bot>\n" );
+		ALERT( at_console, "usage: tf_test_botzombie zombie status|phase|force|hurt|state|rushspread|healed|surround|frag|fragcheck|skill (P15ci.6); tf_test_botzombie human status|groups|arrived|roles|highground|onhigh|trait <bot> <name>|quiet <group>|hunter <bot> <0|1>|place <bot> <zombie> <m>|huddle <bot> <mate> <mate>|beside <player> <ref> <m>|backaway <bot> <zombie>|mode <bot>|drift <bot>|infect <bot>\n" );
 		return;
 	}
 	if( !tf_zombie_server::MatchOn())
@@ -742,6 +836,12 @@ void Cmd_TestBotZombie_f( void )
 	else if( !strcmp( s, "groups" )) Groups();
 	else if( !strcmp( s, "arrived" )) Arrived();
 	else if( !strcmp( s, "roles" )) Roles();
+	else if( !strcmp( s, "highground" )) HighGround();
+	else if( !strcmp( s, "onhigh" )) OnHigh();
+	else if( !strcmp( s, "goto" ) && CMD_ARGC() >= 5 ) GotoNode( a, b );
+	else if( !strcmp( s, "trait" ) && CMD_ARGC() >= 5 ) SetTrait( a, CMD_ARGV( 4 ));
+	else if( !strcmp( s, "quiet" ) && CMD_ARGC() >= 4 ) QuietOf( a );
+	else if( !strcmp( s, "hunter" ) && CMD_ARGC() >= 5 ) HunterIs( a, b );
 	else if( !strcmp( s, "freeze" )) FreezeZombies();
 	else if( !strcmp( s, "place" ) && CMD_ARGC() >= 6 ) Place( a, b, (float)atof( CMD_ARGV( 5 )));
 	else if( !strcmp( s, "backaway" ) && CMD_ARGC() >= 5 ) BackAwayCheck( a, b );

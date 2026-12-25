@@ -1,7 +1,7 @@
 /*
 tf_bot_zombie_run.cpp - Tactical Force P15ci.5: the human bots of a Zombie match (CTfBot members and the per-round groups)
 During the countdown the living human bots form groups of up to 4 and walk to a camp spot (a zombie-mode camp waypoint, else a high cover or sniper spot with few ways in), where they stand or
-crouch together; at its end each rolls once to be a hunter (leaves its group to seek the zombies) or a holder (stays at the spot), by its trait (Z26 - Z27); a neutral bot that was infected
+crouch together; at its end every bot is a holder (P15ci.5c: no roll; high ground first; only an aggressive bot hunts, after its group had no zombie contact for 45 s); a neutral bot that was infected
 in 2 rounds is defensive for the rest of the match (Z28); a bot backs away from a zombie closer than 8 m while firing and chooses its fire mode by "grouped or alone" (Z30).
 The pure rules are in game_shared/bot/tf_bot_zombie.h. Only a human-side bot of a Zombie match is touched; every other bot and game play is unchanged.
 See TACTICAL_FORCE.md "Bots in a Zombie match (P15ci.5)".
@@ -30,6 +30,11 @@ the Free Software Foundation, either version 3 of the License, or
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <vector>
+#ifdef TF_DEV_TESTS
+extern cvar_t tf_dev_bot_zombie_quiet_cvar;	// tf_bot_manager.cpp
+extern cvar_t tf_dev_bot_climb_careful_cvar;	// tf_bot_manager.cpp
+#endif
 
 using namespace tf_bot;
 
@@ -37,11 +42,13 @@ namespace
 {
 constexpr float kRad2Deg = 180.0f / 3.14159265f;
 constexpr int kPlanTries = 20;
+constexpr float kHoldHeightU = 48.0f;		// P15ci.5c: a bot more than this above or below its place is not at it (the street under the west balcony is 2 m from the deck node on the map)
 constexpr float kArriveU = 32.0f, kLeaveU = 160.0f, kDirectMaxU = 200.0f;		// at a camp node within 48 u; walks back when pushed beyond 96 u
 constexpr float kGroupU = kGroupRadiusM * kUnitsPerMeter;
 constexpr int kMaxP = 33;
 constexpr int kTopSpots = 10;
 constexpr float kNearShare = 0.85f;		// P15ci.5b: the first pass of a tier offers a bot only the spots within this share of its budget
+constexpr float kNewsNearM = 15.0f;		// P15ci.5c: a heard noise or a hit counts as zombie news when a living zombie is within this of it
 constexpr int kMaxTierNodes = 48, kMaxMeetNodes = 40, kMaxCands = kMaxTierNodes + kMaxMeetNodes, kTier2PerBot = 6, kMaxSearches = 1400;		// P15ci.5b: the candidate spots of one tier, the tier-2 spots a bot offers, the route searches of one build
 
 Vector FeetOf( CBasePlayer *pl ) { return pl->pev->origin + Vector( 0, 0, pl->pev->mins.z ); }
@@ -83,9 +90,189 @@ Slot g_slot[kMaxP];
 Group g_group[kMaxGroups];
 int g_nGroups = 0, g_serial = 0;
 bool g_inCd = false, g_over = false, g_built = false;
-float g_cdStart = 0.0f, g_lateAt = 0.0f;
+float g_cdStart = 0.0f, g_lateAt = 0.0f, g_endedAt = -1.0f, g_contactAt[kMaxGroups];		// P15ci.5c: the countdown's end, the last zombie contact of each group
 
 bool g_badSpot[tf_nav::kMaxNodes];		// P15ci.5b: a spot a member's live plan could not reach (the build's own search ignores the learned stuck links): not offered again on this map
+
+// ---- P15ci.5c (D1, D2): the high-ground spots of the map, once per map ----
+constexpr int kMaxHigh = 64, kHighCands = 40;
+constexpr float kPlatformRadiusM = 12.0f, kPlatformBandU = 48.0f, kHighSpacingM = 3.0f, kOverlookEyeU = 56.0f, kOverlookDownU = 1024.0f;
+HighSpot g_high[kMaxHigh];
+int g_nHigh = 0;
+bool g_highBuilt = false;
+
+// (c) room for a group: 3 of 8 points 48 u around the node have floor within 8 u of the node's floor, and the standing hull fits at the node
+bool SpotHasRoom( const Vector &f )
+{
+	int with = 0;
+	for( int k = 0; k < 8; k++ )
+	{
+		const float a = (float)k * 45.0f / kRad2Deg;
+		const Vector p = f + Vector( cosf( a ), sinf( a ), 0.0f ) * 48.0f;
+		TraceResult tr;
+		UTIL_TraceLine( p + Vector( 0, 0, 18 ), p - Vector( 0, 0, 40 ), ignore_monsters, nullptr, &tr );
+		if( tr.flFraction < 1.0f && !tr.fStartSolid && fabsf( tr.vecEndPos.z - f.z ) <= 8.0f )
+			with++;
+	}
+	TraceResult hull;
+	UTIL_TraceHull( f + Vector( 0, 0, 36 ), f + Vector( 0, 0, 36 ), ignore_monsters, human_hull, nullptr, &hull );
+	return !hull.fStartSolid && !hull.fAllSolid && HasRoom( with, 8 );
+}
+
+// P15ci.5c: a place a bot holds must not be on a ledge: in 8 directions a wall or a railing stops a walk of kEdgeMarginU, or there is floor within 24 u below the point that far out
+constexpr float kEdgeMarginU = 56.0f;
+bool EdgeSafe( const Vector &f )
+{
+	for( int k = 0; k < 8; k++ )
+	{
+		const float a = (float)k * 45.0f / kRad2Deg;
+		const Vector p = f + Vector( cosf( a ), sinf( a ), 0.0f ) * kEdgeMarginU;
+		TraceResult w, dn;
+		UTIL_TraceHull( f + Vector( 0, 0, 36 ), p + Vector( 0, 0, 36 ), ignore_monsters, human_hull, nullptr, &w );
+		if( w.flFraction < 1.0f )
+			continue;
+		UTIL_TraceLine( p + Vector( 0, 0, 18 ), p - Vector( 0, 0, 60 ), ignore_monsters, nullptr, &dn );
+		if( dn.flFraction >= 1.0f || f.z - dn.vecEndPos.z > 24.0f )
+			return false;
+	}
+	return true;
+}
+
+// (b) it overlooks a drop: of 16 directions from the eye, the open ones (1 m clear) are sampled 1, 2 and 3 m out (before any wall) with a down trace; the largest drop below the node's floor
+float SpotOverlook( const Vector &f )
+{
+	float drops[16];
+	const Vector eye = f + Vector( 0, 0, kOverlookEyeU );
+	for( int k = 0; k < 16; k++ )
+	{
+		drops[k] = -1.0f;
+		const float a = (float)k * 22.5f / kRad2Deg;
+		const Vector dir( cosf( a ), sinf( a ), 0.0f );
+		for( int m = 1; m <= 3; m++ )
+		{
+			const Vector p = eye + dir * ( (float)m * kUnitsPerMeter );
+			TraceResult h, dn;
+			UTIL_TraceLine( eye, p, ignore_monsters, nullptr, &h );
+			if( h.flFraction < 1.0f )
+				break;
+			UTIL_TraceLine( p, p - Vector( 0, 0, kOverlookDownU + kOverlookEyeU ), ignore_monsters, nullptr, &dn );
+			const float drop = dn.flFraction >= 1.0f ? kOverlookDownU : f.z - dn.vecEndPos.z;
+			if( drop > drops[k] )
+				drops[k] = drop;
+		}
+	}
+	return OverlookDropU( drops, 16 );
+}
+
+// the platform of a node: the nodes reached over links within kPlatformBandU of its floor and kPlatformRadiusM of it; the ways in are the links into it from outside
+void SpotWays( int node, int &walk, int &jump )
+{
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	std::vector<char> in( g.Count(), 0 );
+	std::vector<int> q;
+	const Vector f0 = tf_nav_world::ToVector( g.At( node ).floor );
+	in[node] = 1;
+	q.push_back( node );
+	for( size_t h = 0; h < q.size(); h++ )
+	{
+		const tf_nav::Node &nd = g.At( q[h] );
+		for( int l = 0; l < nd.linkCount; l++ )
+		{
+			const int v = nd.links[l].to;
+			if( !g.Valid( v ) || in[v] )
+				continue;
+			const Vector fv = tf_nav_world::ToVector( g.At( v ).floor );
+			if( fabsf( fv.z - f0.z ) <= kPlatformBandU && ( fv - f0 ).Length2D() <= kPlatformRadiusM * kUnitsPerMeter )
+			{
+				in[v] = 1;
+				q.push_back( v );
+			}
+		}
+	}
+	walk = jump = 0;
+	for( int k = 0; k < g.Count(); k++ )
+	{
+		if( in[k] )
+			continue;
+		const tf_nav::Node &nd = g.At( k );
+		for( int l = 0; l < nd.linkCount; l++ )
+			if( g.Valid( nd.links[l].to ) && in[nd.links[l].to] )
+			{
+				if( nd.links[l].flags & ( tf_nav::kLinkJump | tf_nav::kLinkDouble ))
+					jump++;
+				else
+					walk++;
+			}
+	}
+}
+
+void BuildHighSpots( void )
+{
+	g_highBuilt = true;
+	g_nHigh = 0;
+	if( !tf_bot_nav::Available())
+		return;
+	const clock_t t0 = clock();
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	std::vector<int> compCount( g.Count() + 1, 0 );
+	int mainComp = -1;
+	for( int i = 0; i < g.Count(); i++ )
+	{
+		const int c = tf_bot_nav::Component( i );
+		if( c >= 0 && c < (int)compCount.size())
+			compCount[c]++;
+	}
+	for( int c = 0; c < (int)compCount.size(); c++ )
+		if( mainComp < 0 || compCount[c] > compCount[mainComp] )
+			mainComp = c;
+	std::vector<HighSpot> all;
+	int pre = 0, nFiltered = 0;
+	for( int i = 0; i < g.Count(); i++ )
+	{
+		if( tf_bot_nav::Component( i ) != mainComp )
+			continue;
+		const Vector f = tf_nav_world::ToVector( g.At( i ).floor );
+		bool lower = false;		// (a) the cheap pre-filter: a graph node within 6 m horizontally lies at least 96 u lower
+		for( int k = 0; k < g.Count() && !lower; k++ )
+		{
+			const Vector fk = tf_nav_world::ToVector( g.At( k ).floor );
+			lower = f.z - fk.z >= kHighGroundMinU && ( fk - f ).Length2D() <= kReliefRadiusM * kUnitsPerMeter;
+		}
+		if( !lower )
+			continue;
+		pre++;
+		if( !SpotHasRoom( f ) || !EdgeSafe( f ))
+			continue;
+		const float drop = SpotOverlook( f );
+		if( drop < kHighGroundMinU )
+			continue;
+		int walk = 0, jump = 0;
+		SpotWays( i, walk, jump );
+		HighSpot s = { i, drop, WaysIn( walk, jump ), 0.0f };
+		s.score = HighGroundScore( s.dropU, s.waysIn );
+		if( s.score >= 0.0f )
+			all.push_back( s );
+	}
+	nFiltered = (int)all.size();
+	// the best score first, kHighSpacingM apart (the assignment spaces the spots by 6 m itself; the extra nodes are the members' places and the fallbacks)
+	for( ;; )
+	{
+		int best = -1;
+		for( int k = 0; k < (int)all.size(); k++ )
+			if( all[k].node >= 0 && ( best < 0 || all[k].score > all[best].score ))
+				best = k;
+		if( best < 0 || g_nHigh >= kHighCands )
+			break;
+		const Vector fb = tf_nav_world::ToVector( g.At( all[best].node ).floor );
+		g_high[g_nHigh++] = all[best];
+		all[best].node = -1;
+		for( int k = 0; k < (int)all.size(); k++ )
+			if( all[k].node >= 0 && ( tf_nav_world::ToVector( g.At( all[k].node ).floor ) - fb ).Length() < kHighSpacingM * kUnitsPerMeter )
+				all[k].node = -1;
+	}
+	ALERT( at_console, "TFBOT highground map=%s candidates=%d filtered=%d spots=%d best=%d score=%.1f drop=%.0f ways=%.1f ms=%.1f\n", STRING( gpGlobals->mapname ), pre, nFiltered, g_nHigh, g_nHigh ? g_high[0].node : -1, g_nHigh ? g_high[0].score : 0.0f, g_nHigh ? g_high[0].dropU : 0.0f,
+		g_nHigh ? g_high[0].waysIn : 0.0f, (float)( clock() - t0 ) * 1000.0f / (float)CLOCKS_PER_SEC );
+}
 
 float YawOf( const Vector &d ) { return atan2f( d.y, d.x ) * kRad2Deg; }
 
@@ -157,8 +344,10 @@ void Build( void )
 	const clock_t t0 = clock();
 
 	// P15ci.5b: every bot, its start node and its budget (the route it covers in the countdown); the spot is chosen first and the bots go to the spot they can reach
+	if( !g_highBuilt )
+		BuildHighSpots();
 	int startNode[32];
-	float budget[32], meanZ = 0.0f, slowest = tf_speed::kBaseMaxSpeed;
+	float budget[32], highBudget[32], meanZ = 0.0f, slowest = tf_speed::kBaseMaxSpeed;
 	Vector feetOf[32];
 	int nodeOfEnt[kMaxP];
 	for( int i = 0; i < kMaxP; i++ )
@@ -172,6 +361,7 @@ void Build( void )
 		if( speed < slowest )
 			slowest = speed;
 		budget[i] = SpotBudgetU( speed, cdLeft );
+		highBudget[i] = SpotBudgetU( speed, cdLeft + kHighExtraS );		// P15ci.5c (HG4): the high ground is worth 10 s of running more than the countdown
 		startNode[i] = tf_bot_nav::Available() ? tf_nav_world::NearestReachableNode( feetOf[i], tf_bot_nav::kMask, p->edict()) : -1;
 		nodeOfEnt[ents[i]] = startNode[i];
 	}
@@ -191,7 +381,8 @@ void Build( void )
 	}
 	int searches = 0;
 	// one tier of candidate spots: the routes of the bots still without a spot, then the assignment (the spots already given are kept and keep their distance)
-	auto Tier = [&]( const int *nodes, int nNodes, const char *src, float budgetScale )
+	// P15ci.5c (D3): nodeScore != null is the high-ground tier: the spots' own scores, the bots' high budgets, the best score first
+	auto Tier = [&]( const int *nodes, int nNodes, const char *src, float budgetScale, const float *nodeScore = nullptr, const float *budgetArr = nullptr )
 	{
 		if( nNodes <= 0 )
 			return;
@@ -210,7 +401,7 @@ void Build( void )
 		{
 			const Vector f = tf_nav_world::ToVector( gr.At( nodes[c] ).floor );
 			cpos[c] = { f.x, f.y, f.z };
-			cscore[c] = CampSpotScore( f.z - meanZ, gr.At( nodes[c] ).linkCount, 0.0f, 20.0f, 100.0f );
+			cscore[c] = nodeScore ? nodeScore[c] : CampSpotScore( f.z - meanZ, gr.At( nodes[c] ).linkCount, 0.0f, 20.0f, 100.0f );
 		}
 		int open[32], map[32], nOpen = 0;
 		float obud[32];
@@ -221,7 +412,7 @@ void Build( void )
 			for( int c = 0; c < nNodes; c++ )
 			{
 				float v = -1.0f;
-				if( tf_bot_nav::Component( nodes[c] ) == tf_bot_nav::Component( startNode[i] ) && ( tf_nav_world::ToVector( gr.At( nodes[c] ).floor ) - feetOf[i] ).Length() <= budget[i] * budgetScale && searches < kMaxSearches )
+				if( tf_bot_nav::Component( nodes[c] ) == tf_bot_nav::Component( startNode[i] ) && ( tf_nav_world::ToVector( gr.At( nodes[c] ).floor ) - feetOf[i] ).Length() <= ( budgetArr ? budgetArr[i] : budget[i] * budgetScale ) && searches < kMaxSearches )
 				{
 					searches++;		// the straight line is the shortest route: a spot farther than the budget in a straight line needs no search
 					if( tf_nav::FindPath( gr, startNode[i], nodes[c], tf_bot_nav::kMask, nullptr, *scratch, *path ) == tf_nav::SearchResult::Found )
@@ -229,13 +420,13 @@ void Build( void )
 				}
 				ocost[nOpen * nNodes + c] = v;
 			}
-			obud[nOpen] = budget[i] * budgetScale;
+			obud[nOpen] = budgetArr ? budgetArr[i] : budget[i] * budgetScale;
 			open[nOpen] = -1;
 			map[nOpen++] = i;
 		}
 		if( nOpen == 0 )
 			return;
-		if( budgetScale >= 1.0f )
+		if( budgetScale >= 1.0f && !nodeScore )
 		{
 			// the full-budget pass first fills the groups that have room (a bot that fits within its whole budget joins a spot already given, up to kGroupMax), so the groups are not left at 1 or 2
 			for( int c = 0; c < nNodes; c++ )
@@ -260,7 +451,10 @@ void Build( void )
 				}
 			}
 		}
-		AssignSpots( ocost, nOpen, nNodes, cpos, cscore, obud, kGroupMax, kSpotSeparationM * kUnitsPerMeter, taken, nTaken, open );
+		if( nodeScore )
+			AssignHighSpots( ocost, nOpen, nNodes, cpos, cscore, obud, kGroupMax, kSpotSeparationM * kUnitsPerMeter, taken, nTaken, open );
+		else
+			AssignSpots( ocost, nOpen, nNodes, cpos, cscore, obud, kGroupMax, kSpotSeparationM * kUnitsPerMeter, taken, nTaken, open );
 		for( int k = 0; k < nOpen; k++ )
 			if( open[k] >= 0 )
 			{
@@ -271,6 +465,19 @@ void Build( void )
 				spotSrc[i] = src;
 			}
 	};
+	// tier 0 (P15ci.5c): the high ground of the map first: the best score first, every bot that can run there in the countdown + 10 s (the late walk covers the rest)
+	{
+		int hn[kMaxHigh];
+		float hs[kMaxHigh];
+		int nh = 0;
+		for( int h = 0; h < g_nHigh; h++ )
+			if( !g_badSpot[g_high[h].node] )
+			{
+				hn[nh] = g_high[h].node;
+				hs[nh++] = g_high[h].score;
+			}
+		Tier( hn, nh, "high", 1.0f, hs, highBudget );
+	}
 	// tier 1: the camp / sniper / zombie-camp waypoints (the best by their own score when there are more than kMaxTierNodes)
 	int tier1[kMaxTierNodes];
 	int nt1 = 0;
@@ -520,6 +727,8 @@ void Build( void )
 							tooNear = true;
 					if( g_badSpot[i] )
 						tooNear = true;
+					if( !tooNear && !strcmp( G.source, "high" ) && !EdgeSafe( f ))
+						tooNear = true;		// P15ci.5c: a member of a high-ground group never stands on a ledge
 					// P15ci.5b: the member must have a route to the place (a place it cannot walk to was the "unreachable" of the first runs)
 					if( !tooNear && nodeOfEnt[G.members[m]] >= 0 && tf_nav::FindPath( gr, nodeOfEnt[G.members[m]], i, tf_bot_nav::kMask, nullptr, *scratch, *path ) != tf_nav::SearchResult::Found )
 						tooNear = true;
@@ -570,7 +779,11 @@ void Build( void )
 			snprintf( list + strlen( list ), sizeof( list ) - strlen( list ), "%s%d", m ? "," : "", G.members[m] );
 		}
 		g_nGroups++;
-		ALERT( at_console, "TFBOTZ group id=%d bots=%s spot=%d score=%.1f source=%s path=%.0f height=%.0f eta=%.0fs pos=%.0f,%.0f,%.0f yaw=%.0f\n", G.id, list, G.node, G.score, G.source, G.pathU, G.node >= 0 ? G.spot.z - centre.z : 0.0f, G.pathU / runSpeed, G.spot.x, G.spot.y, G.spot.z, G.lookYaw );
+		float hiDrop = 0.0f, hiWays = 0.0f;
+		const bool isHigh = G.node >= 0 && !strcmp( G.source, "high" ) && HighInfo( G.node, hiDrop, hiWays );
+		ALERT( at_console, "TFBOTZ group id=%d bots=%s spot=%d score=%.1f source=%s path=%.0f height=%.0f eta=%.0fs pos=%.0f,%.0f,%.0f yaw=%.0f%s", G.id, list, G.node, G.score, G.source, G.pathU, G.node >= 0 ? G.spot.z - centre.z : 0.0f, G.pathU / runSpeed, G.spot.x, G.spot.y, G.spot.z, G.lookYaw, isHigh ? "" : "\n" );
+		if( isHigh )
+			ALERT( at_console, " drop=%.0f ways=%.1f\n", hiDrop, hiWays );
 	}
 	delete path;
 	tf_nav::DestroyScratch( scratch );
@@ -616,6 +829,9 @@ void LevelStart( void )
 	g_nGroups = 0;
 	g_serial = 0;
 	g_inCd = g_over = g_built = false;
+	g_highBuilt = false;
+	g_nHigh = 0;
+	g_endedAt = -1.0f;
 	for( int i = 0; i < kMaxP; i++ )
 		g_slot[i] = Slot();
 	for( int i = 0; i < tf_nav::kMaxNodes; i++ )
@@ -646,6 +862,7 @@ void Frame( void )
 		g_nGroups = 0;
 		g_serial++;
 		g_cdStart = now;
+		g_endedAt = -1.0f;
 		g_lateAt = now + 2.0f;
 		for( int i = 0; i < kMaxP; i++ )
 			g_slot[i] = Slot();
@@ -654,6 +871,9 @@ void Frame( void )
 	{
 		g_inCd = false;
 		g_over = true;
+		g_endedAt = now;
+		for( int g = 0; g < kMaxGroups; g++ )
+			g_contactAt[g] = now;		// P15ci.5c (D6): the quiet clock of every group starts at the countdown's end
 		int reached = 0, total = 0, members = 0, membersAt = 0, strictAt = 0, noSpot = 0;
 		for( int g = 0; g < g_nGroups; g++ )
 		{
@@ -696,6 +916,32 @@ void Frame( void )
 	}
 }
 
+int HighSpots( const HighSpot *&out ) { out = g_high; return g_nHigh; }
+
+bool HighInfo( int node, float &dropU, float &waysIn )
+{
+	for( int h = 0; h < g_nHigh; h++ )
+		if( g_high[h].node == node )
+		{
+			dropU = g_high[h].dropU;
+			waysIn = g_high[h].waysIn;
+			return true;
+		}
+	return false;
+}
+
+void NoteZombieContact( int group, float time )
+{
+	if( group < 0 || group >= kMaxGroups || !( time == time ) || time <= g_contactAt[group] )
+		return;
+	if( time - g_contactAt[group] >= 10.0f )
+		ALERT( at_console, "TFBOTZ quiet-reset group=%d after=%.0fs\n", group, time - g_contactAt[group] );
+	g_contactAt[group] = time;
+}
+
+float GroupQuietS( int group, float now ) { return ( group >= 0 && group < g_nGroups && g_over ) ? now - g_contactAt[group] : -1.0f; }
+float CountdownEndedAt( void ) { return g_over ? g_endedAt : -1.0f; }
+
 int RoundSerial( void ) { return g_serial; }
 bool InCountdown( void ) { return g_inCd; }
 bool CountdownOver( void ) { return g_over; }
@@ -725,6 +971,8 @@ int LivingMates( int group, int exceptEnt )
 
 void OnInfected( CBasePlayer *victim )
 {
+	if( victim )
+		NoteZombieContact( GroupOf( victim->entindex()), gpGlobals->time );		// P15ci.5c (D6): a member infected is zombie contact for its group
 	CTfBot *b = victim ? tf_bot_manager::Find( victim->entindex()) : nullptr;
 	if( b )
 		b->ZombieNoteInfected( g_serial );
@@ -744,7 +992,8 @@ float CTfBot::ZombieHoldDistM( CBasePlayer *pl ) const
 {
 	if( !pl || !m_zHasHold )
 		return 0.0f;
-	return ( m_zHoldPos - FeetOf( pl )).Length2D() / kUnitsPerMeter;
+	const Vector d = m_zHoldPos - FeetOf( pl );
+	return ( fabsf( d.z ) > kHoldHeightU ? d.Length() : d.Length2D()) / kUnitsPerMeter;		// another level: the real distance, not the plan view
 }
 
 void CTfBot::ZombieLateLog( CBasePlayer *pl ) const
@@ -769,6 +1018,47 @@ void CTfBot::ZombieSetHold( CBasePlayer *pl, const Vector &pos, int node )
 	m_huntUntil = 0.0f;
 }
 
+// P15ci.5c (D6): the newest news of a living zombie in this bot's memory: a Seen / LastSeen entry of one, or (seenOnly false) a Heard / Hit entry within kNewsNearM of one; the server's knowledge never counts
+static float NewestZombieNews( const tf_bot::Memory &mem, bool seenOnly )
+{
+	float best = -1.0f;
+	for( int k = 0; k < mem.Count(); k++ )
+	{
+		const tf_bot::Entry &e = mem.At( k );
+		bool news = false;
+		if( e.src == KnowSource::Seen || e.src == KnowSource::LastSeen )
+		{
+			CBasePlayer *o = e.ent > 0 ? PlayerAt( e.ent ) : nullptr;
+			news = o && o->IsAlive() && tf_zombie_server::IsZombie( o );
+		}
+		else if( !seenOnly && ( e.src == KnowSource::Heard || e.src == KnowSource::Hit ))
+		{
+			float d = 0.0f;
+			news = NearestZombie( Vector( e.pos.x, e.pos.y, e.pos.z ), d ) > 0 && d <= kNewsNearM * kUnitsPerMeter;
+		}
+		if( news && e.time > best )
+			best = e.time;
+	}
+	return best;
+}
+
+bool CTfBot::ClimbCareful( void ) const
+{
+#ifdef TF_DEV_TESTS
+	if( tf_dev_bot_climb_careful_cvar.value <= 0.0f )
+		return m_za.on;		// evidence only: the behaviour before P15ci.5c (a human bot climbs like any bot)
+#endif
+	return m_za.on || ZombieHuman();
+}
+
+float CTfBot::ZombieContactAt( void ) const { return NewestZombieNews( m_mem, false ); }
+float CTfBot::ZombieSeenAt( void ) const { return NewestZombieNews( m_mem, true ); }
+
+float CTfBot::ZombieQuietS( float now ) const
+{
+	return m_zGroup >= 0 ? tf_bot_zombie_server::GroupQuietS( m_zGroup, now ) : ( m_zOwnContactAt >= 0.0f ? now - m_zOwnContactAt : -1.0f );
+}
+
 void CTfBot::ZombieNoteInfected( int serial )
 {
 	if( serial == m_zInfectedSerial )
@@ -779,6 +1069,18 @@ void CTfBot::ZombieNoteInfected( int serial )
 }
 
 #ifdef TF_DEV_TESTS
+void CTfBot::TestZombieGoto( int node )
+{
+	CBasePlayer *pl = Player();
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	if( !pl || !g.Valid( node ))
+		return;
+	if( m_zRole == HumanRole::Hunter )
+		m_zRole = HumanRole::Holder;
+	m_zLateOk = false;
+	ZombieSetHold( pl, tf_nav_world::ToVector( g.At( node ).floor ), node );
+}
+
 void CTfBot::TestZombieApplyDrift( int serial )
 {
 	m_zSerial = serial;
@@ -809,11 +1111,13 @@ void CTfBot::ZombieHumanThink( CBasePlayer *pl, float now )
 		m_zSerial = serial;
 		m_zRole = HumanRole::None;
 		m_zGroup = -1;
-		m_zRerolled = false;
 		m_zHasHold = false;
 		m_zArrived = false;
 		m_zCrouch = false;
-		m_zRolledSerial = -1;
+		m_zRoleSerial = -1;
+		m_zLateOk = false;
+		m_zHuntStartAt = -1.0f;
+		m_zHuntFought = false;
 		m_zHuntEnt = 0;
 		const tf_bot::Personality d = DriftedTrait( m_basePersonality, m_zInfectedRounds );
 		if( d != m_personality )
@@ -859,49 +1163,96 @@ void CTfBot::ZombieHumanThink( CBasePlayer *pl, float now )
 	}
 	if( !zs::CountdownOver() || !tf_zombie_server::RoundLive())
 		return;
-	// the end of the countdown: one roll (Z27)
-	if( m_zRolledSerial != serial )
+	// P15ci.5c (D5): no roll at the countdown's end: every human bot is a holder, a bot still on its way keeps walking for kLateWalkS (D4)
+	const float ended = zs::CountdownEndedAt();
+	if( m_zRoleSerial != serial )
 	{
-		m_zRolledSerial = serial;
-		const float roll = RANDOM_FLOAT( 0.0f, 0.9999f );
-		m_zRole = RollRole( m_personality, roll );
-		ALERT( at_console, "TFBOTZ role bot=%d trait=%s chance=%.2f roll=%.3f role=%s group=%d arrived=%d\n", m_index, ZombieTraitName( m_personality ), HuntChance( m_personality ), roll, HumanRoleName( m_zRole ), m_zGroup, m_zArrived ? 1 : 0 );
-		if( m_zRole == HumanRole::Hunter )
-		{
-			m_zHasHold = false;
-			m_zCrouch = false;
-			m_follower.Clear();
-			m_goalNode = -1;
-			m_state = Roam::NeedGoal;
-			m_retryAt = 0.0f;
-		}
-		else if( m_zHasHold && !m_zArrived )
-		{
-			// the countdown was too short to reach the spot: the group stops where it is
-			ALERT( at_console, "TFBOTZ stop bot=%d group=%d dist=%.1fm\n", m_index, m_zGroup, ZombieHoldDistM( pl ));
-			ZombieSetHold( pl, FeetOf( pl ), -1 );
-			m_zArrived = true;
-		}
-		else if( !m_zHasHold )
+		m_zRoleSerial = serial;
+		m_zRole = HumanRole::Holder;
+		m_zLateOk = true;
+		m_zOwnContactAt = ended >= 0.0f ? ended : now;
+		m_zHuntStartAt = -1.0f;
+		m_zHuntFought = false;
+		m_zLastZombieSeenAt = -1.0f;
+		ALERT( at_console, "TFBOTZ role bot=%d trait=%s role=holder why=countdown-end group=%d arrived=%d dist=%.1fm\n", m_index, ZombieTraitName( m_personality ), m_zGroup, m_zArrived ? 1 : 0, ZombieHoldDistM( pl ));
+		if( !m_zHasHold )
 		{
 			ZombieSetHold( pl, FeetOf( pl ), -1 );
 			m_zArrived = true;
 		}
 	}
-	// a holder whose group is all gone rolls once more
-	if( m_zRole == HumanRole::Holder && m_zGroup >= 0 && zs::GroupSize( m_zGroup ) > 1 && RerollAllowed( m_zRole, zs::LivingMates( m_zGroup, m_index ), m_zRerolled ))
+	if( m_zArrived )
+		m_zLateOk = false;		// the late walk is over once it is at its place (a bot pushed away later walks back without a time limit)
+	if( m_zLateOk && m_zRole == HumanRole::Holder && m_zHasHold && !m_zArrived && !KeepWalkingToSpot( now - ended ))
 	{
-		m_zRerolled = true;
-		const float roll = RANDOM_FLOAT( 0.0f, 0.9999f );
-		m_zRole = RollRole( m_personality, roll );
-		ALERT( at_console, "TFBOTZ reroll bot=%d trait=%s chance=%.2f roll=%.3f role=%s\n", m_index, ZombieTraitName( m_personality ), HuntChance( m_personality ), roll, HumanRoleName( m_zRole ));
-		if( m_zRole == HumanRole::Hunter )
+		// the walk took too long even with the late walk: the group stops where it is
+		ALERT( at_console, "TFBOTZ stop bot=%d group=%d dist=%.1fm why=late\n", m_index, m_zGroup, ZombieHoldDistM( pl ));
+		ZombieSetHold( pl, FeetOf( pl ), -1 );
+		m_zArrived = true;
+		m_zLateOk = false;
+	}
+	// D6: the news of this bot (a zombie seen, heard or a hit by one) restarts its group's quiet clock
+	const float contact = ZombieContactAt();
+	if( contact > 0.0f )
+	{
+		if( m_zGroup >= 0 )
+			zs::NoteZombieContact( m_zGroup, contact );
+		else if( contact > m_zOwnContactAt )
+			m_zOwnContactAt = contact;
+	}
+	const float seenAt = ZombieSeenAt();
+	if( seenAt > m_zLastZombieSeenAt )
+		m_zLastZombieSeenAt = seenAt;
+	float nearestZ = 0.0f;
+	const int anyZombie = NearestZombie( pl->pev->origin, nearestZ );
+	// D7 (HG1, HG2): an aggressive bot settled at its place hunts when its group had no zombie contact for the quiet time
+	if( m_zRole == HumanRole::Holder && m_zArrived && anyZombie > 0 )
+	{
+		float over = 0.0f;
+#ifdef TF_DEV_TESTS
+		over = tf_dev_bot_zombie_quiet_cvar.value;
+#endif
+		const float quiet = ZombieQuietS( now );
+		if( HuntDue( m_personality, quiet, true, over ))
 		{
+			m_zRole = HumanRole::Hunter;
 			m_zHasHold = false;
 			m_zCrouch = false;
+			m_zLateOk = false;
+			m_zHuntStartAt = now;
+			m_zHuntFought = false;
+			m_zHuntEnt = 0;
 			m_follower.Clear();
 			m_goalNode = -1;
 			m_state = Roam::NeedGoal;
+			m_retryAt = 0.0f;
+			ALERT( at_console, "TFBOTZ hunt-start bot=%d trait=%s quiet=%.1f group=%d\n", m_index, ZombieTraitName( m_personality ), quiet, m_zGroup );
+		}
+	}
+	// D8 (HG3): the end of a hunt: the target is dead (or no zombie is left), or the bot fought and has seen no zombie for kHuntOverLostS: back to its place as a holder, the clock restarts
+	if( m_zRole == HumanRole::Hunter )
+	{
+		if( m_zLastZombieSeenAt > m_zHuntStartAt )
+			m_zHuntFought = true;
+		CBasePlayer *tp = m_zHuntEnt > 0 ? PlayerAt( m_zHuntEnt ) : nullptr;
+		const bool targetAlive = m_zHuntEnt > 0 ? ( tp && tp->IsAlive() && tf_zombie_server::IsZombie( tp )) : anyZombie > 0;
+		if( HuntOver( targetAlive, m_zHuntFought, now - m_zLastZombieSeenAt, now - m_zHuntStartAt ))
+		{
+			ALERT( at_console, "TFBOTZ hunt-end bot=%d why=%s -> holder group=%d\n", m_index, !targetAlive ? "killed" : ( m_zHuntFought ? "lost" : "gave-up" ), m_zGroup );
+			m_zRole = HumanRole::Holder;
+			m_zHuntStartAt = -1.0f;
+			if( m_zGroup >= 0 )
+				zs::NoteZombieContact( m_zGroup, now );
+			m_zOwnContactAt = now;
+			m_tasks.Remove( TaskId::HuntEnemy );
+			m_huntUntil = 0.0f;
+			if( m_zGroup >= 0 && zs::MemberNode( m_index ) >= 0 && ( zs::GroupSize( m_zGroup ) <= 1 || zs::LivingMates( m_zGroup, m_index ) > 0 ))
+			{
+				m_zCrouch = ( zs::MemberSlot( m_index ) & 1 ) != 0;
+				ZombieSetHold( pl, zs::MemberPos( m_index ), zs::MemberNode( m_index ));		// back to its slot of the group's place
+			}
+			else
+				ZombieSetHold( pl, FeetOf( pl ), -1 );		// the rest of a group of 2 or more is all gone: it holds where the hunt ended
 		}
 	}
 	// a hunter seeks the nearest living zombie (the bots know every enemy position)
@@ -935,7 +1286,10 @@ bool CTfBot::ZombieHumanMove( CBasePlayer *pl, float dt )
 	if( cur != TaskId::Normal && cur != TaskId::Pause )
 		return false;
 	const Vector feet = FeetOf( pl );
-	const float d2 = ( m_zHoldPos - feet ).Length2D();
+	float d2 = ( m_zHoldPos - feet ).Length2D();
+	const float dzHold = fabsf( m_zHoldPos.z - feet.z );
+	if( dzHold > kHoldHeightU )
+		d2 += dzHold + kDirectMaxU;		// P15ci.5c: on another level (the street under the balcony): not at the place, and not 'the last metres are straight'
 	if( m_zArrived && d2 > kLeaveU )
 	{
 		m_zArrived = false;		// pushed away: back to the spot

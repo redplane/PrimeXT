@@ -1,7 +1,7 @@
 /*
 tf_bot_zombie.h - Tactical Force P15ci.5 / P15ci.6: the bots of a Zombie match (engine-free, both DLLs)
 P15ci.6 (end of the file): the team phase (surprise or swarm), the target choices, the gather and rush, flee and heal, the last stand and the skill rule of the zombie bots.
-The personality names, the hunt-or-hold roll, the drift of a neutral bot that was infected twice, the camp spot score, the groups, "grouped or alone", the back-away rule, the fire mode
+The personality names, the drift of a neutral bot that was infected twice, the camp spot score, the groups, "grouped or alone", the back-away rule, the fire mode
 a grouped or lone bot wants and the guard of a grenade against the humans near its aim point. Server side: server/bot/tf_bot_zombie_server.h and tf_bot_zombie_run.cpp.
 See TACTICAL_FORCE.md "Bots in a Zombie match (P15ci.5)".
 
@@ -24,9 +24,7 @@ enum class HumanRole : unsigned char { None = 0, Hunter, Holder };
 
 const char *ZombieTraitName( Personality p );			// D5.1 (Z26): Normal "neutral", Rusher "aggressive", Careful "defensive"; anything else "?"
 const char *HumanRoleName( HumanRole r );			// "none" "hunter" "holder"
-float HuntChance( Personality p );				// D5.2 (Z27): Rusher 0.8, Normal 0.5, Careful 0.2
-HumanRole RollRole( Personality p, float roll );		// roll < chance -> Hunter, else Holder; NaN -> Holder
-bool RerollAllowed( HumanRole r, int livingGroupMates, bool rerolled );	// a Holder whose group has no living human other than him rolls once more
+// P15ci.5c: no roll at the countdown's end: every human bot is a Holder, and only an aggressive bot hunts, after its group had no zombie contact for kHuntQuietS (HuntChance, RollRole and RerollAllowed are gone)
 Personality DriftedTrait( Personality base, int infectedRounds );	// D5.3 (Z28): Normal -> Careful from kDriftInfectedRounds; Rusher and Careful never change
 // D5.4: higher is better, < 0 = not reachable in the countdown (or an unusable input: NaN, negative path, no speed, no time)
 float CampSpotScore( float heightAboveSpawnU, int approaches, float pathU, float countdownLeft, float runSpeed );
@@ -59,6 +57,24 @@ int AssignSpots( const float *costU, int nBots, int nCands, const GroupPos *cand
 // fewer than `mates` other bots, NaN in a used position). `used` (optional, can be null) receives the number of bots in the centre.
 constexpr float kMeetSnapM = 10.0f;		// a meeting point is the best waypoint within this of the centre, else the waypoint nearest to it
 bool MeetingCentre( const GroupPos *p, int n, int seed, int mates, GroupPos &centre, int *used );
+
+// ---- P15ci.5c: human bots take high ground first, hunt only after a quiet time. Server side: tf_bot_zombie_server.h / tf_bot_zombie_run.cpp ----
+constexpr float kHighGroundMinU = 96.0f, kReliefRadiusM = 6.0f, kJumpWayWeight = 0.5f, kWaysCap = 8.0f, kHighDropCapU = 384.0f;	// D1, D2
+constexpr int kRoomMinPoints = 3;									// D1 (c): of 8 points 48 u around the spot
+constexpr float kHighExtraS = 10.0f, kLateWalkS = 15.0f;						// D3, D4 (HG4)
+constexpr float kHuntQuietS = 45.0f, kNeverHunt = -1.0f, kHuntOverLostS = 10.0f, kHuntGiveUpS = 90.0f;	// D7, D8 (HG1, HG3); kHuntGiveUpS: a hunt that never got to fight in this long (a target no route leads to) ends too
+// D1 (b): the largest drop of the open directions (drops[i] < 0: that direction is blocked or has no sample); NaN entries skipped; 0 when none
+float OverlookDropU( const float *drops, int n );
+bool HasRoom( int pointsWithFloor, int pointsTested );			// D1 (c): at least kRoomMinPoints points with floor; false for bad counts
+float WaysIn( int walkLinksIn, int jumpLinksIn );			// D1: walk + kJumpWayWeight x jump; a negative count -> -1
+float HighGroundScore( float overlookDropU, float waysIn );		// D2: < 0 when not high ground (drop under kHighGroundMinU) or an unusable input
+// D3: like AssignSpots, but the best score first (each spot takes up to maxPerSpot bots that reach it, the cheapest routes first); same arrays and return
+int AssignHighSpots( const float *costU, int nBots, int nCands, const GroupPos *cand, const float *score, const float *budgetU, int maxPerSpot, float separationU, const GroupPos *taken, int nTaken, int *spotOf );
+bool KeepWalkingToSpot( float sinceCountdownEndS );			// D4: [0, kLateWalkS); NaN false
+float HuntQuietFor( Personality p );					// D7 (HG2): an aggressive bot kHuntQuietS, every other kNeverHunt
+// D7: true when the trait's quiet time is reached and the bot is settled (at its place, or its late walk is over); quietOverrideS > 0 replaces the real quiet time (the test build's tf_dev_bot_zombie_quiet); NaN false
+bool HuntDue( Personality p, float quietS, bool settled, float quietOverrideS = 0.0f );
+bool HuntOver( bool targetAlive, bool foughtSinceStart, float sinceZombieSeenS, float huntAgeS = 0.0f );	// D8 (HG3): the target is dead, or the bot fought and has seen no zombie for kHuntOverLostS, or (huntAgeS) it never fought in kHuntGiveUpS
 
 // ---- P15ci.6: the zombie bots (D6.1 - D6.6). Server side: server/bot/tf_bot_zombie_team.cpp (the team) and tf_bot_zombie_ai_run.cpp (one bot) ----
 constexpr float kSwarmShare = 0.40f, kStalkWalkM = 20.0f, kZombieRushM = 5.0f, kSprintRushM = 15.0f;		// Z31, D6.2, D6.6 (kRushM is the weapon tactics' own)

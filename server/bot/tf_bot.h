@@ -281,6 +281,15 @@ public:
 	bool ZombieGrouped( void ) const { return m_zGrouped; }
 	int ZombieBackSteps( void ) const { return m_zBackSteps; }
 	bool ZombieArrived( void ) const { return m_zArrived; }
+	float ZombieContactAt( void ) const;		// P15ci.5c (D6): the newest time this bot saw, heard or was hit by a living zombie (m_mem: Seen / LastSeen of a zombie, a Heard / Hit entry near one; the server's Server entries never count), -1 none
+	float ZombieSeenAt( void ) const;		// the newest Seen / LastSeen of a living zombie (-1 none)
+	float ZombieQuietS( float now ) const;		// the quiet time of this bot's group (its own clock when it has no group)
+	bool ClimbCareful( void ) const;		// P15ci.5c (D9): the careful climb of the balcony route (land on the ledge, slow approach, 4 s stuck window, no strafe on a jump link): a zombie bot or a human bot of a Zombie match
+	float ZombieHuntStartAt( void ) const { return m_zHuntStartAt; }
+#ifdef TF_DEV_TESTS
+	void TestZombieGoto( int node );		// P15ci.5c: the bot holds this node from now on (a scene)
+	void TestZombieSetTrait( tf_bot::Personality p ) { m_basePersonality = p; m_personality = p; }		// P15ci.5c: the scene sets the trait (the drift base too)
+#endif
 	void ZombieLateLog( CBasePlayer *pl ) const;		// P15ci.5b: the countdown ended and this member is not at its place: why
 	tf_bot::Personality BasePersonality( void ) const { return m_basePersonality; }
 	float ZombieHoldDistM( CBasePlayer *pl ) const;		// metres from the hold position (0 = none)
@@ -444,11 +453,12 @@ private:
 	tf_bot::Personality m_personality;
 	tf_bot::Personality m_basePersonality = tf_bot::Personality::Normal;		// P15ci.5 (D5.3): the trait the bot was made with; m_personality drifts in a Zombie match
 	tf_bot::HumanRole m_zRole = tf_bot::HumanRole::None;
-	int m_zGroup = -1, m_zInfectedRounds = 0, m_zInfectedSerial = -1, m_zSerial = -1, m_zRolledSerial = -1, m_zBackSteps = 0, m_zHoldNode = -1, m_zHuntEnt = 0;
+	int m_zGroup = -1, m_zInfectedRounds = 0, m_zInfectedSerial = -1, m_zSerial = -1, m_zRoleSerial = -1, m_zBackSteps = 0, m_zHoldNode = -1, m_zHuntEnt = 0;
 	int m_zPlanFails = 0;
 	float m_zBlockedSince = -1.0f;		// P15ci.5b: since when this bot has been held up near its place (-1 none)
-	bool m_zPathDone = false, m_zRerolled = false, m_zGrouped = false, m_zArrived = false, m_zHasHold = false, m_zCrouch = false, m_zWasHuman = false;
+	bool m_zLateOk = false, m_zHuntFought = false, m_zPathDone = false, m_zGrouped = false, m_zArrived = false, m_zHasHold = false, m_zCrouch = false, m_zWasHuman = false;
 	Vector m_zHoldPos = Vector( 0, 0, 0 );
+	float m_zOwnContactAt = -1.0f, m_zHuntStartAt = -1.0f, m_zLastZombieSeenAt = -1.0f;		// P15ci.5c: the quiet clock of a bot with no group, the start of the hunt, the last zombie it saw
 	float m_zBackLogAt = -100.0f, m_zModeLogAt = -100.0f, m_zHuntLogAt = -100.0f, m_zHuntAt = -100.0f;
 	int m_zLogMode = -1;
 	void ZombieSetHold( CBasePlayer *pl, const Vector &pos, int node );
