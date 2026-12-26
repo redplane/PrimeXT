@@ -368,6 +368,32 @@ TdmLayout LayoutTdm( const Metrics &m, const ClockLayout &clock, int limitLabelW
 	return T;
 }
 
+// P15cm.5: the three hostage frames sit centred on the bottom clock's x, one margin above it; each is as high as the clock frame and as wide as pad + label + gap + 2 digit cells + pad (the label width of the widest word)
+HostageLayout LayoutHostage( const Metrics &m )
+{
+	const ClockLayout clock = LayoutClock( m );
+	HostageLayout H;
+	const int scale = LabelScale( clock.digitH );
+	H.labelScale = scale;
+	H.gap = clock.pad;
+	const int labelW = TextWidth( "RESCUED", scale );
+	const int cells = kHostageCells * clock.digitW;
+	const int w = clock.pad + labelW + clock.iconGap + cells + clock.pad;
+	const int total = 3 * w + 2 * H.gap;
+	const int x0 = ( m.screenW - total ) / 2;
+	const int y = clock.box.y - Margin( m.screenH ) - clock.box.h;
+	const int labelH = kGlyphH * scale;
+	const char *words[3] = { "ALIVE", "RESCUED", "DEAD" };
+	for( int i = 0; i < 3; i++ )
+	{
+		const int x = x0 + i * ( w + H.gap );
+		H.frame[i] = Rect{ x, y, w, clock.box.h };
+		H.label[i] = Rect{ x + clock.pad, y + ( clock.box.h - labelH ) / 2, TextWidth( words[i], scale ), labelH };
+		H.field[i] = Rect{ x + clock.pad + labelW + clock.iconGap, y + ( clock.box.h - clock.digitH ) / 2, cells, clock.digitH };
+	}
+	return H;
+}
+
 static Rect UnionOf( const Rect &a, const Rect &b )
 {
 	if( a.w <= 0 || a.h <= 0 ) return b;

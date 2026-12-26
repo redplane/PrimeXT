@@ -137,6 +137,7 @@ void CHud :: Init( void )
 	m_ProgressBar.Init();	// P15e
 	m_RoundClock.Init();	// P15f
 	m_PlayerMarks.Init();	// P15ch.1
+	m_Hostage.Init();	// P15cm.5
 	m_Spectate.Init();	// P15ca.15
 	m_BombNotify.Init();	// P15g
 	m_MissionResult.Init();	// P15h
@@ -345,6 +346,7 @@ void CHud :: VidInit( void )
 	m_ProgressBar.VidInit();
 	m_RoundClock.VidInit();
 	m_PlayerMarks.VidInit();	// P15ch.1
+	m_Hostage.VidInit();	// P15cm.5
 	m_Spectate.VidInit();	// P15ca.15
 	m_BombNotify.VidInit();
 	m_MissionResult.VidInit();	// P15h

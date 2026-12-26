@@ -21,6 +21,7 @@
 #include "hud_panels.h"
 #include "tf_teams.h"
 #include "tf_tdm_rules.h"
+#include "tf_hostage_rules.h"
 
 struct DeathNoticeItem
 {
@@ -156,6 +157,46 @@ int CHudDeathNotice :: Draw( float flTime )
 	}
 
 	return 1;
+}
+
+// P15cm.5 (H28): the kill-feed row of a hostage killed by a player: "<killer> -> a hostage", the skull icon, the colours and the lifetime of every kill row. The scoreboard is not touched (the frag comes by ScoreInfo).
+void CHudDeathNotice :: AddHostageKill( int killer )
+{
+	m_iFlags |= HUD_ACTIVE;
+	if( killer < 1 || killer > MAX_PLAYERS )
+		return;
+	int i;
+	for( i = 0; i < MAX_DEATHNOTICES; i++ )
+	{
+		if( rgDeathNoticeList[i].iId == 0 )
+			break;
+	}
+	if( i == MAX_DEATHNOTICES )
+	{
+		memmove( rgDeathNoticeList, rgDeathNoticeList + 1, sizeof( DeathNoticeItem ) * MAX_DEATHNOTICES );
+		i = MAX_DEATHNOTICES - 1;
+	}
+	gHUD.m_Scoreboard.GetAllPlayersInfo();
+	memset( &rgDeathNoticeList[i], 0, sizeof( DeathNoticeItem ));
+	const char *name = g_PlayerInfoList[killer].name;
+	if( !name || !name[0] )
+		return;	// the player left the list: no row
+	rgDeathNoticeList[i].KillerColor = GetClientColor( killer );
+	Q_strncpy( rgDeathNoticeList[i].szKiller, name, MAX_PLAYER_NAME_LENGTH );
+	rgDeathNoticeList[i].szKiller[MAX_PLAYER_NAME_LENGTH-1] = 0;
+	rgDeathNoticeList[i].VictimColor = TF_NoTeamColor();
+	rgDeathNoticeList[i].iNonPlayerKill = TRUE;
+	Q_strncpy( rgDeathNoticeList[i].szVictim, tf_hostage_rules::kKillFeedVictim, sizeof( rgDeathNoticeList[i].szVictim ));
+	rgDeathNoticeList[i].iId = -1;	// the skull (Draw maps -1 to d_skull)
+	DEATHNOTICE_DISPLAY_TIME = CVAR_GET_FLOAT( "hud_deathnotice_time" );
+	rgDeathNoticeList[i].flDisplayTime = gHUD.m_flTime + DEATHNOTICE_DISPLAY_TIME;
+	if( developer_level > DEV_NONE )
+	{
+		ConsolePrint( rgDeathNoticeList[i].szKiller );
+		ConsolePrint( " killed " );
+		ConsolePrint( rgDeathNoticeList[i].szVictim );
+		ConsolePrint( "\n" );
+	}
 }
 
 // This message handler may be better off elsewhere

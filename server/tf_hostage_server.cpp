@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_hostage_rules.h"
 #include "tf_loadout_server.h"
 #include "tf_teams.h"
+#include "user_messages.h"
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
 #include <math.h>
@@ -79,6 +80,7 @@ int g_penaltyLines = 0;
 float g_forcedMemRoll = -1.0f;
 #ifdef TF_DEV_TESTS
 float g_forcedRoll = -1.0f;
+int g_sentAlive = -1, g_sentRescued = 0, g_sentDead = 0, g_sentKiller = 0;	// P15cm.5
 #endif
 
 bool LiveHostage( CBaseEntity *e )
@@ -217,6 +219,7 @@ int ResetRound( void )
 			created++;
 	}
 	ALERT( at_console, "TFHOSTAGE round=%d hostages=%d removed=%d created=%d\n", g_round, g_recordCount, removed, created );
+	SendCounts( nullptr );	// P15cm.5: the new round's counts (alive = the records, 0 rescued, 0 dead)
 	return removed;
 }
 
@@ -231,6 +234,46 @@ tf_round_rules::HostageCounts Counts( void )
 	if( c.dead < 0 )
 		c.dead = 0;
 	return c;
+}
+
+// P15cm.5: the TFHostage message (see tf_hostage_rules::EncodeCounts); the characteristic is never sent (H14)
+void SendCounts( CBasePlayer *to )
+{
+	if( !gmsgTFHostage )
+		return;
+	const tf_round_rules::HostageCounts c = Counts();
+	const tf_hostage_rules::HudCounts hc = { c.alive, c.rescued, c.dead };
+	unsigned char buf[4];
+	const int n = tf_hostage_rules::EncodeCounts( hc, buf );
+	MESSAGE_BEGIN( to ? MSG_ONE : MSG_ALL, gmsgTFHostage, NULL, to ? to->edict() : NULL );
+		for( int i = 0; i < n; i++ )
+			WRITE_BYTE( buf[i] );
+	MESSAGE_END();
+#ifdef TF_DEV_TESTS
+	if( !to )
+	{
+		g_sentAlive = c.alive;
+		g_sentRescued = c.rescued;
+		g_sentDead = c.dead;
+	}
+#endif
+	ALERT( at_aiconsole, "TFHOSTAGE sent counts alive=%d rescued=%d dead=%d to=%d\n", c.alive, c.rescued, c.dead, to ? to->entindex() : 0 );
+}
+
+void SendKilled( int killerIndex )
+{
+	if( !gmsgTFHostage )
+		return;
+	unsigned char buf[4];
+	const int n = tf_hostage_rules::EncodeKilled( killerIndex, buf );
+	MESSAGE_BEGIN( MSG_ALL, gmsgTFHostage );
+		for( int i = 0; i < n; i++ )
+			WRITE_BYTE( buf[i] );
+	MESSAGE_END();
+#ifdef TF_DEV_TESTS
+	g_sentKiller = killerIndex;
+#endif
+	ALERT( at_aiconsole, "TFHOSTAGE sent killed killer=%d\n", killerIndex );
 }
 
 const tf_nav::ILinkCost *HostageLinkCost( void ) { return &g_linkCost; }
@@ -273,6 +316,9 @@ void OnKilled( CBaseEntity *hostage, CBaseEntity *attacker )
 		g_memory.nSfKillers, killer ? -1 : 0 );
 	const tf_round_rules::HostageCounts c = Counts();
 	ALERT( at_console, "TFHOSTAGE killed ent=%d attacker=%d team=%s alive=%d rescued=%d dead=%d\n", hostage ? hostage->entindex() : 0, g_lastKillerIndex, TeamName( g_lastKiller ), c.alive, c.rescued, c.dead );
+	SendCounts( nullptr );	// P15cm.5
+	if( killer )
+		SendKilled( killer->entindex());	// P15cm.5 (H28): the kill-feed row, to everybody
 }
 
 void OnRescued( CBaseEntity *hostage, CBasePlayer *leader )
@@ -280,6 +326,7 @@ void OnRescued( CBaseEntity *hostage, CBasePlayer *leader )
 	g_rescued++;
 	const tf_round_rules::HostageCounts c = Counts();
 	ALERT( at_console, "TFHOSTAGE rescued ent=%d leader=%d alive=%d rescued=%d dead=%d\n", hostage ? hostage->entindex() : 0, leader ? leader->entindex() : 0, c.alive, c.rescued, c.dead );
+	SendCounts( nullptr );	// P15cm.5
 }
 
 bool InRescueZone( const Vector &p )
@@ -449,11 +496,20 @@ void PrintMemory( void )
 }
 void ClearMemory( void ) { tf_hostage_memory::Clear( g_memory ); g_haveLastKey = false; }
 void SetForcedRoll( float roll ) { g_forcedRoll = roll; }
+bool DevLastSent( int &alive, int &rescued, int &dead, int &killer )
+{
+	alive = g_sentAlive;
+	rescued = g_sentRescued;
+	dead = g_sentDead;
+	killer = g_sentKiller;
+	return g_sentAlive >= 0;
+}
 float ForcedRoll( void ) { return g_forcedRoll; }
 int FightMarkCount( void ) { return g_fight.count; }
 #endif
 
 int LastKillerIndex( void ) { return g_lastKillerIndex; }
+const char *LastKillerName( void ) { return g_haveLastKey && g_lastKey.name[0] ? g_lastKey.name : "someone"; }
 int ZoneCount( void ) { return g_zoneCount; }
 
 bool ZoneCentre( int i, Vector &out )

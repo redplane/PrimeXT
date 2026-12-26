@@ -123,6 +123,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_scaled_text.cpp"	# P15ci.6
 	"tf_name_tags_selftest.cpp"
 	"hud_player_marks.cpp"	# P15ch.1
+	"hud_hostage.cpp"	# P15cm.5
 	"tf_player_marks_selftest.cpp"
 	"input.cpp"
 	"input_xash3d.cpp"

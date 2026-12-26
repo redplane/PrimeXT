@@ -164,4 +164,17 @@ BlockedAction OnBlocked( bool bodyIsLeader, bool slideMoved, float blockedFor, b
 const char *BlockedActionName( BlockedAction a );	// "slide", "reroute", "wait", "sidestep"; "" out of range
 // H28 (voice cues): near a rescue zone (within 6 m, once per round) and an armed grenade within 6 m
 constexpr float kNearZoneDist = 6.0f * kInchesPerMeter, kGrenadeNearDist = 6.0f * kInchesPerMeter;
+
+// ---- P15cm.5: the hostage HUD (H14, H28): the TFHostage message, the round-end texts, the kill-feed line ----
+// Wire (user message TFHostage, variable size, at most 4 bytes): byte 0 = kind (0 counts, 1 hostage killed); kind 0: bytes 1..3 = alive (not rescued), rescued, dead, each 0..255 (clamped);
+// kind 1: byte 1 = the killer's player index (1..32). The hostage characteristic is never on the wire (H14).
+struct HudCounts { int alive, rescued, dead; };
+constexpr int kMsgCounts = 0, kMsgKilled = 1, kMsgMaxSize = 4;
+int EncodeCounts( const HudCounts &c, unsigned char out[4] );		// kind 0 + three clamped bytes; returns 4
+int EncodeKilled( int killerIndex, unsigned char out[4] );		// kind 1 + the index (clamped to 1..32); returns 2
+bool DecodeHostageMsg( const unsigned char *in, int size, int &kind, HudCounts &counts, int &killer );	// false on nullptr, a short or unknown message; kind 0 fills counts, kind 1 fills killer
+const char *RoundEndText( tf_round_rules::Why w );	// HostagesRescued "All hostages have been rescued"; HostagesNotRescued "The hostages have not been rescued";
+							// LastHostageKilled "%s killed the last hostage" (the killer's name is the one parameter); HostagesDead "Every hostage is dead"; any other reason nullptr
+bool ShowsHostageCounts( int tfMode, int phase );	// mode 7 (hostage rescue) and phase Freeze / Live / Ended (tf_round_rules::Phase)
+constexpr const char *kKillFeedVictim = "a hostage";	// the kill-feed row: "<killer> -> a hostage"
 }
