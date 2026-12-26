@@ -66,6 +66,26 @@ const char *TraitName( Trait t )
 	}
 }
 
+bool TraitFromKey( const char *value, Trait &out, bool &random )
+{
+	random = false;
+	if( !value || !value[0] || EqualsNoCase( value, "random" ))
+	{
+		random = true;
+		return true;
+	}
+	return TraitFromName( value, out );
+}
+
+Trait DrawTrait( float roll )
+{
+	if( roll < 1.0f / 3.0f )
+		return Trait::Coward;
+	if( roll < 2.0f / 3.0f )
+		return Trait::Neutral;
+	return Trait::Brave;
+}
+
 const char *ModelFor( Trait t )
 {
 	// the one place that maps a characteristic to a model: every characteristic shares the model for now (H14: hidden from players)
@@ -164,5 +184,144 @@ tf_round_rules::HostageKiller KillerOf( int attackerTeam )
 	if( attackerTeam == 2 )
 		return tf_round_rules::HostageKiller::SpecialForce;
 	return tf_round_rules::HostageKiller::None;
+}
+
+// ---- P15cm.2 ----
+
+bool SeesFor( float dist, bool lineOfSight, bool alive, bool ghost, float now, float lastAnnouncedForHim )
+{
+	if( !alive || ghost || !lineOfSight )
+		return false;
+	if( !( dist <= kSeeRange ))
+		return false;
+	return now - lastAnnouncedForHim >= kSeeRepeat;
+}
+
+bool AimCounts( HeldKind held, bool alive, float dist, float offAxisDeg, bool lineOfSight )
+{
+	return held == HeldKind::Gun && alive && lineOfSight && dist <= kAimRange && offAxisDeg <= kAimConeDeg;
+}
+
+bool StepAim( AimTimer &t, bool aimedNow, float now )
+{
+	if( aimedNow )
+	{
+		if( t.since < 0.0f )
+			t.since = now;
+		if( now - t.since >= kAimHold )
+			t.lastAimed = now;	// only an aim held for kAimHold frightens, and it frightens for kScaredLinger more
+	}
+	else
+		t.since = -1.0f;
+	return now - t.lastAimed <= kScaredLinger;
+}
+
+bool VoiceAllowed( float now, float lastVoice, bool deathOrPain )
+{
+	return deathOrPain || now - lastVoice >= kVoiceGap;
+}
+
+namespace
+{
+// the CS RED names of sound\hostage\<group> (the .ztmp twins are never listed)
+#define HV( g, n ) "hostage/" g "/" n ".wav"
+const char *const kWavect[] = { HV( "hwavect", "helpme1" ), HV( "hwavect", "helpme2" ), HV( "hwavect", "hey1" ), HV( "hwavect", "hey2" ), HV( "hwavect", "overhere1" ), HV( "hwavect", "overhere2" ) };
+const char *const kSeenByCt[] = { HV( "hseenbyct", "areyousave" ), HV( "hseenbyct", "finallyhere" ), HV( "hseenbyct", "getmeoutta1" ), HV( "hseenbyct", "getmeoutta2" ), HV( "hseenbyct", "imahostage" ),
+	HV( "hseenbyct", "rescueme1" ), HV( "hseenbyct", "rescueme2" ), HV( "hseenbyct", "theyregonna" ) };
+const char *const kSeenByT[] = { HV( "hseenbyt", "donthurtme1" ), HV( "hseenbyt", "donthurtme2" ), HV( "hseenbyt", "dontkill" ), HV( "hseenbyt", "endpeace" ), HV( "hseenbyt", "nevernegotiate" ),
+	HV( "hseenbyt", "nottellanything" ), HV( "hseenbyt", "surrender" ), HV( "hseenbyt", "whatdoyou" ), HV( "hseenbyt", "whyareyou" ) };
+const char *const kPain[] = { HV( "hpain", "hpain1" ), HV( "hpain", "hpain2" ), HV( "hpain", "hpain3" ), HV( "hpain", "hpain4" ), HV( "hpain", "hpain5" ), HV( "hpain", "hpain6" ) };
+const char *const kDie[] = { HV( "hdie", "hdeath1" ), HV( "hdie", "hdeath2" ), HV( "hdie", "hdeath3" ) };
+const char *const kFlash[] = { HV( "hflash", "cantsee" ), HV( "hflash", "myeyes" ) };
+const char *const kGrenade[] = { HV( "hgrenade", "grenade1" ), HV( "hgrenade", "grenade2" ), HV( "hgrenade", "run" ), HV( "hgrenade", "watchout" ) };
+const char *const kUse[] = { HV( "huse", "getouttahere" ), HV( "huse", "illfollow" ), HV( "huse", "letsdoit" ), HV( "huse", "letsgo" ), HV( "huse", "letshurry" ), HV( "huse", "letsmove" ),
+	HV( "huse", "okletsgo" ), HV( "huse", "youlead" ) };
+const char *const kUnuse[] = { HV( "hunuse", "comeback" ), HV( "hunuse", "dontleaveme" ), HV( "hunuse", "illstayhere" ), HV( "hunuse", "notleaveme" ), HV( "hunuse", "yeahillstay" ) };
+const char *const kRescued[] = { HV( "hrescued", "finally" ), HV( "hrescued", "finallysafe" ), HV( "hrescued", "thankyou" ), HV( "hrescued", "wemadeit1" ), HV( "hrescued", "wemadeit2" ), HV( "hrescued", "wemadeit3" ) };
+const char *const kSeeZone[] = { HV( "hseezone", "almostouttahere" ), HV( "hseezone", "almostthere" ), HV( "hseezone", "keepgoing" ), HV( "hseezone", "notfar" ), HV( "hseezone", "thereitis" ) };
+const char *const kRetreat[] = { HV( "hretreat", "illgoback1" ), HV( "hretreat", "illgoback2" ), HV( "hretreat", "okokgoing" ), HV( "hretreat", "okokgoing2" ), HV( "hretreat", "sorry1" ), HV( "hretreat", "sorry2" ),
+	HV( "hretreat", "sorry3" ) };
+#undef HV
+
+struct Group { const char *name; const char *const *files; int count; };
+#define GRP( n, a ) { n, a, (int)( sizeof( a ) / sizeof( a[0] )) }
+const Group kGroups[] = { GRP( "hwavect", kWavect ), GRP( "hseenbyct", kSeenByCt ), GRP( "hseenbyt", kSeenByT ), GRP( "hpain", kPain ), GRP( "hdie", kDie ), GRP( "hflash", kFlash ), GRP( "hgrenade", kGrenade ),
+	GRP( "huse", kUse ), GRP( "hunuse", kUnuse ), GRP( "hrescued", kRescued ), GRP( "hseezone", kSeeZone ), GRP( "hretreat", kRetreat ) };
+#undef GRP
+constexpr int kGroupCount = (int)( sizeof( kGroups ) / sizeof( kGroups[0] ));
+
+const Group *FindGroup( const char *name )
+{
+	if( !name )
+		return nullptr;
+	for( int i = 0; i < kGroupCount; i++ )
+		if( EqualsNoCase( kGroups[i].name, name ))
+			return &kGroups[i];
+	return nullptr;
+}
+}
+
+int VoiceGroupCount( Voice v )
+{
+	if( v == Voice::SeenBySf )
+		return 2;
+	return v < Voice::Count ? 1 : 0;
+}
+
+const char *VoiceGroup( Voice v, int alternative )
+{
+	if( alternative < 0 || alternative >= VoiceGroupCount( v ))
+		return nullptr;
+	switch( v )
+	{
+	case Voice::SeenBySf: return alternative == 0 ? "hwavect" : "hseenbyct";
+	case Voice::SeenByRebel: return "hseenbyt";
+	case Voice::Pain: return "hpain";
+	case Voice::Death: return "hdie";
+	case Voice::Flashed: return "hflash";
+	case Voice::Grenade: return "hgrenade";
+	case Voice::Obeyed: return "huse";
+	case Voice::Refused: return "hunuse";
+	case Voice::Rescued: return "hrescued";
+	case Voice::NearZone: return "hseezone";
+	case Voice::Flee: return "hretreat";
+	default: return nullptr;
+	}
+}
+
+int VoiceFileCount( const char *group )
+{
+	const Group *g = FindGroup( group );
+	return g ? g->count : 0;
+}
+
+const char *VoiceFile( const char *group, int i )
+{
+	const Group *g = FindGroup( group );
+	return ( g && i >= 0 && i < g->count ) ? g->files[i] : nullptr;
+}
+
+int VoiceGroupTotal( void ) { return kGroupCount; }
+
+const char *VoiceGroupAt( int i ) { return i >= 0 && i < kGroupCount ? kGroups[i].name : nullptr; }
+
+const char *SeqName( Seq s, int alternative )
+{
+	static const char *const kIdle[] = { "idle1", "idle3", "idle4" }, *const kWave[] = { "wave" }, *const kScared[] = { "fear1", "fear2", "panic" }, *const kBlind[] = { "eye_wipe", "fear2" },
+		*const kWalk[] = { "walk" }, *const kRun[] = { "run", "run1" }, *const kWalkScared[] = { "walk_scared", "walk" }, *const kCrouch[] = { "crouch_idle", "crouch_idle2" },
+		*const kCower[] = { "cowering_in_corner", "crouch_idle" }, *const kFlinch[] = { "flinch", "flinch1" };
+	struct Row { const char *const *names; int count; };
+#define ROW( a ) { a, (int)( sizeof( a ) / sizeof( a[0] )) }
+	static const Row kRows[(int)Seq::Count] = { ROW( kIdle ), ROW( kWave ), ROW( kScared ), ROW( kBlind ), ROW( kWalk ), ROW( kRun ), ROW( kWalkScared ), ROW( kCrouch ), ROW( kCower ), ROW( kFlinch ) };
+#undef ROW
+	if( (int)s < 0 || s >= Seq::Count || alternative < 0 || alternative >= kRows[(int)s].count )
+		return nullptr;
+	return kRows[(int)s].names[alternative];
+}
+
+const char *SeqRoleName( Seq s )
+{
+	static const char *const kNames[(int)Seq::Count] = { "idle", "wave", "scared", "blinded", "walk", "run", "walk-scared", "crouch-idle", "cower", "flinch" };
+	return (int)s >= 0 && s < Seq::Count ? kNames[(int)s] : "";
 }
 }

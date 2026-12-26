@@ -220,6 +220,7 @@ int DispatchSpawn( edict_t *pent )
 					hostage->pev->angles = pEntity->pev->angles;
 					hostage->pev->body = pEntity->pev->body;
 					hostage->pev->skin = pEntity->pev->skin;
+					hostage->pev->model = ALLOC_STRING( tf_hostage_rules::kScientistModel );	// H4: the scientist model when it is installed (the hostage checks), else the hostage model
 					ALERT( at_aiconsole, "TF map filter: scientist -> hostage at (%g %g %g)\n", pEntity->pev->origin.x, pEntity->pev->origin.y, pEntity->pev->origin.z );
 					ED_SpawnEdict( hostage->edict());
 				}
