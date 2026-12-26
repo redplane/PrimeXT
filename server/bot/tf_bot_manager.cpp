@@ -837,6 +837,7 @@ void TF_Bot_RegisterSplitTest( void );
 void TF_Bot_RegisterSpacingTest( void );
 void TF_Bot_RegisterCoverTest( void );
 void TF_Bot_RegisterBombDropTest( void );	// P15cf.1
+void TF_Bot_RegisterHostageTest( void );	// P15cm.6
 void TF_Bot_RegisterTacticsTest( void );	// P15cf.4
 void TF_Bot_RegisterGhostSfTest( void );	// P15cf.9
 void TF_GhostSf_TestFrame( void );	// P15cf.9
@@ -899,6 +900,7 @@ void tf_bot_manager::RegisterCvars( void )
 	TF_Bot_RegisterSpacingTest();
 	TF_Bot_RegisterCoverTest();
 	TF_Bot_RegisterBombDropTest();
+	TF_Bot_RegisterHostageTest();
 	CVAR_REGISTER( &tf_dev_bot_tactics_log_cvar );
 	TF_Bot_RegisterTacticsTest();
 	TF_Bot_RegisterGhostSfTest();

@@ -37,6 +37,7 @@ void DecayExperience( TargetExperience &e )
 			x.attackedNoPlant *= kExpDecay;
 			x.escapes *= kExpDecay;
 			x.vipKills *= kExpDecay;
+			x.rescues *= kExpDecay;
 		}
 	e.rounds++;
 }
@@ -52,6 +53,7 @@ const char *ExpEventName( ExpEvent ev )
 	case ExpEvent::AttackedNoPlant: return "attackednoplant";
 	case ExpEvent::Escape: return "escape";
 	case ExpEvent::VipKill: return "vipkill";
+	case ExpEvent::Rescue: return "rescue";
 	}
 	return "?";
 }
@@ -70,6 +72,7 @@ void AddEvent( TargetExperience &e, int team, int target, ExpEvent ev, float amo
 	case ExpEvent::AttackedNoPlant: x.attackedNoPlant += amount; break;
 	case ExpEvent::Escape: x.escapes += amount; break;
 	case ExpEvent::VipKill: x.vipKills += amount; break;
+	case ExpEvent::Rescue: x.rescues += amount; break;
 	}
 }
 
@@ -92,6 +95,8 @@ float LossScore( const TargetExperience &e, int team, int target )
 			return 3.0f * r.explosions + r.plants + 0.5f * sf.deaths - 2.0f * sf.defuses - 0.25f * sf.enemyDeaths;
 		return 2.0f * r.attackedNoPlant + 0.5f * r.deaths - r.plants - 3.0f * r.explosions - 0.25f * r.enemyDeaths;
 	}
+	if( e.kind == TargetKind::Hostages )
+		return team == 0 ? 3.0f * sf.rescues + 0.5f * r.deaths - 0.25f * r.enemyDeaths : 0.0f;
 	if( team == 0 )
 		return 3.0f * sf.escapes + 0.5f * r.deaths - 2.0f * r.vipKills;
 	return 0.0f;

@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules/tf_mode.h"
 #include "tf_vip_server.h"
 #include "tf_ghost_server.h"
+#include "tf_hostage_server.h"	// P15cm.6
 #include "tf_ghost_rules.h"
 #include "tf_loadout_server.h"
 #include "tf_flash_trace.h"
@@ -321,6 +322,28 @@ bool CTfBot::ThrowSafe( CBasePlayer *pl, GrenadeKind k, const Vector &landing, c
 			{
 				s_logAt = gpGlobals->time;
 				ALERT( at_console, "TFBOTZ grenade-guard bot=%d kind=%s humans=%d inside=%d radius=%.0f\n", m_index, k == GrenadeKind::Frag ? "frag" : "flash", nh, inside, d.blastRadius );
+			}
+			return false;
+		}
+	}
+	if( k == GrenadeKind::Frag && tf_mode::Active() && tf_mode::Active()->KeepsHostages())
+	{
+		// P15cm.6 (H37): no frag where a hostage would stand in the blast
+		tf_bot::HostageView hv[tf_hostage_server::kMaxRecords];
+		const int nh = tf_hostage_server::Snapshot( hv, tf_hostage_server::kMaxRecords, nullptr );
+		float feet[tf_hostage_server::kMaxRecords][3];
+		for( int i = 0; i < nh; i++ )
+			for( int a = 0; a < 3; a++ )
+				feet[i][a] = hv[i].pos[a];
+		const float land[3] = { landing.x, landing.y, landing.z };
+		if( tf_bot::HostageNearBlast( land, feet, nh, d.blastRadius ))
+		{
+			why = "hostage-in-radius";
+			static float s_hostLogAt = -100.0f;
+			if( gpGlobals->time - s_hostLogAt >= 1.0f )
+			{
+				s_hostLogAt = gpGlobals->time;
+				ALERT( at_console, "TFBOTH holdfrag slot=%d radius=%.0f hostages=%d\n", m_index, d.blastRadius, nh );
 			}
 			return false;
 		}

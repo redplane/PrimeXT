@@ -448,18 +448,18 @@ bool CTfBot::PlanTo( CBasePlayer *pl, int goal )
 SearchResult CTfBot::PlanToResult( CBasePlayer *pl, int goal, bool ignoreLearned )
 {
 	const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
-	const int from = tf_nav_world::NearestReachableNode( feet, tf_bot_nav::kMask, m_edict );
+	const int from = tf_nav_world::NearestReachableNode( feet, m_planMask, m_edict );		// P15cm.6: the mask of the plan mode (the hostage's links while a bot leads hostages)
 	if( from < 0 || !tf_nav_world::Graph().Valid( goal ))
 		return from < 0 ? SearchResult::BadStart : SearchResult::BadGoal;
 	Path *path = new Path();
 	static const BotBreakCost s_breakCost;
 	const tf_nav::ILinkCost *baseCost = m_planCost ? m_planCost : &s_breakCost;
 	const ClimbLinkCost climbCost( baseCost, pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed );
-	const SearchResult r = tf_nav_world::FindPath( from, goal, tf_bot_nav::kMask, &m_blacklist, gpGlobals->time, *path, ClimbCareful() ? (const tf_nav::ILinkCost *)&climbCost : baseCost, (int)pl->m_tfTeam, ignoreLearned );		// P15cb.5: the learned danger of the bot's own team
+	const SearchResult r = tf_nav_world::FindPath( from, goal, m_planMask, &m_blacklist, gpGlobals->time, *path, ClimbCareful() ? (const tf_nav::ILinkCost *)&climbCost : baseCost, (int)pl->m_tfTeam, ignoreLearned );		// P15cb.5: the learned danger of the bot's own team
 	bool ok = false;
 	if( r == SearchResult::Found && path->count > 0 )
 	{
-		m_follower.Start( tf_nav_world::Graph(), *path, tf_bot_nav::kMask, tf_nav_world::Graph().At( goal ).floor, gpGlobals->time, (unsigned)RANDOM_LONG( 1, 0x7fffffff ));
+		m_follower.Start( tf_nav_world::Graph(), *path, m_planMask, tf_nav_world::Graph().At( goal ).floor, gpGlobals->time, (unsigned)RANDOM_LONG( 1, 0x7fffffff ));
 		m_goalNode = goal;
 		m_state = Roam::Walking;
 		m_stuckSteps = 0;

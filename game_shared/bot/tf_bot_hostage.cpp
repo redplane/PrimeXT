@@ -1,0 +1,306 @@
+/*
+tf_bot_hostage.cpp - Tactical Force P15cm.6: see tf_bot_hostage.h
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#include "tf_bot_hostage.h"
+#include <math.h>
+#include <string.h>
+
+namespace tf_bot
+{
+namespace
+{
+float Dist3( const float *a, const float *b )
+{
+	const float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
+	return sqrtf( x * x + y * y + z * z );
+}
+
+int Find( int *parent, int i )
+{
+	while( parent[i] != i )
+	{
+		parent[i] = parent[parent[i]];
+		i = parent[i];
+	}
+	return i;
+}
+
+float Clamp01( float v ) { return v < 0.0f ? 0.0f : ( v > 1.0f ? 1.0f : v ); }
+
+// the closest distance between segment p1-q1 and segment p2-q2 (Ericson, Real-Time Collision Detection 5.1.9); s receives the parameter on the first segment
+float SegSegDist( const float *p1, const float *q1, const float *p2, const float *q2, float &sOut )
+{
+	float d1[3], d2[3], r[3];
+	for( int i = 0; i < 3; i++ )
+	{
+		d1[i] = q1[i] - p1[i];
+		d2[i] = q2[i] - p2[i];
+		r[i] = p1[i] - p2[i];
+	}
+	const float a = d1[0] * d1[0] + d1[1] * d1[1] + d1[2] * d1[2];
+	const float e = d2[0] * d2[0] + d2[1] * d2[1] + d2[2] * d2[2];
+	const float f = d2[0] * r[0] + d2[1] * r[1] + d2[2] * r[2];
+	float s, t;
+	const float eps = 1e-6f;
+	if( a <= eps && e <= eps )
+	{
+		s = t = 0.0f;
+	}
+	else if( a <= eps )
+	{
+		s = 0.0f;
+		t = Clamp01( f / e );
+	}
+	else
+	{
+		const float c = d1[0] * r[0] + d1[1] * r[1] + d1[2] * r[2];
+		if( e <= eps )
+		{
+			t = 0.0f;
+			s = Clamp01( -c / a );
+		}
+		else
+		{
+			const float b = d1[0] * d2[0] + d1[1] * d2[1] + d1[2] * d2[2];
+			const float denom = a * e - b * b;
+			s = denom > eps ? Clamp01(( b * f - c * e ) / denom ) : 0.0f;
+			t = ( b * s + f ) / e;
+			if( t < 0.0f )
+			{
+				t = 0.0f;
+				s = Clamp01( -c / a );
+			}
+			else if( t > 1.0f )
+			{
+				t = 1.0f;
+				s = Clamp01(( b - c ) / a );
+			}
+		}
+	}
+	float c1[3], c2[3];
+	for( int i = 0; i < 3; i++ )
+	{
+		c1[i] = p1[i] + d1[i] * s;
+		c2[i] = p2[i] + d2[i] * t;
+	}
+	sOut = s;
+	return Dist3( c1, c2 );
+}
+}
+
+int GroupHostages( const HostageView *h, int n, int *groupOf, float ( *centres )[3], int maxGroups )
+{
+	if( !h || n <= 0 || !groupOf || maxGroups <= 0 )
+		return 0;
+	if( n > 64 )
+		n = 64;
+	int parent[64];
+	for( int i = 0; i < n; i++ )
+		parent[i] = i;
+	for( int i = 0; i < n; i++ )
+		for( int j = i + 1; j < n; j++ )
+			if( Dist3( h[i].pos, h[j].pos ) <= kHostageGroupRadius )
+			{
+				const int a = Find( parent, i ), b = Find( parent, j );
+				if( a != b )
+					parent[b > a ? b : a] = b > a ? a : b;	// the lowest index is the root: groups are numbered in the order of their first hostage
+			}
+	int rootGroup[64];
+	for( int i = 0; i < n; i++ )
+		rootGroup[i] = -1;
+	int groups = 0;
+	for( int i = 0; i < n; i++ )
+	{
+		const int r = Find( parent, i );
+		if( rootGroup[r] < 0 )
+			rootGroup[r] = groups < maxGroups ? groups++ : maxGroups - 1;	// the extra groups join the last one
+		groupOf[i] = rootGroup[r];
+	}
+	if( centres )
+	{
+		int count[64] = {};
+		for( int g = 0; g < groups; g++ )
+			centres[g][0] = centres[g][1] = centres[g][2] = 0.0f;
+		for( int i = 0; i < n; i++ )
+		{
+			const int g = groupOf[i];
+			for( int k = 0; k < 3; k++ )
+				centres[g][k] += h[i].pos[k];
+			count[g]++;
+		}
+		for( int g = 0; g < groups; g++ )
+			if( count[g] > 0 )
+				for( int k = 0; k < 3; k++ )
+					centres[g][k] /= (float)count[g];
+	}
+	return groups;
+}
+
+const char *HostageTaskName( HostageTask t )
+{
+	switch( t )
+	{
+	case HostageTask::None: return "none";
+	case HostageTask::GoTo: return "goto";
+	case HostageTask::Call: return "call";
+	case HostageTask::LeadOut: return "lead";
+	case HostageTask::Return: return "return";
+	case HostageTask::Hunt: return "hunt";
+	}
+	return "?";
+}
+
+HostageOut DecideHostageTask( const HostageSelfIn &s, const HostageView *h, int n, float callRange )
+{
+	HostageOut o = { HostageTask::None, 0, 0 };
+	if( !s.sf )
+		return o;
+	if( !h )
+		n = 0;
+	int firstFollower = 0;
+	for( int i = 0; i < n; i++ )
+		if( h[i].alive && !h[i].rescued && h[i].following && h[i].leader == s.me )
+		{
+			if( !firstFollower )
+				firstFollower = h[i].ent;
+			o.followers++;
+		}
+	if( o.followers > 0 )
+	{
+		o.task = HostageTask::LeadOut;
+		o.targetEnt = firstFollower;
+		return o;
+	}
+	// the candidates: alive, not rescued, not following anybody, not refusing me
+	// the path lengths are used only when they are known for every candidate (a path length and a straight distance are not comparable)
+	bool allKnown = true;
+	for( int i = 0; i < n; i++ )
+		if( h[i].alive && !h[i].rescued && !h[i].following && !h[i].refusesMe && !h[i].unreachable && h[i].pathToMe < 0.0f )
+			allKnown = false;
+	int callPick = -1, walkPick = -1, keepPick = -1;
+	float callBest = 1e30f, walkBest = 1e30f, keepD = 1e30f;
+	bool callMine = false;
+	for( int i = 0; i < n; i++ )
+	{
+		const HostageView &v = h[i];
+		if( !v.alive || v.rescued || v.following || v.refusesMe )
+			continue;
+		const float straight = Dist3( s.pos, v.pos );
+		if( straight <= callRange && !v.lockedForMe )
+		{
+			// a hostage that was mine and fled is called first; then the nearest
+			const bool better = callPick < 0 || ( v.wasMine && !callMine ) || ( v.wasMine == callMine && straight < callBest );
+			if( better )
+			{
+				callPick = i;
+				callBest = straight;
+				callMine = v.wasMine;
+			}
+		}
+		if( v.unreachable )
+			continue;
+		const float d = allKnown ? v.pathToMe : straight;
+		if( d < walkBest )
+		{
+			walkBest = d;
+			walkPick = i;
+		}
+		if( s.keepEnt != 0 && v.ent == s.keepEnt )
+		{
+			keepPick = i;
+			keepD = d;
+		}
+	}
+	if( callPick >= 0 )
+	{
+		o.task = HostageTask::Call;
+		o.targetEnt = h[callPick].ent;
+		return o;
+	}
+	if( walkPick >= 0 )
+	{
+		// the walk keeps its hostage unless another one is clearly nearer (a path length and a straight distance flip a close choice back and forth)
+		int pick = walkPick;
+		if( keepPick >= 0 && keepD <= walkBest * kKeepTargetFactor + 1.0f )
+			pick = keepPick;
+		// a hostage of his that fled is gone back for first, else the nearest
+		float best = 1e30f;
+		int mine = -1;
+		for( int i = 0; i < n; i++ )
+		{
+			const HostageView &v = h[i];
+			if( !v.wasMine || !v.alive || v.rescued || v.following || v.refusesMe || v.unreachable )
+				continue;
+			const float d = allKnown ? v.pathToMe : Dist3( s.pos, v.pos );
+			if( d < best )
+			{
+				best = d;
+				mine = i;
+			}
+		}
+		if( mine >= 0 )
+			pick = mine;
+		o.task = h[pick].wasMine ? HostageTask::Return : HostageTask::GoTo;
+		o.targetEnt = h[pick].ent;
+		return o;
+	}
+	o.task = HostageTask::Hunt;
+	return o;
+}
+
+bool LeaderShouldWalk( float farthestFollowerLag )
+{
+	return farthestFollowerLag > kLeadLag;
+}
+
+bool LeaderWalking( float farthestFollowerLag, bool wasWalking )
+{
+	return wasWalking ? farthestFollowerLag > kLeadLag - kLeadLagHysteresis : LeaderShouldWalk( farthestFollowerLag );
+}
+
+int HostageGuardCount( int rebelBots )
+{
+	if( rebelBots <= 0 )
+		return 0;
+	const int n = (int)floorf( kHostageGuardShare * (float)rebelBots + 0.5f );
+	return n < 1 ? 1 : ( n > rebelBots ? rebelBots : n );
+}
+
+bool HostageInLineOfFire( const float muzzle[3], const float target[3], const float ( *hostageFeet )[3], const float *hostageHeights, int n, int *which )
+{
+	if( which )
+		*which = -1;
+	if( !muzzle || !target || !hostageFeet || !hostageHeights || n <= 0 )
+		return false;
+	const float len = Dist3( muzzle, target );
+	for( int i = 0; i < n; i++ )
+	{
+		const float top[3] = { hostageFeet[i][0], hostageFeet[i][1], hostageFeet[i][2] + hostageHeights[i] };
+		float s = 0.0f;
+		const float d = SegSegDist( muzzle, target, hostageFeet[i], top, s );
+		if( d > kHostageBodyRadius )
+			continue;
+		if( s * len > len - kHostageTargetSlack )
+			continue;	// at the target's end: the target takes the bullet
+		if( which )
+			*which = i;
+		return true;
+	}
+	return false;
+}
+
+bool HostageNearBlast( const float landing[3], const float ( *hostageFeet )[3], int n, float radius )
+{
+	if( !landing || !hostageFeet )
+		return false;
+	for( int i = 0; i < n; i++ )
+		if( Dist3( landing, hostageFeet[i] ) <= radius )
+			return true;
+	return false;
+}
+}

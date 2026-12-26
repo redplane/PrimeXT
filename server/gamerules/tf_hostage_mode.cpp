@@ -42,6 +42,10 @@ public:
 		out.roundLeft = m_phase == Phase::Live ? ( m_liveEnd > gpGlobals->time ? m_liveEnd - gpGlobals->time : 0.0f ) : 0.0f;
 		out.bombState = 0;
 		out.bombLeft = 0.0f;
+		out.hostageRound = true;	// P15cm.6: the bots play the hostage rescue (tf_bot_hostage_run.cpp)
+		CBaseEntity *alive[tf_hostage_server::kMaxRecords];
+		out.hostagesAlive = tf_hostage_server::HostageEntitiesFrame( alive, tf_hostage_server::kMaxRecords );
+		out.hostagesRescued = tf_hostage_server::RescuedCount();
 	}
 
 	void OnLevelStart() override
@@ -143,6 +147,7 @@ public:
 
 #ifdef TF_DEV_TESTS
 namespace tf_hostage_test { void Think( void ); bool Run( const char *what ); void RegisterCommands( void ); }
+void TF_BotHostageTestFrame( void );	// P15cm.6: server/bot/tf_bot_hostage_test.cpp
 static const char *SpMp( void ) { return gpGlobals->maxClients > 1 ? "multiplayer" : "single-player"; }
 
 void CHostageMode::Report( const char *stage, bool ok, const char *fmt, ... )
@@ -170,6 +175,7 @@ static CBasePlayer *PlayerOfTeam( tf_teams::Team t, bool alive )
 void CHostageMode::TestThink( void )
 {
 	tf_hostage_test::Think();
+	TF_BotHostageTestFrame();
 	if( !m_pend.stage || gpGlobals->time < m_pend.at )
 		return;
 	if( m_pend.kind == 0 )

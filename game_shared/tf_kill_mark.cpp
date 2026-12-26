@@ -99,6 +99,11 @@ const char *ImagePath( Mark m )
 	return ( i > 0 && i < (int)Mark::Count ) ? kRows[i].path : "";
 }
 
+bool NpcKillCounts( const char *classname )
+{
+	return !( classname && !strcmp( classname, "hostage_entity" ));
+}
+
 const char *Name( Mark m )
 {
 	const int i = (int)m;

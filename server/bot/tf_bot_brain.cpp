@@ -168,7 +168,7 @@ bool CTfBot::WalkTo( CBasePlayer *pl, const Vector &point, float dt, bool direct
 		}
 		const int node = ApproachNode( point, loose );
 		// bot-roam-loop-fix: the goal node is the one under the bot (or was searched a moment ago): no search, straight at the point (a one-node path ends at once and the bot stood still, re-planning every frame)
-		if( node >= 0 && tf_bot::PlanForWalk( tf_nav_world::NearestReachableNode( feet, tf_bot_nav::kMask, m_edict ), node, m_lastWalkGoal, m_lastWalkAt, gpGlobals->time ) == tf_bot::WalkPlan::Straight )
+		if( node >= 0 && tf_bot::PlanForWalk( tf_nav_world::NearestReachableNode( feet, m_planMask, m_edict ), node, m_lastWalkGoal, m_lastWalkAt, gpGlobals->time ) == tf_bot::WalkPlan::Straight )
 			return WalkTo( pl, point, dt, true );
 		m_lastWalkGoal = node;
 		m_lastWalkAt = gpGlobals->time;
@@ -188,7 +188,7 @@ bool CTfBot::WalkTo( CBasePlayer *pl, const Vector &point, float dt, bool direct
 // the target) is taken then (tf_bot_climb::PickApproachNode). Other bots keep the old choice.
 int CTfBot::ApproachNode( const Vector &point, bool loose )
 {
-	const int old = loose ? tf_bot_nav::NodeNearPoint( point, 300.0f, m_edict ) : tf_nav_world::NearestReachableNode( point, tf_bot_nav::kMask, m_edict );
+	const int old = loose ? tf_bot_nav::NodeNearPoint( point, 300.0f, m_edict ) : tf_nav_world::NearestReachableNode( point, m_planMask, m_edict );
 	CBasePlayer *pl = Player();
 	if( !m_za.on || tf_bot_climb::Legacy() || !pl || !tf_bot_nav::Available())
 		return old;
@@ -468,6 +468,7 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 		// a bot on a mission task does not wander off after every noise (the carrier, the escort, the defuser, the searcher)
 		const bool onMission = m_role == Role::Carry || m_role == Role::Rush || m_role == Role::Fetch || m_role == Role::Escort || m_role == Role::Guard
 			|| m_role == Role::Escape || m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Search || m_role == Role::VipEscape
+			|| tf_bot::IsHostageRole( m_role )		// P15cm.6: a bot that guards, calls or leads hostages does not wander off after every noise
 			|| ZombieHolder();		// P15ci.5: a holder of a Zombie match does not wander off after a noise
 		// P15by.1 (D18 b, c): a shot heard within 25 m (the minimap rule) is fresh news: the hunt goes to the firing position, also in the roam modes, with no wait after the
 		// last hunt, and it re-targets a hunt that runs for an older one. A bot on a mission or fighting only turns toward it (the pre-aim in perception).
@@ -817,7 +818,7 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	m_tac.zoomWant = in.zoomWant;
 	// close in: a shotgun / SMG bot on a Seen target (the shield tactics, the VIP, a follower and the mission roles that must stand keep their own movement)
 	const bool closeEligible = ( kind == WeaponKind::Shotgun || kind == WeaponKind::Smg ) && vsTactic == ShieldTactic::None && !m_isVip && !m_followHolder && !m_stand && !ZombieHuman()
-		&& !( m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Defend || m_role == Role::Guard || m_role == Role::DropGuard );
+		&& !( m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Defend || m_role == Role::Guard || m_role == Role::DropGuard || tf_bot::IsHostageRole( m_role ));
 	// P15bb.3a: burst control of a full-auto gun (rounds counted from the clip)
 	if( gunCtx )
 	{
@@ -862,7 +863,10 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	if( in.canAim && in.inCone && in.friendInLine && now >= m_holdLogAt )
 	{
 		m_holdLogAt = now + 1.0f;
-		ALERT( at_console, "TFBOT holdfire slot=%d target=%d why=teammate-in-line\n", m_index, m_targetEnt );
+		if( const int hostage = tf_bot_perception::HostageHoldFor( pl, now ))
+			ALERT( at_console, "TFBOTH holdfire slot=%d hostage=%d target=%d\n", m_index, hostage, m_targetEnt );		// P15cm.6 (H37)
+		else
+			ALERT( at_console, "TFBOT holdfire slot=%d target=%d why=teammate-in-line\n", m_index, m_targetEnt );
 	}
 	// P15bb.1 D5: a teammate stood in the line for kFriendLineSidestep: step aside (up to 64 u, the side with room and a floor, never into a teammate), facing the target, then stand again
 	if( in.canAim && in.inCone && in.friendInLine )
@@ -973,7 +977,7 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 			return;
 	}
 	// a duel that does not end (6 s on the same target, still far): advance on him in turns of 2 s (P15bb.7: never a shield follower, it keeps its slot) (shots through a grate or an equal fight decide nothing)
-	if( !m_followHolder && !ZombieHolder() && vsTactic == ShieldTactic::None && now - m_targetSince > 6.0f && dist > 250.0f && fmodf( now - m_targetSince - 6.0f, 4.0f ) < 2.0f && !( m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Defend || m_role == Role::Guard ))
+	if( !m_followHolder && !ZombieHolder() && vsTactic == ShieldTactic::None && now - m_targetSince > 6.0f && dist > 250.0f && fmodf( now - m_targetSince - 6.0f, 4.0f ) < 2.0f && !( m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Defend || m_role == Role::Guard || tf_bot::IsHostageRole( m_role )))
 	{
 		m_triggerDown = false;
 		WalkTo( pl, Vector( te->pos.x, te->pos.y, te->pos.z ), dt, false );
@@ -1306,6 +1310,6 @@ const char *CTfBot::ShotNewsAction( void ) const
 	if( m_tasks.Has( TaskId::FightEnemy ))
 		return "fighting";
 	const bool onMission = m_role == Role::Carry || m_role == Role::Rush || m_role == Role::Fetch || m_role == Role::Escort || m_role == Role::Guard
-		|| m_role == Role::Escape || m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Search || m_role == Role::VipEscape;
+		|| m_role == Role::Escape || m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Search || m_role == Role::VipEscape || tf_bot::IsHostageRole( m_role );
 	return onMission ? "mission" : "hunt";
 }

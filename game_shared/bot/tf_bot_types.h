@@ -27,7 +27,7 @@ using Vec3 = tf_nav::Vec3;
 // P15o phase C: the mission (design 6.3). The facts are public ones (the HUD clock, the centre print): never a bomb position.
 enum class Phase : unsigned char { NoMission = 0, Idle, Freeze, Live, Ended };
 enum class Team : unsigned char { None = 0, Rebel, SpecialForce };	// the tf_teams::Team numbers
-enum class Role : unsigned char { None = 0, Carry, Rush, Fetch, Escort, Guard, Escape, Defend, Hunt, Defuse, Cover, Search, VipEscape, DropGuard };	// P15ba.6: VipEscape appended (the bot VIP walking to the escape zone); P15cf.1: DropGuard (a Special Force bot guarding a dropped C4)
+enum class Role : unsigned char { None = 0, Carry, Rush, Fetch, Escort, Guard, Escape, Defend, Hunt, Defuse, Cover, Search, VipEscape, DropGuard, Rescue, LeadOut, GuardHostages };	// P15ba.6: VipEscape appended (the bot VIP walking to the escape zone); P15cf.1: DropGuard (a Special Force bot guarding a dropped C4); P15cm.6: Rescue (a Special Force bot of a hostage round going to, calling or going back for hostages), LeadOut (it leads followers to the rescue zone), GuardHostages (a Rebel bot holding a hostage group)
 struct MissionFacts
 {
 	bool hasMission;		// bomb defuse (false in classic: the bots only fight and roam)
@@ -40,5 +40,8 @@ struct MissionFacts
 	bool vipRound = false;		// a VIP assassination round (hasMission stays false: the bomb mission code is off)
 	int vipEnt = 0;			// the VIP's player index, 0 = none
 	bool vipAlive = false;
+	// P15cm.6: the hostage rescue round facts (public ones: the HUD shows the counts); defaults keep every existing initialiser valid
+	bool hostageRound = false;	// a hostage rescue round (hasMission stays false: the bomb mission code is off)
+	int hostagesAlive = 0, hostagesRescued = 0;
 };
 }
