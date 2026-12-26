@@ -160,6 +160,7 @@ protected:
 	virtual bool ExecuteStyle( const tf_nav::Steer &s, float interval );	// [false] Move: the type moves the NPC itself for this steer (jump, drop, swim); true = BaseClass::Move is skipped
 	virtual float BreakReach( void ) const;				// [tf_npc_break::kReachBreakDist] how close to a breakable the NPC starts attacking it (a melee type walks up to it)
 	virtual void ChaseRefresh( void );				// [nothing] PrescheduleThink: a chaser refreshes its route to a moving enemy
+	virtual const tf_nav::ILinkCost *PathLinkCost( void ) const { return nullptr; }	// P15cm.3 [nullptr] a per-type link view for the clear search (the hostage avoids kNodeNoHostage nodes); it must also close the links a breakable blocks
 	int BoneScanCount( void );					// P14r: min( kCorpseBoneScan, the model's bone count )
 
 	void ArmCorpseTimer( float animEndTime );

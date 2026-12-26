@@ -13,6 +13,6 @@ class ITfGameMode;
 namespace tf_hostage_mode
 {
 ITfGameMode *Create( void );
-void RegisterCvars( void );		// test build: tf_test_hostage, tf_dev_hostage_follow
+void RegisterCvars( void );		// test build: tf_test_hostage (the real call of P15cm.3 replaced tf_dev_hostage_follow)
 bool RunTestStage( const char *what );	// test build: the scripted stages of tf_test_hostage (false when the running mode is not hostage rescue)
 }

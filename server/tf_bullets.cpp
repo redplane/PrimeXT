@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "game.h"
 #include "tf_item_push_server.h"
 #include "tf_shield_server.h"
+#include "tf_hostage_server.h"
 
 Vector TF_FireBullets( CBaseEntity *shooter, int bullets, const Vector &origin, const matrix3x3 &orientation, float distance, float spread,
 	int bulletType, uint32_t seed, int damage, const IBulletDamageFilter *filter )
@@ -33,6 +34,7 @@ Vector TF_FireBullets( CBaseEntity *shooter, int bullets, const Vector &origin, 
 
 	tf_item_push_server::ShotScan itemScan;	// P13o: a shot pushes a weapon lying on the ground
 	itemScan.Begin( shooter );
+	tf_hostage_server::NoteShot( origin );	// P15cm.3 (H21): one gunshot per trigger pull, at the gun; a hostage near it hears a gunfight
 
 	for (int i = 1; i <= bullets; i++)
 	{
@@ -48,6 +50,8 @@ Vector TF_FireBullets( CBaseEntity *shooter, int bullets, const Vector &origin, 
 		SetBits(gpGlobals->trace_flags, FTRACE_MATERIAL_TRACE);
 		UTIL_TraceLine(origin, vecEnd, dont_ignore_monsters, ENT(shooter->pev), &tr);
 		ClearBits(gpGlobals->trace_flags, FTRACE_MATERIAL_TRACE);
+		if ( tr.flFraction < 1.0f )
+			tf_hostage_server::NoteImpact( tr.vecEndPos );	// P15cm.3 (H21): where the bullet landed
 
 		// P15az.6: a shield on the path (held in front of its holder, or on his back) stops the bullet before whatever the engine found: the weapon's damage
 		// after the range falloff at the shield, less the shield's damage reduction, is what its holder takes; the target behind is not hit

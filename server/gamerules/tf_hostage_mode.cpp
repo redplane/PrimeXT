@@ -269,8 +269,16 @@ void CHostageMode::RunStage( const char *what )
 		return;
 	}
 	if( tf_hostage_test::Run( what ))
+	{
+		if( !strcmp( what, "lead" ))
+		{
+			// the leader brings the first hostage to the zone, the others are sent after it: the round must end with a Special Force win (every living hostage rescued)
+			SetStage( "lead-round" );
+			m_pend = { m_stageName, gpGlobals->time + 1.0f, gpGlobals->time + 200.0f, Winner::SpecialForce, tf_round_rules::Why::HostagesRescued, 0, m_round, h.total };
+		}
 		return;
-	ALERT( at_console, "tf_test_hostage: unknown stage %s (status zones killone reset rescue lastkill-rebel lastkill-sf lastkill-world timeout react aim damage frag flash voice death-floor)\n", what );
+	}
+	ALERT( at_console, "tf_test_hostage: unknown stage %s (status zones killone reset rescue lastkill-rebel lastkill-sf lastkill-world timeout react aim damage frag flash voice death-floor call-coward call-neutral call-brave stop takeover rebel-use lock gunfight-coward gunfight-neutral leader-dead doorway lead cull)\n", what );
 }
 #endif
 
@@ -285,20 +293,6 @@ static void Cmd_TestHostage_f( void )
 			g_pGameRules && g_pGameRules->Mode() ? tf_game_mode::Name( g_pGameRules->Mode()->Kind()) : "none" );
 }
 
-// tf_dev_hostage_follow <hostage entity> <player entity>: the shell's straight-line follow toward a player (removed in P15cm.3)
-static void Cmd_HostageFollow_f( void )
-{
-	CBaseEntity *h = CMD_ARGC() > 1 ? CBaseEntity::Instance( INDEXENT( atoi( CMD_ARGV( 1 )))) : nullptr;
-	CBaseEntity *p = CMD_ARGC() > 2 ? CBaseEntity::Instance( INDEXENT( atoi( CMD_ARGV( 2 )))) : nullptr;
-	CNpcHostage *host = h ? dynamic_cast<CNpcHostage *>( h ) : nullptr;
-	if( !host || !p || !p->IsPlayer())
-	{
-		ALERT( at_console, "usage: tf_dev_hostage_follow <hostage entity index> <player index>\n" );
-		return;
-	}
-	host->DevFollow( p );
-	ALERT( at_console, "TFHOSTAGE follow ent=%d leader=%d\n", host->entindex(), p->entindex());
-}
 #endif
 
 namespace tf_hostage_mode
@@ -313,7 +307,6 @@ void RegisterCvars( void )
 {
 #ifdef TF_DEV_TESTS
 	g_engfuncs.pfnAddServerCommand( "tf_test_hostage", Cmd_TestHostage_f );
-	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_follow", Cmd_HostageFollow_f );
 	tf_hostage_test::RegisterCommands();
 #endif
 }

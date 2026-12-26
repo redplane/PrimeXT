@@ -27,6 +27,9 @@ void TF_Occlusion_SetView( struct edict_s *pClient, struct edict_s *pViewEntity,
 // P15ck.6: the view origin SetView recorded for this client's packet (the fog cull measures from it); false before the first packet
 bool TF_Occlusion_ViewOrigin( struct edict_s *host, Vector &out );
 tf_occlusion::Decision TF_Occlusion_Decide( struct edict_s *ent, CBaseEntity *pEntity, struct edict_s *host, int hostflags, const unsigned char *pSet );
+#ifdef TF_DEV_TESTS
+int TF_Occlusion_LastDecision( int hostIdx, int entIdx );	// P15cm.3 test: -1 never decided, else the tf_occlusion::Decision of the last packet
+#endif
 // P15ca.14: the P13q line test between a recorded eye and a recorded player box, for the killcam build; `traces` (optional) receives the number of traces made
 bool TF_Occlusion_ClearLine( const Vector &eye, const Vector &absmin, const Vector &absmax, const Vector &head, edict_t *ignore, int *traces = nullptr );
 void TF_Occlusion_StoreLerp( struct edict_s *player, int lerpMsec );	// CmdStart

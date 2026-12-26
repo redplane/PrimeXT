@@ -389,6 +389,153 @@ void TestHostageSequences( void )
 	}
 	Check( groupsHere && hdr->numseqgroups == 9, "P15cm.2 TestHostageModelComplete: every sequence-group file (hostage01..08.mdl, IDSQ) sits next to the model" );
 }
+
+// ---- P15cm.3: the call, the gunfight, the cover spot and following ----
+CallFacts Facts( Trait t, float dist, float roll )
+{
+	CallFacts f;
+	f.callerSf = true;
+	f.callerIsLeader = false;
+	f.dist = dist;
+	f.lineOfSight = true;
+	f.trait = t;
+	f.obeyChance = ObeyChance( t, 0 );
+	f.roll = roll;
+	return f;
+}
+
+void TestDecideCall( void )
+{
+	const float m = kInchesPerMeter;
+	CallFacts f = Facts( Trait::Brave, 1.0f * m, 0.0f );
+	f.callerSf = false;
+	Check( DecideCall( f ) == CallResult::ScaredOnly, "P15cm.3 DecideCall: a Rebel at 1 m -> ScaredOnly (H19)" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
+	f.callerIsLeader = true;
+	Check( DecideCall( f ) == CallResult::StopFollow, "P15cm.3 DecideCall: the leader -> StopFollow (H18)" );
+	f.dist = 100.0f * m;
+	f.lineOfSight = false;
+	Check( DecideCall( f ) == CallResult::StopFollow, "P15cm.3 DecideCall: the leader's Use stops it even out of reach (the leader row comes first)" );
+	Check( DecideCall( Facts( Trait::Brave, 590.6f, 0.0f )) == CallResult::OutOfReach, "P15cm.3 DecideCall: 590.6 u -> OutOfReach (15 m)" );
+	Check( DecideCall( Facts( Trait::Brave, 590.5f, 0.0f )) == CallResult::Follow, "P15cm.3 DecideCall: 590.5 u in reach: a brave rolls 0.0 -> Follow" );
+	f = Facts( Trait::Brave, 590.5f, 0.0f );
+	f.lineOfSight = false;
+	Check( DecideCall( f ) == CallResult::OutOfReach, "P15cm.3 DecideCall: no line of sight -> OutOfReach" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
+	f.refusesCaller = true;
+	Check( DecideCall( f ) == CallResult::Refused, "P15cm.3 DecideCall: it refuses the caller at 1 m -> Refused (H32), before the 2 m rule" );
+	f = Facts( Trait::Coward, 78.7f, 0.99f );
+	Check( DecideCall( f ) == CallResult::Follow, "P15cm.3 DecideCall: a coward at 78.7 u (2 m) -> Follow, no roll (H17)" );
+	f = Facts( Trait::Coward, 78.8f, 0.0f );
+	Check( DecideCall( f ) == CallResult::Yield, "P15cm.3 DecideCall: a coward at 78.8 u -> Yield" );
+	f = Facts( Trait::Coward, 1.0f * m, 0.99f );
+	f.cowering = true;
+	f.gunfightNear = true;
+	Check( DecideCall( f ) == CallResult::Follow, "P15cm.3 DecideCall: a cowering coward at 1 m with a gunfight -> Follow (H22)" );
+	f = Facts( Trait::Neutral, 5.0f * m, 0.0f );
+	f.cowering = true;
+	Check( DecideCall( f ) == CallResult::Yield, "P15cm.3 DecideCall: cowering at 5 m -> Yield" );
+	f = Facts( Trait::Brave, 5.0f * m, 0.0f );
+	f.lockedForCaller = true;
+	Check( DecideCall( f ) == CallResult::Locked, "P15cm.3 DecideCall: a locked brave at 5 m -> Locked (H16)" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.99f );
+	f.lockedForCaller = true;
+	Check( DecideCall( f ) == CallResult::Follow, "P15cm.3 DecideCall: the 2 m rule beats the lock" );
+	f = Facts( Trait::Neutral, 5.0f * m, 0.0f );
+	f.gunfightNear = true;
+	Check( DecideCall( f ) == CallResult::GunfightRefused, "P15cm.3 DecideCall: a neutral with a gunfight near -> GunfightRefused (H21)" );
+	f = Facts( Trait::Brave, 5.0f * m, 0.79f );
+	f.gunfightNear = true;
+	Check( DecideCall( f ) == CallResult::Follow, "P15cm.3 DecideCall: a brave ignores the gunfight and rolls (0.79 -> Follow)" );
+	Check( DecideCall( Facts( Trait::Brave, 5.0f * m, 0.80f )) == CallResult::RollFailed, "P15cm.3 DecideCall: brave 0.80 -> RollFailed" );
+	Check( DecideCall( Facts( Trait::Neutral, 5.0f * m, 0.49f )) == CallResult::Follow, "P15cm.3 DecideCall: neutral 0.49 -> Follow" );
+	Check( DecideCall( Facts( Trait::Neutral, 5.0f * m, 0.50f )) == CallResult::RollFailed, "P15cm.3 DecideCall: neutral 0.50 -> RollFailed" );
+	Check( DecideCall( Facts( Trait::Coward, 5.0f * m, 0.0f )) == CallResult::Yield, "P15cm.3 DecideCall: a coward at 5 m never rolls: Yield" );
+	f = Facts( Trait::Neutral, 5.0f * m, 0.0f );
+	f.refusesCaller = true;
+	f.callerSf = false;
+	Check( DecideCall( f ) == CallResult::ScaredOnly, "P15cm.3 DecideCall: the order of the rows: a Rebel first" );
+
+	bool names = true;
+	for( int r = 0; r < (int)CallResult::Count; r++ )
+		names = names && CallResultName( (CallResult)r )[0] != 0;
+	Check( names && !strcmp( CallResultName( CallResult::Follow ), "follow" ) && !strcmp( CallResultName( CallResult::StopFollow ), "stop" ) && !strcmp( CallResultName( CallResult::GunfightRefused ), "gunfight" )
+		&& !strcmp( CallResultName( CallResult::RollFailed ), "roll-failed" ) && !strcmp( CallResultName( CallResult::OutOfReach ), "out-of-reach" ), "P15cm.3 CallResultName: every result has a name" );
+	Check( CallResultName( CallResult::Count )[0] == 0 && CallResultName( (CallResult)200 )[0] == 0, "P15cm.3 CallResultName: out of range is empty" );
+}
+
+void TestObeyChance( void )
+{
+	Check( ObeyChance( Trait::Coward, 0 ) == 0.0f && ObeyChance( Trait::Neutral, 0 ) == 50.0f && ObeyChance( Trait::Brave, 0 ) == 80.0f, "P15cm.3 ObeyChance: coward 0, neutral 50, brave 80" );
+	Check( ObeyChance( Trait::Count, 0 ) == 0.0f, "P15cm.3 ObeyChance: out of range 0" );
+}
+
+void TestGunfightLog( void )
+{
+	FightLog log;
+	const float at[3] = { 0, 0, 0 };
+	Check( GunfightNear( log, at, 10.0f ) == -1, "P15cm.3 GunfightNear: an empty log -> -1" );
+	const float in[3] = { 393.6f, 0, 0 }, out[3] = { 393.8f, 0, 0 };
+	AddFight( log, in, 10.0f, FightEvent::Shot );
+	Check( GunfightNear( log, at, 10.5f ) == 0, "P15cm.3 GunfightNear: a mark at 393.6 u is in (10 m)" );
+	FightLog l2;
+	AddFight( l2, out, 10.0f, FightEvent::Shot );
+	Check( GunfightNear( l2, at, 10.5f ) == -1, "P15cm.3 GunfightNear: a mark at 393.8 u is out" );
+	Check( GunfightNear( log, at, 12.99f ) == 0 && GunfightNear( log, at, 13.01f ) == -1, "P15cm.3 GunfightNear: 2.99 s old is in, 3.01 s old is out" );
+	Check( GunfightNear( log, at, 9.0f ) == -1, "P15cm.3 GunfightNear: a mark from the future is ignored" );
+	const float p1[3] = { 300, 0, 0 }, p2[3] = { 100, 0, 0 };
+	FightLog l3;
+	AddFight( l3, p1, 10.0f, FightEvent::Impact );
+	AddFight( l3, p2, 10.0f, FightEvent::Explosion );
+	Check( GunfightNear( l3, at, 10.5f ) == 1, "P15cm.3 GunfightNear: the nearest of two marks (index 1)" );
+	FightLog ring;
+	for( int i = 0; i < kFightMarks + 5; i++ )
+	{
+		const float p[3] = { 1000.0f, 0, 0 };
+		AddFight( ring, p, 1.0f, FightEvent::Shot );
+	}
+	const float near0[3] = { 5, 0, 0 };
+	AddFight( ring, near0, 1.0f, FightEvent::Shot );
+	Check( ring.count == kFightMarks && ring.next == 6 && GunfightNear( ring, at, 1.5f ) == 5, "P15cm.3 FightLog: the ring keeps 64 marks and overwrites the oldest" );
+	Check( GunfightNear( log, at, 10.5f, 100.0f, 3.0f ) == -1 && GunfightNear( log, at, 10.5f, 400.0f, 0.4f ) == -1 && GunfightNear( log, at, 10.5f, 400.0f, 0.6f ) == 0, "P15cm.3 GunfightNear: the radius and window arguments" );
+	Check( GunfightNear( log, at, 10.0f, 400.0f, 0.0f ) == 0, "P15cm.3 GunfightNear: a window of 0 takes the marks of this very instant" );
+}
+
+void TestReactToFight( void )
+{
+	Check( ReactToFight( Trait::Coward, true ) == FightReaction::FleeToCover && ReactToFight( Trait::Coward, false ) == FightReaction::FleeToCover, "P15cm.3 ReactToFight: a coward flees, following or not (H22)" );
+	Check( ReactToFight( Trait::Neutral, true ) == FightReaction::Pause && ReactToFight( Trait::Neutral, false ) == FightReaction::None, "P15cm.3 ReactToFight: a neutral pauses only while following (H21)" );
+	Check( ReactToFight( Trait::Brave, true ) == FightReaction::None && ReactToFight( Trait::Brave, false ) == FightReaction::None, "P15cm.3 ReactToFight: a brave ignores it" );
+}
+
+void TestPickCover( void )
+{
+	Check( PickCover( nullptr, 0 ) == -1, "P15cm.3 PickCover: no candidates -> -1" );
+	CoverCand a[4] = { { 100, false, true }, { 100, true, false }, { 600, true, true }, { 900, true, true } };
+	Check( PickCover( a, 4 ) == -1, "P15cm.3 PickCover: none reachable and hidden within 15 m -> -1 (a hidden one at 600 u > 590.5 u is refused)" );
+	a[2].pathLen = 590.5f;
+	Check( PickCover( a, 4 ) == 2, "P15cm.3 PickCover: a hidden reachable one at 590.5 u is taken" );
+	a[3].pathLen = 200.0f;
+	Check( PickCover( a, 4 ) == 3, "P15cm.3 PickCover: the shortest hidden reachable path wins" );
+	a[2].pathLen = 200.0f;
+	Check( PickCover( a, 4 ) == 2, "P15cm.3 PickCover: ties go to the first" );
+	Check( PickCover( a, 2 ) == -1, "P15cm.3 PickCover: n limits the list" );
+}
+
+void TestFollowStep( void )
+{
+	Check( FollowStep( 59.0f, true ) == FollowMove::Stand && FollowStep( 59.0f, true, FollowMove::Walk ) == FollowMove::Stand, "P15cm.3 FollowStep: 59.0 u (1.5 m) stands, even after a walk" );
+	Check( FollowStep( 59.2f, true ) == FollowMove::Stand, "P15cm.3 FollowStep: 59.2 u from standing: still standing (the band up to 3 m)" );
+	Check( FollowStep( 59.2f, true, FollowMove::Walk ) == FollowMove::Walk && FollowStep( 59.2f, true, FollowMove::Run ) == FollowMove::Walk, "P15cm.3 FollowStep: 59.2 u after moving: keeps walking until 1.5 m" );
+	Check( FollowStep( 118.1f, true ) == FollowMove::Stand && FollowStep( 118.2f, true ) == FollowMove::Walk, "P15cm.3 FollowStep: 118.1 u (3 m) stands, 118.2 u walks" );
+	Check( FollowStep( 196.8f, true ) == FollowMove::Walk && FollowStep( 197.0f, true ) == FollowMove::Run, "P15cm.3 FollowStep: walks up to 196.9 u (5 m), runs beyond" );
+	Check( FollowStep( 984.2f, false ) == FollowMove::Run && FollowStep( 984.4f, false ) == FollowMove::Wait, "P15cm.3 FollowStep: no path: runs to 984.3 u (25 m), waits beyond" );
+	Check( FollowStep( 984.4f, true ) == FollowMove::Run && FollowStep( 3000.0f, true ) == FollowMove::Run, "P15cm.3 FollowStep: Wait only without a path" );
+	Check( FollowStep( 10.0f, false ) == FollowMove::Stand && FollowStep( 2000.0f, false ) == FollowMove::Wait, "P15cm.3 FollowStep: near it stands even with no path" );
+	Check( !strcmp( FollowMoveName( FollowMove::Stand ), "stand" ) && !strcmp( FollowMoveName( FollowMove::Walk ), "walk" ) && !strcmp( FollowMoveName( FollowMove::Run ), "run" ) && !strcmp( FollowMoveName( FollowMove::Wait ), "wait" )
+		&& FollowMoveName( (FollowMove)9 )[0] == 0, "P15cm.3 FollowMoveName" );
+	Check( BlocksLeader( 39.3f, 40.1f ) && !BlocksLeader( 39.5f, 40.1f ) && !BlocksLeader( 39.0f, 40.0f ) && !BlocksLeader( 20.0f, -50.0f ), "P15cm.3 BlocksLeader: within 1 m and above 40 u/s toward it" );
+}
 }
 
 static void HostageSelfTest_f( void )
@@ -405,6 +552,12 @@ static void HostageSelfTest_f( void )
 	TestHostageAim();
 	TestHostageVoice();
 	TestHostageSequences();
+	TestDecideCall();
+	TestObeyChance();
+	TestGunfightLog();
+	TestReactToFight();
+	TestPickCover();
+	TestFollowStep();
 	gEngfuncs.Con_Printf( "tf_hostage_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );
 }
 

@@ -28,6 +28,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_damage_bits.h"	// P15cd.2
 #include "tf_zombie_server.h"	// P15ci.5b: the zombie-hit log of a frag
 #include "tf_ghost_server.h"	// P15cj.1: a living ghost is never flashed
+#include "tf_hostage_server.h"	// P15cm.3: the gunfight log
 #include "bot/tf_bot_ghost_server.h"	// P15cl.4: OnFlashBurst
 
 namespace
@@ -218,6 +219,7 @@ void TF_GrenadeShake( const Vector &center, const tf_grenade::Def &def )
 // Frag (the M61): the fireball, the radius damage (linear falloff, walls block, no gib: the NPC corpse rule), the scorch and the screen shake
 static void TF_FragBlast( CPlayerGrenade &g, const tf_grenade::Def &def, const Vector &center, entvars_t *owner, TraceResult *pTrace, int bitsDamageType )
 {
+	tf_hostage_server::NoteExplosion( center );	// P15cm.3 (H21): a gunfight for the hostages near it
 	const int contents = UTIL_PointContents( center );
 	MESSAGE_BEGIN( MSG_PAS, SVC_TEMPENTITY, center );
 		WRITE_BYTE( TE_EXPLOSION );
@@ -290,6 +292,7 @@ void TF_ClearFlashLog( void )
 // nothing in the game rules classes is involved. NPCs take the damage only; a bot (P15ba.9) gets the same strength a human in its place gets, handed to its controller.
 static void TF_FlashBlast( CPlayerGrenade &g, const tf_grenade::Def &def, const Vector &center, entvars_t *owner, TraceResult *, int bitsDamageType )
 {
+	tf_hostage_server::NoteExplosion( center );	// P15cm.3 (H21)
 	MESSAGE_BEGIN( MSG_PVS, SVC_TEMPENTITY, center );
 		WRITE_BYTE( TE_DLIGHT );
 		WRITE_COORD( center.x );
