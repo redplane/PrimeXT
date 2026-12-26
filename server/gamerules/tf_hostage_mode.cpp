@@ -278,7 +278,7 @@ void CHostageMode::RunStage( const char *what )
 		}
 		return;
 	}
-	ALERT( at_console, "tf_test_hostage: unknown stage %s (status zones killone reset rescue lastkill-rebel lastkill-sf lastkill-world timeout react aim damage frag flash voice death-floor call-coward call-neutral call-brave stop takeover rebel-use lock gunfight-coward gunfight-neutral leader-dead doorway lead cull)\n", what );
+	ALERT( at_console, "tf_test_hostage: unknown stage %s (status zones killone reset rescue lastkill-rebel lastkill-sf lastkill-world timeout react aim damage frag flash voice death-floor call-coward call-neutral call-brave stop takeover rebel-use lock gunfight-coward gunfight-neutral leader-dead doorway real-shot lead cull)\n", what );
 }
 #endif
 

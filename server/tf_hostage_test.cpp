@@ -37,6 +37,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m61.h"
 #include "weapons/flashbang.h"
 #include "tf_player_grenade.h"
+#include "tf_bullets.h"
 #include "tf_occlusion.h"
 #include "nav/tf_nav_world.h"
 #include <string.h>
@@ -138,7 +139,7 @@ bool FloorSpot( const Vector &spot, CBasePlayer *who, Vector &org )
 }
 
 // the player stands dist u from the hostage on a clear line (eye to the hostage's head and chest), starting at the angle startDeg, and looks at it
-bool Place( CBasePlayer *pl, CNpcHostage *h, float dist, float startDeg )
+bool Place( CBasePlayer *pl, CNpcHostage *h, float dist, float startDeg, bool needCrosshair = false )
 {
 	const Vector hEye = h->pev->origin + h->pev->view_ofs;
 	for( int k = 0; k < 72; k++ )
@@ -172,9 +173,17 @@ bool Place( CBasePlayer *pl, CNpcHostage *h, float dist, float startDeg )
 		pl->pev->angles = Vector( pitch, yaw, 0 );
 		pl->pev->v_angle = pl->pev->angles;
 		pl->pev->fixangle = 1;
+		if( needCrosshair && CNpcHostage::UnderCrosshair( pl ) != h )
+			continue;	// glass, a window or a rail on the line: the next angle
 		return true;
 	}
 	return false;
+}
+
+// Place, then check that the crosshair of the player really hits the hostage (glass, a window or a thin wall can sit on the line): another start angle when it does not
+bool PlaceClear( CBasePlayer *pl, CNpcHostage *h, float dist, float startDeg )
+{
+	return Place( pl, h, dist, startDeg, true );
 }
 
 float FloorZ( const Vector &p )
@@ -498,7 +507,7 @@ void Think( void )
 			g_s.at = gpGlobals->time + 0.3f;
 			return;
 		}
-		if( !Place( sf2, h, 1.7f * tf_hostage_rules::kInchesPerMeter, 140.0f ))	// the hostage walks to its leader: the second member steps up to it and calls in the same frame
+		if( !PlaceClear( sf2, h, 1.7f * tf_hostage_rules::kInchesPerMeter, 140.0f ))	// the hostage walks to its leader: the second member steps up to it and calls in the same frame
 		{
 			Finish( name, false, "no spot for the second member" );
 			return;
@@ -588,7 +597,7 @@ void Think( void )
 		if( g_s.step == 3 )
 		{
 			TraceResult tr;
-			UTIL_TraceLine( fightEye, h->pev->origin + Vector( 0, 0, 56 ), ignore_monsters, ignore_glass, nullptr, &tr );
+			UTIL_TraceLine( h->DevFightPos() + Vector( 0, 0, 48 ), h->CoverGoal() + Vector( 0, 0, 36 ), ignore_monsters, ignore_glass, nullptr, &tr );	// the rule of the cover pick: the fight position + 48 u to the spot + 36 u
 			g_s.flags = tr.flFraction < 1.0f ? 1 : 0;	// hidden from the fight
 			g_s.hp1 = ( h->pev->origin - g_s.sx ).Length();
 			snprintf( g_s.note + strlen( g_s.note ), sizeof( g_s.note ) - strlen( g_s.note ), "; at cover: state=%s hasCover=%d moved=%.0f u hidden=%d", CNpcHostage::StateName( h->GetState()), h->HasCoverGoal() ? 1 : 0, g_s.hp1, g_s.flags );
@@ -717,18 +726,17 @@ void Think( void )
 				}
 				delete p;
 			}
-			if( !g_s.which || !b || node < 0 || g_leadCount < 2 || !b->OrderGoto( g_leadRoute[1 < g_leadCount ? 1 : 0] ))
+			if( !g_s.which || !b || node < 0 || g_leadCount < 2 )
 			{
 				Finish( name, false, "followed=%d bot=%d zone-node=%d route-nodes=%d", g_s.which, b ? 1 : 0, node, g_leadCount );
 				return;
 			}
 			g_leadIdx = 1;
 			ALERT( at_console, "TFHOSTAGETEST %s lead: the leader walks %d waypoints from node %d to the zone node %d\n", SpMp(), g_leadCount, from, node );
-			b->SetPaused( false );
-			b->SetStand( false );
 			g_s.t0 = now;
+			g_s.hp1 = now;
 			g_s.step = 1;
-			g_s.at = now + 1.0f;
+			g_s.at = now + 0.5f;
 			return;
 		}
 		CBaseEntity *e = g_s.hostage;
@@ -736,36 +744,41 @@ void Think( void )
 		const bool rescued = gone && tf_hostage_server::Counts().rescued > 0;
 		if( !rescued && now - g_s.t0 < 150.0f && !( gone && !rescued ))
 		{
-			g_s.at = now + 1.0f;
+			g_s.at = now;	// the leader moves every frame
 			CNpcHostage *lh = dynamic_cast<CNpcHostage *>( e );
 			if( g_leadIdx < g_leadCount )
 			{
+				// the leader walks the route at a man's run (147.5 u/s), node by node, as a human would lead: no bot AI, the bot is paused
 				const tf_nav::Graph &gr = tf_nav_world::Graph();
-				const Vector nf = tf_nav_world::ToVector( gr.At( g_leadRoute[g_leadIdx] ).floor );
-				if(( Vector( sf->pev->origin.x, sf->pev->origin.y, 0 ) - Vector( nf.x, nf.y, 0 )).Length() < 90.0f )
+				const Vector nf = tf_nav_world::ToVector( gr.At( g_leadRoute[g_leadIdx] ).floor ) + Vector( 0, 0, 36.0f );
+				Vector d = nf - sf->pev->origin;
+				const float flat = sqrtf( d.x * d.x + d.y * d.y ), step = 147.5f * gpGlobals->frametime;
+				if( flat <= step )
 				{
-					g_leadIdx += 3;
-					if( g_leadIdx >= g_leadCount )
-						g_leadIdx = g_leadCount - 1;
+					UTIL_SetOrigin( sf, nf );
+					g_leadIdx++;
+				}
+				else
+				{
+					const Vector org = sf->pev->origin + Vector( d.x / flat * step, d.y / flat * step, d.z / flat * step );
+					UTIL_SetOrigin( sf, org );
+					sf->pev->velocity = Vector( d.x / flat * 147.5f, d.y / flat * 147.5f, 0.0f );
+					const float yaw = atan2f( d.y, d.x ) * kRad2Deg;
+					sf->pev->angles = sf->pev->v_angle = Vector( 0, yaw, 0 );
+					sf->pev->fixangle = 1;
 					if( CTfBot *lb = tf_bot_manager::Find( sf->entindex()))
-						lb->OrderGoto( g_leadRoute[g_leadIdx] );
-					if( g_leadIdx == g_leadCount - 1 )
-						g_leadIdx = g_leadCount;	// the last waypoint is ordered: the leader is on his way to it
+						lb->SetView( yaw );
 				}
+				if( g_leadIdx >= g_leadCount )
+					sf->pev->velocity = g_vecZero;
 			}
-			if( tf_hostage_server::ZoneDistance( sf->pev->origin ) < 100.0f )
+			if( now - g_s.hp1 >= 5.0f )
 			{
-				// the leader reached the zone: he waits there (a bot would roam on)
-				if( CTfBot *lb = tf_bot_manager::Find( sf->entindex()))
-				{
-					lb->SetPaused( true );
-					lb->SetStand( true );
-				}
-			}
-			if( g_s.step == 1 && g_s.n++ % 5 == 0 )
+				g_s.hp1 = now;
 				ALERT( at_console, "TFHOSTAGETEST %s lead: ... %.0f s: waypoint %d of %d, hostage at (%.0f %.0f %.0f) state=%s move=%s, leader at (%.0f %.0f %.0f), %.1f m apart, leader %.1f m from the zone\n", SpMp(), now - g_s.t0, g_leadIdx, g_leadCount, e->pev->origin.x, e->pev->origin.y,
 					e->pev->origin.z, lh ? CNpcHostage::StateName( lh->GetState()) : "?", lh ? tf_hostage_rules::FollowMoveName( lh->CurrentMove()) : "?", sf->pev->origin.x, sf->pev->origin.y, sf->pev->origin.z,
 					( e->pev->origin - sf->pev->origin ).Length() / tf_hostage_rules::kInchesPerMeter, tf_hostage_server::ZoneDistance( sf->pev->origin ) / tf_hostage_rules::kInchesPerMeter );
+			}
 			return;
 		}
 		const tf_round_rules::HostageCounts c = tf_hostage_server::Counts();
@@ -817,9 +830,18 @@ void Think( void )
 					Vector o;
 					if( !FloorSpot( h->pev->origin + Vector( cosf( a ), sinf( a ), 0 ) * dist, host, o ))
 						continue;
-					TraceResult tr;
-					UTIL_TraceLine( o + host->pev->view_ofs, c, ignore_monsters, ignore_glass, nullptr, &tr );
-					if( tr.flFraction >= 1.0f )
+					// hidden: no line from the eye (and from 24 u to each side of it) to the hostage's feet, centre and head
+					const Vector eye = o + host->pev->view_ofs;
+					const Vector fwd = ( c - eye ).Normalize(), side( -fwd.y, fwd.x, 0.0f );
+					bool hidden = true;
+					for( int vs = -1; vs <= 1 && hidden; vs++ )
+						for( int ts = 0; ts < 3 && hidden; ts++ )
+						{
+							TraceResult tr2;
+							UTIL_TraceLine( eye + side * ( 24.0f * vs ), h->pev->origin + Vector( 0, 0, ts == 0 ? 4.0f : ( ts == 1 ? 30.0f : 58.0f )), ignore_monsters, ignore_glass, nullptr, &tr2 );
+							hidden = tr2.flFraction < 1.0f;
+						}
+					if( !hidden )
 						continue;
 					UTIL_SetOrigin( host, o );
 					host->pev->velocity = g_vecZero;
@@ -908,6 +930,25 @@ void Think( void )
 		Finish( name, g_s.which == 1 && lateral >= 20.0f, "followed=%d, the leader walked into it: it moved %.0f u, %.0f u of it to the side (a 32 u step-aside)", g_s.which, moved, lateral );
 		return;
 	}
+	if( !strcmp( name, "real-shot" ))
+	{
+		const float now = gpGlobals->time;
+		if( g_s.step == 0 )
+		{
+			// three real bullets through the shared bullet loop (TF_FireBullets), 25 degrees to the side of the hostage so they land in the wall or the floor
+			g_s.flags = tf_hostage_server::FightMarkCount();
+			Vector ang = sf->pev->v_angle;
+			ang.y += 25.0f;
+			for( int i = 0; i < 3; i++ )
+				TF_FireBullets( sf, 1, sf->EyePosition(), matrix3x3( ang ), 2048.0f, 0.0f, BULLET_PLAYER_9MM_GLOCK18, (uint32_t)RANDOM_LONG( 1, 0x7fffffff ), 0, nullptr );
+			g_s.n = tf_hostage_server::FightMarkCount() - g_s.flags;
+			g_s.step = 1;
+			g_s.at = now + 1.0f;
+			return;
+		}
+		Finish( name, g_s.n >= 6 && h->Cowering(), "3 real bullets 8 m away: %d marks logged (3 shots + their impacts), the coward: state=%s cowering=%d hasCover=%d", g_s.n, CNpcHostage::StateName( h->GetState()), h->Cowering() ? 1 : 0, h->HasCoverGoal() ? 1 : 0 );
+		return;
+	}
 	if( !strcmp( name, "death-floor" ))
 	{
 		CBaseEntity *e = g_s.hostage;
@@ -928,13 +969,13 @@ bool Run( const char *what )
 {
 	const bool react = !strcmp( what, "react" ), aim = !strcmp( what, "aim" ), damage = !strcmp( what, "damage" ), frag = !strcmp( what, "frag" ), flash = !strcmp( what, "flash" ), voice = !strcmp( what, "voice" );
 	const bool p3 = !strncmp( what, "call-", 5 ) || !strcmp( what, "stop" ) || !strcmp( what, "takeover" ) || !strcmp( what, "rebel-use" ) || !strcmp( what, "lock" ) || !strcmp( what, "gunfight-coward" )
-		|| !strcmp( what, "gunfight-neutral" ) || !strcmp( what, "leader-dead" ) || !strcmp( what, "lead" ) || !strcmp( what, "cull" ) || !strcmp( what, "doorway" );
+		|| !strcmp( what, "gunfight-neutral" ) || !strcmp( what, "leader-dead" ) || !strcmp( what, "lead" ) || !strcmp( what, "cull" ) || !strcmp( what, "doorway" ) || !strcmp( what, "real-shot" );
 	if( !react && !aim && !damage && !frag && !flash && !voice && !p3 && strncmp( what, "death-floor", 11 ))
 		return false;
 	// ---- P15cm.3 stages ----
 	const bool call = !strncmp( what, "call-", 5 ), stop = !strcmp( what, "stop" ), takeover = !strcmp( what, "takeover" ), rebelUse = !strcmp( what, "rebel-use" ), lock = !strcmp( what, "lock" );
-	const bool fightC = !strcmp( what, "gunfight-coward" ), fightN = !strcmp( what, "gunfight-neutral" ), leaderDead = !strcmp( what, "leader-dead" ), lead = !strcmp( what, "lead" ), cull = !strcmp( what, "cull" ), doorway = !strcmp( what, "doorway" );
-	if( call || stop || takeover || rebelUse || lock || fightC || fightN || leaderDead || lead || cull || doorway )
+	const bool fightC = !strcmp( what, "gunfight-coward" ), fightN = !strcmp( what, "gunfight-neutral" ), leaderDead = !strcmp( what, "leader-dead" ), lead = !strcmp( what, "lead" ), cull = !strcmp( what, "cull" ), doorway = !strcmp( what, "doorway" ), realShot = !strcmp( what, "real-shot" );
+	if( call || stop || takeover || rebelUse || lock || fightC || fightN || leaderDead || lead || cull || doorway || realShot )
 	{
 		tf_hostage_rules::Trait t = tf_hostage_rules::Trait::Brave;
 		if( call && !tf_hostage_rules::TraitFromName( what + 5, t ))
@@ -942,7 +983,7 @@ bool Run( const char *what )
 			Line( what, false, "usage: call-<coward|neutral|brave>" );
 			return true;
 		}
-		if( fightC )
+		if( fightC || realShot )
 			t = tf_hostage_rules::Trait::Coward;
 		else if( fightN )
 			t = tf_hostage_rules::Trait::Neutral;
@@ -984,13 +1025,15 @@ bool Run( const char *what )
 		const float m = tf_hostage_rules::kInchesPerMeter;
 		bool placed = true;
 		if( call || stop || lock )
-			placed = Place( sf, h, 10.0f * m, 20.0f );
+			placed = PlaceClear( sf, h, 10.0f * m, 20.0f );
 		else if( takeover )
-			placed = Place( sf, h, 10.0f * m, 20.0f ) && ( Hold( sf2, "knife" ), true );
+			placed = PlaceClear( sf, h, 10.0f * m, 20.0f ) && ( Hold( sf2, "knife" ), true );
 		else if( rebelUse )
 			placed = Place( rb, h, 3.0f * m, 20.0f );
 		else if( leaderDead || lead || cull || doorway )
 			placed = Place( sf, h, 1.7f * m, 20.0f );
+		else if( realShot )
+			placed = Place( sf, h, 8.0f * m, 200.0f );
 		else if( fightC || fightN )
 		{
 			// the fight is 8 m away on a clear line; the neutral's leader stands at 1.7 m

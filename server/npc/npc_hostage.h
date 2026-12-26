@@ -109,8 +109,8 @@ private:
 	EHANDLE m_hLeader;
 	int m_bFollowing = 0, m_bPaused = 0, m_bCowering = 0, m_bHasCover = 0;
 	float m_lockUntil[33] = {};					// per caller: the 5 s lock after a failed roll (H16)
-	float m_lastPathFail = -100.0f, m_lastFightSeen = -100.0f, m_nextReplan = 0.0f, m_nextSideStep = 0.0f, m_sideUntil = 0.0f, m_moveSince = 0.0f, m_nextGrenadeCheck = 0.0f, m_noPathLogged = -100.0f;
-	Vector m_fightPos, m_coverGoal, m_moveGoal, m_sideGoal;
+	float m_nextTrack = 0.0f, m_lastPathFail = -100.0f, m_lastFightSeen = -100.0f, m_nextReplan = 0.0f, m_nextSideStep = 0.0f, m_sideUntil = 0.0f, m_moveSince = 0.0f, m_nextGrenadeCheck = 0.0f, m_noPathLogged = -100.0f;
+	Vector m_fightPos, m_fleeFrom, m_coverGoal, m_moveGoal, m_sideGoal;
 	float m_calmedAt = -100.0f;					// a coward called out of his hiding place: the fight marks made before this time no longer scare him
 	tf_hostage_rules::FollowMove m_curMove = tf_hostage_rules::FollowMove::Stand, m_lastFollow = tf_hostage_rules::FollowMove::Stand;
 	int m_coverPhase = 0;						// 0 none, 1 searching, 2 running to the spot (or cowering where it stands)
@@ -128,6 +128,7 @@ private:
 	const char *m_szModelInUse = "";				// the model Precache chose (not saved: a map load runs Spawn again)
 #ifdef TF_DEV_TESTS
 public:
+	Vector DevFightPos( void ) const { return m_fleeFrom; }	// the fight position the cover was picked against
 	const tf_nav::ILinkCost *DevLinkCost( void ) const { return PathLinkCost(); }
 	const char *DevLastCall( void ) const { return m_lastCall; }
 	void DevResetCall( void )		// a clean slate between the steps of a test: no leader, no hiding, no lock, no yield

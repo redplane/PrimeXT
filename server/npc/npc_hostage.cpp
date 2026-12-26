@@ -70,7 +70,7 @@ namespace
 {
 const Vector kHostageMins( -10.0f, -10.0f, 0.0f ), kHostageMaxs( 10.0f, 10.0f, 62.0f );	// the Counter-Strike hostage hull, the origin at the feet
 constexpr float kYieldTime = 3.0f, kRebelScare = 2.0f, kFlinchTime = 0.6f, kSenseGap = 0.1f;
-constexpr float kReplanGap = 2.0f, kReplanMove = 5.0f * 39.37f, kCoverArrive = 40.0f, kCoverGiveUp = 12.0f, kCoverPickBudget = 2.0f, kPathFailMemory = 4.0f;
+constexpr float kReplanGap = 10.0f, kReplanMove = 5.0f * 39.37f, kCoverArrive = 24.0f, kCoverGiveUp = 12.0f, kCoverPickBudget = 2.0f, kPathFailMemory = 4.0f;
 constexpr int kCoverCandidates = 24, kCoverSearchesPerThink = 4, kCoverEvaluateMax = 8;
 constexpr float kRad2Deg = 180.0f / 3.14159265f;
 
@@ -880,7 +880,7 @@ void CNpcHostage::StartFlee( const Vector &fightPos )
 		StopFollowing( "gunfight" );
 	m_bCowering = 1;
 	m_bHasCover = 0;
-	m_fightPos = fightPos;
+	m_fightPos = m_fleeFrom = fightPos;
 	m_coverStart = gpGlobals->time;
 	m_candCount = m_candCursor = m_candEvaluated = 0;
 	MoveTo( FollowMove::Stand, GetAbsOrigin());
@@ -1090,6 +1090,16 @@ void CNpcHostage::ServiceMove( float now )
 	{
 		MoveTo( FollowMove::Walk, m_sideGoal );
 		return;
+	}
+	if( tf_npc_spawner::DebugLevel() >= 2 && now >= m_nextTrack )
+	{
+		m_nextTrack = now + 1.0f;
+		ALERT( at_console, "TFHOSTAGE track ent=%d at=(%.0f %.0f %.0f) leader=(%.0f %.0f %.0f) dist=%.1fm move=%s sched=%s routeIdx=%d complete=%d nav=%d goal=(%.0f %.0f %.0f) speed=%.0f\n", entindex(), me.x, me.y, me.z, lf.x, lf.y, lf.z,
+			dist / kInchesPerMeter, FollowMoveName( m_curMove ), m_pSchedule ? m_pSchedule->pName : "none", m_iRouteIndex, MovementIsComplete() ? 1 : 0, m_navFollower.Active() ? 1 : 0, m_moveGoal.x, m_moveGoal.y, m_moveGoal.z, m_flTfSpeed );
+		CBaseEntity *nb = nullptr;
+		while(( nb = UTIL_FindEntityInSphere( nb, me, 80.0f )) != nullptr )
+			if( nb != this && ( nb->pev->flags & ( FL_MONSTER | FL_CLIENT )))
+				ALERT( at_console, "TFHOSTAGE track ent=%d next to %s ent=%d dead=%d at=(%.0f %.0f %.0f) solid=%d\n", entindex(), STRING( nb->pev->classname ), nb->entindex(), nb->pev->deadflag, nb->pev->origin.x, nb->pev->origin.y, nb->pev->origin.z, (int)nb->pev->solid );
 	}
 	if( mv != m_lastFollow )
 		ALERT( at_aiconsole, "TFHOSTAGE follow-step ent=%d dist=%.1fm move=%s->%s path=%d\n", entindex(), dist / kInchesPerMeter, FollowMoveName( m_lastFollow ), FollowMoveName( mv ), hasPath ? 1 : 0 );
