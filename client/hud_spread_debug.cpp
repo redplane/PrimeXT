@@ -31,6 +31,7 @@ extern void TF_Weather_RegisterSelfTest( void );	// P15ck.2
 extern void TF_ViewModelOpacity_RegisterSelfTest( void );	// P15cg.3
 extern void TF_Intermission_RegisterSelfTest( void );
 extern void TF_Vip_RegisterSelfTest( void );
+extern void TF_Hostage_RegisterSelfTest( void );	// P15cm.1
 extern void TF_Version_RegisterSelfTest( void );
 extern void TF_PlayerBody_RegisterSelfTest( void );
 extern void TF_Locked_RegisterSelfTest( void );
@@ -71,6 +72,7 @@ int CHudSpreadDebug::Init( void )
 	TF_ViewModelOpacity_RegisterSelfTest();	// P15cg.3
 	TF_Intermission_RegisterSelfTest();	// P15be.1
 	TF_Vip_RegisterSelfTest();	// P15ba.1
+	TF_Hostage_RegisterSelfTest();	// P15cm.1
 	TF_Version_RegisterSelfTest();	// P15ax.1
 	TF_PlayerBody_RegisterSelfTest();	// P15ci.7
 	TF_Locked_RegisterSelfTest();	// P15ax.3

@@ -84,6 +84,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_knockback_test.cpp"
 	"tf_vip_test.cpp"
 	"tf_vip_server.cpp"
+	"tf_hostage_server.cpp"
 	"tf_melee_test.cpp"
 	"tf_locked_server.cpp"
 	"tf_handshake_server.cpp"
@@ -123,6 +124,7 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_zombie_assets.cpp"	# a missing zombie model is an error
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_viewmodel_opacity.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_vip_rules.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_locked_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_handshake.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_team_choice.cpp"

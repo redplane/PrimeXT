@@ -64,6 +64,11 @@ bool FromSetting( const char *value, Mode &out, bool &known )
 		out = Mode::Elimination;	// P15az.7
 		return true;
 	}
+	if( WordIs( b, e, "hostage" ) || WordIs( b, e, "hr" ) || WordIs( b, e, "rescue" ))
+	{
+		out = Mode::HostageRescue;	// P15cm.1
+		return true;
+	}
 	if( WordIs( b, e, "vip" ) || WordIs( b, e, "as" ) || WordIs( b, e, "assassination" ))
 	{
 		out = Mode::VipAssassination;	// P15ba.1
@@ -93,10 +98,7 @@ Mode FromMapName( const char *map, Missing &missing )
 	if( PrefixIs( map, "fy_" ) || PrefixIs( map, "aim_" ))
 		return Mode::Elimination;	// P15az.7 (human 2026-12-11): the default game play is team rounds
 	if( PrefixIs( map, "cs_" ))
-	{
-		missing = Missing::Hostage;	// the hostage mission is not implemented: team rounds by elimination
-		return Mode::Elimination;
-	}
+		return Mode::HostageRescue;	// P15cm.1: hostage rescue team rounds (Missing::Hostage stays in the enum, never produced again, as Missing::Vip)
 	if( PrefixIs( map, "as_" ))
 		return Mode::VipAssassination;	// P15ba.1: VIP assassination team rounds (Missing::Vip stays in the enum, unused)
 	if( PrefixIs( map, "es_" ))
@@ -106,9 +108,11 @@ Mode FromMapName( const char *map, Missing &missing )
 
 bool KeepsBombSites( Mode m ) { return m == Mode::BombDefuse; }
 
-bool HasTeams( Mode m ) { return m == Mode::BombDefuse || m == Mode::TeamDeathmatch || m == Mode::Elimination || m == Mode::VipAssassination || m == Mode::Zombie; }
+bool KeepsHostages( Mode m ) { return m == Mode::HostageRescue; }
 
-bool PlaysTeamRounds( Mode m ) { return m == Mode::BombDefuse || m == Mode::Elimination || m == Mode::VipAssassination || m == Mode::Zombie; }
+bool HasTeams( Mode m ) { return m == Mode::BombDefuse || m == Mode::TeamDeathmatch || m == Mode::Elimination || m == Mode::HostageRescue || m == Mode::VipAssassination || m == Mode::Zombie; }
+
+bool PlaysTeamRounds( Mode m ) { return m == Mode::BombDefuse || m == Mode::Elimination || m == Mode::HostageRescue || m == Mode::VipAssassination || m == Mode::Zombie; }
 
 bool MapAllowsZombie( const char *map )
 {
@@ -186,7 +190,7 @@ Resolution Resolve( const char *setting, const char *map, bool multiplayer, bool
 		r.source = isPrefix ? Source::Prefix : Source::Default;
 	}
 	r.requested = r.mode;
-	if( !multiplayer && ( r.mode == Mode::BombDefuse || r.mode == Mode::TeamDeathmatch || r.mode == Mode::FreeForAll || r.mode == Mode::Elimination || r.mode == Mode::VipAssassination || r.mode == Mode::Zombie ))
+	if( !multiplayer && ( r.mode == Mode::BombDefuse || r.mode == Mode::TeamDeathmatch || r.mode == Mode::FreeForAll || r.mode == Mode::Elimination || r.mode == Mode::HostageRescue || r.mode == Mode::VipAssassination || r.mode == Mode::Zombie ))
 	{
 		r.mode = Mode::Classic;
 		r.spDowngraded = true;
@@ -211,6 +215,7 @@ const char *Name( Mode m )
 	case Mode::Elimination: return "elimination";
 	case Mode::VipAssassination: return "vip-assassination";
 	case Mode::Zombie: return "zombie";
+	case Mode::HostageRescue: return "hostage-rescue";
 	}
 	return "";
 }

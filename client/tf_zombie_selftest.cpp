@@ -129,7 +129,7 @@ void TestGameMode( void )
 	bool known = false;
 	Mode m;
 	Check( IsZombieSetting( "zombie" ) && IsZombieSetting( " ZOMBIE " ) && IsZombieSetting( "Zombie\t" ) && !IsZombieSetting( "zombies" ) && !IsZombieSetting( "" ) && !IsZombieSetting( nullptr ) && !IsZombieSetting( "ghost" ), "IsZombieSetting: the word zombie, spaces and case ignored" );
-	Check( (int)Mode::Zombie == 6 && !strcmp( Name( Mode::Zombie ), "zombie" ) && !strcmp( Name( (Mode)7 ), "" ), "Mode::Zombie is wire value 6, named zombie" );
+	Check( (int)Mode::Zombie == 6 && !strcmp( Name( Mode::Zombie ), "zombie" ) && !strcmp( Name( (Mode)9 ), "" ), "Mode::Zombie is wire value 6, named zombie" );
 	Resolution r = Resolve( "zombie", "de_dust2_cz", true );
 	Check( r.mode == Mode::Zombie && r.source == Source::Setting && !r.spDowngraded && !r.zombieRefused && !r.ghost && r.missing == Missing::None, "Resolve( zombie, de_ map, mp ) -> Zombie" );
 	Check( Resolve( " Zombie ", "AS_oilrig", true ).mode == Mode::Zombie && Resolve( "zombie", "cs_office", true ).mode == Mode::Zombie && Resolve( "zombie", "zm_x", true ).mode == Mode::Zombie, "Resolve: as_ cs_ zm_ maps and a spaced, cased setting fit" );

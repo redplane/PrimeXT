@@ -30,6 +30,7 @@
 #include	"tf_mode.h"
 #include	"build.h"
 #include	"weapons/tf_map_filter.h"
+#include	"tf_hostage_rules.h"
 #include	"entities/tf_removed_item.h"
 #include	"filesystem_utils.h"
 #include	"tf_killcam_gate.h"
@@ -196,12 +197,44 @@ int GetNewDLLFunctions( NEW_DLL_FUNCTIONS *pFunctionTable, int *interfaceVersion
 //=======================================================================
 //			ENGINE <-> GAME
 //=======================================================================
+extern int ED_SpawnEdict( edict_t *ent );	// mapents.cpp
+
 int DispatchSpawn( edict_t *pent )
 {
 	CBaseEntity *pEntity = (CBaseEntity *)GET_PRIVATE(pent);
 
 	if( pEntity )
 	{
+		// P15cm.1 (H2, H3, H4): the hostages and the rescue zones of a cs_ map stay only in hostage rescue; a monster_scientist of a cs_ map becomes a hostage there.
+		// The mode is known: InstallGameRules ran in worldspawn (the first entity).
+		if( g_pGameRules && g_pGameRules->Mode())
+		{
+			const bool keepsHostages = g_pGameRules->Mode()->KeepsHostages();
+			const char *tfClass = STRING( pEntity->pev->classname );
+			if( tf_hostage_rules::ReplaceScientist( tfClass, STRING( gpGlobals->mapname ), keepsHostages ))
+			{
+				CBaseEntity *hostage = CreateEntityByName( tf_hostage_rules::kClassname );
+				if( hostage )
+				{
+					hostage->pev->origin = pEntity->pev->origin;
+					hostage->pev->angles = pEntity->pev->angles;
+					hostage->pev->body = pEntity->pev->body;
+					hostage->pev->skin = pEntity->pev->skin;
+					ALERT( at_aiconsole, "TF map filter: scientist -> hostage at (%g %g %g)\n", pEntity->pev->origin.x, pEntity->pev->origin.y, pEntity->pev->origin.z );
+					ED_SpawnEdict( hostage->edict());
+				}
+				UTIL_Remove( pEntity );	// sets FL_KILLME
+				return -1;
+			}
+			if( tf_hostage_rules::ShouldRemove( tfClass, STRING( gpGlobals->mapname ), keepsHostages ))
+			{
+				ALERT( at_aiconsole, "TF map filter: removed hostage class %s at (%g %g %g) mode=%s\n", tfClass, pEntity->pev->origin.x, pEntity->pev->origin.y, pEntity->pev->origin.z,
+					tf_game_mode::Name( g_pGameRules->Mode()->Kind()));
+				UTIL_Remove( pEntity );	// sets FL_KILLME
+				return -1;
+			}
+		}
+
 		// P11a: refuse the removed Half-Life classnames before any precache or Spawn() (map load and run time)
 		const tf_map_filter::RemovedClass *removed = TF_FilterBlocks( STRING( pEntity->pev->classname ));
 		if( removed )
