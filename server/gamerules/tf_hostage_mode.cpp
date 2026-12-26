@@ -83,8 +83,14 @@ protected:
 		return tf_hostage_server::ResetRound();
 	}
 
+	void OnRoundBegun( void ) override
+	{
+		tf_hostage_server::OnRoundBegun();	// P15cm.4: after the respawns AND the bots' kit (tf_bot_manager::OnRoundStart gives it): the last-hostage penalty, then the refusal rolls
+	}
+
 	void OnRoundEnded( const tf_round_rules::Decision &d ) override
 	{
+		tf_hostage_server::OnRoundEnded( d.why );	// P15cm.4: the last-hostage killer is the penalised player of the next round
 		const tf_round_rules::HostageCounts h = tf_hostage_server::Counts();
 		ALERT( at_console, "TFHOSTAGE end why=%s winner=%s hostages=%d alive=%d rescued=%d dead=%d killer=%d\n", tf_round_rules::WhyName( d.why ), tf_round_rules::WinnerName( d.winner ),
 			h.total, h.alive, h.rescued, h.dead, tf_hostage_server::LastKillerIndex());
@@ -217,6 +223,15 @@ void CHostageMode::RunStage( const char *what )
 		m_pend = { m_stageName, gpGlobals->time + 0.2f, gpGlobals->time + 30.0f, Winner::None, tf_round_rules::Why::None, 1, m_round, h.total };
 		return;
 	}
+	if( !strcmp( what, "mem-end" ))
+	{
+		// P15cm.4: the round is called off with every hostage as it is (the memory stages ran in it); the next round must start with every hostage back
+		if( m_phase == Phase::Live )
+			DevEndRound();
+		SetStage( what );
+		m_pend = { m_stageName, gpGlobals->time + 0.2f, gpGlobals->time + 30.0f, Winner::None, tf_round_rules::Why::None, 1, m_round, h.total };
+		return;
+	}
 	if( !strcmp( what, "rescue" ))
 	{
 		Vector c;
@@ -278,7 +293,7 @@ void CHostageMode::RunStage( const char *what )
 		}
 		return;
 	}
-	ALERT( at_console, "tf_test_hostage: unknown stage %s (status zones killone reset rescue lastkill-rebel lastkill-sf lastkill-world timeout react aim damage frag flash voice death-floor call-coward call-neutral call-brave stop takeover rebel-use lock gunfight-coward gunfight-neutral leader-dead doorway real-shot lead cull)\n", what );
+	ALERT( at_console, "tf_test_hostage: unknown stage %s (status zones killone reset rescue lastkill-rebel lastkill-sf lastkill-world timeout mem-end mem-status mem-status-empty mem-sfkill mem-rebelkill mem-followkill mem-call mem-obey mem-backaway mem-lastkill-host mem-lastkill-sfbot mem-lastkill-rebelbot mem-weapons-penalty mem-weapons-full react aim damage frag flash voice death-floor call-coward call-neutral call-brave stop takeover rebel-use lock gunfight-coward gunfight-neutral leader-dead doorway real-shot lead cull)\n", what );
 }
 #endif
 

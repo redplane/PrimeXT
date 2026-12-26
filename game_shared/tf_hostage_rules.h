@@ -87,7 +87,7 @@ constexpr float kCallRange = 15.0f * kInchesPerMeter;		// H15: the crosshair cal
 constexpr float kCloseRange = 2.0f * kInchesPerMeter;		// H17: within 2 m every characteristic follows, with no roll
 constexpr float kCallLock = 5.0f;				// H16: after a failed roll the calls of that member do nothing for 5 s
 constexpr float kNeutralObey = 50.0f, kBraveObey = 80.0f;	// percent, before the P15cm.4 braveness drop
-float ObeyChance( Trait t, int followingDeaths );		// Coward 0; Neutral 50; Brave 80 (P15cm.4 lowers them by the deaths of its followers; here followingDeaths is always 0)
+float ObeyChance( Trait t, int followingDeaths );		// Coward 0; Neutral 50; Brave 80, minus 10 points per hostage that died while following down to 10 / 30 (P15cm.4, tf_hostage_memory::ObeyChance)
 
 enum class CallResult : unsigned char { Follow = 0, StopFollow, ScaredOnly, OutOfReach, Refused, Yield, Locked, RollFailed, GunfightRefused, Count };
 struct CallFacts

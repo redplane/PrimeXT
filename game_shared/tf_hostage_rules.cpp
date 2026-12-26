@@ -7,6 +7,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "tf_hostage_rules.h"
+#include "tf_hostage_memory.h"
 #include <math.h>
 
 namespace tf_hostage_rules
@@ -330,13 +331,7 @@ const char *SeqRoleName( Seq s )
 //=========================================================
 float ObeyChance( Trait t, int followingDeaths )
 {
-	(void)followingDeaths;	// P15cm.4 (H31) lowers the chance by the deaths among its followers; until then it is the base
-	switch( t )
-	{
-	case Trait::Neutral: return kNeutralObey;
-	case Trait::Brave: return kBraveObey;
-	default: return 0.0f;	// a coward never obeys a call from afar
-	}
+	return tf_hostage_memory::ObeyChance( t, followingDeaths );	// P15cm.4 (H33): the base chance minus 10 points per hostage that died while following, with the floors
 }
 
 CallResult DecideCall( const CallFacts &f )

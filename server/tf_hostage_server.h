@@ -11,6 +11,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "util.h"
 #include "cbase.h"
 #include "tf_round_rules.h"
+#include "tf_hostage_memory.h"
 
 class CBasePlayer;
 
@@ -41,9 +42,22 @@ void NoteExplosion( const Vector &pos );	// the frag, the flashbang and the C4 b
 int FightNear( const Vector &at, Vector &markPos, float window = -1.0f );	// the nearest mark within 10 m and 3 s of `at` (its index), -1 for none; markPos is its position
 float ZoneDistance( const Vector &p );		// how far p is from the nearest rescue zone box (0 inside); 1e9 with no zone
 bool CallFromCrosshair( CBasePlayer *pl );	// CBasePlayer::PlayerUse, Use pressed: a living hostage under the crosshair within 15 m is called (true = handled, the normal Use search is skipped)
+// P15cm.4: what the hostages remember for the map (H28, H30 to H34); cleared at the map start (Clear)
+tf_hostage_memory::PlayerKey KeyOf( CBasePlayer *pl );		// his name and the engine's auth id (a bot, a LAN / loopback id: name only)
+const tf_hostage_memory::MapMemory &Memory( void );
+int FollowingDeaths( void );					// the hostages that died while following, this map
+void OnRoundEnded( tf_round_rules::Why why );			// the mode's OnRoundEnded: LastHostageKilled makes the latched last killer the penalised player of the next round
+void OnRoundBegun( void );					// the mode's OnRoundBegun (after the respawns and the bots' kit): ApplyPenalty, then RoundStartRolls
+void ApplyPenalty( void );					// H34: the penalised player (any team, human or bot) rolls 80 %: no primary, no grenades; consumed (next round only)
+void RoundStartRolls( void );					// H32: every living hostage rolls once per remembered Special Force killer: 50 % refuses him
 #ifdef TF_DEV_TESTS
 void SetForcedRoll( float roll );		// tf_dev_hostage_roll: the next call rolls this [0,1) instead of a random number (a negative value = random again)
 float ForcedRoll( void );
 int FightMarkCount( void );
+void SetForcedMemoryRoll( float roll );		// tf_dev_hostage_memroll: the round-start refusal rolls and the penalty roll use this [0,1) (a negative value = random again)
+void DevNoteLastKiller( CBasePlayer *pl );	// the memory stages: the penalty of this player (or none for null) as if he had killed the last hostage
+int PenaltyLines( void );			// the TFLOADOUT hostage-penalty lines printed so far
+void PrintMemory( void );			// tf_dev_hostage_memory
+void ClearMemory( void );			// tf_dev_hostage_memory_clear
 #endif
 }
