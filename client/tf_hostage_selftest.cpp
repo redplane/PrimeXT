@@ -649,12 +649,57 @@ void TestFollowStep( void )
 	Check( FollowStep( 59.2f, true, FollowMove::Walk ) == FollowMove::Walk && FollowStep( 59.2f, true, FollowMove::Run ) == FollowMove::Walk, "P15cm.3 FollowStep: 59.2 u after moving: keeps walking until 1.5 m" );
 	Check( FollowStep( 118.1f, true ) == FollowMove::Stand && FollowStep( 118.2f, true ) == FollowMove::Walk, "P15cm.3 FollowStep: 118.1 u (3 m) stands, 118.2 u walks" );
 	Check( FollowStep( 196.8f, true ) == FollowMove::Walk && FollowStep( 197.0f, true ) == FollowMove::Run, "P15cm.3 FollowStep: walks up to 196.9 u (5 m), runs beyond" );
-	Check( FollowStep( 984.2f, false ) == FollowMove::Run && FollowStep( 984.4f, false ) == FollowMove::Wait, "P15cm.3 FollowStep: no path: runs to 984.3 u (25 m), waits beyond" );
+	Check( FollowStep( 984.2f, false ) == FollowMove::Wait && FollowStep( 984.4f, false ) == FollowMove::Wait, "P15cm.3b FollowStep: no path: waits at any distance (it was: runs to 25 m)" );
+	Check( FollowStep( 78.7f, false ) == FollowMove::Wait && FollowStep( 1181.1f, false ) == FollowMove::Wait && FollowStep( 78.7f, false, FollowMove::Walk ) == FollowMove::Wait, "P15cm.3b FollowStep: no path at 2 m and at 30 m: Wait, even after a walk" );
 	Check( FollowStep( 984.4f, true ) == FollowMove::Run && FollowStep( 3000.0f, true ) == FollowMove::Run, "P15cm.3 FollowStep: Wait only without a path" );
 	Check( FollowStep( 10.0f, false ) == FollowMove::Stand && FollowStep( 2000.0f, false ) == FollowMove::Wait, "P15cm.3 FollowStep: near it stands even with no path" );
 	Check( !strcmp( FollowMoveName( FollowMove::Stand ), "stand" ) && !strcmp( FollowMoveName( FollowMove::Walk ), "walk" ) && !strcmp( FollowMoveName( FollowMove::Run ), "run" ) && !strcmp( FollowMoveName( FollowMove::Wait ), "wait" )
 		&& FollowMoveName( (FollowMove)9 )[0] == 0, "P15cm.3 FollowMoveName" );
 	Check( BlocksLeader( 39.3f, 40.1f ) && !BlocksLeader( 39.5f, 40.1f ) && !BlocksLeader( 39.0f, 40.0f ) && !BlocksLeader( 20.0f, -50.0f ), "P15cm.3 BlocksLeader: within 1 m and above 40 u/s toward it" );
+}
+
+// P15cm.3b: a walker keeps walking until the leader is 1 m beyond the running range (found by the evidence run: a hostage hovering at 5 m switched every think)
+void TestFollowHysteresis( void )
+{
+	Check( FollowStep( 220.0f, true, FollowMove::Walk ) == FollowMove::Walk && FollowStep( 236.2f, true, FollowMove::Walk ) == FollowMove::Walk, "P15cm.3b FollowStep: a walker keeps walking up to 236.2 u (6 m)" );
+	Check( FollowStep( 236.4f, true, FollowMove::Walk ) == FollowMove::Run && FollowStep( 220.0f, true, FollowMove::Run ) == FollowMove::Run && FollowStep( 220.0f, true ) == FollowMove::Run, "P15cm.3b FollowStep: beyond 6 m it runs; a runner and a starter run at 220 u" );
+	Check( FollowStep( 196.8f, true, FollowMove::Run ) == FollowMove::Walk && FollowStep( 120.0f, true, FollowMove::Run ) == FollowMove::Walk, "P15cm.3b FollowStep: a runner walks again within 5 m" );
+}
+
+// P15cm.3b (H42): the links a hostage takes
+void TestHostageLinks( void )
+{
+	const unsigned short J = kLinkFlagJump, D = kLinkFlagDouble, C = kLinkFlagCrouchJump;
+	auto may = []( unsigned short f, unsigned char der, float rise, float gap ) { const LinkFacts l = { f, der, rise, gap }; return HostageMayTake( l ); };
+	Check( may( 0, 0, 0.0f, 50.0f ) && may( 0, 0, 14.0f, 300.0f ) && may( 0, 0, -400.0f, 10.0f ), "P15cm.3b HostageMayTake: a plain (walk or crouch) link is the graph's business: true" );
+	Check( !may( D, 0, 0.0f, 10.0f ) && !may( D | J, 0, 0.0f, 10.0f ), "P15cm.3b HostageMayTake: a boost (double) jump link: false, even a short one" );
+	Check( !may( J | C, 0, 10.0f, 50.0f ) && !may( C, 0, 10.0f, 50.0f ), "P15cm.3b HostageMayTake: a crouch-jump link: false" );
+	Check( may( J, 0, 46.0f, 50.0f ) && !may( J, 0, 46.1f, 50.0f ), "P15cm.3b HostageMayTake: a jump up 46.0 u: true, 46.1 u: false" );
+	Check( may( J, 0, 20.0f, 96.0f ) && !may( J, 0, 20.0f, 96.1f ), "P15cm.3b HostageMayTake: a jump 96.0 u across: true, 96.1 u: false" );
+	Check( !may( J, 0, 46.1f, 96.1f ) && may( J, 0, 0.0f, 0.0f ), "P15cm.3b HostageMayTake: both limits broken: false; a jump in place: true" );
+	Check( may( J, 0, -100.0f, 96.0f ) && !may( J, 0, -100.0f, 96.1f ), "P15cm.3b HostageMayTake: a jump down is bounded by the gap, not the rise" );
+	Check( may( J, 0, -210.0f, 50.0f ) && !may( J, 0, -210.1f, 50.0f ), "P15cm.3b HostageMayTake: a jump that falls more than 210 u: false" );
+	Check( may( 0, kLinkDerivedDropBit, -210.0f, 300.0f ) && !may( 0, kLinkDerivedDropBit, -210.1f, 300.0f ), "P15cm.3b HostageMayTake: a drop of 210.0 u: true, 210.1 u: false" );
+	Check( may( 0, kLinkDerivedDropBit, -60.0f, 400.0f ) && may( 0, kLinkDerivedDropBit, 5.0f, 10.0f ), "P15cm.3b HostageMayTake: a drop has no gap limit; a drop link that does not fall: true" );
+	Check( !may( J, kLinkDerivedDropBit, 50.0f, 10.0f ) && may( J, kLinkDerivedDropBit, -150.0f, 60.0f ), "P15cm.3b HostageMayTake: a jump that is also a drop answers to both limits" );
+	Check(( kAbilityHostage & 1u ) && ( kAbilityHostage & 2u ) && ( kAbilityHostage & 4u ) && ( kAbilityHostage & 8u ) && ( kAbilityHostage & 64u ) && !( kAbilityHostage & 16u ) && !( kAbilityHostage & 32u ),
+		"P15cm.3b kAbilityHostage: walk, run, crouch, jump, drop; not swim and not ladder" );
+}
+
+// P15cm.3b (H43): a body that blocks the hostage
+void TestHostageBlocked( void )
+{
+	Check( OnBlocked( true, false, 0.0f, false, 0.0f, 0.0f ) == BlockedAction::SideStep && OnBlocked( true, true, 9.0f, true, 1.0f, 100.0f ) == BlockedAction::SideStep, "P15cm.3b OnBlocked: its own leader: SideStep, whatever else holds" );
+	Check( OnBlocked( false, true, 9.0f, true, 1.0f, 100.0f ) == BlockedAction::Slide, "P15cm.3b OnBlocked: the slide past moved it: Slide, even after a long block" );
+	Check( OnBlocked( false, false, 1.49f, true, 1.0f, 100.0f ) == BlockedAction::Slide && OnBlocked( false, false, 0.0f, false, 0.0f, 0.0f ) == BlockedAction::Slide, "P15cm.3b OnBlocked: blocked 1.49 s: still Slide" );
+	Check( OnBlocked( false, false, 1.5f, true, 200.0f, 100.0f ) == BlockedAction::Reroute, "P15cm.3b OnBlocked: blocked 1.5 s, a re-route at exactly 2.0x the remaining route: Reroute" );
+	Check( OnBlocked( false, false, 1.5f, true, 200.1f, 100.0f ) == BlockedAction::Wait, "P15cm.3b OnBlocked: a re-route at 2.001x: Wait" );
+	Check( OnBlocked( false, false, 5.0f, false, 10.0f, 100.0f ) == BlockedAction::Wait, "P15cm.3b OnBlocked: no other way: Wait for him to move" );
+	Check( !strcmp( BlockedActionName( BlockedAction::Slide ), "slide" ) && !strcmp( BlockedActionName( BlockedAction::Reroute ), "reroute" ) && !strcmp( BlockedActionName( BlockedAction::Wait ), "wait" )
+		&& !strcmp( BlockedActionName( BlockedAction::SideStep ), "sidestep" ) && BlockedActionName( BlockedAction::Count )[0] == 0 && BlockedActionName( (BlockedAction)99 )[0] == 0, "P15cm.3b BlockedActionName: every action and out of range" );
+	Check( kBlockedReplan == 1.5f && kBlockedAvoid == 5.0f && kBlockedDetour == 2.0f, "P15cm.3b the blocked constants: 1.5 s, 5 s, 2 x" );
+	Check( !strcmp( SeqName( Seq::Jump, 0 ), "ickyjump_sci" ) && !strcmp( SeqName( Seq::Jump, 1 ), "run" ) && !strcmp( SeqName( Seq::Fall, 0 ), "fallingloop" ) && !strcmp( SeqName( Seq::Fall, 1 ), "fall" )
+		&& !strcmp( SeqName( Seq::Fall, 2 ), "run" ) && SeqName( Seq::Fall, 3 ) == nullptr && !strcmp( SeqRoleName( Seq::Jump ), "jump" ) && !strcmp( SeqRoleName( Seq::Fall ), "fall" ), "P15cm.3b SeqName: the Jump and Fall roles" );
 }
 }
 
@@ -683,6 +728,9 @@ static void HostageSelfTest_f( void )
 	TestReactToFight();
 	TestPickCover();
 	TestFollowStep();
+	TestFollowHysteresis();
+	TestHostageLinks();
+	TestHostageBlocked();
 	gEngfuncs.Con_Printf( "tf_hostage_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );
 }
 

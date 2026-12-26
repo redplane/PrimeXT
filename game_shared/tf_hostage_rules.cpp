@@ -311,10 +311,10 @@ const char *SeqName( Seq s, int alternative )
 {
 	static const char *const kIdle[] = { "idle1", "idle3", "idle4" }, *const kWave[] = { "wave" }, *const kScared[] = { "fear1", "fear2", "panic" }, *const kBlind[] = { "eye_wipe", "fear2" },
 		*const kWalk[] = { "walk" }, *const kRun[] = { "run", "run1" }, *const kWalkScared[] = { "walk_scared", "walk" }, *const kCrouch[] = { "crouch_idle", "crouch_idle2" },
-		*const kCower[] = { "cowering_in_corner", "crouch_idle" }, *const kFlinch[] = { "flinch", "flinch1" };
+		*const kCower[] = { "cowering_in_corner", "crouch_idle" }, *const kFlinch[] = { "flinch", "flinch1" }, *const kJump[] = { "ickyjump_sci", "run" }, *const kFall[] = { "fallingloop", "fall", "run" };
 	struct Row { const char *const *names; int count; };
 #define ROW( a ) { a, (int)( sizeof( a ) / sizeof( a[0] )) }
-	static const Row kRows[(int)Seq::Count] = { ROW( kIdle ), ROW( kWave ), ROW( kScared ), ROW( kBlind ), ROW( kWalk ), ROW( kRun ), ROW( kWalkScared ), ROW( kCrouch ), ROW( kCower ), ROW( kFlinch ) };
+	static const Row kRows[(int)Seq::Count] = { ROW( kIdle ), ROW( kWave ), ROW( kScared ), ROW( kBlind ), ROW( kWalk ), ROW( kRun ), ROW( kWalkScared ), ROW( kCrouch ), ROW( kCower ), ROW( kFlinch ), ROW( kJump ), ROW( kFall ) };
 #undef ROW
 	if( (int)s < 0 || s >= Seq::Count || alternative < 0 || alternative >= kRows[(int)s].count )
 		return nullptr;
@@ -323,7 +323,7 @@ const char *SeqName( Seq s, int alternative )
 
 const char *SeqRoleName( Seq s )
 {
-	static const char *const kNames[(int)Seq::Count] = { "idle", "wave", "scared", "blinded", "walk", "run", "walk-scared", "crouch-idle", "cower", "flinch" };
+	static const char *const kNames[(int)Seq::Count] = { "idle", "wave", "scared", "blinded", "walk", "run", "walk-scared", "crouch-idle", "cower", "flinch", "jump", "fall" };
 	return (int)s >= 0 && s < Seq::Count ? kNames[(int)s] : "";
 }
 //=========================================================
@@ -434,10 +434,12 @@ FollowMove FollowStep( float dist, bool hasPath, FollowMove last )
 {
 	if( dist <= kFollowNear )
 		return FollowMove::Stand;
-	if( !hasPath && dist > kLeaderLost )
-		return FollowMove::Wait;
+	if( !hasPath )
+		return FollowMove::Wait;	// P15cm.3b: no route to the leader: it waits where it is at any distance (it never walks at him off a ledge)
 	if( dist <= kFollowFar )
 		return ( last == FollowMove::Walk || last == FollowMove::Run ) ? FollowMove::Walk : FollowMove::Stand;
+	if( last == FollowMove::Walk && dist <= kRunBeyond + kRunHysteresis )
+		return FollowMove::Walk;		// P15cm.3b: a walker keeps walking until the leader is 1 m beyond the running range (a hostage hovering at 5 m switched every think)
 	return dist <= kRunBeyond ? FollowMove::Walk : FollowMove::Run;
 }
 
@@ -456,5 +458,40 @@ const char *FollowMoveName( FollowMove m )
 bool BlocksLeader( float leaderDist, float speedToward )
 {
 	return leaderDist <= kBlockDist && speedToward > kBlockSpeed;
+}
+
+bool HostageMayTake( const LinkFacts &l )
+{
+	if( l.flags & ( kLinkFlagDouble | kLinkFlagCrouchJump ))
+		return false;
+	const bool jump = ( l.flags & kLinkFlagJump ) != 0, drop = ( l.derived & kLinkDerivedDropBit ) != 0;
+	if( jump && ( l.rise > kMaxJumpRise || l.gap > kMaxJumpGap ))
+		return false;
+	if(( jump || drop ) && -l.rise > kMaxDrop )
+		return false;
+	return true;
+}
+
+BlockedAction OnBlocked( bool bodyIsLeader, bool slideMoved, float blockedFor, bool rerouteFound, float rerouteLen, float remainingLen )
+{
+	if( bodyIsLeader )
+		return BlockedAction::SideStep;
+	if( slideMoved || blockedFor < kBlockedReplan )
+		return BlockedAction::Slide;
+	if( rerouteFound && rerouteLen <= kBlockedDetour * remainingLen )
+		return BlockedAction::Reroute;
+	return BlockedAction::Wait;
+}
+
+const char *BlockedActionName( BlockedAction a )
+{
+	switch( a )
+	{
+	case BlockedAction::Slide: return "slide";
+	case BlockedAction::Reroute: return "reroute";
+	case BlockedAction::Wait: return "wait";
+	case BlockedAction::SideStep: return "sidestep";
+	default: return "";
+	}
 }
 }

@@ -8,6 +8,7 @@ tf_test_hostage <stage> (the stages of P15cm.1 are in gamerules/tf_hostage_mode.
   flash        a real flashbang bursts 4 m from a hostage: Blinded for the effect time, then not (H13)
   death-floor <stand|air|stairs|ledge>   one living hostage is put on the floor / in the air 60 u up / on a stair spot / at a ledge edge and killed: its body rests on the floor (NPC rule)
   voice        the voice gap: a hostage is hurt twice within 3 s: one pain line; a death line is always played
+P15cm.3b stages (cs_office on its waypoints, a map with no .pwf on the navigation mesh): nav-source, link-crouch|drop|jump [k], link-refused [k] [ladder], blocked [k]; tf_dev_hostage_links prints the link inventory
 tf_dev_hostage_info prints one TFHOSTAGE info line per hostage; tf_dev_hostage_trait <entity index|all> <coward|neutral|brave> forces the characteristic.
 One TFHOSTAGETEST line per stage: "TFHOSTAGETEST <multiplayer|single-player> <stage>: ok|FAIL <details>".
 
@@ -29,6 +30,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_teams.h"
 #include "tf_damage_kind.h"
 #include "npc/npc_hostage.h"
+#include "npc/npc_player.h"
+#include "npc/tf_npc_spawner.h"
+#include "npc/tf_npc_mission.h"
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_manager.h"
 #include "weapons/tf_weapon_registry.h"
@@ -304,6 +308,901 @@ void UpdateCamera( void )
 }
 }
 
+
+namespace
+{
+// ---- P15cm.3b: the navigation stages (nav-source, link-crouch, link-drop, link-jump, link-refused, blocked) and tf_dev_hostage_links ----
+//  nav-source            the source the map's navigation came from (TFNAV source=), the node and link counts, the links of the graph by style as a hostage sees them
+//  link-<crouch|drop|jump> [k]  the k-th best link of that style (default 0) that a hostage's own route search uses: the hostage stands at its start and is called by a Special Force bot, the bot is moved to the
+//                        far side (a node the hostage reaches through that link); it must arrive within 3 m of him, having ducked (crouch) or been in the air (drop, jump)
+//  link-refused [k] [ladder]  a hostage-allowed node pair that only a link a person takes but a hostage does not (a crouch-jump, a boost jump, a long jump, a high drop; "ladder": a ladder) joins: the hostage
+//                        stands at the near node, its leader at the far one; it waits where it is (TFHOSTAGE wait why=no-route), never moves off the ledge, and plans again every second
+//  blocked [k]           a Special Force bot stands still in the narrowest spot of the hostage's route to its leader and is moved away after 14 s: the hostage slides past it, re-routes around it or waits for it
+constexpr float kMetre = 39.37f;
+using tf_nav::MoveStyle;
+
+struct NavStage
+{
+	int a = -1, b = -1, c = -1, s = -1, pathNodes = 0;
+	Vector midPos, midDir;
+	EHANDLE blocker2;		// a second bot beside the first fills a doorway a single body leaves room in
+	bool leaderDuck = false;		// the leader's goal is inside a crouch passage: he is crouched there
+	MoveStyle style = MoveStyle::Walk;
+	char kind[16] = {};
+	float t0 = 0.0f, lastLog = 0.0f, maxMoved = 0.0f, width = 0.0f, startDist = 0.0f;
+	Vector start;
+	bool ducked = false, air = false;
+	int block0 = 0, wait0 = 0, hp0 = 0;
+	bool blockerGone = false;
+	float firstBlock = 0.0f;		// the time of the first block event
+	EHANDLE blocker, leader;
+} g_n;
+
+const char *StyleText( MoveStyle s )
+{
+	switch( s )
+	{
+	case MoveStyle::Walk: return "walk";
+	case MoveStyle::Run: return "run";
+	case MoveStyle::Crouch: return "crouch";
+	case MoveStyle::Jump: return "jump";
+	case MoveStyle::Ladder: return "ladder";
+	case MoveStyle::Swim: return "swim";
+	case MoveStyle::Drop: return "drop";
+	case MoveStyle::CrouchJump: return "crouchjump";
+	}
+	return "?";
+}
+
+Vector NodeFloor( int node ) { return tf_nav_world::ToVector( tf_nav_world::Graph().At( node ).floor ); }
+Vector PlayerSpot( int node ) { return NodeFloor( node ) + Vector( 0, 0, 37.0f ); }
+
+// a node a hostage standing there would be rescued at (within 250 u of a rescue zone): no stage uses it (the rescue ends the hostage's walk)
+bool NearZone( int node )
+{
+	return tf_hostage_server::ZoneDistance( NodeFloor( node ) + Vector( 0, 0, 36.0f )) < 250.0f;
+}
+
+bool PathHasLink( const tf_nav::Path &p, int a, int b )
+{
+	for( int i = 0; i + 1 < p.count; i++ )
+		if( p.nodes[i] == a && p.nodes[i + 1] == b )
+			return true;
+	return false;
+}
+
+// why a hostage may not take the link (never a plain link): "boost-jump", "crouch-jump", "long-jump", "high-drop"; nullptr when it may
+const char *RefusedWhy( const tf_nav::Graph &g, int a, int slot )
+{
+	const tf_nav::Node &n = g.At( a );
+	const tf_nav::Link &l = n.links[slot];
+	const tf_nav::Node &t = g.At( l.to );
+	const float dx = t.floor.x - n.floor.x, dy = t.floor.y - n.floor.y;
+	const tf_hostage_rules::LinkFacts f = { l.flags, l.derived, t.floor.z - n.floor.z, sqrtf( dx * dx + dy * dy ) };
+	if( tf_hostage_rules::HostageMayTake( f ))
+		return nullptr;
+	if( l.flags & tf_nav::kLinkDouble )
+		return "boost-jump";
+	if(( l.flags & tf_nav::kLinkCrouchJump ) || tf_nav::StyleFor( g, a, slot, tf_nav::kAbilityPlayerLike ) == MoveStyle::CrouchJump )
+		return "crouch-jump";
+	if( -f.rise > tf_hostage_rules::kMaxDrop )
+		return "high-drop";
+	return "long-jump";
+}
+
+struct LinkCand { int a, slot, b; float score; };
+
+int CollectLinks( MoveStyle want, LinkCand *out, int cap, tf_nav::AbilityMask m = tf_hostage_rules::kAbilityHostage, const tf_nav::ILinkCost *cost = tf_hostage_server::HostageLinkCost())
+{
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	static LinkCand all[1024];
+	int n = 0;
+	for( int a = 0; a < g.Count(); a++ )
+		for( int s = 0; s < g.At( a ).linkCount && n < 1024; s++ )
+		{
+			if( !g.LinkAllowed( a, s, m ) || ( cost && !cost->Allowed( a, s )) || tf_nav::StyleFor( g, a, s, m ) != want )
+				continue;
+			const tf_nav::Node &na = g.At( a ), &nb = g.At( g.At( a ).links[s].to );
+			const float rise = nb.floor.z - na.floor.z, dx = nb.floor.x - na.floor.x, dy = nb.floor.y - na.floor.y, gap = sqrtf( dx * dx + dy * dy );
+			float score = 0.0f;
+			if( want == MoveStyle::Crouch )
+			{
+				if( na.flags & tf_nav::kNodeCrouch )
+					continue;		// the hostage stands at its start: a node under a low ceiling is no place for it
+				score = ( nb.flags & tf_nav::kNodeCrouch ) ? 100.0f : 0.0f;
+			}
+			else if( want == MoveStyle::Drop )
+				score = -rise;
+			else
+				score = rise + gap * 0.5f;
+			all[n].a = a;
+			all[n].slot = s;
+			all[n].b = g.At( a ).links[s].to;
+			all[n].score = score;
+			n++;
+		}
+	const int take = n < cap ? n : cap;
+	for( int i = 0; i < take; i++ )		// the best first (a selection sort of the top)
+	{
+		int best = i;
+		for( int j = i + 1; j < n; j++ )
+			if( all[j].score > all[best].score )
+				best = j;
+		const LinkCand tmp = all[i];
+		all[i] = all[best];
+		all[best] = tmp;
+		out[i] = all[i];
+	}
+	return take;
+}
+
+// the leader's goal for the link a -> b: a node 250 u or more from a (the hostage then does not simply stand beside him) that the hostage's own route search reaches through that very link
+// (nodes near b first, every few of them tried, at most 40 searches)
+bool ResolveLink( const LinkCand &lc, MoveStyle want, NavStage &n, tf_nav::AbilityMask m = tf_hostage_rules::kAbilityHostage, const tf_nav::ILinkCost *cost = tf_hostage_server::HostageLinkCost())
+{
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	(void)want;
+	n.a = lc.a;
+	n.b = lc.b;
+	n.c = -1;
+	n.pathNodes = 0;
+	static int cand[512];
+	static float dist[512];
+	int count = 0;
+	const Vector fb = NodeFloor( n.b ), fa = NodeFloor( n.a );
+	for( int i = 0; i < g.Count(); i++ )
+	{
+		if( !g.NodeAllowed( i, m ) || ( g.At( i ).flags & ( tf_nav::kNodeCrouch | tf_nav::kNodeNoHostage )) || ( NodeFloor( i ) - fa ).Length2D() < 250.0f || ( NodeFloor( i ) - fb ).Length() > 1100.0f || NearZone( i ))
+			continue;
+		const float d = ( NodeFloor( i ) - fb ).Length();
+		int pos = count < 512 ? count++ : 511;
+		while( pos > 0 && dist[pos - 1] > d )
+		{
+			dist[pos] = dist[pos - 1];
+			cand[pos] = cand[pos - 1];
+			pos--;
+		}
+		dist[pos] = d;
+		cand[pos] = i;
+	}
+	tf_nav::Path *p = new tf_nav::Path();
+	bool ok = false;
+	const int stride = count > 120 ? 3 : 1;
+	for( int i = 0, tries = 0; i < count && tries < 40 && !ok; i += stride, tries++ )
+	{
+		tf_nav_world::ResetSearchBudget();
+		if( tf_nav_world::FindPath( n.a, cand[i], m, nullptr, gpGlobals->time, *p, cost, tf_nav_danger::kNoDanger ) == tf_nav::SearchResult::Found && PathHasLink( *p, n.a, n.b ) && p->count <= 24 )
+		{
+			n.c = cand[i];
+			n.pathNodes = p->count;
+			ok = true;
+		}
+	}
+	static int shown = 0;
+	if( !ok && shown++ < 4 )
+		ALERT( at_console, "TFHOSTAGETEST resolve: link %d -> %d: no goal node (candidates beyond 250 u: %d)\n", n.a, n.b, count );
+	delete p;
+	return ok;
+}
+
+void PrintInventory( const char *what )
+{
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	const tf_nav::AbilityMask m = tf_hostage_rules::kAbilityHostage;
+	const tf_nav::ILinkCost *cost = tf_hostage_server::HostageLinkCost();
+	int taken[8] = {}, refused[8] = {}, why[4] = {}, links = 0, ladderNodes = 0, crouchNodes = 0, noHostage = 0;
+	for( int a = 0; a < g.Count(); a++ )
+	{
+		const tf_nav::Node &na = g.At( a );
+		ladderNodes += ( na.flags & tf_nav::kNodeLadder ) ? 1 : 0;
+		crouchNodes += ( na.flags & tf_nav::kNodeCrouch ) ? 1 : 0;
+		noHostage += ( na.flags & tf_nav::kNodeNoHostage ) ? 1 : 0;
+		for( int s = 0; s < na.linkCount; s++ )
+		{
+			if( !g.LinkAllowed( a, s, tf_nav::kAbilityPlayerLike ))
+				continue;
+			links++;
+			const int st = (int)tf_nav::StyleFor( g, a, s, tf_nav::kAbilityPlayerLike );
+			if( g.LinkAllowed( a, s, m ) && cost->Allowed( a, s ))
+				taken[st]++;
+			else
+			{
+				refused[st]++;
+				const char *w = RefusedWhy( g, a, s );
+				if( w )
+					why[!strcmp( w, "boost-jump" ) ? 0 : ( !strcmp( w, "crouch-jump" ) ? 1 : ( !strcmp( w, "long-jump" ) ? 2 : 3 ))]++;
+			}
+		}
+	}
+	ALERT( at_console, "TFHOSTAGETEST %s %s: ok source=%s nodes=%d links=%d (walk/run/crouch/jump/ladder/swim/drop/crouchjump) hostage-takes=%d/%d/%d/%d/%d/%d/%d/%d refused=%d/%d/%d/%d/%d/%d/%d/%d refused-by-rule: boost=%d crouch-jump=%d long-jump=%d high-drop=%d; nodes: crouch=%d ladder=%d no-hostage=%d\n",
+		SpMp(), what, tf_nav_source::Name( tf_nav_world::Source()), g.Count(), links, taken[0], taken[1], taken[2], taken[3], taken[4], taken[5], taken[6], taken[7], refused[0], refused[1], refused[2], refused[3], refused[4], refused[5], refused[6], refused[7],
+		why[0], why[1], why[2], why[3], crouchNodes, ladderNodes, noHostage );
+}
+
+CBasePlayer *SecondSf( CBasePlayer *not1, CBasePlayer *not2 = nullptr )
+{
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && p->IsAlive() && p != not1 && p != not2 && p->m_tfTeam == tf_teams::Team::SpecialForce && ( p->pev->flags & FL_FAKECLIENT ))
+			return p;
+	}
+	return nullptr;
+}
+
+// false when the hostage's standing hull does not fit at the spot (a waypoint at a wall or a ledge lip): the stage tries another link
+bool PutHostage( CNpcHostage *h, const Vector &floor )
+{
+	h->SetDucked( false );
+	UTIL_SetOrigin( h, floor + Vector( 0, 0, 2.0f ));
+	h->pev->velocity = g_vecZero;
+	h->pev->flags &= ~FL_ONGROUND;
+	TraceResult tr;
+	TRACE_MONSTER_HULL( h->edict(), h->pev->origin, h->pev->origin, dont_ignore_monsters, h->edict(), &tr );
+	if( tr.fStartSolid || tr.fAllSolid )
+		return false;
+	return tf_nav_world::NearestReachableNode( h->FeetPos(), h->Ability(), h->edict()) >= 0;
+}
+
+void PutPlayer( CBasePlayer *p, const Vector &org, const Vector &lookAt, bool ducked = false )
+{
+	if( ducked )
+	{
+		// a leader inside a vent: crouched (the duck hull, origin 18 u above the floor), as a player is who crouches through it
+		p->pev->flags |= FL_DUCKING;
+		UTIL_SetSize( p->pev, VEC_DUCK_HULL_MIN, VEC_DUCK_HULL_MAX );
+		p->pev->view_ofs = VEC_DUCK_VIEW;
+		UTIL_SetOrigin( p, org - Vector( 0, 0, 18.0f ));
+	}
+	else
+	{
+		p->pev->flags &= ~FL_DUCKING;
+		UTIL_SetSize( p->pev, VEC_HULL_MIN, VEC_HULL_MAX );
+		p->pev->view_ofs = VEC_VIEW;
+		UTIL_SetOrigin( p, org );
+	}
+	p->pev->velocity = g_vecZero;
+	const Vector d = lookAt - org;
+	const float yaw = atan2f( d.y, d.x ) * kRad2Deg;
+	p->pev->angles = p->pev->v_angle = Vector( 0, yaw, 0 );
+	p->pev->fixangle = 1;
+	if( CTfBot *b = tf_bot_manager::Find( p->entindex()))
+		b->SetView( yaw );
+}
+
+// the width of the free space across the route at a node: two traces at right angles to the way on, 32 u above the floor
+float WidthAt( const Vector &floorPoint, const Vector &dir )
+{
+	const Vector o = floorPoint + Vector( 0, 0, 32.0f ), side( -dir.y, dir.x, 0.0f );
+	TraceResult l, r;
+	UTIL_TraceLine( o, o + side * 160.0f, ignore_monsters, nullptr, &l );
+	UTIL_TraceLine( o, o - side * 160.0f, ignore_monsters, nullptr, &r );
+	return ( l.flFraction + r.flFraction ) * 160.0f;
+}
+
+// the k-th route of the hostage's own search (s -> t, 300 to 900 u apart, at most 16 nodes, no node near a rescue zone) that contains a link of the style `want`: s is the hostage's start,
+// t the leader's goal, a -> b the first link of that style. A crouch link costs three times a walking one, so it is only on a route when there is no way round: this finds those routes.
+bool RouteWithStyle( MoveStyle want, int k, NavStage &n, tf_nav::AbilityMask m = tf_hostage_rules::kAbilityHostage, const tf_nav::ILinkCost *cost = tf_hostage_server::HostageLinkCost())
+{
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	tf_nav::Path *p = new tf_nav::Path();
+	int found = 0, searches = 0;
+	bool ok = false;
+	const bool crouchGoal = want == MoveStyle::Crouch;		// a crouch link costs three times a walk: the leader waits inside the passage (crouched), 170 u or more from the start
+	// one pair: true when the route s -> t contains a link of the style (and is the k-th such route)
+	auto tryPair = [&]( int s, int t ) -> bool
+	{
+		const float flat = ( NodeFloor( t ) - NodeFloor( s )).Length2D();
+		if( t == s || flat < ( crouchGoal ? 170.0f : 300.0f ) || flat > 900.0f || !g.NodeAllowed( t, m ) || ( g.At( t ).flags & ( ( crouchGoal ? 0u : tf_nav::kNodeCrouch ) | tf_nav::kNodeNoHostage )) || NearZone( t ))
+			return false;
+		searches++;
+		tf_nav_world::ResetSearchBudget();
+		if( tf_nav_world::FindPath( s, t, m, nullptr, gpGlobals->time, *p, cost, tf_nav_danger::kNoDanger ) != tf_nav::SearchResult::Found || p->count > 16 )
+			return false;
+		bool clean = true;
+		int at = -1;
+		for( int i = 0; i < p->count && clean; i++ )
+		{
+			clean = !NearZone( p->nodes[i] );
+			for( int sl = 0; sl < g.At( p->nodes[i] ).linkCount && at < 0 && i + 1 < p->count; sl++ )
+				if( g.At( p->nodes[i] ).links[sl].to == p->nodes[i + 1] && tf_nav::StyleFor( g, p->nodes[i], sl, m ) == want )
+					at = i;
+		}
+		if( !clean || at < 0 || found++ < k )
+			return false;
+		n.s = s;
+		n.a = p->nodes[at];
+		n.b = p->nodes[at + 1];
+		n.c = t;
+		n.leaderDuck = ( g.At( t ).flags & tf_nav::kNodeCrouch ) != 0;
+		n.pathNodes = p->count;
+		return true;
+	};
+	for( int s = 0; s < g.Count() && !ok && searches < 3000; s++ )
+	{
+		if( !g.NodeAllowed( s, m ) || ( g.At( s ).flags & ( tf_nav::kNodeCrouch | tf_nav::kNodeNoHostage )) || NearZone( s ))
+			continue;
+		for( int t = 0; t < g.Count() && !ok && searches < 3000; t++ )
+			ok = tryPair( s, t );
+	}
+	if( !ok && crouchGoal )
+	{
+		// a big map: the routes of the sweep above never met a crouch link; start at the tail of each crouch link and aim at the nodes within 600 u of its far end
+		LinkCand lc[96];
+		const int nc = CollectLinks( want, lc, 96, m, cost );
+		for( int i = 0; i < nc && !ok && searches < 9000; i++ )
+		{
+			const Vector fb = NodeFloor( lc[i].b );
+			for( int t = 0; t < g.Count() && !ok && searches < 9000; t++ )
+				if(( NodeFloor( t ) - fb ).Length() <= 600.0f )
+					ok = tryPair( lc[i].a, t );
+		}
+	}
+	delete p;
+	return ok;
+}
+
+// the hostage on its start node, the leader beside it, the stage begun; false = no clear spot (the next candidate)
+bool StartLink( const char *what, CNpcHostage *h, CBasePlayer *sf )
+{
+	const Vector fs = NodeFloor( g_n.s );
+	g_n.start = fs;
+	tf_hostage_server::SetForcedRoll( 0.0f );
+	if( !PutHostage( h, fs ) || !PlaceClear( sf, h, 1.7f * kMetre, 20.0f ))
+		return false;
+	Begin( what, 0.8f );		// the hostage settles on the floor first
+	g_s.hostage = h;
+	g_s.sf = sf;
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	const tf_nav::Node &na = g.At( g_n.a ), &nb = g.At( g_n.b );
+	ALERT( at_console, "TFHOSTAGETEST %s %s: start node %d, the link %d -> %d (rise %.0f, gap %.0f), the leader's goal node %d (%.0f %.0f %.0f), the hostage's own route has %d nodes\n", SpMp(), what, g_n.s, g_n.a, g_n.b, nb.floor.z - na.floor.z,
+		( NodeFloor( g_n.b ) - NodeFloor( g_n.a )).Length2D(), g_n.c, NodeFloor( g_n.c ).x, NodeFloor( g_n.c ).y, NodeFloor( g_n.c ).z, g_n.pathNodes );
+	return true;
+}
+
+// zombie-<crouch|jump|crouchjump|drop> [k]: the regression of the moved code: a zombie NPC (hunting) is put at the start of such a link of the map and the host (the prey, in god mode) at its far side:
+// it must reach him (within 2 m) having ducked or been in the air; the same link choice as the hostage stages, with the zombie's own ability mask
+bool RunZombie( const char *what )
+{
+	MoveStyle want = MoveStyle::Walk;
+	if( !strcmp( what, "zombie-crouch" )) want = MoveStyle::Crouch;
+	else if( !strcmp( what, "zombie-jump" )) want = MoveStyle::Jump;
+	else if( !strcmp( what, "zombie-crouchjump" )) want = MoveStyle::CrouchJump;
+	else if( !strcmp( what, "zombie-drop" )) want = MoveStyle::Drop;
+	else
+	{
+		Line( what, false, "usage: zombie-<crouch|jump|crouchjump|drop> [k]" );
+		return true;
+	}
+	if( !tf_nav_world::Loaded())
+	{
+		Line( what, false, "no navigation loaded yet" );
+		return true;
+	}
+	CBasePlayer *host = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33 && !host; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && p->IsAlive() && !( p->pev->flags & FL_FAKECLIENT ))
+			host = p;
+	}
+	if( !host )
+	{
+		Line( what, false, "needs the human host (the prey)" );
+		return true;
+	}
+	const int pick = CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 0;
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	CNpcBase *z = tf_npc_spawner::SpawnPlayerNpcAt( "zombie", host->pev->origin - Vector( 0, 0, 36 ), Vector( 0, 0, 0 ), nullptr, -2, tf_npc_mission::kHunt );
+	if( !z )
+	{
+		Line( what, false, "the zombie NPC was not spawned (tf_npc 1? the model installed?)" );
+		return true;
+	}
+	const tf_nav::AbilityMask m = z->Ability();
+	if( want == MoveStyle::Crouch )
+	{
+		// a crouch link is only on a route when there is no way round: a route of the zombie's own search that contains one, the host crouched inside the passage
+		g_n = NavStage();
+		strncpy( g_n.kind, what, sizeof( g_n.kind ) - 1 );
+		if( !RouteWithStyle( want, pick, g_n, m, nullptr ))
+		{
+			UTIL_Remove( z );
+			Line( what, false, "no route with a crouch link for a zombie (number %d wanted)", pick );
+			return true;
+		}
+		const Vector fs = NodeFloor( g_n.s );
+		UTIL_SetOrigin( z, fs + Vector( 0, 0, 36.0f + 2.0f ));
+		z->pev->velocity = g_vecZero;
+		PutPlayer( host, PlayerSpot( g_n.c ), PlayerSpot( g_n.c ) + Vector( 100, 0, 0 ), g_n.leaderDuck );
+		host->pev->flags |= FL_GODMODE;
+		Begin( what, 0.5f );
+		g_s.hostage = nullptr;
+		g_n.blocker = z;
+		g_n.t0 = gpGlobals->time;
+		g_n.start = fs;
+		g_s.step = 1;
+		ALERT( at_console, "TFHOSTAGETEST %s %s: the zombie NPC (ability mask %u) at node %d, the host at node %d (crouched: %d), the crouch link %d -> %d on its route of %d nodes\n", SpMp(), what, (unsigned)m, g_n.s, g_n.c, g_n.leaderDuck ? 1 : 0, g_n.a, g_n.b, g_n.pathNodes );
+		return true;
+	}
+	LinkCand cands[96];
+	const int nc = CollectLinks( want, cands, 96, m, nullptr );
+	int found = 0;
+	g_n = NavStage();
+	strncpy( g_n.kind, what, sizeof( g_n.kind ) - 1 );
+	for( int i = 0; i < nc && i < 60; i++ )
+	{
+		if( !ResolveLink( cands[i], want, g_n, m, nullptr ) || found++ < pick )
+			continue;
+		const Vector fa = NodeFloor( g_n.a );
+		UTIL_SetOrigin( z, fa + Vector( 0, 0, 36.0f + 2.0f ));		// a player-model NPC's origin is its hull centre
+		z->pev->velocity = g_vecZero;
+		PutPlayer( host, PlayerSpot( g_n.c ), PlayerSpot( g_n.c ) + Vector( 100, 0, 0 ));
+		host->pev->flags |= FL_GODMODE;
+		Begin( what, 0.5f );
+		g_s.hostage = nullptr;
+		g_n.blocker = z;
+		g_n.t0 = gpGlobals->time;
+		g_n.start = fa;
+		g_s.step = 1;
+		ALERT( at_console, "TFHOSTAGETEST %s %s: the zombie NPC (ability mask %u) at node %d, the host at node %d, link %d -> %d style=%s (%d links of this style on the map)\n", SpMp(), what, (unsigned)m, g_n.a, g_n.c, g_n.a, g_n.b, StyleText( want ), nc );
+		return true;
+	}
+	UTIL_Remove( z );
+	Line( what, false, "no usable %s link for a zombie (candidates %d, number %d wanted)", StyleText( want ), nc, pick );
+	return true;
+}
+
+void ZombieThink( void )
+{
+	const float now = gpGlobals->time;
+	CNpcBase *z = g_n.blocker ? dynamic_cast<CNpcBase *>( (CBaseEntity *)g_n.blocker ) : nullptr;
+	CBasePlayer *host = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33 && !host; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && !( p->pev->flags & FL_FAKECLIENT ))
+			host = p;
+	}
+	if( !z || !host || z->pev->deadflag != DEAD_NO )
+	{
+		Finish( g_s.name, false, "the zombie or the host is gone" );
+		return;
+	}
+	g_s.at = now;
+	CBaseNpcPlayer *zp = dynamic_cast<CBaseNpcPlayer *>( z );
+	g_n.ducked = g_n.ducked || ( zp && zp->Ducked());
+	g_n.air = g_n.air || ( !FBitSet( z->pev->flags, FL_ONGROUND ) && z->pev->waterlevel < 2 );
+	const float dist = ( z->pev->origin - host->pev->origin ).Length();
+	const float t = now - g_n.t0;
+	if( now - g_n.lastLog >= 3.0f )
+	{
+		g_n.lastLog = now;
+		ALERT( at_console, "TFHOSTAGETEST %s: ... %.0f s: zombie (%.0f %.0f %.0f) %.1f m from the host ducked=%d air=%d\n", g_s.name, t, z->pev->origin.x, z->pev->origin.y, z->pev->origin.z, dist / kMetre, g_n.ducked ? 1 : 0, g_n.air ? 1 : 0 );
+	}
+	const bool wantDuck = !strcmp( g_s.name, "zombie-crouch" );
+	const bool seen = wantDuck ? g_n.ducked : g_n.air;
+	if( g_n.startDist <= 0.0f )
+		g_n.startDist = dist;
+	const bool progress = dist <= 2.0f * kMetre || dist < g_n.startDist * 0.8f;		// the zombie hunts the host: the link done, it is on its way (or there)
+	if(( seen && progress ) || t >= 30.0f )
+	{
+		const bool ok = seen && progress;
+		Finish( g_s.name, ok, "link %d -> %d: the zombie executed the link (ducked=%d airborne=%d) and is %.1f m from the host (it started %.1f m away) after %.1f s", g_n.a, g_n.b, g_n.ducked ? 1 : 0, g_n.air ? 1 : 0, dist / kMetre, g_n.startDist / kMetre, t );
+		UTIL_Remove( z );
+	}
+}
+
+// the stage commands: false = not a navigation stage
+bool RunNav( const char *what )
+{
+	const bool inv = !strcmp( what, "nav-source" ), link = !strncmp( what, "link-", 5 ), blocked = !strcmp( what, "blocked" ), zombie = !strncmp( what, "zombie-", 7 );
+	if( !inv && !link && !blocked && !zombie )
+		return false;
+	if( zombie )
+		return RunZombie( what );
+	if( !tf_nav_world::Loaded())
+	{
+		Line( what, false, "no navigation loaded yet (the mesh of a map with no waypoint file is built at the map load: wait for the TFNAV line)" );
+		return true;
+	}
+	if( inv )
+	{
+		PrintInventory( what );
+		return true;
+	}
+	const int pick = CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 0;
+	const bool ladder = CMD_ARGC() > 3 && !strcmp( CMD_ARGV( 3 ), "ladder" );
+	MoveStyle want = MoveStyle::Walk;
+	const bool refused = !strcmp( what, "link-refused" );
+	if( !strcmp( what, "link-crouch" ))
+		want = MoveStyle::Crouch;
+	else if( !strcmp( what, "link-drop" ))
+		want = MoveStyle::Drop;
+	else if( !strcmp( what, "link-jump" ))
+		want = MoveStyle::Jump;
+	else if( !refused && !blocked )
+	{
+		Line( what, false, "usage: link-<crouch|drop|jump|refused> [k] [ladder]" );
+		return true;
+	}
+	CNpcHostage *h = HostageN( 0 );
+	if( !h )
+	{
+		Line( what, false, "needs a living hostage" );
+		return true;
+	}
+	Prepare();
+	CBasePlayer *sf = BotOfTeam( tf_teams::Team::SpecialForce );
+	if( !sf )
+	{
+		Line( what, false, "needs a living Special Force bot" );
+		return true;
+	}
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	const tf_nav::AbilityMask m = tf_hostage_rules::kAbilityHostage;
+	const tf_nav::ILinkCost *cost = tf_hostage_server::HostageLinkCost();
+	g_n = NavStage();
+	strncpy( g_n.kind, what, sizeof( g_n.kind ) - 1 );
+	h->DevForgetAnnounced();
+	h->pev->health = h->pev->max_health;
+	h->DevSetTrait( tf_hostage_rules::Trait::Brave );
+	h->DevResetCall();
+	Hold( sf, "knife" );
+
+	if( link )
+	{
+		if( !refused )
+		{
+			LinkCand cands[96];
+			const int nc = want == MoveStyle::Crouch ? 0 : CollectLinks( want, cands, 96 );
+			int found = 0, tried = 0;
+			ALERT( at_console, "TFHOSTAGETEST %s %s: %d %s links a hostage may take on this map (the best first); stage number %d\n", SpMp(), what, nc, StyleText( want ), pick );
+			for( int i = 0; i < nc && tried < 60; i++, tried++ )
+			{
+				if( !ResolveLink( cands[i], want, g_n ))
+					continue;
+				if( found++ < pick )
+					continue;
+				g_n.s = g_n.a;
+				if( StartLink( what, h, sf ))
+					return true;
+				found--;		// no clear spot at this start: the next link
+			}
+			// the routes of the hostage's own search that contain a link of this style (the only way for a crouch link: it costs three times a walk)
+			int skipped = 0;
+			for( int k = 0; k < 40; k++ )
+			{
+				if( !RouteWithStyle( want, k, g_n ))
+					break;
+				if( skipped++ < ( nc > 0 ? 0 : pick ))
+					continue;
+				if( StartLink( what, h, sf ))
+					return true;
+			}
+			Line( what, false, "no usable %s link (link candidates %d, resolved %d, number %d wanted)", StyleText( want ), nc, found, pick );
+			return true;
+		}
+		// link-refused: a node pair joined only by a link (or a ladder) a person takes and a hostage does not
+		int found = 0;
+		const int ladderPick = pick;
+		(void)ladderPick;
+		tf_nav::Path *p = new tf_nav::Path(), *q = new tf_nav::Path();
+		char why[24] = "";
+		int chosenA = -1, chosenB = -1, scanned = 0;
+		if( !ladder )
+		{
+			for( int a = 0; a < g.Count() && chosenA < 0; a++ )
+				for( int s = 0; s < g.At( a ).linkCount && chosenA < 0; s++ )
+				{
+					if( !g.LinkAllowed( a, s, tf_nav::kAbilityPlayerLike ) || !g.NodeAllowed( a, m ) || ( g.At( a ).flags & tf_nav::kNodeNoHostage ))
+						continue;
+					const char *w = RefusedWhy( g, a, s );
+					const int b = g.At( a ).links[s].to;
+					if( !w || !g.NodeAllowed( b, m ) || ( g.At( b ).flags & tf_nav::kNodeNoHostage ) || ( NodeFloor( b ) - NodeFloor( a )).Length() < 40.0f )
+						continue;
+					if( scanned++ > 600 )
+						continue;
+					tf_nav_world::ResetSearchBudget();
+					if( tf_nav_world::FindPath( a, b, m, nullptr, gpGlobals->time, *p, cost, tf_nav_danger::kNoDanger ) == tf_nav::SearchResult::Found )
+						continue;		// another way round for a hostage: not a refused crossing
+					if( found++ < pick )
+						continue;
+					chosenA = a;
+					chosenB = b;
+					strncpy( why, w, sizeof( why ) - 1 );
+				}
+		}
+		else
+		{
+			// a ladder: an allowed node next to a ladder node, and an allowed node on the other side of it that a player reaches by the ladder and a hostage does not
+			int entries[256], ne = 0;
+			for( int a = 0; a < g.Count() && ne < 256; a++ )
+			{
+				if( !g.NodeAllowed( a, m ) || ( g.At( a ).flags & tf_nav::kNodeNoHostage ))
+					continue;
+				for( int s = 0; s < g.At( a ).linkCount; s++ )
+					if( g.At( g.At( a ).links[s].to ).flags & tf_nav::kNodeLadder )
+					{
+						entries[ne++] = a;
+						break;
+					}
+			}
+			for( int i = 0; i < ne && chosenA < 0; i++ )
+				for( int j = 0; j < ne && chosenA < 0; j++ )
+				{
+					const Vector fi = NodeFloor( entries[i] ), fj = NodeFloor( entries[j] );
+					if( i == j || fj.z - fi.z < 60.0f || ( fj - fi ).Length2D() > 400.0f || scanned++ > 800 )
+						continue;
+					tf_nav_world::ResetSearchBudget();
+					if( tf_nav_world::FindPath( entries[i], entries[j], tf_nav::kAbilityPlayerLike, nullptr, gpGlobals->time, *q, nullptr, tf_nav_danger::kNoDanger ) != tf_nav::SearchResult::Found )
+						continue;
+					bool lad = false;
+					for( int k = 0; k + 1 < q->count && !lad; k++ )
+						lad = ( g.At( q->nodes[k] ).flags & tf_nav::kNodeLadder ) != 0;
+					if( !lad )
+						continue;
+					tf_nav_world::ResetSearchBudget();
+					if( tf_nav_world::FindPath( entries[i], entries[j], m, nullptr, gpGlobals->time, *p, cost, tf_nav_danger::kNoDanger ) == tf_nav::SearchResult::Found )
+						continue;
+					if( found++ < pick )
+						continue;
+					chosenA = entries[i];
+					chosenB = entries[j];
+					strncpy( why, "ladder", sizeof( why ) - 1 );
+				}
+		}
+		delete p;
+		delete q;
+		if( chosenA < 0 )
+		{
+			Line( what, false, "no hostage-allowed node pair joined only by a %s (scanned %d, number %d wanted)", ladder ? "ladder" : "link a hostage may not take", scanned, pick );
+			return true;
+		}
+		g_n.a = chosenA;
+		g_n.b = chosenB;
+		g_n.c = chosenB;
+		strncpy( g_n.kind, why, sizeof( g_n.kind ) - 1 );
+		const Vector fa = NodeFloor( chosenA );
+		g_n.start = fa;
+		if( !PutHostage( h, fa ))
+			ALERT( at_console, "TFHOSTAGETEST %s: note: the hostage's hull is not clear at node %d\n", what, chosenA );
+		tf_hostage_server::SetForcedRoll( 0.0f );
+		Begin( what, 0.8f );
+		g_s.hostage = h;
+		g_s.sf = sf;
+		if( !PlaceClear( sf, h, 1.7f * kMetre, 20.0f ))
+		{
+			Finish( what, false, "no clear spot for the leader at node %d", chosenA );
+			return true;
+		}
+		ALERT( at_console, "TFHOSTAGETEST %s %s: refused by %s: node %d (%.0f %.0f %.0f) -> node %d (%.0f %.0f %.0f), the hostage's search finds no route\n", SpMp(), what, why, chosenA, fa.x, fa.y, fa.z, chosenB, NodeFloor( chosenB ).x, NodeFloor( chosenB ).y, NodeFloor( chosenB ).z );
+		return true;
+	}
+
+	// blocked: the hostage's route (walk and run links only), the narrowest spot on it
+	CBasePlayer *blocker = SecondSf( sf ), *blocker2 = blocker ? SecondSf( blocker, sf ) : nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33 && blocker && !blocker2; i++ )		// no third Special Force bot: any other bot (the hostage fears a Rebel for two seconds, then goes on)
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && p->IsAlive() && ( p->pev->flags & FL_FAKECLIENT ) && p != sf && p != blocker )
+			blocker2 = p;
+	}
+	if( !blocker )
+	{
+		Line( what, false, "needs a second Special Force bot to stand in the way" );
+		return true;
+	}
+	int found = 0, scanned = 0;
+	tf_nav::Path *p = new tf_nav::Path();
+	int bestA = -1, bestC = -1;
+	Vector bestMidPos, bestMidDir;
+	float bestWidth = 0.0f, minSeen = 1e9f;
+	for( int a = 0; a < g.Count() && bestA < 0; a += 3 )
+	{
+		if( !g.NodeAllowed( a, m ) || ( g.At( a ).flags & ( tf_nav::kNodeNoHostage | tf_nav::kNodeCrouch )))
+			continue;
+		for( int c = 0; c < g.Count() && bestA < 0; c += 5 )
+		{
+			const float flat = ( NodeFloor( c ) - NodeFloor( a )).Length2D();
+			if( c == a || flat < 500.0f || flat > 1300.0f || !g.NodeAllowed( c, m ) || ( g.At( c ).flags & ( tf_nav::kNodeNoHostage | tf_nav::kNodeCrouch )) || scanned++ > 1500 )
+				continue;
+			tf_nav_world::ResetSearchBudget();
+			if( tf_nav_world::FindPath( a, c, m, nullptr, gpGlobals->time, *p, cost, tf_nav_danger::kNoDanger ) != tf_nav::SearchResult::Found || p->count < 5 || p->count > 60 )
+				continue;
+			bool plain = true;
+			for( int k = 0; k < p->count && plain; k++ )
+				plain = !NearZone( p->nodes[k] );
+			for( int k = 0; k + 1 < p->count && plain; k++ )
+				for( int s = 0; s < g.At( p->nodes[k] ).linkCount; s++ )
+					if( g.At( p->nodes[k] ).links[s].to == p->nodes[k + 1] )
+					{
+						const MoveStyle st = tf_nav::StyleFor( g, p->nodes[k], s, m );
+						plain = plain && ( st == MoveStyle::Walk || st == MoveStyle::Run );
+						break;
+					}
+			if( !plain )
+				continue;
+			// the narrowest spot of the route, sampled every 24 u along each link (not the two end links): a doorway or a corridor a body fills, at most 110 u wide
+			float w = 1e9f;
+			bool have = false;
+			Vector pos, posDir;
+			float cum = 0.0f;		// the way along the route from the hostage's start: the blocker stands 300 to 900 u along it, so the hostage meets him soon
+			for( int k = 0; k + 1 < p->count - 1; k++ )
+			{
+				const Vector a0 = NodeFloor( p->nodes[k] ), seg = NodeFloor( p->nodes[k + 1] ) - a0;
+				const float len = seg.Length2D();
+				const float before = cum;
+				cum += len;
+				if( len < 8.0f || k < 1 )
+					continue;
+				const Vector dir( seg.x / len, seg.y / len, 0.0f );
+				for( float d = 0.0f; d < len; d += 24.0f )
+				{
+					if( before + d < 300.0f || before + d > 900.0f )
+						continue;
+					const Vector pt = a0 + seg * ( d / len );
+					const float wd = WidthAt( pt, dir );
+					if( wd > 10.0f && wd < w )
+					{
+						w = wd;
+						pos = pt;
+						posDir = dir;
+						have = true;
+					}
+				}
+			}
+			if( have && w < minSeen )
+				minSeen = w;
+			if( !have || w > 110.0f || found++ < pick )
+				continue;
+			if( !PutHostage( h, NodeFloor( a )))
+			{
+				found--;		// the hostage does not fit at this start: the next route
+				continue;
+			}
+			bestA = a;
+			bestC = c;
+			bestMidPos = pos;
+			bestMidDir = posDir;
+			bestWidth = w;
+		}
+	}
+	delete p;
+	if( bestA < 0 )
+	{
+		Line( what, false, "no route of 5 to 60 plain nodes with a spot at most 110 u wide (scanned %d routes, the narrowest spot seen %.0f u, number %d wanted)", scanned, minSeen, pick );
+		return true;
+	}
+	g_n.a = bestA;
+	g_n.c = bestC;
+	g_n.midPos = bestMidPos;
+	g_n.midDir = bestMidDir;
+	g_n.blocker2 = blocker2;
+	g_n.width = bestWidth;
+	if( !PutHostage( h, NodeFloor( bestA )))
+		ALERT( at_console, "TFHOSTAGETEST %s: note: the hostage's hull is not clear at node %d\n", what, bestA );
+	g_n.start = NodeFloor( bestA );
+	tf_hostage_server::SetForcedRoll( 0.0f );
+	Begin( what, 0.8f );
+	g_s.hostage = h;
+	g_s.sf = sf;
+	g_n.blocker = blocker;
+	if( !PlaceClear( sf, h, 1.7f * kMetre, 20.0f ))
+	{
+		Finish( what, false, "no clear spot for the leader at node %d", bestA );
+		return true;
+	}
+	ALERT( at_console, "TFHOSTAGETEST %s %s: the hostage at node %d, its leader's goal node %d, the blocker (a Special Force bot, not the leader%s) at (%.0f %.0f %.0f), the free width there %.0f u\n", SpMp(), what, bestA, bestC,
+		blocker2 ? ", and a second bot beside it" : "", bestMidPos.x, bestMidPos.y, bestMidPos.z, bestWidth );
+	return true;
+}
+
+// the frame step of the link, refused and blocked stages
+void NavThink( CNpcHostage *h, CBasePlayer *sf )
+{
+	const float now = gpGlobals->time;
+	const char *name = g_s.name;
+	const bool refused = !strcmp( name, "link-refused" ), blocked = !strcmp( name, "blocked" );
+	CBasePlayer *bl = g_n.blocker ? (CBasePlayer *)(CBaseEntity *)g_n.blocker : nullptr;
+	if( g_s.step == 0 )
+	{
+		h->Call( sf, true );
+		if( !h->Following())
+		{
+			Finish( name, false, "the call did not make it follow (state=%s)", CNpcHostage::StateName( h->GetState()));
+			return;
+		}
+		// the leader goes to the far side at once; the hostage plans its own way
+		ALERT( at_console, "TFHOSTAGETEST %s: hostage feet (%.0f %.0f %.0f) nearest node %d (wanted %d), leader goal node %d\n", name, h->FeetPos().x, h->FeetPos().y, h->FeetPos().z, tf_nav_world::NearestReachableNode( h->FeetPos(), h->Ability(), h->edict()), g_n.a, g_n.c );
+		PutPlayer( sf, PlayerSpot( g_n.c ), PlayerSpot( g_n.c ) + Vector( 100, 0, 0 ), g_n.leaderDuck );
+		if( blocked && bl )
+		{
+			// the doorway: one body, or two side by side (33 u apart) when a second bot is there to fill it
+			CBasePlayer *bl2 = g_n.blocker2 ? (CBasePlayer *)(CBaseEntity *)g_n.blocker2 : nullptr;
+			const Vector side( -g_n.midDir.y, g_n.midDir.x, 0.0f );
+			PutPlayer( bl, g_n.midPos + Vector( 0, 0, 37.0f ) + ( bl2 ? side * 16.5f : g_vecZero ), PlayerSpot( g_n.c ));
+			if( bl2 )
+				PutPlayer( bl2, g_n.midPos + Vector( 0, 0, 37.0f ) - side * 16.5f, PlayerSpot( g_n.c ));
+		}
+		g_n.t0 = now;
+		g_n.lastLog = now;
+		g_n.block0 = h->DevBlockedCount();
+		g_n.wait0 = h->DevWaitCount();
+		g_s.step = 1;
+		g_s.at = now;
+		return;
+	}
+	g_s.at = now;
+	g_n.ducked = g_n.ducked || h->Ducked();
+	g_n.air = g_n.air || h->DevAirborne();
+	const float away = ( h->pev->origin - g_n.start ).Length();
+	if( away > g_n.maxMoved )
+		g_n.maxMoved = away;
+	const Vector lf( sf->pev->origin.x, sf->pev->origin.y, sf->pev->absmin.z );
+	const float dist = ( Vector( h->pev->origin.x, h->pev->origin.y, h->pev->absmin.z ) - lf ).Length();
+	if( now - g_n.lastLog >= 2.0f )
+	{
+		g_n.lastLog = now;
+		ALERT( at_console, "TFHOSTAGETEST %s: ... %.0f s: hostage (%.0f %.0f %.0f) state=%s move=%s ducked=%d air=%d dist-to-leader=%.1f m blocked=%d waits=%d\n", name, now - g_n.t0, h->pev->origin.x, h->pev->origin.y, h->pev->origin.z,
+			CNpcHostage::StateName( h->GetState()), tf_hostage_rules::FollowMoveName( h->CurrentMove()), h->Ducked() ? 1 : 0, h->DevAirborne() ? 1 : 0, dist / kMetre, h->DevBlockedCount() - g_n.block0, h->DevWaitCount() - g_n.wait0 );
+	}
+	const float t = now - g_n.t0;
+	if( refused )
+	{
+		// it waits where it is: no route, never off the ledge, the wait line
+		if( t >= 8.0f )
+		{
+			const bool waited = h->DevWaitCount() > g_n.wait0;
+			const bool still = g_n.maxMoved < 80.0f;
+			Finish( name, waited && still && h->Following() && !g_n.air, "refused by %s: the hostage waited (%d thinks with no route), moved at most %.0f u from its start in 8 s, %.1f m from its leader, airborne=%d, still following=%d",
+				g_n.kind, h->DevWaitCount() - g_n.wait0, g_n.maxMoved, dist / kMetre, g_n.air ? 1 : 0, h->Following() ? 1 : 0 );
+		}
+		return;
+	}
+	if( blocked )
+	{
+		if( h->DevBlockedCount() > g_n.block0 && g_n.firstBlock <= 0.0f )
+			g_n.firstBlock = now;
+		if( !g_n.blockerGone && bl && (( g_n.firstBlock > 0.0f && now - g_n.firstBlock >= 8.0f ) || t >= 30.0f ))
+		{
+			g_n.blockerGone = true;
+			ALERT( at_console, "TFHOSTAGETEST %s: the blocker leaves after %.0f s (hostage %.1f m from the leader, %d block events, state %s)\n", name, t, dist / kMetre, h->DevBlockedCount() - g_n.block0, CNpcHostage::StateName( h->GetState()));
+			PutPlayer( bl, PlayerSpot( g_n.a ) + Vector( 0, 0, 0 ), PlayerSpot( g_n.c ));
+			if( g_n.blocker2 )
+				PutPlayer(( CBasePlayer *)(CBaseEntity *)g_n.blocker2, PlayerSpot( g_n.c ) + Vector( 40, 40, 0 ), PlayerSpot( g_n.a ));
+		}
+		if( dist <= 3.0f * kMetre || t >= 70.0f )
+		{
+			const int events = h->DevBlockedCount() - g_n.block0;
+			Finish( name, dist <= 3.0f * kMetre, "blocker at (%.0f %.0f %.0f) (free width %.0f u): the hostage reached its leader (%.1f m) after %.1f s, %d block events, %s", g_n.midPos.x, g_n.midPos.y, g_n.midPos.z, g_n.width, dist / kMetre, t,
+				events, g_n.blockerGone ? "after the blocker left" : "with the blocker still there (it went round)" );
+		}
+		return;
+	}
+	const bool wantDuck = !strcmp( name, "link-crouch" );
+	const bool seen = wantDuck ? g_n.ducked : g_n.air;
+	if( dist <= 3.0f * kMetre && seen )
+	{
+		Finish( name, true, "link %d -> %d, leader goal node %d: the hostage arrived %.1f m from its leader after %.1f s; ducked=%d airborne=%d (route nodes %d)", g_n.a, g_n.b, g_n.c, dist / kMetre, t, g_n.ducked ? 1 : 0, g_n.air ? 1 : 0, g_n.pathNodes );
+		return;
+	}
+	if( t >= 45.0f )
+		Finish( name, false, "link %d -> %d: after 45 s the hostage is %.1f m from its leader, state=%s move=%s ducked=%d airborne=%d (needed %s)", g_n.a, g_n.b, dist / kMetre, CNpcHostage::StateName( h->GetState()), tf_hostage_rules::FollowMoveName( h->CurrentMove()),
+			g_n.ducked ? 1 : 0, g_n.air ? 1 : 0, wantDuck ? "a crouch" : "time in the air" );
+}
+
+void Cmd_Links_f( void )
+{
+	if( !tf_nav_world::Loaded())
+	{
+		ALERT( at_console, "TFHOSTAGE links: no navigation loaded\n" );
+		return;
+	}
+	PrintInventory( "links" );
+}
+}
+
 namespace tf_hostage_test
 {
 void Think( void )
@@ -314,9 +1213,22 @@ void Think( void )
 	const char *name = g_s.name;
 	CNpcHostage *h = Live();
 	CBasePlayer *sf = g_s.sf ? (CBasePlayer *)(CBaseEntity *)g_s.sf : nullptr, *rb = g_s.rebel ? (CBasePlayer *)(CBaseEntity *)g_s.rebel : nullptr;
-	if( strcmp( name, "death-floor" ) && strcmp( name, "lead" ) && !h )
+	if( strcmp( name, "death-floor" ) && strcmp( name, "lead" ) && strncmp( name, "zombie-", 7 ) && !h )
 	{
 		Finish( name, false, "the hostage died or is gone" );
+		return;
+	}
+	if( !strncmp( name, "zombie-", 7 ))
+	{
+		ZombieThink();
+		return;
+	}
+	if( !strncmp( name, "link-", 5 ) || !strcmp( name, "blocked" ))
+	{
+		if( !sf )
+			Finish( name, false, "the leader is gone" );
+		else
+			NavThink( h, sf );
 		return;
 	}
 	if( !strcmp( name, "mem-backaway" ))
@@ -1231,6 +2143,8 @@ bool RunMemory( const char *what )
 
 bool Run( const char *what )
 {
+	if( RunNav( what ))
+		return true;
 	if( !strncmp( what, "mem-", 4 ) && strcmp( what, "mem-end" ))
 		return RunMemory( what );
 	const bool react = !strcmp( what, "react" ), aim = !strcmp( what, "aim" ), damage = !strcmp( what, "damage" ), frag = !strcmp( what, "frag" ), flash = !strcmp( what, "flash" ), voice = !strcmp( what, "voice" );
@@ -1610,6 +2524,7 @@ void RegisterCommands( void )
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_memory", Cmd_Memory_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_memory_clear", Cmd_MemoryClear_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_route", Cmd_Route_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_links", Cmd_Links_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_cam", Cmd_Cam_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_gunfight", Cmd_Gunfight_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_roll", Cmd_Roll_f );

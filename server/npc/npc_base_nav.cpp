@@ -104,8 +104,31 @@ CBaseEntity *CNpcBase::BodyInTheWay( const Vector &toward )
 		return nullptr;
 	CBaseEntity *e = CBaseEntity::Instance( tr.pHit );
 	if( !e || e == this || !( e->pev->flags & ( FL_MONSTER | FL_CLIENT )))	// alive, dying or dead: a body is crowding (it moves, falls flat or goes), never a wall
-		return nullptr;
+		return WideBodyScan() ? BodyAhead( centre, dir ) : nullptr;		// P15cm.3b: the trace met a door frame first: a body beside it still blocks the way
 	return e;
+}
+
+// P15cm.3b: the nearest living monster or player within 56 u ahead of the NPC (more than 60 degrees off the way on does not count)
+CBaseEntity *CNpcBase::BodyAhead( const Vector &centre, const Vector &dir )
+{
+	CBaseEntity *best = nullptr, *e = nullptr;
+	float bestDist = 1e9f;
+	while(( e = UTIL_FindEntityInSphere( e, centre, 56.0f )) != nullptr )
+	{
+		if( e == this || !( e->pev->flags & ( FL_MONSTER | FL_CLIENT )) || !e->IsAlive())
+			continue;
+		Vector to = e->pev->origin - centre;
+		to.z = 0.0f;
+		const float d = to.Length();
+		if( d < 1.0f || ( to.x * dir.x + to.y * dir.y ) / d < 0.5f )
+			continue;
+		if( d < bestDist )
+		{
+			bestDist = d;
+			best = e;
+		}
+	}
+	return best;
 }
 
 void CNpcBase::HandleStuck( const Steer &steer )
@@ -115,6 +138,7 @@ void CNpcBase::HandleStuck( const Steer &steer )
 	{
 		if( tf_npc_spawner::DebugLevel() >= 1 )
 			ALERT( at_console, "TFNPC crowd idx=%d link %d -> %d: %s %d in the way, not learned\n", entindex(), steer.blockedFrom, steer.blockedTo, STRING( body->pev->classname ), body->entindex());
+		OnBodyInTheWay( body, steer );		// P15cm.3b: the type's own answer (the hostage: slide, re-route or wait); the re-plan below follows as before
 	}
 	else if( steer.blockedFrom >= 0 && steer.blockedTo >= 0 )
 	{
