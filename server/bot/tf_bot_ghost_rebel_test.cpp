@@ -33,7 +33,7 @@ The Rebel bot is the one under test (it plays freely, health 1000, god mode off)
   check resume                  the flee ended 10 s after the last sighting (+-1.5 s)
   check lowflee2                (P15cl.6) a wounded Rebel bot (hurt) with ONE teammate (group of 2) and 2 known Special Force dummies (pair): both bots fled, the mate by the group order (ghost-flee why=group-order), within 0.6 s of each other
   check lowpush                 (P15cl.6) a wounded Rebel bot with one teammate and ONE known dummy: it pushed (ghost-attack why=low-health-push, no flee), the mate got the order and charged too
-  check revenge                 (P15cl.6) after the flee and the 10 s quiet both bots took a revenge goal (ghost-resume goal=revenge) within 2 m of a dummy (the remembered position)
+  check revenge | revenge2      (P15cl.6) after the flee and the 10 s quiet the wounded bot (revenge2: the mate too) took a revenge goal (ghost-resume goal=revenge) within 2 m of a dummy (the remembered position)
   check rush                    the C4 carrier runs (the risky plant: tf_dev_round_time 30 first; every Rebel bot is asked, the arguments are not used)
   cam [back] [up] [side] | cam off  the host (slot 1, noclip) follows the Rebel bot from behind, looking between it and the dummy (screenshots)
   status                        prints the state
@@ -685,7 +685,7 @@ void Cmd_TestGhostRebel_f( void )
 			Line( "resume", g.resumesTotal > g_t.resumesBase && g.flee == 0 && fabsf( g.lastQuiet - 10.0f ) < 1.5f, "resumes=%d quiet=%.1fs flee-state=%d", g.resumesTotal - g_t.resumesBase, g.lastQuiet, g.flee );
 			return;
 		}
-		if( !strcmp( what, "lowflee2" ) || !strcmp( what, "lowpush" ) || !strcmp( what, "revenge" ))
+		if( !strcmp( what, "lowflee2" ) || !strcmp( what, "lowpush" ) || !strcmp( what, "revenge" ) || !strcmp( what, "revenge2" ))
 		{
 			CTfBot *rb2 = tf_bot_manager::Find( g_g2.reb2 );
 			if( !rb2 )
@@ -710,7 +710,8 @@ void Cmd_TestGhostRebel_f( void )
 			const float d1a = ( g.revengeGoal - sf->pev->origin ).Length(), d1b = s2 ? ( g.revengeGoal - s2->pev->origin ).Length() : 1e9f;
 			const float d2a = ( h.revengeGoal - sf->pev->origin ).Length(), d2b = s2 ? ( h.revengeGoal - s2->pev->origin ).Length() : 1e9f;
 			const float m1 = fminf( d1a, d1b ) / kUnitsPerMeter, m2 = fminf( d2a, d2b ) / kUnitsPerMeter;
-			Line( "revenge", g.revengeGoals > g_low.rev1 && h.revengeGoals > g_low.rev2 && m1 <= 2.0f && m2 <= 2.0f, "goals wounded=%d mate=%d | goal-to-nearest-dummy wounded=%.2f m mate=%.2f m (<= 2)", g.revengeGoals - g_low.rev1, h.revengeGoals - g_low.rev2, m1, m2 );
+			const bool both = !strcmp( what, "revenge2" );		// revenge: the wounded bot only; revenge2: the mate too (a mate that still senses a Special Force player at its spot has not resumed yet)
+			Line( what, g.revengeGoals > g_low.rev1 && m1 <= 2.0f && ( !both || ( h.revengeGoals > g_low.rev2 && m2 <= 2.0f )), "goals wounded=%d mate=%d | goal-to-nearest-dummy wounded=%.2f m mate=%.2f m (<= 2)", g.revengeGoals - g_low.rev1, h.revengeGoals - g_low.rev2, m1, m2 );
 			return;
 		}
 	}
