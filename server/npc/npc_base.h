@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "npc/tf_npc_types.h"
 #include "npc/tf_npc_break.h"
 #include "npc/tf_npc_break_server.h"
+#include "npc/tf_npc_move.h"
 
 constexpr int TF_NPC_NO_TEAM = tf_team::kNone;
 
@@ -72,6 +73,8 @@ enum
 class CNpcBase : public CBaseMonster
 {
 	DECLARE_CLASS( CNpcBase, CBaseMonster );
+	// P15cm.3b: the shared link-style execution reaches the follower, the route refill and the stuck handler (protected here)
+	friend bool tf_npc_move::ExecuteStyle( tf_npc_move::Agent &a, const tf_nav::Steer &s, float interval );
 public:
 	int Team( void ) const { return m_iTfTeam; }			// -1 = no team
 	void SetTeam( int team ) { m_iTfTeam = team < TF_NPC_NO_TEAM ? TF_NPC_NO_TEAM : team; m_bTfTeamSet = 1; }
@@ -160,6 +163,7 @@ protected:
 	virtual bool ExecuteStyle( const tf_nav::Steer &s, float interval );	// [false] Move: the type moves the NPC itself for this steer (jump, drop, swim); true = BaseClass::Move is skipped
 	virtual float BreakReach( void ) const;				// [tf_npc_break::kReachBreakDist] how close to a breakable the NPC starts attacking it (a melee type walks up to it)
 	virtual void ChaseRefresh( void );				// [nothing] PrescheduleThink: a chaser refreshes its route to a moving enemy
+	virtual void OnBodyInTheWay( CBaseEntity *body, const tf_nav::Steer &s ) {}	// P15cm.3b [nothing] HandleStuck found a monster or player body on the blocked link (crowding, not a wall; nothing is learned): the type may act on it
 	virtual const tf_nav::ILinkCost *PathLinkCost( void ) const { return nullptr; }	// P15cm.3 [nullptr] a per-type link view for the clear search (the hostage avoids kNodeNoHostage nodes); it must also close the links a breakable blocks
 	int BoneScanCount( void );					// P14r: min( kCorpseBoneScan, the model's bone count )
 
@@ -188,6 +192,8 @@ protected:
 	tf_npc_break::GoalKind GoalKindNow( void ) const;			// from the schedule that asked for the path
 	tf_nav::SearchResult PlanPath( int from, int to, tf_nav::Path &out );	// the clear search, the break search and tf_npc_break::Decide
 	CBaseEntity *BodyInTheWay( const Vector &toward );
+	virtual bool WideBodyScan( void ) const { return false; }	// P15cm.3b [false] a body beside a door frame the hull trace met first still counts as in the way (the hostage)
+	CBaseEntity *BodyAhead( const Vector &centre, const Vector &dir );
 	void FreeNavAroundBody( const char *why );			// P14r fix: this NPC died: the links learned blocked near it are forgotten, by the map and by every NPC
 	int ForgetNavNodes( const int *nodes, int count ) { return m_navBlacklist.ForgetTouching( nodes, count ); }			// a monster or player body (alive, dying or dead) the current hull meets within 48 u toward the point (crowding, not a wall); null = none
 	bool Replan( void );							// a new path to the goal of the follower; false = none (the task fails)

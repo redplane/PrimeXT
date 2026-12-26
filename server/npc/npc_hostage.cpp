@@ -46,31 +46,12 @@ static Task_t tlHostageRun[] = { { TASK_TF_BUILD_PATH, 0 }, { TASK_RUN_PATH, 0 }
 static Schedule_t slHostageWalk[] = { { tlHostageWalk, ARRAYSIZE( tlHostageWalk ), 0, 0, "HostageWalk" } };
 static Schedule_t slHostageRun[] = { { tlHostageRun, ARRAYSIZE( tlHostageRun ), 0, 0, "HostageRun" } };
 
-// H23: no link into a waypoint node flagged kNodeNoHostage (the mesh has no such flag); the links a breakable blocks stay closed as for every NPC
-class HostageLinkCost : public tf_nav::ILinkCost
-{
-public:
-	bool Allowed( int from, int slot ) const override
-	{
-		const tf_nav::Graph &g = tf_nav_world::Graph();
-		if( g.Valid( from ) && slot >= 0 && slot < g.At( from ).linkCount )
-		{
-			const int to = g.At( from ).links[slot].to;
-			if( g.Valid( to ) && ( g.At( to ).flags & tf_nav::kNodeNoHostage ))
-				return false;
-		}
-		tf_nav::Blocker b;
-		return !tf_nav_world::Blockers().Get( from, slot, b );
-	}
-	float ExtraCost( int, int ) const override { return 0.0f; }
-};
-static HostageLinkCost g_hostageLinkCost;
-
 namespace
 {
 const Vector kHostageMins( -10.0f, -10.0f, 0.0f ), kHostageMaxs( 10.0f, 10.0f, 62.0f );	// the Counter-Strike hostage hull, the origin at the feet
+const Vector kHostageDuckMaxs( 10.0f, 10.0f, 36.0f );		// P15cm.3b: ducked for a crouch link: 36 u high (the engine picks the 36 u clipping hull below 54 u, as for a crouched player)
 constexpr float kYieldTime = 3.0f, kRebelScare = 2.0f, kFlinchTime = 0.6f, kSenseGap = 0.1f;
-constexpr float kReplanGap = 10.0f, kReplanMove = 5.0f * 39.37f, kCoverArrive = 24.0f, kCoverGiveUp = 12.0f, kCoverPickBudget = 2.0f, kPathFailMemory = 4.0f;
+constexpr float kReplanGap = 10.0f, kReplanMove = 5.0f * 39.37f, kCoverArrive = 24.0f, kCoverGiveUp = 12.0f, kCoverPickBudget = 2.0f, kPathFailMemory = 1.0f;	// P15cm.3b (H42): no route: it waits and plans again every second
 constexpr int kCoverCandidates = 24, kCoverSearchesPerThink = 4, kCoverEvaluateMax = 8;
 constexpr float kRad2Deg = 180.0f / 3.14159265f;
 
@@ -330,8 +311,7 @@ void CNpcHostage::Spawn( void )
 	m_MonsterState = MONSTERSTATE_NONE;
 	m_iTfTeam = TF_NPC_NO_TEAM;
 	m_iTfMission = 0;
-	if( m_ability == 0 )
-		m_ability = DefaultAbilities();
+	m_ability = DefaultAbilities();		// P15cm.3b (H42): walk, run, crouch, jump, drop (the base default left it at walk | run)
 	m_flTfLastContact = gpGlobals->time;
 	if( !AnchorWasSet())
 		SetAnchor( GetAbsOrigin());
@@ -407,6 +387,10 @@ void CNpcHostage::MonsterThink( void )
 	if( pev->deadflag != DEAD_NO || ( pev->flags & FL_KILLME ) || m_bRescued )
 		return;
 	ApplyPose( gpGlobals->time );	// after the base think: the idle schedule may have picked its own sequence
+	if( MovingNow())
+		m_flMovingAt = gpGlobals->time;
+	else if( m_bDucked && gpGlobals->time - m_flMovingAt > 0.5f )
+		SetDucked( false );		// not moving any more: it stands up when the standing hull fits (in a vent it stays ducked)
 	if( !m_bFollowing )
 		return;	// H28: only a hostage that follows a leader (following or paused) is rescued by a zone
 	if( gpGlobals->time < m_flTfNextRescueCheck )
@@ -434,6 +418,8 @@ void CNpcHostage::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE u
 
 float CNpcHostage::WantedSpeed( bool run ) const
 {
+	if( m_bDucked )
+		return tf_speed::kMinCrouchSpeed;		// P15cm.3b: a crouched man's speed (the leader's crouch speed: it keeps up)
 	return run ? tf_speed::kBaseMaxSpeed : tf_speed::kMinMaxSpeed;	// a hostage moves at a man's run / walk (H23)
 }
 
@@ -566,6 +552,10 @@ void CNpcHostage::ApplyPose( float now )
 		want = Seq::Flinch;
 		restarts = false;
 	}
+	else if( m_bAir && !FBitSet( pev->flags, FL_ONGROUND ) && pev->waterlevel < 2 )
+		want = ( m_bAirJump && pev->velocity.z > 0.0f ) ? Seq::Jump : Seq::Fall;	// P15cm.3b: a jump up, then the fall; a drop is the fall
+	else if( m_bDucked )
+		want = Seq::CrouchIdle;		// P15cm.3b: the model has no crouch walk: it keeps its crouch idle while it moves ducked
 	else if( MovingNow())
 		want = m_movementActivity == ACT_RUN ? Seq::Run : Seq::Walk;
 	else if( m_state == State::Cowering )
@@ -635,7 +625,7 @@ int CNpcHostage::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, fl
 //=========================================================
 const tf_nav::ILinkCost *CNpcHostage::PathLinkCost( void ) const
 {
-	return &g_hostageLinkCost;
+	return tf_hostage_server::HostageLinkCost();
 }
 
 bool CNpcHostage::MovingNow( void ) const
@@ -666,11 +656,17 @@ BOOL CNpcHostage::BuildRoute( const Vector &vecGoal, int iMoveFlag, CBaseEntity 
 Schedule_t *CNpcHostage::GetScheduleOfType( int Type )
 {
 	if( Type == SCHED_FAIL && m_curMove != tf_hostage_rules::FollowMove::Stand )
-		m_lastPathFail = gpGlobals->time;	// no route to the goal: FollowStep waits when the leader is farther than 25 m
+		m_lastPathFail = gpGlobals->time;	// no route to the goal: FollowStep waits (P15cm.3b: at any distance)
 	return BaseClass::GetScheduleOfType( Type );
 }
 
 void CNpcHostage::MoveExecute( CBaseEntity *pTargetEnt, const Vector &vecDir, float flInterval )
+{
+	UpdateGaitRate();
+	BaseClass::MoveExecute( pTargetEnt, vecDir, flInterval );
+}
+
+void CNpcHostage::UpdateGaitRate( void )
 {
 	if( m_movementActivity == ACT_WALK || m_movementActivity == ACT_RUN )
 	{
@@ -687,7 +683,146 @@ void CNpcHostage::MoveExecute( CBaseEntity *pTargetEnt, const Vector &vecDir, fl
 			pev->framerate = 1.0f;
 		}
 	}
-	BaseClass::MoveExecute( pTargetEnt, vecDir, flInterval );
+}
+
+//=========================================================
+// P15cm.3b: crouch, drop and jump links (the zombie NPC's execution, tf_npc_move), the hull, the body in the way
+//=========================================================
+bool CNpcHostage::DuckThunk( CNpcBase *npc, bool duck )
+{
+	return static_cast<CNpcHostage *>( npc )->SetDucked( duck );
+}
+
+void CNpcHostage::LaunchThunk( CNpcBase *npc, const tf_nav::Steer &s, bool hop )
+{
+	CNpcHostage *h = static_cast<CNpcHostage *>( npc );
+	h->m_bAirJump = ( s.style == tf_nav::MoveStyle::Jump || s.style == tf_nav::MoveStyle::CrouchJump ) ? 1 : 0;
+	if( hop )
+		ALERT( at_console, "TFHOSTAGE hop ent=%d to=%d: a step above the walk, jumped onto\n", h->entindex(), s.node );
+}
+
+tf_npc_move::Agent CNpcHostage::MoveAgent( void )
+{
+	tf_npc_move::Agent a;
+	a.npc = this;
+	a.runSpeed = tf_speed::kBaseMaxSpeed;
+	a.walkSpeed = tf_speed::kMinMaxSpeed;
+	a.swimSpeed = 0.0f;		// H42: a hostage never swims
+	a.stanceSpeed = WantedSpeed( m_movementActivity == ACT_RUN );
+	a.ducked = &m_bDucked;
+	a.setDucked = &CNpcHostage::DuckThunk;
+	a.air = &m_bAir;
+	a.launchNode = &m_iLaunchNode;
+	a.launches = &m_iLaunches;
+	a.lastLaunch = &m_flLastLaunch;
+	a.onLaunch = &CNpcHostage::LaunchThunk;
+	return a;
+}
+
+bool CNpcHostage::SetDucked( bool duck )
+{
+	if( duck == ( m_bDucked != 0 ))
+		return true;
+	if( duck )
+	{
+		UTIL_SetSize( pev, kHostageMins, kHostageDuckMaxs );
+		pev->view_ofs = Vector( 0, 0, 28 );
+		m_bDucked = 1;
+	}
+	else
+	{
+		UTIL_SetSize( pev, kHostageMins, kHostageMaxs );
+		TraceResult tr;
+		TRACE_MONSTER_HULL( edict(), pev->origin, pev->origin, dont_ignore_monsters, edict(), &tr );
+		if( tr.fStartSolid || tr.fAllSolid )
+		{
+			UTIL_SetSize( pev, kHostageMins, kHostageDuckMaxs );		// the standing hull does not fit here
+			return false;
+		}
+		pev->view_ofs = Vector( 0, 0, 56 );
+		m_bDucked = 0;
+	}
+	ALERT( at_aiconsole, "TFHOSTAGE crouch ent=%d %s origin=(%.0f %.0f %.0f)\n", entindex(), duck ? "on" : "off", pev->origin.x, pev->origin.y, pev->origin.z );
+	return true;
+}
+
+void CNpcHostage::Move( float flInterval )
+{
+	// the monster route runs ahead of the follower (it advances 32 u before a waypoint): with jump and drop links the walk goes to the node the follower targets
+	if( m_iRouteIndex > 0 && m_navFollower.Active() && m_movementGoal == MOVEGOAL_LOCATION )
+		FillRouteFromFollower( bits_MF_TO_LOCATION );
+	BaseClass::Move( flInterval );
+}
+
+void CNpcHostage::NoteLink( const tf_nav::Steer &s )
+{
+	using tf_nav::MoveStyle;
+	if( s.style != MoveStyle::Crouch && s.style != MoveStyle::Jump && s.style != MoveStyle::CrouchJump && s.style != MoveStyle::Drop )
+	{
+		m_iLinkLogNode = -1;
+		return;
+	}
+	if( s.node == m_iLinkLogNode )
+		return;
+	m_iLinkLogNode = s.node;
+	const char *name = s.style == MoveStyle::Crouch ? "crouch" : ( s.style == MoveStyle::Drop ? "drop" : ( s.style == MoveStyle::Jump ? "jump" : "crouchjump" ));
+	ALERT( at_console, "TFHOSTAGE link ent=%d style=%s from=%d to=%d\n", entindex(), name, m_navFollower.PrevNode(), s.node );
+}
+
+bool CNpcHostage::ExecuteStyle( const tf_nav::Steer &s, float interval )
+{
+	NoteLink( s );
+	UpdateGaitRate();
+	tf_npc_move::Agent a = MoveAgent();
+	return tf_npc_move::ExecuteStyle( a, s, interval );
+}
+
+// H43: HandleStuck found a monster or a player on the blocked link. Its own leader keeps the P15cm.3 side-step. Anyone else: it slides past (the 25 / 50 / 80 degree tries) when there is room;
+// blocked for 1.5 s it plans again with that link avoided for 5 s when the new route is at most twice the old one; else it waits a second, then tries again. Nothing is learned map-wide.
+void CNpcHostage::OnBodyInTheWay( CBaseEntity *body, const tf_nav::Steer &s )
+{
+	using namespace tf_hostage_rules;
+	if( !body || !body->IsAlive() || s.blockedTo < 0 )
+		return;
+	const float now = gpGlobals->time;
+	if( now - m_blockLast > 2.5f || s.blockedTo != m_iBlockTo )
+		m_blockStart = now;
+	m_blockLast = now;
+	m_iBlockTo = s.blockedTo;
+	const float blockedFor = now - m_blockStart;
+	m_nBlocked++;
+	CBaseEntity *leader = m_hLeader;
+	const bool isLeader = leader && body == leader;
+	bool slid = false, found = false, avoided = false;
+	float newLen = 0.0f, oldLen = 0.0f;
+	if( !isLeader )
+	{
+		tf_npc_move::Agent a = MoveAgent();
+		slid = tf_npc_move::WalkToward( a, tf_nav_world::ToVector( tf_nav_world::Graph().At( s.blockedTo ).floor ), 0.25f );
+		if( !slid && blockedFor >= kBlockedReplan && s.blockedFrom >= 0 )
+		{
+			const int goal = m_navFollower.GoalNode();
+			const int from = tf_nav_world::NearestReachableNode( FeetPos(), m_ability, edict() );
+			if( from >= 0 && goal >= 0 )
+			{
+				tf_nav::Path *p1 = new tf_nav::Path(), *p2 = new tf_nav::Path();
+				const bool oldOk = PlanPath( from, goal, *p1 ) == tf_nav::SearchResult::Found && p1->count > 0;
+				m_navBlacklist.Add( s.blockedFrom, s.blockedTo, now + kBlockedAvoid );
+				avoided = true;
+				found = oldOk && PlanPath( from, goal, *p2 ) == tf_nav::SearchResult::Found && p2->count > 0;
+				oldLen = p1->cost;
+				newLen = p2->cost;
+				delete p1;
+				delete p2;
+			}
+		}
+	}
+	const BlockedAction act = OnBlocked( isLeader, slid, blockedFor, found, newLen, oldLen );
+	if( avoided && act != BlockedAction::Reroute )
+		m_navBlacklist.Remove( s.blockedFrom, s.blockedTo );	// nothing to avoid: it waits for the body to move
+	if( act == BlockedAction::Wait )
+		m_blockWaitUntil = now + 1.0f;
+	ALERT( at_console, "TFHOSTAGE blocked ent=%d by=%d action=%s for=%.1fs link=%d->%d route=%.0f->%.0f\n", entindex(), body->entindex(), BlockedActionName( act ), blockedFor, s.blockedFrom, s.blockedTo, oldLen, newLen );
 }
 
 void CNpcHostage::FaceTowards( const Vector &p )
@@ -991,6 +1126,14 @@ void CNpcHostage::MoveTo( tf_hostage_rules::FollowMove mv, const Vector &goal )
 		}
 		return;
 	}
+	// P15cm.3b: walking to running (or back) on the same route only changes the speed: planning again from the nearest waypoint every time it crossed 5 m made a hostage that hovered there walk back and forth
+	if( m_curMove != mv && ( m_curMove == FollowMove::Walk || m_curMove == FollowMove::Run ) && ( mv == FollowMove::Walk || mv == FollowMove::Run ) && m_movementGoal != MOVEGOAL_NONE
+		&& ( goal - m_moveGoal ).Length() <= kReplanMove && now < m_nextReplan )
+	{
+		m_curMove = mv;
+		m_movementActivity = mv == FollowMove::Run ? ACT_RUN : ACT_WALK;
+		return;
+	}
 	const bool changed = m_curMove != mv || ( goal - m_moveGoal ).Length() > kReplanMove || now >= m_nextReplan;
 	if( !changed )
 		return;
@@ -1054,6 +1197,11 @@ void CNpcHostage::ServiceMove( float now )
 		MoveTo( FollowMove::Stand, GetAbsOrigin());
 		return;
 	}
+	if( now < m_blockWaitUntil )
+	{
+		MoveTo( FollowMove::Stand, GetAbsOrigin());		// H43: a body that is not its leader blocks it and there is no better way: it waits a second, then tries again
+		return;
+	}
 	CBaseEntity *l = m_hLeader;
 	if( !l )
 		return;
@@ -1111,10 +1259,12 @@ void CNpcHostage::ServiceMove( float now )
 	if( mv == FollowMove::Stand || mv == FollowMove::Wait )
 	{
 		MoveTo( FollowMove::Stand, me );
+		if( mv == FollowMove::Wait )
+			m_nWait++;
 		if( mv == FollowMove::Wait && now - m_noPathLogged > 10.0f )
 		{
 			m_noPathLogged = now;
-			ALERT( at_console, "TFHOSTAGE wait ent=%d leader=%d dist=%.1fm: no path to the leader, it waits\n", entindex(), l->entindex(), dist / kInchesPerMeter );
+			ALERT( at_console, "TFHOSTAGE wait ent=%d leader=%d why=no-route dist=%.1fm\n", entindex(), l->entindex(), dist / kInchesPerMeter );
 		}
 		if( dist <= kFollowFar && dist > 24.0f )
 			FaceTowards( lf );

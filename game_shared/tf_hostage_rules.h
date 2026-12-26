@@ -75,9 +75,10 @@ int VoiceGroupTotal( void );				// the number of groups, for the import check an
 const char *VoiceGroupAt( int i );			// every group name once
 
 // the sequences, found by name (never by index), the first name present in the model wins; the role is what the code asks for
-enum class Seq : unsigned char { Idle = 0, Wave, Scared, Blinded, Walk, Run, WalkScared, CrouchIdle, Cower, Flinch, Count };
+enum class Seq : unsigned char { Idle = 0, Wave, Scared, Blinded, Walk, Run, WalkScared, CrouchIdle, Cower, Flinch, Jump, Fall, Count };
 const char *SeqName( Seq s, int alternative );		// Idle: idle1, idle3, idle4; Wave: wave; Scared: fear1, fear2, panic; Blinded: eye_wipe, fear2; Walk: walk; Run: run, run1; WalkScared: walk_scared, walk;
-							// CrouchIdle: crouch_idle, crouch_idle2; Cower: cowering_in_corner, crouch_idle; Flinch: flinch, flinch1; nullptr past the end
+							// CrouchIdle: crouch_idle, crouch_idle2; Cower: cowering_in_corner, crouch_idle; Flinch: flinch, flinch1;
+							// Jump (P15cm.3b): ickyjump_sci, run; Fall: fallingloop, fall, run; nullptr past the end
 const char *SeqRoleName( Seq s );			// "idle", "wave", ... for the log lines; "" out of range
 
 // ---- P15cm.3: calling, the gunfight, the cover spot and following (H15 to H24) ----
@@ -131,15 +132,36 @@ int PickCover( const CoverCand *c, int n );	// index of the pick, ties -> the fi
 
 // H23: following: it keeps 1.5 to 3 m behind the leader, walks up to 5 m, runs beyond, and waits when the leader is farther than 25 m with no path
 constexpr float kFollowNear = 1.5f * kInchesPerMeter, kFollowFar = 3.0f * kInchesPerMeter, kLeaderLost = 25.0f * kInchesPerMeter;
-constexpr float kRunBeyond = 5.0f * kInchesPerMeter;
+constexpr float kRunBeyond = 5.0f * kInchesPerMeter, kRunHysteresis = 1.0f * kInchesPerMeter;	// P15cm.3b: a walker switches to a run only beyond 6 m
 enum class FollowMove : unsigned char { Stand = 0, Walk, Run, Wait };
-// dist <= kFollowNear: Stand; no path and dist > kLeaderLost: Wait; dist <= kFollowFar: Stand, or Walk when `last` was moving (it keeps going until kFollowNear); dist <= kRunBeyond: Walk; else Run
+// P15cm.3b (H42, H23 amended): dist <= kFollowNear: Stand; no path (at any distance beyond kFollowNear): Wait; dist <= kFollowFar: Stand, or Walk when `last` was moving (it keeps going until kFollowNear); dist <= kRunBeyond: Walk; else Run
 FollowMove FollowStep( float dist, bool hasPath, FollowMove last = FollowMove::Stand );
 const char *FollowMoveName( FollowMove m );		// "stand", "walk", "run", "wait"
 
 // the doorway step-aside: the leader walks into it from within 1 m at more than 40 u/s (his speed toward the hostage)
 constexpr float kBlockDist = 1.0f * kInchesPerMeter, kBlockSpeed = 40.0f, kSideStep = 32.0f, kSideStepGap = 1.0f;
 bool BlocksLeader( float leaderDist, float speedToward );	// leaderDist <= kBlockDist and speedToward > kBlockSpeed
+
+// ---- P15cm.3b: the links a hostage takes (H41, H42) and the body that blocks it (H43) ----
+// H42: the hostage walks, runs, crouches, jumps and drops like a person; it never climbs a ladder or swims. The bits are those of tf_nav::Ability (the server asserts it):
+// walk 1, run 2, crouch 4, jump 8, swim 16, ladder 32, drop 64. The menu DLL and the client compile this file without the navigation headers.
+constexpr unsigned kAbilityHostage = 1u | 2u | 4u | 8u | 64u;
+constexpr float kMaxJumpRise = 46.0f, kMaxJumpGap = 96.0f;	// a plain jump link: at most 46 u up and 96 u across (the step hop of a person and a running jump)
+constexpr float kMaxDrop = 210.0f;				// a drop: at most 210 u (the player's safe fall: 580 u/s at sv_gravity 800, 580 x 580 / 1600)
+constexpr unsigned short kLinkFlagJump = 1u << 0, kLinkFlagDouble = 1u << 1, kLinkFlagCrouchJump = 1u << 2;	// tf_nav::LinkFlag (asserted by the server)
+constexpr unsigned char kLinkDerivedDropBit = 1u << 0;						// tf_nav::kLinkDerivedDrop
+struct LinkFacts { unsigned short flags; unsigned char derived; float rise; float gap; };	// rise = the far floor point z minus the near one, gap = the horizontal distance
+// kLinkDouble (a boost jump) or kLinkCrouchJump -> false; kLinkJump: rise <= kMaxJumpRise and gap <= kMaxJumpGap; a jump or a drop (kLinkDerivedDrop) that falls (rise < 0): -rise <= kMaxDrop;
+// anything else (walk, crouch: the node flags are the graph's business) -> true
+bool HostageMayTake( const LinkFacts &l );
+
+// H43: a living player who is not its leader, or another hostage, blocks its next link. The first row that matches wins:
+// its own leader -> SideStep (the P15cm.3 step aside); the slide past moved it -> Slide; blocked for less than kBlockedReplan -> Slide (keep sliding);
+// a re-route (the blocked link avoided for kBlockedAvoid) exists and is at most kBlockedDetour times the remaining route -> Reroute; else Wait for him to move
+constexpr float kBlockedReplan = 1.5f, kBlockedAvoid = 5.0f, kBlockedDetour = 2.0f;
+enum class BlockedAction : unsigned char { Slide = 0, Reroute, Wait, SideStep, Count };
+BlockedAction OnBlocked( bool bodyIsLeader, bool slideMoved, float blockedFor, bool rerouteFound, float rerouteLen, float remainingLen );
+const char *BlockedActionName( BlockedAction a );	// "slide", "reroute", "wait", "sidestep"; "" out of range
 // H28 (voice cues): near a rescue zone (within 6 m, once per round) and an armed grenade within 6 m
 constexpr float kNearZoneDist = 6.0f * kInchesPerMeter, kGrenadeNearDist = 6.0f * kInchesPerMeter;
 }

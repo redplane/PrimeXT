@@ -73,8 +73,17 @@ public:
 
 	DECLARE_DATADESC();
 
+	// P15cm.3b (H42): a hostage ducks for a crouch link (the 36 u hull), jumps and drops like a person
+	bool SetDucked( bool duck );					// the hull 36 u high; standing again only when the standing hull fits (false = it did not)
+	bool Ducked( void ) const { return m_bDucked != 0; }
+	void Move( float flInterval ) override;				// the route window is filled from the follower first (as CBaseNpcPlayer::Move)
+
 protected:
-	const tf_nav::ILinkCost *PathLinkCost( void ) const override;	// H23: no link into a waypoint node flagged kNodeNoHostage (and none through a breakable)
+	const tf_nav::ILinkCost *PathLinkCost( void ) const override;	// H23, H42: tf_hostage_server::HostageLinkCost: no kNodeNoHostage node, no breakable link, only the links a person takes
+	tf_nav::AbilityMask DefaultAbilities( void ) const override { return tf_hostage_rules::kAbilityHostage; }	// H42: walk, run, crouch, jump, drop (never ladder or swim)
+	bool ExecuteStyle( const tf_nav::Steer &s, float interval ) override;	// H42: tf_npc_move::ExecuteStyle (the zombie NPC's jump, drop, crouch and sliding walk), no swim
+	void OnBodyInTheWay( CBaseEntity *body, const tf_nav::Steer &s ) override;
+	bool WideBodyScan( void ) const override { return true; }		// H43: a body beside a door frame blocks it too	// H43: a body that is not its leader: slide past, re-route (the link avoided 5 s) or wait
 	bool CanFight( void ) const override { return false; }
 	bool CanHitFromHere( void ) override { return false; }
 	Schedule_t *CombatSchedule( CBaseEntity *pEnemy ) override;	// never in combat: the idle stand
@@ -102,6 +111,11 @@ private:
 	bool Blinded( void ) const { return gpGlobals->time < m_blindUntil; }
 	bool MovingNow( void ) const;					// a route is being walked
 	void ResolveSequences( void );
+	tf_npc_move::Agent MoveAgent( void );				// what tf_npc_move needs of a hostage
+	static bool DuckThunk( CNpcBase *npc, bool duck );
+	static void LaunchThunk( CNpcBase *npc, const tf_nav::Steer &s, bool hop );
+	void UpdateGaitRate( void );					// the playback rate of the walk or run sequence follows the speed of tf_speed (MoveExecute and ExecuteStyle)
+	void NoteLink( const tf_nav::Steer &s );			// one TFHOSTAGE link line per crouch, jump or drop link entered
 	bool SequenceGroupsPresent( const char *model );		// the engine loads <model>NN.mdl for a sequence group and stops the game when it is missing: refuse the model instead
 	void SetState( State s );
 	static void PrecacheVoices( void );
@@ -135,6 +149,10 @@ private:
 	float m_backUntil = 0.0f, m_nextBack = 0.0f;
 	Vector m_backGoal;
 	int m_bDying = 0;
+	// P15cm.3b (not saved: a load re-plans)
+	int m_bDucked = 0, m_bAir = 0, m_bAirJump = 0, m_iLaunchNode = -1, m_iLaunches = 0, m_iLinkLogNode = -1, m_iBlockTo = -1;
+	int m_nBlocked = 0, m_nWait = 0;
+	float m_flMovingAt = 0.0f, m_flLastLaunch = 0.0f, m_blockStart = 0.0f, m_blockLast = -100.0f, m_blockWaitUntil = 0.0f;
 	char m_lastCall[16] = {};					// the result name of the last call (tests)
 	tf_hostage_rules::Trait m_trait = tf_hostage_rules::Trait::Neutral;
 	char m_traitText[12] = {};					// the mapper's "trait" key as written, kept for the round records
@@ -169,6 +187,10 @@ public:
 	static void DevIgnoreHost( bool on ) { s_devIgnoreHost = on; }	// the evidence camera: a hostage does not notice the (non-bot) host while it is on
 	static bool s_devIgnoreHost;
 	float DevRestClearance( void ) { return BodyRestClearance(); }
+	bool DevAirborne( void ) const { return m_bAir && !FBitSet( pev->flags, FL_ONGROUND ); }	// P15cm.3b: in the air on a jump, a drop or a fall
+	int DevBlockedCount( void ) const { return m_nBlocked; }				// OnBodyInTheWay calls (a body that is not its leader blocked it)
+	int DevWaitCount( void ) const { return m_nWait; }					// the thinks it waited with no route
+	bool DevBlockWaiting( void ) const { return gpGlobals->time < m_blockWaitUntil; }
 	void DevForgetAnnounced( void ) { for( int i = 0; i < 33; i++ ) m_lastSeenSay[i] = -100.0f; m_lastVoice = -100.0f; }
 #endif
 };

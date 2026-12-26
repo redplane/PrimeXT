@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "cbase.h"
 #include "tf_round_rules.h"
 #include "tf_hostage_memory.h"
+#include "nav/tf_nav_blockers.h"
 
 class CBasePlayer;
 
@@ -34,6 +35,9 @@ int LastKillerIndex( void );			// the player index of the last killer this round
 int ZoneCount( void );
 bool ZoneCentre( int i, Vector &out );		// the middle of zone i (tests)
 int HostageEntities( CBaseEntity **out, int max );	// the living hostage_entity entities (not dead, not rescued)
+// P15cm.3b (H42, H44): the link view of a hostage's route search (no link into a kNodeNoHostage node, none through a breakable, only the links a person takes: tf_hostage_rules::HostageMayTake);
+// the one object CNpcHostage::PathLinkCost returns and a Special Force bot that leads hostages plans with (P15cm.6)
+const tf_nav::ILinkCost *HostageLinkCost( void );
 
 // P15cm.3: the gunfight log (H21): a shot, a bullet impact or an explosion, noted only while the round keeps hostages; one log for the map, cleared at every round start
 void NoteShot( const Vector &gunPos );		// tf_bullets: once per trigger pull, at the gun position

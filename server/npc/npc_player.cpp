@@ -553,199 +553,51 @@ void CBaseNpcPlayer::UpdateAutoDuckToward( const Vector &target )
 	}
 }
 
+// P15cm.3b: the link-style execution moved to tf_npc_move (shared with the hostage); these are the zombie's thin calls, behaviour unchanged
+bool CBaseNpcPlayer::DuckThunk( CNpcBase *npc, bool duck )
+{
+	return static_cast<CBaseNpcPlayer *>( npc )->SetDucked( duck );
+}
+
+tf_npc_move::Agent CBaseNpcPlayer::MoveAgent( void )
+{
+	tf_npc_move::Agent a;
+	a.npc = this;
+	a.runSpeed = Row().runSpeed;
+	a.walkSpeed = Row().walkSpeed;
+	a.swimSpeed = tf_npc_player::SwimSpeed( Row().runSpeed );
+	a.stanceSpeed = MoveSpeed() * ( pev->framerate > 0.1f ? pev->framerate : 1.0f );
+	a.ducked = &m_bTfDucked;
+	a.forceDuck = &m_bTfForceDuck;
+	a.autoDuck = &m_bTfAutoDuck;
+	a.setDucked = &CBaseNpcPlayer::DuckThunk;
+	a.air = &m_bTfAir;
+	a.launchNode = &m_iTfLaunchNode;
+	a.launches = &m_iTfLaunches;
+	a.lastLaunch = &m_flTfLastLaunch;
+	return a;
+}
+
 void CBaseNpcPlayer::AirSteer( const Vector &target )
 {
-	Vector to = target - FeetPos();
-	to.z = 0.0f;
-	const float d = to.Length();
-	if( d < 1.0f )
-		return;
-	const Vector v = pev->velocity;
-	const float run = Row().runSpeed;
-	float want = fmaxf( sqrtf( v.x * v.x + v.y * v.y ), Row().walkSpeed );
-	want = fminf( want, run );
-	if( d < 24.0f )
-		want = fminf( want, d * 6.0f );		// do not overshoot a close target
-	pev->velocity = Vector( to.x / d * want, to.y / d * want, v.z );
-	pev->ideal_yaw = UTIL_VecToYaw( to );
-	ChangeYaw( pev->yaw_speed );
+	tf_npc_move::Agent a = MoveAgent();
+	tf_npc_move::AirSteer( a, target );
 }
 
 void CBaseNpcPlayer::Launch( const Steer &s )
 {
-	const Vector feet = FeetPos();
-	const Vector target = tf_nav_world::ToVector( s.target );
-	Vector flat = target - feet;
-	const float dz = flat.z;
-	flat.z = 0.0f;
-	const float d = flat.Length();
-	const Vector dir = d > 1.0f ? flat * ( 1.0f / d ) : Vector( cosf( pev->angles.y * (float)M_PI / 180.0f ), sinf( pev->angles.y * (float)M_PI / 180.0f ), 0.0f );
-	const float run = Row().runSpeed;
-	float gravity = CVAR_GET_FLOAT( "sv_gravity" );
-	if( !( gravity > 100.0f )) gravity = 800.0f;
-	Vector vel;
-	if( s.style == MoveStyle::Jump || s.style == MoveStyle::CrouchJump )
-	{
-		const bool cj = s.style == MoveStyle::CrouchJump;		// P15cb.6: no duck for a flying NPC: a higher launch, a slower run-up, then AirSteer takes it over the edge
-		float need = sqrtf( 2.0f * gravity * fmaxf( dz + ( cj ? 24.0f : 12.0f ), 20.0f ));
-		need = need < 268.0f ? 268.0f : ( need > 420.0f ? 420.0f : need );
-		const Vector jv = tf_nav_world::ToVector( s.jumpVelocity );
-		const bool linkOk = jv.x == jv.x && jv.y == jv.y && jv.z == jv.z && jv.z >= need * 0.95f && jv.z <= 600.0f;
-		const float vz = linkOk ? jv.z : need;
-		const float disc = vz * vz - 2.0f * gravity * dz;
-		const float t = ( vz + sqrtf( disc > 0.0f ? disc : 0.0f )) / gravity;
-		float hs = t > 0.05f ? d / t : run;
-		hs = hs < 60.0f ? 60.0f : ( hs > run ? run : hs );
-		if( cj )
-			hs = run * 0.6f;
-		vel = Vector( dir.x * hs, dir.y * hs, vz );
-	}
-	else
-	{
-		float hs = d / 0.4f;
-		hs = hs < Row().walkSpeed ? Row().walkSpeed : ( hs > run ? run : hs );
-		vel = Vector( dir.x * hs, dir.y * hs, 0.0f );
-	}
-	pev->flags &= ~FL_ONGROUND;
-	pev->groundentity = nullptr;
-	pev->velocity = vel;
-	m_bTfAir = 1;
-	if( tf_npc_spawner::DebugLevel() >= 1 )
-		ALERT( at_console, "TFNPC %s idx=%d from=%.0f %.0f %.0f to=%.0f %.0f %.0f vel=%.0f %.0f %.0f\n", ( s.style == MoveStyle::Jump || s.style == MoveStyle::CrouchJump ) ? "jump" : "drop", entindex(), feet.x, feet.y, feet.z,
-			target.x, target.y, target.z, vel.x, vel.y, vel.z );
+	tf_npc_move::Agent a = MoveAgent();
+	tf_npc_move::Launch( a, s );
 }
 
 bool CBaseNpcPlayer::ExecuteStyle( const Steer &s, float interval )
 {
-	const bool ground = FBitSet( pev->flags, FL_ONGROUND ) != 0;
-	const bool water = pev->waterlevel >= 2;
-	const Vector target = tf_nav_world::ToVector( s.target );
-
-	// the stance: ducked for a crouch link (the duck hull), standing again once the standing hull fits
-	if( ground && !water )
-	{
-		const bool wantDuck = s.style == MoveStyle::Crouch || m_bTfForceDuck || m_bTfAutoDuck;
-		if( wantDuck && !m_bTfDucked && HasAbility( kAbilityCrouchMove ))
-			SetDucked( true );
-		else if( !wantDuck && m_bTfDucked )
-			SetDucked( false );
-	}
-
-	if( water )
-	{
-		// swim: the 3D velocity toward the target
-		pev->flags |= FL_SWIM;
-		Vector to = ( target + Vector( 0, 0, 36.0f )) - GetAbsOrigin();
-		const float d = to.Length();
-		if( d > 1.0f )
-			pev->velocity = to * ( tf_npc_player::SwimSpeed( Row().runSpeed ) / d );
-		pev->ideal_yaw = UTIL_VecToYaw( Vector( to.x, to.y, 0.0f ));
-		ChangeYaw( pev->yaw_speed );
-		if( tf_npc_spawner::DebugLevel() >= 2 )
-			ALERT( at_console, "TFNPC swim idx=%d waterlevel=%d target=%.0f %.0f %.0f\n", entindex(), pev->waterlevel, target.x, target.y, target.z );
-		return true;
-	}
-	if( pev->flags & FL_SWIM )
-		pev->flags &= ~FL_SWIM;
-
-	if( !ground )
-	{
-		// in flight (a jump, a drop, a fall): the physics flies it; it steers toward the target
-		m_bTfAir = 1;
-		AirSteer( target );
-		return true;
-	}
-	if( m_bTfAir )
-	{
-		// landed: the route window is filled again from the follower
-		m_bTfAir = 0;
-		RouteNew();
-		FillRouteFromFollower( bits_MF_TO_LOCATION );
-		if( tf_npc_spawner::DebugLevel() >= 1 )
-			ALERT( at_console, "TFNPC landed idx=%d feet=%.0f %.0f %.0f\n", entindex(), FeetPos().x, FeetPos().y, FeetPos().z );
-	}
-	// a player hops onto a step that is too high to walk (the waypoint file counts it as walkable): a node 18 to 46 u above the feet and close is jumped onto
-	Steer launch = s;
-	bool hop = false;
-	if( s.style != MoveStyle::Jump && s.style != MoveStyle::CrouchJump && s.style != MoveStyle::Drop && !m_bTfDucked && HasAbility( kAbilityJump ))
-	{
-		Vector flat = target - FeetPos();
-		const float dz = flat.z;
-		flat.z = 0.0f;
-		if( dz > 17.5f && dz <= 46.0f && flat.Length() <= 64.0f )
-		{
-			hop = true;
-			launch.style = MoveStyle::Jump;
-			launch.jumpVelocity = tf_nav::MakeVec3( 0.0f, 0.0f, 0.0f );
-		}
-	}
-	if(( s.style == MoveStyle::Jump || s.style == MoveStyle::CrouchJump ) && !tf_nav_world::TakeoffReady( edict(), FeetPos(), target, s.style == MoveStyle::CrouchJump ))
-	{
-		WalkToward( target, interval );		// P15cb.6: not at the ledge yet: walk on, the launch comes at the ledge
-		return true;
-	}
-	if( s.style == MoveStyle::Jump || s.style == MoveStyle::CrouchJump || s.style == MoveStyle::Drop || hop )
-	{
-		if( s.node == m_iTfLaunchNode && gpGlobals->time - m_flTfLastLaunch < 3.0f )
-			m_iTfLaunches++;
-		else
-		{
-			m_iTfLaunchNode = s.node;
-			m_iTfLaunches = 1;
-		}
-		m_flTfLastLaunch = gpGlobals->time;
-		if( m_iTfLaunches > 3 )
-		{
-			// it keeps landing short of this node: report the link as stuck (re-plan, learn)
-			Steer st = s;
-			st.blockedFrom = m_navFollower.PrevNode();
-			st.blockedTo = s.node;
-			m_iTfLaunches = 0;
-			HandleStuck( st );
-			return true;
-		}
-		Launch( launch );
-		return true;
-	}
-	if( s.status == Steer::Status::Moving )
-	{
-		WalkToward( target, interval );		// like a bot: it slides along a wall and rounds a corner instead of stopping at it
-		return true;
-	}
-	if( s.status == Steer::Status::Arrived )
-	{
-		FillRouteFromFollower( bits_MF_TO_LOCATION );		// the walk to the final goal (the route is the goal alone now)
-	}
-	return false;
+	tf_npc_move::Agent a = MoveAgent();
+	return tf_npc_move::ExecuteStyle( a, s, interval );
 }
 
-// One think of walking toward a waypoint at the speed of the stance. The desired direction is tried first, then 25, 50 and 80 degrees to either side, so a corner or a wall
-// in the way is slid along (the stock monster walk stops at it); the engine step code still refuses a ledge and climbs a step of up to 18 u.
 void CBaseNpcPlayer::WalkToward( const Vector &target, float interval )
 {
-	Vector to = target - FeetPos();
-	to.z = 0.0f;
-	const float dist = to.Length();
-	if( dist < 1.0f )
-		return;
-	const float yaw = UTIL_VecToYaw( to );
-	pev->ideal_yaw = yaw;
-	ChangeYaw( pev->yaw_speed );
-	const float speed = MoveSpeed() * ( pev->framerate > 0.1f ? pev->framerate : 1.0f );
-	float total = fminf( speed * ( interval > 0.0f ? interval : 0.1f ), dist );
-	static const float offsets[] = { 0.0f, 25.0f, -25.0f, 50.0f, -50.0f, 80.0f, -80.0f };
-	while( total > 0.5f )
-	{
-		const float chunk = fminf( 16.0f, total );
-		bool moved = false;
-		for( float off : offsets )
-			if( WALK_MOVE( edict(), UTIL_AngleMod( yaw + off ), chunk, WALKMOVE_NORMAL ))
-			{
-				moved = true;
-				break;
-			}
-		if( !moved )
-			break;
-		total -= chunk;
-	}
+	tf_npc_move::Agent a = MoveAgent();
+	tf_npc_move::WalkToward( a, target, interval );
 }

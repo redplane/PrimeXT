@@ -24,10 +24,44 @@ the Free Software Foundation, either version 3 of the License, or
 extern int ED_SpawnEdict( edict_t *ent );
 extern void DispatchKeyValue( edict_t *pentKeyvalue, KeyValueData *pkvd );
 
+static_assert( tf_hostage_rules::kAbilityHostage == ( tf_nav::kAbilityWalk | tf_nav::kAbilityRun | tf_nav::kAbilityCrouchMove | tf_nav::kAbilityJump | tf_nav::kAbilityDrop ), "kAbilityHostage mirrors tf_nav::Ability" );
+static_assert( tf_hostage_rules::kLinkFlagJump == tf_nav::kLinkJump && tf_hostage_rules::kLinkFlagDouble == tf_nav::kLinkDouble && tf_hostage_rules::kLinkFlagCrouchJump == tf_nav::kLinkCrouchJump
+	&& tf_hostage_rules::kLinkDerivedDropBit == tf_nav::kLinkDerivedDrop, "the link bits of tf_hostage_rules mirror tf_nav" );
+
 namespace tf_hostage_server
 {
 namespace
 {
+// H23, H42: no link into a waypoint node flagged kNodeNoHostage (the mesh has no such flag); the links a breakable blocks stay closed as for every NPC; only the links a person takes
+// (HostageMayTake: no crouch-jump, no boost jump, a jump up to 46 u up and 96 u across, a drop up to 210 u)
+class HostageLinkCostImpl : public tf_nav::ILinkCost
+{
+public:
+	bool Allowed( int from, int slot ) const override
+	{
+		const tf_nav::Graph &g = tf_nav_world::Graph();
+		if( g.Valid( from ) && slot >= 0 && slot < g.At( from ).linkCount )
+		{
+			const tf_nav::Node &a = g.At( from );
+			const tf_nav::Link &l = a.links[slot];
+			if( g.Valid( l.to ))
+			{
+				const tf_nav::Node &b = g.At( l.to );
+				if( b.flags & tf_nav::kNodeNoHostage )
+					return false;
+				const float dx = b.floor.x - a.floor.x, dy = b.floor.y - a.floor.y;
+				const tf_hostage_rules::LinkFacts f = { l.flags, l.derived, b.floor.z - a.floor.z, sqrtf( dx * dx + dy * dy ) };
+				if( !tf_hostage_rules::HostageMayTake( f ))
+					return false;
+			}
+		}
+		tf_nav::Blocker b;
+		return !tf_nav_world::Blockers().Get( from, slot, b );
+	}
+	float ExtraCost( int, int ) const override { return 0.0f; }
+};
+HostageLinkCostImpl g_linkCost;
+
 constexpr int kMaxZones = 64;
 Record g_records[kMaxRecords];
 int g_recordCount = 0;
@@ -198,6 +232,8 @@ tf_round_rules::HostageCounts Counts( void )
 		c.dead = 0;
 	return c;
 }
+
+const tf_nav::ILinkCost *HostageLinkCost( void ) { return &g_linkCost; }
 
 int HostageEntities( CBaseEntity **out, int max )
 {
