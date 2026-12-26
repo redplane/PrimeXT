@@ -365,6 +365,8 @@ void CNpcHostage::SetLeader( CBaseEntity *leader )
 void CNpcHostage::Killed( entvars_t *pevAttacker, int iGib )
 {
 	const bool first = !HasMemory( bits_MEMORY_KILLED );
+	if( first )
+		m_bWasFollowing = m_bFollowing;	// P15cm.4 (H33): the memory counts a death among the followers
 	m_bDying = 1;
 	if( first )
 		Say( tf_hostage_rules::Voice::Death );	// H7: a death line is always allowed
@@ -767,8 +769,8 @@ void CNpcHostage::Call( CBasePlayer *pl, bool fromCrosshair )
 		f.lineOfSight = tr.flFraction >= 1.0f || tr.pHit == edict();
 	}
 	f.trait = m_trait;
-	f.obeyChance = ObeyChance( m_trait, 0 );
-	f.refusesCaller = false;	// P15cm.4 (H32)
+	f.obeyChance = ObeyChance( m_trait, tf_hostage_server::FollowingDeaths());	// P15cm.4 (H33): minus 10 points per hostage that died while following, this map
+	f.refusesCaller = Refuses( pl );	// P15cm.4 (H32): it rolled at the round start to refuse this player
 	f.lockedForCaller = idx > 0 && idx < 33 && now < m_lockUntil[idx];
 	Vector fightPos;
 	f.gunfightNear = FightNearNow( fightPos );
@@ -780,9 +782,9 @@ void CNpcHostage::Call( CBasePlayer *pl, bool fromCrosshair )
 #endif
 	const CallResult res = DecideCall( f );
 	strncpy( m_lastCall, CallResultName( res ), sizeof( m_lastCall ) - 1 );
-	ALERT( at_console, "TFHOSTAGE call ent=%d caller=%d team=%s trait=%s dist=%.1fm los=%d via=%s roll=%.2f chance=%.0f locked=%d fight=%d cowering=%d following=%d result=%s\n", entindex(), idx,
+	ALERT( at_console, "TFHOSTAGE call ent=%d caller=%d team=%s trait=%s dist=%.1fm los=%d via=%s roll=%.2f chance=%.0f locked=%d fight=%d cowering=%d following=%d refuses=%d deaths=%d result=%s\n", entindex(), idx,
 		f.callerSf ? "sf" : "rebel", TraitName( m_trait ), f.dist / kInchesPerMeter, f.lineOfSight ? 1 : 0, fromCrosshair ? "crosshair" : "use", f.roll, f.obeyChance, f.lockedForCaller ? 1 : 0,
-		f.gunfightNear ? 1 : 0, f.cowering ? 1 : 0, m_bFollowing ? 1 : 0, CallResultName( res ));
+		f.gunfightNear ? 1 : 0, f.cowering ? 1 : 0, m_bFollowing ? 1 : 0, f.refusesCaller ? 1 : 0, tf_hostage_server::FollowingDeaths(), CallResultName( res ));
 	switch( res )
 	{
 	case CallResult::Follow:
@@ -1045,6 +1047,8 @@ void CNpcHostage::ServiceMove( float now )
 		MoveTo( FollowMove::Stand, GetAbsOrigin());
 		return;
 	}
+	if( !m_bFollowing && ServiceBackAway( now ))
+		return;
 	if( !m_bFollowing || m_bPaused )
 	{
 		MoveTo( FollowMove::Stand, GetAbsOrigin());
@@ -1117,6 +1121,86 @@ void CNpcHostage::ServiceMove( float now )
 		return;
 	}
 	MoveTo( mv, lf );
+}
+
+bool CNpcHostage::Refuses( const CBasePlayer *pl ) const
+{
+	if( !pl || m_nRefused <= 0 )
+		return false;
+	const tf_hostage_memory::PlayerKey k = tf_hostage_server::KeyOf( const_cast<CBasePlayer *>( pl ));
+	for( int i = 0; i < m_nRefused; i++ )
+		if( tf_hostage_memory::SameKey( m_refused[i], k ))
+			return true;
+	return false;
+}
+
+// H32: a refused Special Force player within 5 m: it backs away 3 m along the navigation, not to cover, at most once per 2 s, never while it follows someone
+bool CNpcHostage::ServiceBackAway( float now )
+{
+	using namespace tf_hostage_memory;
+	if( m_nRefused <= 0 )
+		return false;
+	const Vector me = GetAbsOrigin();
+	if( now < m_backUntil )
+	{
+		Vector d = m_backGoal - me;
+		d.z = 0.0f;
+		if( d.Length() > 24.0f )
+		{
+			MoveTo( tf_hostage_rules::FollowMove::Walk, m_backGoal );
+			return true;
+		}
+		m_backUntil = 0.0f;	// it got there
+		MoveTo( tf_hostage_rules::FollowMove::Stand, me );
+		return false;
+	}
+	if( now < m_nextBack || m_bCowering || Blinded())
+		return false;
+	CBasePlayer *from = nullptr;
+	float best = kRefuseBackAway;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !pl || !pl->IsPlayer() || !pl->IsAlive() || pl->m_tfTeam != tf_teams::Team::SpecialForce || !Refuses( pl ))
+			continue;
+		const float dist = ( pl->pev->origin - pev->origin ).Length();
+		if( dist <= best )
+		{
+			best = dist;
+			from = pl;
+		}
+	}
+	if( !from )
+		return false;
+	m_nextBack = now + kBackAwayGap;
+	Vector away = me - from->pev->origin;
+	away.z = 0.0f;
+	const float len = away.Length();
+	away = len > 1.0f ? away * ( 1.0f / len ) : Vector( 1, 0, 0 );
+	static const float kTurn[5] = { 0.0f, 45.0f, -45.0f, 90.0f, -90.0f };	// straight away first, then to the sides when a wall is there
+	Vector goal = me;
+	bool found = false;
+	for( int k = 0; k < 5 && !found; k++ )
+	{
+		const float a = kTurn[k] * ( M_PI / 180.0f );
+		const Vector dir( away.x * cosf( a ) - away.y * sinf( a ), away.x * sinf( a ) + away.y * cosf( a ), 0.0f );
+		const Vector dest = me + dir * kBackAwayDist;
+		TraceResult tr;
+		TRACE_MONSTER_HULL( edict(), me + Vector( 0, 0, 1 ), dest + Vector( 0, 0, 1 ), dont_ignore_monsters, edict(), &tr );
+		if( tr.flFraction >= 1.0f && !tr.fStartSolid && !tr.fAllSolid )
+		{
+			goal = dest;
+			found = true;
+		}
+	}
+	if( !found )
+		return false;
+	m_backGoal = goal;
+	m_backUntil = now + 3.0f;
+	Say( tf_hostage_rules::Voice::Flee );
+	ALERT( at_console, "TFHOSTAGE backaway ent=%d from=%d dist=%.1fm to=(%.0f %.0f %.0f)\n", entindex(), from->entindex(), best / tf_hostage_rules::kInchesPerMeter, goal.x, goal.y, goal.z );
+	MoveTo( tf_hostage_rules::FollowMove::Walk, goal );
+	return true;
 }
 
 // the voice cues: near a rescue zone (once), an armed grenade near (once per grenade seen)

@@ -319,6 +319,15 @@ void Think( void )
 		Finish( name, false, "the hostage died or is gone" );
 		return;
 	}
+	if( !strcmp( name, "mem-backaway" ))
+	{
+		const CBasePlayer *from = sf;
+		const float moved = ( h->pev->origin - g_s.spot ).Length2D();
+		const float d0 = g_s.hp0, d1 = from ? ( h->pev->origin - from->pev->origin ).Length2D() : 0.0f;
+		Finish( name, from && moved >= 60.0f && d1 > d0 + 40.0f, "the refused SF bot stood %.1f m away: the hostage moved %.1f m, now %.1f m from him (3 m wanted)", d0 / tf_hostage_rules::kInchesPerMeter,
+			moved / tf_hostage_rules::kInchesPerMeter, d1 / tf_hostage_rules::kInchesPerMeter );
+		return;
+	}
 	if( !strcmp( name, "react" ))
 	{
 		if( g_s.step == 0 )
@@ -965,8 +974,265 @@ void Think( void )
 	}
 }
 
+namespace
+{
+EHANDLE g_memKiller;	// the player of the last mem-lastkill stage (mem-weapons-* checks him)
+
+CBasePlayer *PlayerByKey( const tf_hostage_memory::PlayerKey &k )
+{
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && tf_hostage_memory::SameKey( k, tf_hostage_server::KeyOf( p )))
+			return p;
+	}
+	return nullptr;
+}
+
+CBasePlayer *HumanHost( void )
+{
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && p->IsAlive() && !( p->pev->flags & FL_FAKECLIENT ) && p->m_tfTeam != tf_teams::Team::Unassigned )
+			return p;
+	}
+	return nullptr;
+}
+
+// the HUD slot counts and the class names a player carries
+void ItemsOf( CBasePlayer *p, char *out, int size, int slotCount[4] )
+{
+	out[0] = 0;
+	slotCount[0] = slotCount[1] = slotCount[2] = slotCount[3] = 0;
+	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+		for( CBasePlayerItem *it = p->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+		{
+			const int s = CBaseWeaponContext::ItemInfoArray[it->iWeaponID()].iSlot;
+			if( s >= 0 && s < 4 )
+				slotCount[s]++;
+			if( out[0] )
+				strncat( out, ",", size - strlen( out ) - 1 );
+			strncat( out, STRING( it->pev->classname ), size - strlen( out ) - 1 );
+		}
+}
+
+int LivingHostages( void )
+{
+	CBaseEntity *ents[tf_hostage_server::kMaxRecords];
+	return tf_hostage_server::HostageEntities( ents, tf_hostage_server::kMaxRecords );
+}
+
+// P15cm.4: the memory stages (one TFHOSTAGETEST line each; the rounds between them are the script's: tf_test_hostage mem-end starts the next one)
+bool RunMemory( const char *what )
+{
+	using namespace tf_hostage_memory;
+	const float m = tf_hostage_rules::kInchesPerMeter;
+	const MapMemory &mem = tf_hostage_server::Memory();
+	if( !strcmp( what, "mem-status" ) || !strcmp( what, "mem-status-empty" ))
+	{
+		const bool empty = mem.nSfKillers == 0 && mem.followingDeaths == 0 && !mem.penaltyPending;
+		Line( what, !strcmp( what, "mem-status" ) || empty, "killers=%d followingDeaths=%d penaltyPending=%d obey(neutral)=%.0f obey(brave)=%.0f", mem.nSfKillers, mem.followingDeaths, mem.penaltyPending ? 1 : 0,
+			tf_hostage_memory::ObeyChance( tf_hostage_rules::Trait::Neutral, mem.followingDeaths ), tf_hostage_memory::ObeyChance( tf_hostage_rules::Trait::Brave, mem.followingDeaths ));
+		tf_hostage_server::PrintMemory();
+		return true;
+	}
+	Prepare();
+	if( !strcmp( what, "mem-sfkill" ) || !strcmp( what, "mem-rebelkill" ))
+	{
+		const bool reb = !strcmp( what, "mem-rebelkill" );
+		CBasePlayer *k = BotOfTeam( reb ? tf_teams::Team::Rebel : tf_teams::Team::SpecialForce );
+		CNpcHostage *h = HostageN( 0 );
+		if( !k || !h || LivingHostages() < 2 )
+		{
+			Line( what, false, "needs a %s bot, and two living hostages (the round must go on)", reb ? "Rebel" : "Special Force" );
+			return true;
+		}
+		const int n0 = mem.nSfKillers, d0 = mem.followingDeaths;
+		const float f0 = k->pev->frags;
+		const bool already = IsSfKiller( mem, tf_hostage_server::KeyOf( k ));
+		h->TakeDamage( k->pev, k->pev, 1000.0f, DMG_BULLET );
+		const int want = reb ? n0 : ( already ? n0 : n0 + 1 );
+		Line( what, mem.nSfKillers == want && fabsf( k->pev->frags - ( f0 - 1.0f )) < 0.01f && mem.followingDeaths == d0, "killer=%s team=%s remembered-before=%d killers %d->%d frags %.0f->%.0f followingDeaths %d->%d",
+			STRING( k->pev->netname ), reb ? "rebel" : "sf", already ? 1 : 0, n0, mem.nSfKillers, f0, k->pev->frags, d0, mem.followingDeaths );
+		return true;
+	}
+	if( !strcmp( what, "mem-followkill" ))
+	{
+		CBasePlayer *sf = BotOfTeam( tf_teams::Team::SpecialForce );
+		const int alive = LivingHostages();
+		const int kills = alive >= 3 ? 2 : ( alive >= 2 ? 1 : 0 );
+		if( !sf || kills == 0 )
+		{
+			Line( what, false, "needs a Special Force bot and at least two living hostages" );
+			return true;
+		}
+		const int d0 = mem.followingDeaths, n0 = mem.nSfKillers;
+		for( int i = 0; i < kills; i++ )
+		{
+			CNpcHostage *h = HostageN( 0 );
+			h->SetLeader( sf );	// it follows him ...
+			h->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 1000.0f, DMG_BULLET );	// ... and the world kills it
+		}
+		Line( what, mem.followingDeaths == d0 + kills && mem.nSfKillers == n0, "%d following hostages killed by the world: followingDeaths %d->%d, killers %d->%d, next round obey(neutral)=%.0f obey(brave)=%.0f", kills, d0,
+			mem.followingDeaths, n0, mem.nSfKillers, tf_hostage_memory::ObeyChance( tf_hostage_rules::Trait::Neutral, mem.followingDeaths ), tf_hostage_memory::ObeyChance( tf_hostage_rules::Trait::Brave, mem.followingDeaths ));
+		return true;
+	}
+	if( !strcmp( what, "mem-call" ))
+	{
+		// every living hostage is called by the first remembered killer at 1.7 m (inside the 2 m rule: every trait follows) with a roll that always passes: Refused exactly when it refuses him
+		CBasePlayer *caller = mem.nSfKillers > 0 ? PlayerByKey( mem.sfKillers[0] ) : nullptr;
+		if( !caller || !caller->IsAlive() || caller->m_tfTeam != tf_teams::Team::SpecialForce )
+		{
+			Line( what, false, "needs a remembered killer who is a living Special Force player" );
+			return true;
+		}
+		tf_hostage_server::SetForcedRoll( 0.0f );
+		int checked = 0, refused = 0, wrong = 0;
+		char list[300] = "";
+		for( int i = 0; i < 8; i++ )
+		{
+			CNpcHostage *h = HostageN( i );
+			if( !h )
+				break;
+			h->DevForgetAnnounced();
+			h->DevResetCall();
+			if( !Place( caller, h, 1.7f * m, 20.0f ))
+				continue;
+			const bool refuses = h->Refuses( caller );
+			h->Call( caller, false );
+			const bool isRefused = !strcmp( h->DevLastCall(), "refused" );
+			checked++;
+			refused += isRefused ? 1 : 0;
+			wrong += ( isRefused != refuses || ( !refuses && strcmp( h->DevLastCall(), "follow" ))) ? 1 : 0;
+			snprintf( list + strlen( list ), sizeof( list ) - strlen( list ), "%sent%d:%s", i ? " " : "", h->entindex(), h->DevLastCall());
+			h->DevResetCall();
+		}
+		tf_hostage_server::SetForcedRoll( -1.0f );
+		Line( what, checked > 0 && wrong == 0, "caller=%s at 1.7 m, roll 0.00: %d of %d hostages refused him [%s]", STRING( caller->pev->netname ), refused, checked, list );
+		return true;
+	}
+	if( !strcmp( what, "mem-obey" ))
+	{
+		CBasePlayer *sf = BotOfTeam( tf_teams::Team::SpecialForce );
+		CNpcHostage *h = HostageN( 0 );
+		if( !sf || !h )
+		{
+			Line( what, false, "needs a Special Force bot and a living hostage" );
+			return true;
+		}
+		static const tf_hostage_rules::Trait kTraits[3] = { tf_hostage_rules::Trait::Neutral, tf_hostage_rules::Trait::Brave, tf_hostage_rules::Trait::Coward };
+		bool ok = true;
+		char list[400] = "";
+		for( int t = 0; t < 3; t++ )
+		{
+			h->ClearRefused();
+			h->DevSetTrait( kTraits[t] );
+			const float chance = tf_hostage_memory::ObeyChance( kTraits[t], mem.followingDeaths );
+			char res[2][16] = {};
+			for( int k = 0; k < 2; k++ )
+			{
+				h->DevResetCall();
+				h->DevForgetAnnounced();
+				if( !PlaceClear( sf, h, 10.0f * m, 20.0f ))
+				{
+					ok = false;
+					continue;
+				}
+				// k 0: a roll just under the chance (it obeys when the chance is above 0), k 1: just above it
+				const float roll = k == 0 ? ( chance - 0.5f ) / 100.0f : ( chance + 0.5f ) / 100.0f;
+				tf_hostage_server::SetForcedRoll( roll < 0.0f ? 0.0f : ( roll > 0.99999f ? 0.99999f : roll ));
+				h->Call( sf, false );
+				strncpy( res[k], h->DevLastCall(), sizeof( res[k] ) - 1 );
+				h->DevResetCall();
+			}
+			const bool expectUnder = chance > 0.0f;	// a coward (0 %) yields at 10 m whatever the roll
+			ok = ok && ( expectUnder ? !strcmp( res[0], "follow" ) : !strcmp( res[0], "yield" )) && ( expectUnder ? !strcmp( res[1], "roll-failed" ) : !strcmp( res[1], "yield" ));
+			snprintf( list + strlen( list ), sizeof( list ) - strlen( list ), "%s%s chance=%.0f (roll just under: %s, just over: %s)", t ? "; " : "", tf_hostage_rules::TraitName( kTraits[t] ), chance, res[0], res[1] );
+		}
+		tf_hostage_server::SetForcedRoll( -1.0f );
+		Line( what, ok, "followingDeaths=%d: %s", mem.followingDeaths, list );
+		return true;
+	}
+	if( !strcmp( what, "mem-backaway" ))
+	{
+		CBasePlayer *caller = mem.nSfKillers > 0 ? PlayerByKey( mem.sfKillers[0] ) : nullptr;
+		if( !caller || !caller->IsAlive() || caller->m_tfTeam != tf_teams::Team::SpecialForce )
+		{
+			Line( what, false, "needs a remembered killer who is a living Special Force player" );
+			return true;
+		}
+		CNpcHostage *h = nullptr;
+		for( int i = 0; i < 8 && !h; i++ )
+		{
+			CNpcHostage *c = HostageN( i );
+			if( c && c->Refuses( caller ))
+				h = c;
+		}
+		if( !h )
+		{
+			Line( what, false, "no living hostage refuses %s this round (tf_dev_hostage_memroll 0 before the round start makes them all refuse)", STRING( caller->pev->netname ));
+			return true;
+		}
+		h->DevForgetAnnounced();
+		Hold( caller, "knife" );
+		if( !Place( caller, h, 3.0f * m, 20.0f ))
+		{
+			Line( what, false, "no clear spot 3 m from the hostage" );
+			return true;
+		}
+		Begin( what, 3.0f );
+		g_s.hostage = h;
+		g_s.sf = caller;
+		g_s.spot = h->pev->origin;
+		g_s.hp0 = ( h->pev->origin - caller->pev->origin ).Length2D();
+		return true;
+	}
+	const bool lastHost = !strcmp( what, "mem-lastkill-host" ), lastSfBot = !strcmp( what, "mem-lastkill-sfbot" ), lastRebBot = !strcmp( what, "mem-lastkill-rebelbot" );
+	if( lastHost || lastSfBot || lastRebBot )
+	{
+		CBasePlayer *k = lastHost ? HumanHost() : BotOfTeam( lastSfBot ? tf_teams::Team::SpecialForce : tf_teams::Team::Rebel );
+		if( !k || LivingHostages() <= 0 )
+		{
+			Line( what, false, "needs the killer (%s) and a living hostage", what + 13 );
+			return true;
+		}
+		g_memKiller = k;
+		const float f0 = k->pev->frags;
+		const int kills = LivingHostages();
+		for( int i = 0; i < kills; i++ )
+			if( CNpcHostage *h = HostageN( 0 ))
+				h->TakeDamage( k->pev, k->pev, 1000.0f, DMG_BULLET );
+		Line( what, mem.penaltyPending && tf_hostage_memory::SameKey( mem.penalised, tf_hostage_server::KeyOf( k )), "killer=%s (%s, team %d) killed the last %d hostages: frags %.0f->%.0f (-1 each), the round ends in this frame (TFHOSTAGE end why=last-hostage-killed)", STRING( k->pev->netname ),
+			( k->pev->flags & FL_FAKECLIENT ) ? "bot" : "human", (int)k->m_tfTeam, kills, f0, k->pev->frags );
+		return true;
+	}
+	if( !strncmp( what, "mem-weapons-", 12 ))
+	{
+		// mem-weapons-<penalty|full>: the player of the last mem-lastkill stage carries only the secondary and the melee weapon (penalty) or his full kit (full)
+		const bool penalty = !strcmp( what + 12, "penalty" );
+		CBasePlayer *k = g_memKiller ? (CBasePlayer *)(CBaseEntity *)g_memKiller : nullptr;
+		if( !k || !k->IsAlive())
+		{
+			Line( what, false, "the killer of the last mem-lastkill stage is gone or dead" );
+			return true;
+		}
+		char items[300];
+		int slot[4];
+		ItemsOf( k, items, sizeof( items ), slot );
+		const bool onlySecMelee = slot[0] == 0 && slot[3] == 0 && slot[1] >= 1 && slot[2] >= 1;
+		Line( what, penalty ? onlySecMelee : slot[0] >= 1, "player=%s (%s) items=[%s] primary=%d secondary=%d melee=%d grenades=%d", STRING( k->pev->netname ), ( k->pev->flags & FL_FAKECLIENT ) ? "bot" : "human", items, slot[0], slot[1], slot[2], slot[3] );
+		return true;
+	}
+	Line( what, false, "unknown memory stage" );
+	return true;
+}
+}
+
 bool Run( const char *what )
 {
+	if( !strncmp( what, "mem-", 4 ) && strcmp( what, "mem-end" ))
+		return RunMemory( what );
 	const bool react = !strcmp( what, "react" ), aim = !strcmp( what, "aim" ), damage = !strcmp( what, "damage" ), frag = !strcmp( what, "frag" ), flash = !strcmp( what, "flash" ), voice = !strcmp( what, "voice" );
 	const bool p3 = !strncmp( what, "call-", 5 ) || !strcmp( what, "stop" ) || !strcmp( what, "takeover" ) || !strcmp( what, "rebel-use" ) || !strcmp( what, "lock" ) || !strcmp( what, "gunfight-coward" )
 		|| !strcmp( what, "gunfight-neutral" ) || !strcmp( what, "leader-dead" ) || !strcmp( what, "lead" ) || !strcmp( what, "cull" ) || !strcmp( what, "doorway" ) || !strcmp( what, "real-shot" );
@@ -1322,8 +1588,27 @@ static void Cmd_Roll_f( void )
 	ALERT( at_console, "TFHOSTAGE roll: every call rolls %.2f until tf_dev_hostage_roll off\n", tf_hostage_server::ForcedRoll());
 }
 
+static void Cmd_MemRoll_f( void )
+{
+	if( CMD_ARGC() < 2 || !strcmp( CMD_ARGV( 1 ), "off" ))
+	{
+		tf_hostage_server::SetForcedMemoryRoll( -1.0f );
+		ALERT( at_console, "TFHOSTAGE memroll: random again\n" );
+		return;
+	}
+	const float r = (float)atof( CMD_ARGV( 1 ));
+	tf_hostage_server::SetForcedMemoryRoll( r < 0.0f ? 0.0f : ( r > 0.99999f ? 0.99999f : r ));
+	ALERT( at_console, "TFHOSTAGE memroll: every round-start refusal roll and the penalty roll is %.2f until tf_dev_hostage_memroll off\n", r );
+}
+
+static void Cmd_Memory_f( void ) { tf_hostage_server::PrintMemory(); }
+static void Cmd_MemoryClear_f( void ) { tf_hostage_server::ClearMemory(); ALERT( at_console, "TFHOSTAGE memory cleared by tf_dev_hostage_memory_clear\n" ); }
+
 void RegisterCommands( void )
 {
+	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_memroll", Cmd_MemRoll_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_memory", Cmd_Memory_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_memory_clear", Cmd_MemoryClear_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_route", Cmd_Route_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_cam", Cmd_Cam_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_gunfight", Cmd_Gunfight_f );

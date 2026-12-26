@@ -17,6 +17,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "studio.h"
 #include "filesystem_utils.h"
 #include "tf_hostage_rules.h"
+#include "tf_hostage_memory.h"
+#include "tf_loadout_choice.h"
 #include "tf_round_rules.h"
 #include "tf_game_mode.h"
 #include "tf_create_server.h"
@@ -470,6 +472,124 @@ void TestObeyChance( void )
 	Check( ObeyChance( Trait::Count, 0 ) == 0.0f, "P15cm.3 ObeyChance: out of range 0" );
 }
 
+// ---- P15cm.4: the memory of the hostages ----
+void TestHostageKeys( void )
+{
+	using namespace tf_hostage_memory;
+	Check( !IsRealAuthId( nullptr ) && !IsRealAuthId( "" ), "P15cm.4 IsRealAuthId: null and empty are not real" );
+	bool fakes = true;
+	static const char *const fake[] = { "BOT", "STEAM_ID_LAN", "VALVE_ID_LAN", "UNKNOWN", "HLTV", "STEAM_ID_PENDING", "ID_BOT", "ID_LOOPBACK", "ID_LAN", "ID_" };
+	for( const char *f : fake )
+		fakes = fakes && !IsRealAuthId( f );
+	Check( fakes, "P15cm.4 IsRealAuthId: BOT, STEAM_ID_LAN, VALVE_ID_LAN, UNKNOWN, HLTV, STEAM_ID_PENDING and the engine's ID_BOT / ID_LOOPBACK / ID_LAN / ID_ are not real" );
+	Check( !IsRealAuthId( "bot" ) && !IsRealAuthId( "Steam_Id_Lan" ) && !IsRealAuthId( "hltv" ), "P15cm.4 IsRealAuthId: letter case ignored" );
+	Check( IsRealAuthId( "STEAM_0:1:123" ) && IsRealAuthId( "ID_5f3a9c" ), "P15cm.4 IsRealAuthId: STEAM_0:1:123 and ID_5f3a9c are real" );
+	const PlayerKey lan = MakeKey( "Ann", "STEAM_ID_LAN" ), real = MakeKey( "Ann", "STEAM_0:1:123" );
+	Check( !strcmp( lan.name, "Ann" ) && lan.id[0] == 0 && !strcmp( real.id, "STEAM_0:1:123" ), "P15cm.4 MakeKey: a LAN id is blanked, a real id kept" );
+	const PlayerKey a = MakeKey( "Ann", "STEAM_0:1:123" ), b = MakeKey( "Bob", "STEAM_0:1:123" ), c = MakeKey( "Ann", "STEAM_0:1:999" ), d = MakeKey( "Ann", "" ), e = MakeKey( "Bob", "BOT" );
+	Check( SameKey( a, b ), "P15cm.4 SameKey: both ids present and equal -> the same player (the name may differ)" );
+	Check( !SameKey( a, c ), "P15cm.4 SameKey: both ids present and different -> not the same, even with the same name" );
+	Check( SameKey( a, d ) && SameKey( d, a ) && !SameKey( b, d ), "P15cm.4 SameKey: one id absent -> by name" );
+	Check( SameKey( d, MakeKey( "Ann", nullptr )) && !SameKey( d, e ), "P15cm.4 SameKey: both ids absent -> by name" );
+	Check( !SameKey( MakeKey( "", "" ), MakeKey( "", "" )), "P15cm.4 SameKey: an empty name never matches" );
+	char longName[64];
+	memset( longName, 'x', 40 );
+	longName[40] = 0;
+	const PlayerKey lk = MakeKey( longName, "" );
+	Check( strlen( lk.name ) == 31 && SameKey( lk, MakeKey( longName, "" )), "P15cm.4 MakeKey: a long name is cut to 31 characters and still matches itself" );
+	Check( MakeKey( nullptr, nullptr ).name[0] == 0, "P15cm.4 MakeKey: a null name is empty" );
+}
+
+void TestHostageMemory( void )
+{
+	using namespace tf_hostage_memory;
+	MapMemory m;
+	Clear( m );
+	Check( m.nSfKillers == 0 && m.followingDeaths == 0 && !m.penaltyPending, "P15cm.4 Clear: nothing remembered" );
+	const PlayerKey ann = MakeKey( "Ann", "STEAM_0:1:1" ), bob = MakeKey( "Bob", "" ), cat = MakeKey( "Cat", "" );
+	NoteHostageDeath( m, &ann, true, false );
+	Check( m.nSfKillers == 1 && IsSfKiller( m, ann ) && m.followingDeaths == 0, "P15cm.4 NoteHostageDeath: a Special Force killer is added" );
+	NoteHostageDeath( m, &ann, true, false );
+	Check( m.nSfKillers == 1, "P15cm.4 NoteHostageDeath: the same killer twice is added once (H32, no stacking)" );
+	NoteHostageDeath( m, &bob, false, false );
+	Check( m.nSfKillers == 1 && !IsSfKiller( m, bob ), "P15cm.4 NoteHostageDeath: a Rebel killer is not added" );
+	NoteHostageDeath( m, nullptr, false, true );
+	Check( m.nSfKillers == 1 && m.followingDeaths == 1, "P15cm.4 NoteHostageDeath: the world, following: only the following death counts" );
+	NoteHostageDeath( m, nullptr, true, false );
+	Check( m.nSfKillers == 1 && m.followingDeaths == 1, "P15cm.4 NoteHostageDeath: no killer key with killerIsSf adds nobody" );
+	NoteHostageDeath( m, &cat, true, true );
+	Check( m.nSfKillers == 2 && m.followingDeaths == 2 && IsSfKiller( m, cat ), "P15cm.4 NoteHostageDeath: an SF killer of a following hostage: both counted" );
+	Check( IsSfKiller( m, MakeKey( "Ann2", "STEAM_0:1:1" )) && !IsSfKiller( m, MakeKey( "Ann", "STEAM_0:1:2" )), "P15cm.4 IsSfKiller: by id when both have one (a renamed player is still remembered)" );
+	MapMemory full;
+	Clear( full );
+	for( int i = 0; i < kMaxKillers + 5; i++ )
+	{
+		char nm[16];
+		snprintf( nm, sizeof( nm ), "P%d", i );
+		const PlayerKey k = MakeKey( nm, "" );
+		NoteHostageDeath( full, &k, true, false );
+	}
+	Check( full.nSfKillers == kMaxKillers, "P15cm.4 NoteHostageDeath: the table holds kMaxKillers and ignores the rest" );
+	NoteLastHostageKiller( m, &bob );
+	Check( m.penaltyPending && IsPenalised( m, bob ) && !IsPenalised( m, ann ), "P15cm.4 NoteLastHostageKiller: the killer is penalised, nobody else" );
+	NoteLastHostageKiller( m, nullptr );
+	Check( !m.penaltyPending && !IsPenalised( m, bob ), "P15cm.4 NoteLastHostageKiller: nullptr (the world) -> no pending penalty" );
+	m.penaltyPending = false;
+	Check( !IsPenalised( m, bob ), "P15cm.4 IsPenalised: not pending -> nobody" );
+	Clear( m );
+	Check( m.nSfKillers == 0 && m.followingDeaths == 0 && !IsSfKiller( m, ann ), "P15cm.4 Clear: a map change forgets everything" );
+}
+
+void TestObeyDrop( void )
+{
+	using tf_hostage_rules::Trait;
+	static const float neutral[7] = { 50, 40, 30, 20, 10, 10, 10 }, brave[7] = { 80, 70, 60, 50, 40, 30, 30 };
+	bool n = true, b = true, c = true;
+	for( int d = 0; d < 7; d++ )
+	{
+		n = n && tf_hostage_memory::ObeyChance( Trait::Neutral, d ) == neutral[d] && tf_hostage_rules::ObeyChance( Trait::Neutral, d ) == neutral[d];
+		b = b && tf_hostage_memory::ObeyChance( Trait::Brave, d ) == brave[d] && tf_hostage_rules::ObeyChance( Trait::Brave, d ) == brave[d];
+		c = c && tf_hostage_memory::ObeyChance( Trait::Coward, d ) == 0.0f;
+	}
+	Check( n, "P15cm.4 ObeyChance: neutral 50 40 30 20 10 10 10 for 0..6 deaths (floor 10)" );
+	Check( b, "P15cm.4 ObeyChance: brave 80 70 60 50 40 30 30 for 0..6 deaths (floor 30)" );
+	Check( c, "P15cm.4 ObeyChance: a coward stays 0" );
+	Check( tf_hostage_memory::ObeyChance( Trait::Neutral, -1 ) == 50.0f && tf_hostage_memory::ObeyChance( Trait::Brave, -3 ) == 80.0f, "P15cm.4 ObeyChance: a negative count counts as 0" );
+	Check( tf_hostage_memory::ObeyChance( Trait::Count, 2 ) == 0.0f && tf_hostage_memory::ObeyChance( Trait::Brave, 1000 ) == 30.0f, "P15cm.4 ObeyChance: an unknown trait 0; a huge count stays at the floor" );
+}
+
+void TestRolls( void )
+{
+	using namespace tf_hostage_memory;
+	Check( RollRefuses( 0.0f ) && RollRefuses( 0.49f ) && !RollRefuses( 0.50f ) && !RollRefuses( 0.99f ), "P15cm.4 RollRefuses: 0.49 refuses, 0.50 does not (50 %)" );
+	Check( RollPenalty( 0.0f ) && RollPenalty( 0.79f ) && !RollPenalty( 0.80f ) && !RollPenalty( 0.99f ), "P15cm.4 RollPenalty: 0.79 applies, 0.80 does not (80 %)" );
+}
+
+void TestPenaltyLoadout( void )
+{
+	using namespace tf_loadout_choice;
+	const Choice *ak = FindByClassname( "weapon_ak47" ), *usp = FindByClassname( "weapon_hkusp" ), *knife = FindByClassname( "weapon_knife" ), *m61 = FindByClassname( "weapon_m61" );
+	Loadout l = {};
+	l.slot[(int)Slot::Primary] = ak;
+	l.slot[(int)Slot::Secondary] = usp;
+	l.slot[(int)Slot::Melee] = knife;
+	l.slot[(int)Slot::Explosive] = m61;
+	l.count[(int)Slot::Primary] = l.count[(int)Slot::Secondary] = l.count[(int)Slot::Melee] = 1;
+	l.count[(int)Slot::Explosive] = 2;
+	tf_hostage_memory::PenaltyLoadout( l );
+	Check( !l.slot[(int)Slot::Primary] && !l.slot[(int)Slot::Explosive] && !l.slot[(int)Slot::Flash] && l.count[(int)Slot::Explosive] == 0, "P15cm.4 PenaltyLoadout: the primary and the grenades are cleared" );
+	Check( l.slot[(int)Slot::Secondary] == usp && l.slot[(int)Slot::Melee] == knife, "P15cm.4 PenaltyLoadout: the secondary and the melee weapon are kept" );
+	Loadout n = {};
+	n.slot[(int)Slot::Primary] = ak;
+	tf_hostage_memory::PenaltyLoadout( n );
+	Check( n.slot[(int)Slot::Secondary] && !strcmp( n.slot[(int)Slot::Secondary]->classname, "weapon_hkusp" ) && n.count[(int)Slot::Secondary] == 1, "P15cm.4 PenaltyLoadout: no secondary -> the HK USP" );
+	Check( n.slot[(int)Slot::Melee] == knife && n.count[(int)Slot::Melee] == 1, "P15cm.4 PenaltyLoadout: no melee weapon -> the knife" );
+	Parsed p = {};
+	p.loadout = n;
+	Check( Validate( p ).kind == ValidityKind::Valid && LoadoutCost( n ) <= kBudget, "P15cm.4 PenaltyLoadout: the result is a valid loadout inside the budget" );
+	Check( !strcmp( tf_hostage_memory::kPenaltySecondary, "weapon_hkusp" ) && FindByClassname( tf_hostage_memory::kPenaltySecondary ), "P15cm.4 kPenaltySecondary is a catalogue row" );
+}
+
 void TestGunfightLog( void )
 {
 	FightLog log;
@@ -554,6 +674,11 @@ static void HostageSelfTest_f( void )
 	TestHostageSequences();
 	TestDecideCall();
 	TestObeyChance();
+	TestHostageKeys();
+	TestHostageMemory();
+	TestObeyDrop();
+	TestRolls();
+	TestPenaltyLoadout();
 	TestGunfightLog();
 	TestReactToFight();
 	TestPickCover();

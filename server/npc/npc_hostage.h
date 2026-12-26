@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #include "npc/npc_base.h"
 #include "tf_hostage_rules.h"
+#include "tf_hostage_memory.h"
 
 class CNpcHostage : public CNpcBase
 {
@@ -44,6 +45,13 @@ public:
 	void Call( CBasePlayer *pl, bool fromCrosshair );		// builds the CallFacts, decides, applies the result and logs one TFHOSTAGE call line
 	void StopFollowing( const char *why );				// "called-off", "leader-dead", "leader-left", "leader-team", "gunfight", "rescued", "round"
 	bool Following( void ) const { return m_bFollowing != 0; }
+	bool WasFollowing( void ) const { return m_bWasFollowing != 0; }	// P15cm.4 (H33): it died while it followed a leader (set in Killed, before the follow state is cleared)
+	// P15cm.4 (H32): the Special Force players it refuses this round (rolled at the round start by tf_hostage_server::RoundStartRolls)
+	void ClearRefused( void ) { m_nRefused = 0; m_backUntil = m_nextBack = 0.0f; }
+	void AddRefused( const tf_hostage_memory::PlayerKey &k ) { if( m_nRefused < tf_hostage_memory::kMaxKillers ) m_refused[m_nRefused++] = k; }
+	bool Refuses( const CBasePlayer *pl ) const;
+	int RefusedCount( void ) const { return m_nRefused; }
+	bool BackingAway( void ) const { return gpGlobals->time < m_backUntil; }
 	bool PausedByFight( void ) const { return m_bPaused != 0; }
 	bool Cowering( void ) const { return m_bCowering != 0; }
 	bool CoverPending( void ) const { return m_coverPhase == 1; }
@@ -85,6 +93,7 @@ private:
 	void ServiceMove( float now );					// what to do about the leader: FollowStep, the doorway step-aside, the cover run
 	void ServiceCues( float now );					// the voice cues: a rescue zone near, a grenade near
 	void StartFlee( const Vector &fightPos );
+	bool ServiceBackAway( float now );				// P15cm.4 (H32): a refused Special Force player within 5 m: it walks 3 m away from him along the navigation (not to cover), at most every 2 s, never while it follows
 	void StepCoverPick( float now );				// the cover spot: at most 4 path searches per think, over several thinks
 	void MoveTo( tf_hostage_rules::FollowMove mv, const Vector &goal );	// Stand: stop; Walk / Run: the route schedule to the goal (re-planned when it moved 1 m or every second)
 	bool FightNearNow( Vector &markPos, float window = tf_hostage_rules::kGunfightWindow ) const;
@@ -120,6 +129,11 @@ private:
 	int m_candNode[24] = {};
 	int m_candCount = 0, m_candCursor = 0, m_candEvaluated = 0;
 	int m_bRescued = 0;
+	int m_bWasFollowing = 0;
+	tf_hostage_memory::PlayerKey m_refused[tf_hostage_memory::kMaxKillers];
+	int m_nRefused = 0;
+	float m_backUntil = 0.0f, m_nextBack = 0.0f;
+	Vector m_backGoal;
 	int m_bDying = 0;
 	char m_lastCall[16] = {};					// the result name of the last call (tests)
 	tf_hostage_rules::Trait m_trait = tf_hostage_rules::Trait::Neutral;
@@ -146,6 +160,7 @@ public:
 	float DevLockLeft( int callerIndex ) const { return callerIndex > 0 && callerIndex < 33 && m_lockUntil[callerIndex] > gpGlobals->time ? m_lockUntil[callerIndex] - gpGlobals->time : 0.0f; }
 	void DevSetTrait( tf_hostage_rules::Trait t ) { m_trait = t; }
 	void DevBlind( float seconds ) { m_blindUntil = gpGlobals->time + seconds; }
+	Vector DevBackGoal( void ) const { return m_backGoal; }
 	int DevVoiceCount( void ) const { return m_voiceCount; }
 	const char *DevLastVoice( void ) const { return m_lastVoiceFile; }
 	int DevSeqIndex( tf_hostage_rules::Seq r ) const { return m_seqIdx[(int)r]; }
