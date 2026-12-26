@@ -14,6 +14,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_hostage_server.h"
 #include "tf_hostage_rules.h"
 #include "tf_teams.h"
+#include "gamerules.h"
+#include "gamerules/tf_mode.h"
+#include <math.h>
 #include <string.h>
 #include <stdio.h>
 
@@ -33,6 +36,10 @@ int g_rescued = 0;
 tf_round_rules::HostageKiller g_lastKiller = tf_round_rules::HostageKiller::None;
 int g_lastKillerIndex = 0;
 int g_round = 0;
+tf_hostage_rules::FightLog g_fight;	// P15cm.3
+#ifdef TF_DEV_TESTS
+float g_forcedRoll = -1.0f;
+#endif
 
 bool LiveHostage( CBaseEntity *e )
 {
@@ -71,6 +78,7 @@ void Clear( void )
 	g_lastKiller = tf_round_rules::HostageKiller::None;
 	g_lastKillerIndex = 0;
 	g_round = 0;
+	g_fight = tf_hostage_rules::FightLog();
 }
 
 void BeginMap( void )
@@ -139,6 +147,7 @@ int ResetRound( void )
 	g_rescued = 0;
 	g_lastKiller = tf_round_rules::HostageKiller::None;
 	g_lastKillerIndex = 0;
+	g_fight = tf_hostage_rules::FightLog();	// the shots of the last round do not frighten the new one
 	g_round++;
 	int created = 0;
 	for( int i = 0; i < g_recordCount; i++ )
@@ -216,6 +225,68 @@ bool InRescueZone( const Vector &p )
 	const float pt[3] = { p.x, p.y, p.z };
 	return tf_hostage_rules::InsideAny( g_zones, g_zoneCount, pt );
 }
+
+namespace
+{
+bool Keeps( void ) { return g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->KeepsHostages(); }
+void Note( const Vector &p, tf_hostage_rules::FightEvent kind )
+{
+	if( !Keeps())
+		return;
+	const float pos[3] = { p.x, p.y, p.z };
+	tf_hostage_rules::AddFight( g_fight, pos, gpGlobals->time, kind );
+}
+}
+
+void NoteShot( const Vector &gunPos ) { Note( gunPos, tf_hostage_rules::FightEvent::Shot ); }
+void NoteImpact( const Vector &hitPos ) { Note( hitPos, tf_hostage_rules::FightEvent::Impact ); }
+void NoteExplosion( const Vector &pos ) { Note( pos, tf_hostage_rules::FightEvent::Explosion ); }
+
+int FightNear( const Vector &at, Vector &markPos, float window )
+{
+	const float a[3] = { at.x, at.y, at.z };
+	const int i = tf_hostage_rules::GunfightNear( g_fight, a, gpGlobals->time, tf_hostage_rules::kGunfightRadius, window < 0.0f ? tf_hostage_rules::kGunfightWindow : window );
+	if( i >= 0 )
+		markPos = Vector( g_fight.marks[i].pos[0], g_fight.marks[i].pos[1], g_fight.marks[i].pos[2] );
+	return i;
+}
+
+float ZoneDistance( const Vector &p )
+{
+	float best = 1e9f;
+	for( int i = 0; i < g_zoneCount; i++ )
+	{
+		const tf_hostage_rules::Zone &z = g_zones[i];
+		const float pt[3] = { p.x, p.y, p.z };
+		float sum = 0.0f;
+		for( int a = 0; a < 3; a++ )
+		{
+			const float d = pt[a] < z.mins[a] ? z.mins[a] - pt[a] : ( pt[a] > z.maxs[a] ? pt[a] - z.maxs[a] : 0.0f );
+			sum += d * d;
+		}
+		const float dist = sqrtf( sum );
+		if( dist < best )
+			best = dist;
+	}
+	return best;
+}
+
+bool CallFromCrosshair( CBasePlayer *pl )
+{
+	if( !pl || !pl->IsAlive())
+		return false;
+	CNpcHostage *h = CNpcHostage::UnderCrosshair( pl );
+	if( !h )
+		return false;
+	h->Call( pl, true );
+	return true;
+}
+
+#ifdef TF_DEV_TESTS
+void SetForcedRoll( float roll ) { g_forcedRoll = roll; }
+float ForcedRoll( void ) { return g_forcedRoll; }
+int FightMarkCount( void ) { return g_fight.count; }
+#endif
 
 int LastKillerIndex( void ) { return g_lastKillerIndex; }
 int ZoneCount( void ) { return g_zoneCount; }

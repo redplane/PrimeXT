@@ -79,4 +79,67 @@ enum class Seq : unsigned char { Idle = 0, Wave, Scared, Blinded, Walk, Run, Wal
 const char *SeqName( Seq s, int alternative );		// Idle: idle1, idle3, idle4; Wave: wave; Scared: fear1, fear2, panic; Blinded: eye_wipe, fear2; Walk: walk; Run: run, run1; WalkScared: walk_scared, walk;
 							// CrouchIdle: crouch_idle, crouch_idle2; Cower: cowering_in_corner, crouch_idle; Flinch: flinch, flinch1; nullptr past the end
 const char *SeqRoleName( Seq s );			// "idle", "wave", ... for the log lines; "" out of range
+
+// ---- P15cm.3: calling, the gunfight, the cover spot and following (H15 to H24) ----
+
+// H15 to H18: the Use call. The outcome is one pure decision on the facts the server collects; the first row that matches wins
+constexpr float kCallRange = 15.0f * kInchesPerMeter;		// H15: the crosshair call reaches 15 m (with a line of sight)
+constexpr float kCloseRange = 2.0f * kInchesPerMeter;		// H17: within 2 m every characteristic follows, with no roll
+constexpr float kCallLock = 5.0f;				// H16: after a failed roll the calls of that member do nothing for 5 s
+constexpr float kNeutralObey = 50.0f, kBraveObey = 80.0f;	// percent, before the P15cm.4 braveness drop
+float ObeyChance( Trait t, int followingDeaths );		// Coward 0; Neutral 50; Brave 80 (P15cm.4 lowers them by the deaths of its followers; here followingDeaths is always 0)
+
+enum class CallResult : unsigned char { Follow = 0, StopFollow, ScaredOnly, OutOfReach, Refused, Yield, Locked, RollFailed, GunfightRefused, Count };
+struct CallFacts
+{
+	bool callerSf = false;		// a Special Force member (a Rebel: ScaredOnly, H19)
+	bool callerIsLeader = false;	// he leads it now: StopFollow (H18)
+	float dist = 0.0f;		// eye to body centre, u
+	bool lineOfSight = false;	// the crosshair trace hit the hostage (or the short Use search found it and nothing is between)
+	Trait trait = Trait::Neutral;
+	float obeyChance = 0.0f;	// ObeyChance( trait, deaths ), percent
+	bool refusesCaller = false;	// P15cm.4 (H32): it refuses this member
+	bool lockedForCaller = false;	// a failed roll of this caller less than kCallLock ago (H16)
+	bool gunfightNear = false;	// GunfightNear for this hostage now (H21)
+	bool cowering = false;		// the coward hid after a gunfight (H22)
+	float roll = 0.0f;		// [0,1)
+};
+// first match wins: !callerSf -> ScaredOnly; callerIsLeader -> StopFollow; dist > kCallRange || !lineOfSight -> OutOfReach; refusesCaller -> Refused;
+// dist <= kCloseRange -> Follow (every trait, cowering or not, gunfight or not: H17, H22); cowering -> Yield; trait Coward -> Yield;
+// lockedForCaller -> Locked; gunfightNear && trait Neutral -> GunfightRefused; roll * 100 < obeyChance -> Follow; else RollFailed (the caller is locked kCallLock)
+CallResult DecideCall( const CallFacts &f );
+const char *CallResultName( CallResult r );	// "follow", "stop", "scared", "out-of-reach", "refused", "yield", "locked", "roll-failed", "gunfight"; "" out of range
+
+// H21: a gunfight near the hostage: a gunshot fired, a bullet impact or an explosion within 10 m in the last 3 s
+constexpr float kGunfightRadius = 10.0f * kInchesPerMeter, kGunfightWindow = 3.0f, kQuietToResume = 3.0f;
+enum class FightEvent : unsigned char { Shot = 0, Impact, Explosion };
+struct FightMark { float pos[3]; float time; FightEvent kind; };
+constexpr int kFightMarks = 64;	// a ring: the oldest mark is overwritten
+struct FightLog { FightMark marks[kFightMarks]; int next = 0, count = 0; };
+void AddFight( FightLog &log, const float pos[3], float time, FightEvent kind );
+// the nearest mark within radius (edges inside) and window (the age, edges inside) of `at`: its index in log.marks, -1 for none
+int GunfightNear( const FightLog &log, const float at[3], float now, float radius = kGunfightRadius, float window = kGunfightWindow );
+
+// H21, H22: what a gunfight does to a hostage
+enum class FightReaction : unsigned char { None = 0, FleeToCover, Pause };
+FightReaction ReactToFight( Trait t, bool following );	// Coward -> FleeToCover (following or not); Neutral and following -> Pause; anything else None (a brave ignores it)
+
+// H22: the cover spot: the shortest path among the reachable candidates that are out of sight of the fight, at most kCoverMaxDist away
+constexpr float kCoverMaxDist = 15.0f * kInchesPerMeter;
+struct CoverCand { float pathLen; bool reachable; bool hiddenFromFight; };
+int PickCover( const CoverCand *c, int n );	// index of the pick, ties -> the first; -1 for none (the coward then cowers where it stands)
+
+// H23: following: it keeps 1.5 to 3 m behind the leader, walks up to 5 m, runs beyond, and waits when the leader is farther than 25 m with no path
+constexpr float kFollowNear = 1.5f * kInchesPerMeter, kFollowFar = 3.0f * kInchesPerMeter, kLeaderLost = 25.0f * kInchesPerMeter;
+constexpr float kRunBeyond = 5.0f * kInchesPerMeter;
+enum class FollowMove : unsigned char { Stand = 0, Walk, Run, Wait };
+// dist <= kFollowNear: Stand; no path and dist > kLeaderLost: Wait; dist <= kFollowFar: Stand, or Walk when `last` was moving (it keeps going until kFollowNear); dist <= kRunBeyond: Walk; else Run
+FollowMove FollowStep( float dist, bool hasPath, FollowMove last = FollowMove::Stand );
+const char *FollowMoveName( FollowMove m );		// "stand", "walk", "run", "wait"
+
+// the doorway step-aside: the leader walks into it from within 1 m at more than 40 u/s (his speed toward the hostage)
+constexpr float kBlockDist = 1.0f * kInchesPerMeter, kBlockSpeed = 40.0f, kSideStep = 32.0f, kSideStepGap = 1.0f;
+bool BlocksLeader( float leaderDist, float speedToward );	// leaderDist <= kBlockDist and speedToward > kBlockSpeed
+// H28 (voice cues): near a rescue zone (within 6 m, once per round) and an armed grenade within 6 m
+constexpr float kNearZoneDist = 6.0f * kInchesPerMeter, kGrenadeNearDist = 6.0f * kInchesPerMeter;
 }

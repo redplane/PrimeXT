@@ -7,6 +7,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "tf_hostage_rules.h"
+#include <math.h>
 
 namespace tf_hostage_rules
 {
@@ -323,5 +324,142 @@ const char *SeqRoleName( Seq s )
 {
 	static const char *const kNames[(int)Seq::Count] = { "idle", "wave", "scared", "blinded", "walk", "run", "walk-scared", "crouch-idle", "cower", "flinch" };
 	return (int)s >= 0 && s < Seq::Count ? kNames[(int)s] : "";
+}
+//=========================================================
+// P15cm.3: calling, the gunfight, the cover spot and following
+//=========================================================
+float ObeyChance( Trait t, int followingDeaths )
+{
+	(void)followingDeaths;	// P15cm.4 (H31) lowers the chance by the deaths among its followers; until then it is the base
+	switch( t )
+	{
+	case Trait::Neutral: return kNeutralObey;
+	case Trait::Brave: return kBraveObey;
+	default: return 0.0f;	// a coward never obeys a call from afar
+	}
+}
+
+CallResult DecideCall( const CallFacts &f )
+{
+	if( !f.callerSf )
+		return CallResult::ScaredOnly;
+	if( f.callerIsLeader )
+		return CallResult::StopFollow;
+	if( f.dist > kCallRange || !f.lineOfSight )
+		return CallResult::OutOfReach;
+	if( f.refusesCaller )
+		return CallResult::Refused;
+	if( f.dist <= kCloseRange )
+		return CallResult::Follow;
+	if( f.cowering || f.trait == Trait::Coward )
+		return CallResult::Yield;
+	if( f.lockedForCaller )
+		return CallResult::Locked;
+	if( f.gunfightNear && f.trait == Trait::Neutral )
+		return CallResult::GunfightRefused;
+	return f.roll * 100.0f < f.obeyChance ? CallResult::Follow : CallResult::RollFailed;
+}
+
+const char *CallResultName( CallResult r )
+{
+	switch( r )
+	{
+	case CallResult::Follow: return "follow";
+	case CallResult::StopFollow: return "stop";
+	case CallResult::ScaredOnly: return "scared";
+	case CallResult::OutOfReach: return "out-of-reach";
+	case CallResult::Refused: return "refused";
+	case CallResult::Yield: return "yield";
+	case CallResult::Locked: return "locked";
+	case CallResult::RollFailed: return "roll-failed";
+	case CallResult::GunfightRefused: return "gunfight";
+	default: return "";
+	}
+}
+
+void AddFight( FightLog &log, const float pos[3], float time, FightEvent kind )
+{
+	FightMark &m = log.marks[log.next];
+	m.pos[0] = pos[0];
+	m.pos[1] = pos[1];
+	m.pos[2] = pos[2];
+	m.time = time;
+	m.kind = kind;
+	log.next = ( log.next + 1 ) % kFightMarks;
+	if( log.count < kFightMarks )
+		log.count++;
+}
+
+int GunfightNear( const FightLog &log, const float at[3], float now, float radius, float window )
+{
+	int best = -1;
+	float bestDist = 0.0f;
+	for( int i = 0; i < log.count; i++ )
+	{
+		const FightMark &m = log.marks[i];
+		const float age = now - m.time;
+		if( age < 0.0f || age > window )
+			continue;
+		const float dx = m.pos[0] - at[0], dy = m.pos[1] - at[1], dz = m.pos[2] - at[2];
+		const float d = sqrtf( dx * dx + dy * dy + dz * dz );
+		if( d > radius )
+			continue;
+		if( best < 0 || d < bestDist )
+		{
+			best = i;
+			bestDist = d;
+		}
+	}
+	return best;
+}
+
+FightReaction ReactToFight( Trait t, bool following )
+{
+	if( t == Trait::Coward )
+		return FightReaction::FleeToCover;
+	if( t == Trait::Neutral && following )
+		return FightReaction::Pause;
+	return FightReaction::None;
+}
+
+int PickCover( const CoverCand *c, int n )
+{
+	int best = -1;
+	for( int i = 0; c && i < n; i++ )
+	{
+		if( !c[i].reachable || !c[i].hiddenFromFight || c[i].pathLen > kCoverMaxDist )
+			continue;
+		if( best < 0 || c[i].pathLen < c[best].pathLen )
+			best = i;
+	}
+	return best;
+}
+
+FollowMove FollowStep( float dist, bool hasPath, FollowMove last )
+{
+	if( dist <= kFollowNear )
+		return FollowMove::Stand;
+	if( !hasPath && dist > kLeaderLost )
+		return FollowMove::Wait;
+	if( dist <= kFollowFar )
+		return ( last == FollowMove::Walk || last == FollowMove::Run ) ? FollowMove::Walk : FollowMove::Stand;
+	return dist <= kRunBeyond ? FollowMove::Walk : FollowMove::Run;
+}
+
+const char *FollowMoveName( FollowMove m )
+{
+	switch( m )
+	{
+	case FollowMove::Stand: return "stand";
+	case FollowMove::Walk: return "walk";
+	case FollowMove::Run: return "run";
+	case FollowMove::Wait: return "wait";
+	default: return "";
+	}
+}
+
+bool BlocksLeader( float leaderDist, float speedToward )
+{
+	return leaderDist <= kBlockDist && speedToward > kBlockSpeed;
 }
 }

@@ -59,6 +59,10 @@ int g_stamp = 0;
 int g_tracesThisFrame = 0;
 float g_nextSummary = 0.0f;
 int g_testHost = 0;
+#ifdef TF_DEV_TESTS
+constexpr int kLastDecisionEnts = 2048;
+unsigned char g_lastDecision[33][kLastDecisionEnts];	// P15cm.3 test: the last decision made for (client, entity): 0 none, else Decision + 1
+#endif
 float g_testUntil = 0.0f;
 
 Vec3 ToVec3( const Vector &v ) { return MakeVec3( v.x, v.y, v.z ); }
@@ -310,7 +314,8 @@ Decision TF_Occlusion_Decide( edict_t *ent, CBaseEntity *pEntity, edict_t *host,
 	if( cls == CullClass::None )
 		return Decision::Full;
 
-	const bool isPlayer = cls == CullClass::Player;
+	const char *clsName = cls == CullClass::Npc ? "npc" : ( cls == CullClass::Player ? "player" : "item" );
+	const bool isPlayer = cls == CullClass::Player || cls == CullClass::Npc;	// P15cm.3: an Npc is tested like a player (box, lead, peek, linger) but has no shadow points
 	HostStats &st = g_stats[hostIdx];
 	const int e = ENTINDEX( tEnt );
 	if( e < 1 || e >= g_maxEnts )
@@ -376,7 +381,7 @@ Decision TF_Occlusion_Decide( edict_t *ent, CBaseEntity *pEntity, edict_t *host,
 
 		// a hidden player whose shadow falls where the host can see (P13q 4.8.3)
 		result = visible ? Decision::Full : Decision::Culled;
-		if( !visible && isPlayer && tf_anti_wallhack_shadows.value != 0.0f && !g_lights.empty() )
+		if( !visible && cls == CullClass::Player && tf_anti_wallhack_shadows.value != 0.0f && !g_lights.empty() )
 		{
 			const ShadowCache &sc = ShadowPointsOf( (CBasePlayer *)target );
 			bool seen = false;
@@ -394,21 +399,34 @@ Decision TF_Occlusion_Decide( edict_t *ent, CBaseEntity *pEntity, edict_t *host,
 		}
 	}
 
+#ifdef TF_DEV_TESTS
+	if( hostIdx < 33 && e < kLastDecisionEnts )
+		g_lastDecision[hostIdx][e] = (unsigned char)( (int)result + 1 );
+#endif
 	if( result == Decision::Full ) ( isPlayer ? st.sentP : st.sentI )++;
 	else if( result == Decision::ShadowOnly ) st.shadow++;
 	else ( isPlayer ? st.culledP : st.culledI )++;
 
 #ifdef TF_DEV_TESTS
 	if( g_testHost == hostIdx && now < g_testUntil )
-		ALERT( at_aiconsole, "TFVIS test host=%d ent=%d class=%s pvs=1 near=0 result=%s traces=%d\n", hostIdx, e, isPlayer ? "player" : "item",
+		ALERT( at_aiconsole, "TFVIS test host=%d ent=%d class=%s pvs=1 near=0 result=%s traces=%d\n", hostIdx, e, clsName,
 			result == Decision::Full ? "sent" : ( result == Decision::ShadowOnly ? "shadowonly" : "culled" ), g_tracesThisFrame );
 #endif
 	if( tf_anti_wallhack_debug.value >= 2.0f && due && ( result == Decision::Full ) != visible )
-		ALERT( at_aiconsole, "TFVIS host=%d ent=%d %s -> %s\n", hostIdx, e, isPlayer ? "player" : "item", result == Decision::Full ? "visible" : "hidden" );
+		ALERT( at_aiconsole, "TFVIS host=%d ent=%d %s -> %s\n", hostIdx, e, clsName, result == Decision::Full ? "visible" : "hidden" );
 	return result;
 }
 
 // P15ca.14: the P13q line test between a recorded eye and a recorded player box (the same target points, margin and world trace), for the killcam build
+#ifdef TF_DEV_TESTS
+int TF_Occlusion_LastDecision( int hostIdx, int entIdx )
+{
+	if( hostIdx < 1 || hostIdx > 32 || entIdx < 0 || entIdx >= kLastDecisionEnts || g_lastDecision[hostIdx][entIdx] == 0 )
+		return -1;
+	return (int)g_lastDecision[hostIdx][entIdx] - 1;
+}
+#endif
+
 bool TF_Occlusion_ClearLine( const Vector &eye, const Vector &absmin, const Vector &absmax, const Vector &head, edict_t *ignore, int *traces )
 {
 	using namespace tf_occlusion;

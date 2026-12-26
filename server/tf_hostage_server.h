@@ -33,4 +33,17 @@ int LastKillerIndex( void );			// the player index of the last killer this round
 int ZoneCount( void );
 bool ZoneCentre( int i, Vector &out );		// the middle of zone i (tests)
 int HostageEntities( CBaseEntity **out, int max );	// the living hostage_entity entities (not dead, not rescued)
+
+// P15cm.3: the gunfight log (H21): a shot, a bullet impact or an explosion, noted only while the round keeps hostages; one log for the map, cleared at every round start
+void NoteShot( const Vector &gunPos );		// tf_bullets: once per trigger pull, at the gun position
+void NoteImpact( const Vector &hitPos );	// tf_bullets: the end of a bullet's trace when it hit something
+void NoteExplosion( const Vector &pos );	// the frag, the flashbang and the C4 blast
+int FightNear( const Vector &at, Vector &markPos, float window = -1.0f );	// the nearest mark within 10 m and 3 s of `at` (its index), -1 for none; markPos is its position
+float ZoneDistance( const Vector &p );		// how far p is from the nearest rescue zone box (0 inside); 1e9 with no zone
+bool CallFromCrosshair( CBasePlayer *pl );	// CBasePlayer::PlayerUse, Use pressed: a living hostage under the crosshair within 15 m is called (true = handled, the normal Use search is skipped)
+#ifdef TF_DEV_TESTS
+void SetForcedRoll( float roll );		// tf_dev_hostage_roll: the next call rolls this [0,1) instead of a random number (a negative value = random again)
+float ForcedRoll( void );
+int FightMarkCount( void );
+#endif
 }

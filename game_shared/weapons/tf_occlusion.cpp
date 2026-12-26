@@ -46,6 +46,7 @@ float RecheckHidden( CullClass c )
 	switch( c )
 	{
 	case CullClass::Player: return kRecheckHiddenPlayer;
+	case CullClass::Npc: return kRecheckHiddenPlayer;
 	case CullClass::Item: return kRecheckHiddenItem;
 	default: return 0.0f;
 	}
