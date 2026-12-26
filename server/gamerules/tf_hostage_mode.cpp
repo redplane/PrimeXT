@@ -77,6 +77,23 @@ protected:
 	}
 	const char *MatchKind( void ) const override { return "hostage-rescue"; }
 
+	// P15cm.5: the centre text of the four hostage reasons (any other reason: nothing here, the mission-result images and "Round draw" of the base stay); the last-hostage text has the killer's name,
+	// which is the name remembered at the kill when the killer has left since
+	void EndText( const tf_round_rules::Decision &d )
+	{
+		const char *text = tf_hostage_rules::RoundEndText( d.why );
+		if( !text )
+			return;
+		if( d.why == tf_round_rules::Why::LastHostageKilled )
+		{
+			const char *name = tf_hostage_server::LastKillerName();
+			UTIL_ClientPrintAll( HUD_PRINTCENTER, text, name );
+		}
+		else
+			UTIL_ClientPrintAll( HUD_PRINTCENTER, text );
+		ALERT( at_console, "TFHOSTAGE end-text why=%s\n", tf_round_rules::WhyName( d.why ));
+	}
+
 	// every hostage back at its map position, alive, at full health, not following (a dead one's corpse goes with the rest)
 	int OnRoundCleanup( void ) override
 	{
@@ -88,9 +105,16 @@ protected:
 		tf_hostage_server::OnRoundBegun();	// P15cm.4: after the respawns AND the bots' kit (tf_bot_manager::OnRoundStart gives it): the last-hostage penalty, then the refusal rolls
 	}
 
+	// P15cm.5: a late joiner learns the hostage counts at once (the round itself comes from SendRound)
+	void SendModeState( CBasePlayer *pl ) override
+	{
+		tf_hostage_server::SendCounts( pl );
+	}
+
 	void OnRoundEnded( const tf_round_rules::Decision &d ) override
 	{
-		tf_hostage_server::OnRoundEnded( d.why );	// P15cm.4: the last-hostage killer is the penalised player of the next round
+		tf_hostage_server::OnRoundEnded( d.why );
+		EndText( d );	// P15cm.4: the last-hostage killer is the penalised player of the next round
 		const tf_round_rules::HostageCounts h = tf_hostage_server::Counts();
 		ALERT( at_console, "TFHOSTAGE end why=%s winner=%s hostages=%d alive=%d rescued=%d dead=%d killer=%d\n", tf_round_rules::WhyName( d.why ), tf_round_rules::WinnerName( d.winner ),
 			h.total, h.alive, h.rescued, h.dead, tf_hostage_server::LastKillerIndex());
@@ -157,6 +181,16 @@ void CHostageMode::TestThink( void )
 		Report( m_pend.stage, ended && m_endWinner == m_pend.winner && m_endWhy == m_pend.why, "winner=%s why=%s hostages=%d alive=%d rescued=%d dead=%d killer=%d",
 			tf_round_rules::WinnerName( ended ? m_endWinner : Winner::None ), tf_round_rules::WhyName( ended ? m_endWhy : tf_round_rules::Why::None ), h.total, h.alive, h.rescued, h.dead,
 			tf_hostage_server::LastKillerIndex());
+	}
+	else if( m_pend.kind == 2 )
+	{
+		// P15cm.5 hud-rescue / hud: m_pend.round = the dead count and m_pend.total = the rescued count expected
+		const tf_round_rules::HostageCounts c = tf_hostage_server::Counts();
+		if( c.rescued < m_pend.total && gpGlobals->time < m_pend.deadline )
+			return;
+		int sa = 0, sr = 0, sd = 0, sk = 0;
+		const bool sent = tf_hostage_server::DevLastSent( sa, sr, sd, sk );
+		Report( m_pend.stage, sent && c.rescued == m_pend.total && c.dead == m_pend.round && sa == c.alive && sr == c.rescued && sd == c.dead, "alive=%d rescued=%d dead=%d; last sent alive=%d rescued=%d dead=%d killer=%d", c.alive, c.rescued, c.dead, sa, sr, sd, sk );
 	}
 	else
 	{
@@ -259,6 +293,54 @@ void CHostageMode::RunStage( const char *what )
 		m_pend = { m_stageName, gpGlobals->time + 0.3f, gpGlobals->time + 3.0f, Winner::SpecialForce, tf_round_rules::Why::HostagesRescued, 0, m_round, h.total };
 		return;
 	}
+	if( !strcmp( what, "hud-kill" ) || !strcmp( what, "hud-rescue" ) || !strcmp( what, "hud" ))
+	{
+		// P15cm.5: one hostage killed by a player (the kill-feed row) and / or one rescued (a Special Force member leads it into the zone); the round goes on, so two living hostages are needed.
+		// Every send of the TFHostage message is logged at developer 2; the check compares the counts with what was last sent
+		const bool doKill = strcmp( what, "hud-rescue" ) != 0, doRescue = strcmp( what, "hud-kill" ) != 0;
+		if( h.alive < 2 + ( doKill && doRescue ? 1 : 0 ))
+		{
+			Report( what, false, "needs %d living hostages, the round must go on (alive=%d)", 2 + ( doKill && doRescue ? 1 : 0 ), h.alive );
+			return;
+		}
+		int expectDead = h.dead, expectRescued = h.rescued;
+		if( doKill )
+		{
+			CBasePlayer *k = PlayerOfTeam( tf_teams::Team::Rebel, true );
+			if( !k )
+				k = PlayerOfTeam( tf_teams::Team::SpecialForce, true );
+			if( !k )
+			{
+				Report( what, false, "needs a living player to kill with" );
+				return;
+			}
+			ents[0]->TakeDamage( k->pev, k->pev, 1000.0f, DMG_BULLET );
+			expectDead++;
+		}
+		if( doRescue )
+		{
+			CBasePlayer *leader = PlayerOfTeam( tf_teams::Team::SpecialForce, true );
+			Vector c;
+			const int m = tf_hostage_server::HostageEntities( ents, tf_hostage_server::kMaxRecords );
+			CNpcHostage *host = m > 0 ? dynamic_cast<CNpcHostage *>( ents[0] ) : nullptr;
+			if( !leader || !host || !tf_hostage_server::ZoneCentre( 0, c ))
+			{
+				Report( what, false, "needs a living Special Force player and a rescue zone" );
+				return;
+			}
+			host->SetLeader( leader );
+			UTIL_SetOrigin( host, c );
+			expectRescued++;
+			SetStage( what );
+			m_pend = { m_stageName, gpGlobals->time + 0.4f, gpGlobals->time + 4.0f, Winner::None, tf_round_rules::Why::None, 2, expectDead, expectRescued };
+			return;
+		}
+		const tf_round_rules::HostageCounts after = tf_hostage_server::Counts();
+		int sa = 0, sr = 0, sd = 0, sk = 0;
+		const bool sent = tf_hostage_server::DevLastSent( sa, sr, sd, sk );
+		Report( what, sent && after.dead == expectDead && sa == after.alive && sr == after.rescued && sd == after.dead && sk > 0, "alive %d->%d dead %d->%d; sent alive=%d rescued=%d dead=%d killer=%d", h.alive, after.alive, h.dead, after.dead, sa, sr, sd, sk );
+		return;
+	}
 	if( !strcmp( what, "lastkill-rebel" ) || !strcmp( what, "lastkill-sf" ) || !strcmp( what, "lastkill-world" ))
 	{
 		const bool reb = !strcmp( what, "lastkill-rebel" ), sf = !strcmp( what, "lastkill-sf" );
@@ -293,7 +375,7 @@ void CHostageMode::RunStage( const char *what )
 		}
 		return;
 	}
-	ALERT( at_console, "tf_test_hostage: unknown stage %s (status zones killone reset rescue lastkill-rebel lastkill-sf lastkill-world timeout mem-end mem-status mem-status-empty mem-sfkill mem-rebelkill mem-followkill mem-call mem-obey mem-backaway mem-lastkill-host mem-lastkill-sfbot mem-lastkill-rebelbot mem-weapons-penalty mem-weapons-full react aim damage frag flash voice death-floor call-coward call-neutral call-brave stop takeover rebel-use lock gunfight-coward gunfight-neutral leader-dead doorway real-shot lead cull)\n", what );
+	ALERT( at_console, "tf_test_hostage: unknown stage %s (status zones killone reset rescue hud hud-kill hud-rescue lastkill-rebel lastkill-sf lastkill-world timeout mem-end mem-status mem-status-empty mem-sfkill mem-rebelkill mem-followkill mem-call mem-obey mem-backaway mem-lastkill-host mem-lastkill-sfbot mem-lastkill-rebelbot mem-weapons-penalty mem-weapons-full react aim damage frag flash voice death-floor call-coward call-neutral call-brave stop takeover rebel-use lock gunfight-coward gunfight-neutral leader-dead doorway real-shot lead cull)\n", what );
 }
 #endif
 

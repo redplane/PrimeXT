@@ -494,4 +494,63 @@ const char *BlockedActionName( BlockedAction a )
 	default: return "";
 	}
 }
+
+// ---- P15cm.5: the hostage HUD ----
+static unsigned char ClampByte( int v ) { return (unsigned char)( v < 0 ? 0 : ( v > 255 ? 255 : v )); }
+
+int EncodeCounts( const HudCounts &c, unsigned char out[4] )
+{
+	out[0] = (unsigned char)kMsgCounts;
+	out[1] = ClampByte( c.alive );
+	out[2] = ClampByte( c.rescued );
+	out[3] = ClampByte( c.dead );
+	return 4;
+}
+
+int EncodeKilled( int killerIndex, unsigned char out[4] )
+{
+	out[0] = (unsigned char)kMsgKilled;
+	out[1] = (unsigned char)( killerIndex < 1 ? 1 : ( killerIndex > 32 ? 32 : killerIndex ));
+	return 2;
+}
+
+bool DecodeHostageMsg( const unsigned char *in, int size, int &kind, HudCounts &counts, int &killer )
+{
+	if( !in || size < 2 )
+		return false;
+	if( in[0] == kMsgCounts )
+	{
+		if( size < 4 )
+			return false;
+		kind = kMsgCounts;
+		counts.alive = in[1];
+		counts.rescued = in[2];
+		counts.dead = in[3];
+		return true;
+	}
+	if( in[0] == kMsgKilled )
+	{
+		kind = kMsgKilled;
+		killer = in[1];
+		return true;
+	}
+	return false;
+}
+
+const char *RoundEndText( tf_round_rules::Why w )
+{
+	switch( w )
+	{
+	case tf_round_rules::Why::HostagesRescued: return "All hostages have been rescued";
+	case tf_round_rules::Why::HostagesNotRescued: return "The hostages have not been rescued";
+	case tf_round_rules::Why::LastHostageKilled: return "%s killed the last hostage";
+	case tf_round_rules::Why::HostagesDead: return "Every hostage is dead";
+	default: return nullptr;
+	}
+}
+
+bool ShowsHostageCounts( int tfMode, int phase )
+{
+	return tfMode == 7 && ( phase == (int)tf_round_rules::Phase::Freeze || phase == (int)tf_round_rules::Phase::Live || phase == (int)tf_round_rules::Phase::Ended );
+}
 }

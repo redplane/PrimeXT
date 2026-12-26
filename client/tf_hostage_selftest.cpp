@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_score_panel.h"
 #include "tf_spectate_rules.h"
 #include "tf_name_tags.h"
+#include "hud_panels.h"
 #include <string.h>
 #include <stdio.h>
 #include <vector>
@@ -701,6 +702,125 @@ void TestHostageBlocked( void )
 	Check( !strcmp( SeqName( Seq::Jump, 0 ), "ickyjump_sci" ) && !strcmp( SeqName( Seq::Jump, 1 ), "run" ) && !strcmp( SeqName( Seq::Fall, 0 ), "fallingloop" ) && !strcmp( SeqName( Seq::Fall, 1 ), "fall" )
 		&& !strcmp( SeqName( Seq::Fall, 2 ), "run" ) && SeqName( Seq::Fall, 3 ) == nullptr && !strcmp( SeqRoleName( Seq::Jump ), "jump" ) && !strcmp( SeqRoleName( Seq::Fall ), "fall" ), "P15cm.3b SeqName: the Jump and Fall roles" );
 }
+
+// P15cm.5: the TFHostage message
+void TestHostageMsg( void )
+{
+	unsigned char b[4] = { 9, 9, 9, 9 };
+	int kind = -1, killer = -1;
+	HudCounts c = { -1, -1, -1 };
+	HudCounts in = { 4, 0, 0 };
+	Check( EncodeCounts( in, b ) == 4 && b[0] == 0 && b[1] == 4 && b[2] == 0 && b[3] == 0, "P15cm.5 EncodeCounts 4/0/0: kind 0, three bytes, size 4" );
+	Check( DecodeHostageMsg( b, 4, kind, c, killer ) && kind == 0 && c.alive == 4 && c.rescued == 0 && c.dead == 0, "P15cm.5 DecodeHostageMsg: the round trip 4/0/0" );
+	in = { 255, 255, 255 };
+	EncodeCounts( in, b );
+	Check( DecodeHostageMsg( b, 4, kind, c, killer ) && c.alive == 255 && c.rescued == 255 && c.dead == 255, "P15cm.5 the round trip 255/255/255" );
+	in = { 300, 1000, 256 };
+	EncodeCounts( in, b );
+	Check( b[1] == 255 && b[2] == 255 && b[3] == 255, "P15cm.5 EncodeCounts: 300, 1000 and 256 clamp to 255" );
+	in = { -1, -50, 2 };
+	EncodeCounts( in, b );
+	Check( b[1] == 0 && b[2] == 0 && b[3] == 2, "P15cm.5 EncodeCounts: negative values clamp to 0" );
+	in = { 2, 1, 1 };
+	EncodeCounts( in, b );
+	Check( DecodeHostageMsg( b, 4, kind, c, killer ) && c.alive == 2 && c.rescued == 1 && c.dead == 1, "P15cm.5 the round trip 2/1/1" );
+	Check( EncodeKilled( 5, b ) == 2 && b[0] == 1 && b[1] == 5, "P15cm.5 EncodeKilled 5: kind 1, the index, size 2" );
+	kind = -1; killer = -1;
+	Check( DecodeHostageMsg( b, 2, kind, c, killer ) && kind == 1 && killer == 5, "P15cm.5 DecodeHostageMsg: kind 1 gives the killer" );
+	EncodeKilled( 0, b );
+	Check( b[1] == 1, "P15cm.5 EncodeKilled 0 clamps to 1" );
+	EncodeKilled( 99, b );
+	Check( b[1] == 32, "P15cm.5 EncodeKilled 99 clamps to 32" );
+	b[0] = 1; b[1] = 7;
+	Check( DecodeHostageMsg( b, 4, kind, c, killer ) && kind == 1 && killer == 7, "P15cm.5 a kind 1 message longer than 2 bytes still decodes" );
+	b[0] = 0; b[1] = 1; b[2] = 2; b[3] = 3;
+	Check( !DecodeHostageMsg( b, 3, kind, c, killer ) && !DecodeHostageMsg( b, 1, kind, c, killer ) && !DecodeHostageMsg( b, 0, kind, c, killer ) && !DecodeHostageMsg( b, -4, kind, c, killer ),
+		"P15cm.5 DecodeHostageMsg: a counts message shorter than 4 bytes, 1 byte, 0 bytes and a negative size: false" );
+	b[0] = 1;
+	Check( !DecodeHostageMsg( b, 1, kind, c, killer ), "P15cm.5 DecodeHostageMsg: a kill message of 1 byte: false" );
+	b[0] = 2;
+	Check( !DecodeHostageMsg( b, 4, kind, c, killer ) && !DecodeHostageMsg( b, 2, kind, c, killer ), "P15cm.5 DecodeHostageMsg: an unknown kind 2: false" );
+	b[0] = 255;
+	Check( !DecodeHostageMsg( b, 4, kind, c, killer ), "P15cm.5 DecodeHostageMsg: an unknown kind 255: false" );
+	Check( !DecodeHostageMsg( nullptr, 4, kind, c, killer ), "P15cm.5 DecodeHostageMsg: nullptr: false" );
+	kind = 77; c = { 8, 8, 8 }; killer = 66;
+	b[0] = 5;
+	DecodeHostageMsg( b, 4, kind, c, killer );
+	Check( kind == 77 && c.alive == 8 && killer == 66, "P15cm.5 DecodeHostageMsg: a failed decode leaves the outputs untouched" );
+	Check( kMsgMaxSize == 4 && kMsgCounts == 0 && kMsgKilled == 1, "P15cm.5 the message constants" );
+}
+
+// P15cm.5: the round-end texts
+void TestHostageEndText( void )
+{
+	using tf_round_rules::Why;
+	Check( !strcmp( RoundEndText( Why::HostagesRescued ), "All hostages have been rescued" ), "P15cm.5 RoundEndText HostagesRescued" );
+	Check( !strcmp( RoundEndText( Why::HostagesNotRescued ), "The hostages have not been rescued" ), "P15cm.5 RoundEndText HostagesNotRescued" );
+	Check( !strcmp( RoundEndText( Why::LastHostageKilled ), "%s killed the last hostage" ), "P15cm.5 RoundEndText LastHostageKilled" );
+	Check( !strcmp( RoundEndText( Why::HostagesDead ), "Every hostage is dead" ), "P15cm.5 RoundEndText HostagesDead" );
+	bool others = true;
+	for( int w = (int)Why::None; w <= (int)Why::ZombiesEliminated; w++ )
+		others = others && RoundEndText( (Why)w ) == nullptr;
+	Check( others, "P15cm.5 RoundEndText: nullptr for every reason None .. ZombiesEliminated" );
+	Check( RoundEndText( (Why)( (int)Why::HostagesDead + 1 )) == nullptr && RoundEndText( (Why)200 ) == nullptr, "P15cm.5 RoundEndText: nullptr past the end" );
+	const char *t = RoundEndText( Why::LastHostageKilled );
+	int percents = 0, others2 = 0;
+	for( const char *p = t; *p; p++ )
+		if( *p == '%' )
+		{
+			if( p[1] == 's' ) percents++;
+			else others2++;
+		}
+	Check( percents == 1 && others2 == 0, "P15cm.5 the LastHostageKilled text holds exactly one %s" );
+	int plain = 0;
+	for( Why w : { Why::HostagesRescued, Why::HostagesNotRescued, Why::HostagesDead } )
+		plain += strchr( RoundEndText( w ), '%' ) == nullptr ? 1 : 0;
+	Check( plain == 3, "P15cm.5 the other three texts hold no format character" );
+	Check( !strcmp( kKillFeedVictim, "a hostage" ), "P15cm.5 the kill-feed victim is \"a hostage\"" );
+}
+
+// P15cm.5: when the counts are drawn
+void TestShowsHostageCounts( void )
+{
+	using tf_round_rules::Phase;
+	Check( ShowsHostageCounts( 7, (int)Phase::Freeze ) && ShowsHostageCounts( 7, (int)Phase::Live ) && ShowsHostageCounts( 7, (int)Phase::Ended ), "P15cm.5 ShowsHostageCounts: mode 7 in Freeze, Live and Ended" );
+	Check( !ShowsHostageCounts( 7, (int)Phase::Idle ) && !ShowsHostageCounts( 7, -1 ) && !ShowsHostageCounts( 7, 4 ), "P15cm.5 ShowsHostageCounts: mode 7 Idle, -1 and past the end: false" );
+	bool other = false;
+	for( int m = 0; m <= 6; m++ )
+		for( int p = 0; p <= 3; p++ )
+			other = other || ShowsHostageCounts( m, p );
+	Check( !other && !ShowsHostageCounts( 8, 2 ) && !ShowsHostageCounts( -1, 2 ), "P15cm.5 ShowsHostageCounts: modes 0..6, 8 and -1 never" );
+}
+
+// P15cm.5: the three frames above the bottom clock
+void TestHostageLayout( void )
+{
+	const int sizes[3][2] = { { 1600, 900 }, { 1920, 1080 }, { 1024, 768 } };
+	for( int i = 0; i < 3; i++ )
+	{
+		const hud_panels::Metrics m = { sizes[i][0], sizes[i][1], 1.0f };
+		const hud_panels::HostageLayout H = hud_panels::LayoutHostage( m );
+		const hud_panels::ClockLayout C = hud_panels::LayoutClock( m );
+		char name[96];
+		bool inside = true, ordered = true, aboveClock = true, centred = true, same = true;
+		for( int k = 0; k < 3; k++ )
+		{
+			inside = inside && H.frame[k].x >= 0 && H.frame[k].x + H.frame[k].w <= m.screenW && H.frame[k].y >= 0;
+			inside = inside && H.label[k].x >= H.frame[k].x && H.label[k].x + H.label[k].w <= H.frame[k].x + H.frame[k].w && H.field[k].x + H.field[k].w <= H.frame[k].x + H.frame[k].w;
+			inside = inside && H.field[k].y >= H.frame[k].y && H.field[k].y + H.field[k].h <= H.frame[k].y + H.frame[k].h;
+			same = same && H.frame[k].w == H.frame[0].w && H.frame[k].h == H.frame[0].h && H.frame[k].y == H.frame[0].y;
+			aboveClock = aboveClock && H.frame[k].y + H.frame[k].h < C.box.y;
+			if( k > 0 )
+				ordered = ordered && H.frame[k].x >= H.frame[k - 1].x + H.frame[k - 1].w;
+		}
+		const int left = H.frame[0].x, right = m.screenW - ( H.frame[2].x + H.frame[2].w );
+		centred = left - right >= -1 && left - right <= 1;
+		snprintf( name, sizeof( name ), "P15cm.5 LayoutHostage %dx%d: inside the screen and the frames", m.screenW, m.screenH );
+		Check( inside, name );
+		snprintf( name, sizeof( name ), "P15cm.5 LayoutHostage %dx%d: three equal frames, left to right, centred, above the clock", m.screenW, m.screenH );
+		Check( same && ordered && centred && aboveClock, name );
+	}
+}
 }
 
 static void HostageSelfTest_f( void )
@@ -731,6 +851,10 @@ static void HostageSelfTest_f( void )
 	TestFollowHysteresis();
 	TestHostageLinks();
 	TestHostageBlocked();
+	TestHostageMsg();
+	TestHostageEndText();
+	TestShowsHostageCounts();
+	TestHostageLayout();
 	gEngfuncs.Con_Printf( "tf_hostage_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );
 }
 

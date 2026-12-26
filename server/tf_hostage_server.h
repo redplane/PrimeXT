@@ -31,6 +31,9 @@ tf_round_rules::HostageCounts Counts( void );	// total = records; alive = living
 void OnKilled( CBaseEntity *hostage, CBaseEntity *attacker );	// latches the killer's team and index; logs TFHOSTAGE killed
 void OnRescued( CBaseEntity *hostage, CBasePlayer *leader );	// counts the rescue; logs TFHOSTAGE rescued
 bool InRescueZone( const Vector &p );
+void SendCounts( CBasePlayer *to );		// P15cm.5: TFHostage kind 0 (alive, rescued, dead) to one player (nullptr = everybody); ResetRound, OnKilled, OnRescued and a late joiner (SendModeState) call it
+void SendKilled( int killerIndex );		// P15cm.5: TFHostage kind 1 to everybody: the kill-feed row "<killer> killed a hostage" (a player killer only)
+const char *LastKillerName( void );		// P15cm.5: the name of the last player who killed a hostage this round, latched at the kill (a killer who left keeps it); "someone" when none
 int LastKillerIndex( void );			// the player index of the last killer this round (0 = the world); P15cm.4 and P15cm.5 read it
 int ZoneCount( void );
 bool ZoneCentre( int i, Vector &out );		// the middle of zone i (tests)
@@ -55,6 +58,7 @@ void OnRoundBegun( void );					// the mode's OnRoundBegun (after the respawns an
 void ApplyPenalty( void );					// H34: the penalised player (any team, human or bot) rolls 80 %: no primary, no grenades; consumed (next round only)
 void RoundStartRolls( void );					// H32: every living hostage rolls once per remembered Special Force killer: 50 % refuses him
 #ifdef TF_DEV_TESTS
+bool DevLastSent( int &alive, int &rescued, int &dead, int &killer );	// P15cm.5: the values of the last TFHostage counts send and the last killer index sent (0 = none yet); false before the first send
 void SetForcedRoll( float roll );		// tf_dev_hostage_roll: the next call rolls this [0,1) instead of a random number (a negative value = random again)
 float ForcedRoll( void );
 int FightMarkCount( void );
