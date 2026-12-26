@@ -88,6 +88,32 @@ Decision DecideVip( const Counts &c, VipState v, bool clockExpired )
 	return { Winner::None, Why::None };
 }
 
+Decision DecideHostage( const Counts &c, const HostageCounts &h, bool clockExpired, bool roundsWithOneTeam )
+{
+	if( c.rebels + c.sf <= 0 )
+		return { Winner::None, Why::None };	// nobody on a team: no round
+	if( !roundsWithOneTeam && ( c.rebels <= 0 || c.sf <= 0 ))
+		return { Winner::None, Why::None };
+	if( h.total <= 0 )
+		return DecideElimination( c, clockExpired, roundsWithOneTeam );	// H1: a map with no hostage is decided as an elimination round
+	if( h.dead >= h.total )
+	{
+		if( h.lastKiller == HostageKiller::Rebel )
+			return { Winner::SpecialForce, Why::LastHostageKilled };
+		if( h.lastKiller == HostageKiller::SpecialForce )
+			return { Winner::Rebel, Why::LastHostageKilled };
+		return { Winner::Draw, Why::HostagesDead };
+	}
+	if( h.alive <= 0 && h.rescued > 0 )
+		return { Winner::SpecialForce, Why::HostagesRescued };
+	const Decision e = Eliminated( c, false );
+	if( e.winner != Winner::None )
+		return e;
+	if( clockExpired )
+		return { Winner::Rebel, Why::HostagesNotRescued };	// never a draw: at this point (a) and (b) did not apply, so at least one hostage is not rescued (alive == 0 cannot reach here with consistent counts)
+	return { Winner::None, Why::None };
+}
+
 const char *VipStateName( VipState v )
 {
 	switch( v )
@@ -228,6 +254,10 @@ const char *WhyName( Why w )
 	case Why::VipNotEscaped: return "vip-not-escaped";
 	case Why::HumansInfected: return "humans-infected";
 	case Why::ZombiesEliminated: return "zombies-eliminated";
+	case Why::HostagesRescued: return "hostages-rescued";
+	case Why::HostagesNotRescued: return "hostages-not-rescued";
+	case Why::LastHostageKilled: return "last-hostage-killed";
+	case Why::HostagesDead: return "hostages-dead";
 	default: return "";
 	}
 }

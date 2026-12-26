@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_team_round_mode.h"
 #include "tf_tdm_mode.h"
 #include "tf_vip_mode.h"
+#include "tf_hostage_mode.h"
 #include "tf_ffa_mode.h"
 #include "tf_zombie_mode.h"
 #include "tf_match_mode.h"
@@ -339,6 +340,8 @@ ITfGameMode *Create( tf_game_mode::Mode m )
 		return new CBombDefuseMode;
 	if( m == tf_game_mode::Mode::Elimination )
 		return new CEliminationMode;	// P15az.7
+	if( m == tf_game_mode::Mode::HostageRescue )
+		return tf_hostage_mode::Create();	// P15cm.1
 	if( m == tf_game_mode::Mode::VipAssassination )
 		return tf_vip_mode::Create();	// P15ba.1
 	if( m == tf_game_mode::Mode::TeamDeathmatch )
@@ -642,6 +645,7 @@ void RegisterCvars( void )
 	tf_tdm_mode::RegisterCvars();	// P15s
 	tf_ffa_mode::RegisterCvars();	// P15y
 	tf_vip_mode::RegisterCvars();	// P15ba.1
+	tf_hostage_mode::RegisterCvars();	// P15cm.1
 #ifdef TF_DEV_TESTS
 	g_engfuncs.pfnAddServerCommand( "tf_dev_round_restart", Cmd_RoundRestart_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_breakables", Cmd_Breakables_f );

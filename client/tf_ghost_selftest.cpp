@@ -56,7 +56,7 @@ void TestMissions( void )
 	using namespace tf_game_mode;
 	Check( Resolve( "ghost", "de_x", true ).mode == Mode::BombDefuse && Resolve( "", "de_x", true ).mode == Mode::BombDefuse, "Ghost on de_: the Default bomb defuse mission" );
 	Check( Resolve( "ghost", "as_x", true ).mode == Mode::VipAssassination && Resolve( "", "as_x", true ).mode == Mode::VipAssassination, "Ghost on as_: the Default VIP mission" );
-	Check( Resolve( "ghost", "cs_x", true ).mode == Mode::Elimination && Resolve( "", "cs_x", true ).mode == Mode::Elimination, "Ghost on cs_: elimination as Default" );
+	Check( Resolve( "ghost", "cs_x", true ).mode == Mode::HostageRescue && Resolve( "", "cs_x", true ).mode == Mode::HostageRescue, "Ghost on cs_: hostage rescue as Default (P15cm.1, H2)" );
 	Check( PlaysTeamRounds( Resolve( "ghost", "de_x", true ).mode ) && PlaysTeamRounds( Resolve( "ghost", "as_x", true ).mode ) && PlaysTeamRounds( Resolve( "ghost", "cs_x", true ).mode ), "Ghost plays team rounds on every fitting map" );
 }
 

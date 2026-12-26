@@ -494,8 +494,8 @@ CGameRules *InstallGameRules( void )
 		tf_game_mode::SourceName( res.source ), pszMap, pszSetting );
 	if ( res.missing != tf_game_mode::Missing::None )
 	{
-		const char *pszPrefix = res.missing == tf_game_mode::Missing::Hostage ? "cs_" : "es_";	// P15ba.1: as_ plays VIP assassination, Missing::Vip is never produced
-		ALERT( at_console, "TFMODE prefix=%s mode=%s not implemented, using %s\n", pszPrefix, tf_game_mode::MissingName( res.missing ), tf_game_mode::Name( res.mode ));	// P15az.7: cs_ plays team rounds without the hostages
+		const char *pszPrefix = "es_";	// P15ba.1: as_ plays VIP assassination, Missing::Vip is never produced; P15cm.1: cs_ plays hostage rescue, Missing::Hostage is never produced
+		ALERT( at_console, "TFMODE prefix=%s mode=%s not implemented, using %s\n", pszPrefix, tf_game_mode::MissingName( res.missing ), tf_game_mode::Name( res.mode ));	// P15cm.1: only es_ is still missing
 	}
 	if ( res.zombieRefused )
 		ALERT( at_console, "TFMODE zombie refused map=%s reason=prefix\n", pszMap );

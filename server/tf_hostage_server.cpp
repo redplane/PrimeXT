@@ -1,0 +1,231 @@
+/*
+tf_hostage_server.cpp - Tactical Force P15cm.1: the hostages of a hostage rescue round (see tf_hostage_server.h)
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+#include "player.h"
+#include "npc/npc_hostage.h"
+#include "tf_hostage_server.h"
+#include "tf_hostage_rules.h"
+#include "tf_teams.h"
+#include <string.h>
+#include <stdio.h>
+
+extern int ED_SpawnEdict( edict_t *ent );
+extern void DispatchKeyValue( edict_t *pentKeyvalue, KeyValueData *pkvd );
+
+namespace tf_hostage_server
+{
+namespace
+{
+constexpr int kMaxZones = 64;
+Record g_records[kMaxRecords];
+int g_recordCount = 0;
+tf_hostage_rules::Zone g_zones[kMaxZones];
+int g_zoneCount = 0, g_funcZones = 0, g_infoZones = 0, g_fallbackZones = 0;
+int g_rescued = 0;
+tf_round_rules::HostageKiller g_lastKiller = tf_round_rules::HostageKiller::None;
+int g_lastKillerIndex = 0;
+int g_round = 0;
+
+bool LiveHostage( CBaseEntity *e )
+{
+	if( !e || !e->edict() || e->edict()->free || ( e->pev->flags & FL_KILLME ) || e->pev->deadflag != DEAD_NO || e->pev->health <= 0 )
+		return false;
+	const CNpcHostage *h = dynamic_cast<CNpcHostage *>( e );
+	return !h || ( !h->Dying() && !h->Rescued());	// a hostage that is dying counts as dead in the frame it is killed
+}
+
+const char *TeamName( tf_round_rules::HostageKiller k )
+{
+	switch( k )
+	{
+	case tf_round_rules::HostageKiller::Rebel: return "rebel";
+	case tf_round_rules::HostageKiller::SpecialForce: return "sf";
+	default: return "none";
+	}
+}
+
+void Kv( edict_t *ent, const char *cls, const char *key, const char *value )
+{
+	KeyValueData kvd;
+	kvd.szClassName = (char *)cls;
+	kvd.szKeyName = (char *)key;
+	kvd.szValue = (char *)value;
+	kvd.fHandled = false;
+	DispatchKeyValue( ent, &kvd );
+}
+}
+
+void Clear( void )
+{
+	g_recordCount = 0;
+	g_zoneCount = g_funcZones = g_infoZones = g_fallbackZones = 0;
+	g_rescued = 0;
+	g_lastKiller = tf_round_rules::HostageKiller::None;
+	g_lastKillerIndex = 0;
+	g_round = 0;
+}
+
+void BeginMap( void )
+{
+	tf_hostage_rules::Zone found[kMaxZones];
+	int n = 0;
+	g_funcZones = g_infoZones = g_fallbackZones = 0;
+	CBaseEntity *e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, "func_hostage_rescue" )) != nullptr && n < kMaxZones )
+	{
+		const float mn[3] = { e->pev->absmin.x, e->pev->absmin.y, e->pev->absmin.z }, mx[3] = { e->pev->absmax.x, e->pev->absmax.y, e->pev->absmax.z };
+		found[n++] = tf_hostage_rules::BrushZone( mn, mx );
+		g_funcZones++;
+	}
+	e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, "info_hostage_rescue" )) != nullptr && n < kMaxZones )
+	{
+		const float o[3] = { e->pev->origin.x, e->pev->origin.y, e->pev->origin.z };
+		found[n++] = tf_hostage_rules::PointZone( o );
+		g_infoZones++;
+	}
+	float spawns[kMaxZones][3];
+	int nSpawns = 0;
+	e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, tf_teams::SpawnClass( tf_teams::Team::SpecialForce ))) != nullptr && nSpawns < kMaxZones )
+	{
+		spawns[nSpawns][0] = e->pev->origin.x;
+		spawns[nSpawns][1] = e->pev->origin.y;
+		spawns[nSpawns][2] = e->pev->origin.z;
+		nSpawns++;
+	}
+	g_zoneCount = tf_hostage_rules::BuildZones( found, n, spawns, nSpawns, g_zones, kMaxZones );
+	g_fallbackZones = n > 0 ? 0 : g_zoneCount;
+	ALERT( at_console, "TFHOSTAGE zones func=%d info=%d fallback=%d map=%s\n", g_funcZones, g_infoZones, g_fallbackZones, STRING( gpGlobals->mapname ));
+	if( g_zoneCount == 0 )
+		ALERT( at_console, "TFHOSTAGE map has no rescue zone and no Special Force spawn: no hostage can be rescued\n" );
+	ALERT( at_console, "TFHOSTAGE map hostages=%d\n", g_recordCount );
+}
+
+void NoteMapHostage( const Record &r )
+{
+	if( g_recordCount >= kMaxRecords )
+	{
+		ALERT( at_console, "TFHOSTAGE record table full (%d): a hostage of the map is not restored at the round start\n", kMaxRecords );
+		return;
+	}
+	g_records[g_recordCount++] = r;
+}
+
+int RecordCount( void ) { return g_recordCount; }
+
+int ResetRound( void )
+{
+	// every hostage of the last round goes at once (living, dead or the corpse of one), then every record is created again as at the map load
+	CBaseEntity *e = nullptr;
+	int removed = 0;
+	while(( e = UTIL_FindEntityByClassname( e, tf_hostage_rules::kClassname )) != nullptr )
+	{
+		if( e->pev->flags & FL_KILLME )
+			continue;
+		e->pev->solid = SOLID_NOT;
+		e->pev->effects |= EF_NODRAW;
+		UTIL_Remove( e );
+		removed++;
+	}
+	g_rescued = 0;
+	g_lastKiller = tf_round_rules::HostageKiller::None;
+	g_lastKillerIndex = 0;
+	g_round++;
+	int created = 0;
+	for( int i = 0; i < g_recordCount; i++ )
+	{
+		const Record &r = g_records[i];
+		CBaseEntity *h = CreateEntityByName( tf_hostage_rules::kClassname );
+		if( !h )
+			continue;
+		char buf[96];
+		snprintf( buf, sizeof( buf ), "%g %g %g", r.origin.x, r.origin.y, r.origin.z );
+		Kv( h->edict(), tf_hostage_rules::kClassname, "origin", buf );
+		snprintf( buf, sizeof( buf ), "%g %g %g", r.angles.x, r.angles.y, r.angles.z );
+		Kv( h->edict(), tf_hostage_rules::kClassname, "angles", buf );
+		snprintf( buf, sizeof( buf ), "%d", r.skin );
+		Kv( h->edict(), tf_hostage_rules::kClassname, "skin", buf );
+		snprintf( buf, sizeof( buf ), "%d", r.body );
+		Kv( h->edict(), tf_hostage_rules::kClassname, "body", buf );
+		if( r.model[0] )
+			Kv( h->edict(), tf_hostage_rules::kClassname, "model", r.model );
+		if( r.trait[0] )
+			Kv( h->edict(), tf_hostage_rules::kClassname, "trait", r.trait );
+		if( ED_SpawnEdict( h->edict()) && !( h->pev->flags & FL_KILLME ))
+			created++;
+	}
+	ALERT( at_console, "TFHOSTAGE round=%d hostages=%d removed=%d created=%d\n", g_round, g_recordCount, removed, created );
+	return removed;
+}
+
+tf_round_rules::HostageCounts Counts( void )
+{
+	tf_round_rules::HostageCounts c = { g_recordCount, 0, g_rescued, 0, g_lastKiller };
+	CBaseEntity *e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, tf_hostage_rules::kClassname )) != nullptr )
+		if( LiveHostage( e ))
+			c.alive++;
+	c.dead = c.total - c.alive - c.rescued;	// a hostage lost any other way (removed, out of the world) counts as dead
+	if( c.dead < 0 )
+		c.dead = 0;
+	return c;
+}
+
+int HostageEntities( CBaseEntity **out, int max )
+{
+	int n = 0;
+	CBaseEntity *e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, tf_hostage_rules::kClassname )) != nullptr && n < max )
+		if( LiveHostage( e ))
+			out[n++] = e;
+	return n;
+}
+
+void OnKilled( CBaseEntity *hostage, CBaseEntity *attacker )
+{
+	int team = 0, idx = 0;
+	if( attacker && attacker->IsPlayer())
+	{
+		team = (int)( (CBasePlayer *)attacker )->m_tfTeam;
+		idx = attacker->entindex();
+	}
+	g_lastKiller = tf_hostage_rules::KillerOf( team );	// the world, a left player or a non-player attacker: none
+	g_lastKillerIndex = g_lastKiller == tf_round_rules::HostageKiller::None ? 0 : idx;
+	const tf_round_rules::HostageCounts c = Counts();
+	ALERT( at_console, "TFHOSTAGE killed ent=%d attacker=%d team=%s alive=%d rescued=%d dead=%d\n", hostage ? hostage->entindex() : 0, g_lastKillerIndex, TeamName( g_lastKiller ), c.alive, c.rescued, c.dead );
+}
+
+void OnRescued( CBaseEntity *hostage, CBasePlayer *leader )
+{
+	g_rescued++;
+	const tf_round_rules::HostageCounts c = Counts();
+	ALERT( at_console, "TFHOSTAGE rescued ent=%d leader=%d alive=%d rescued=%d dead=%d\n", hostage ? hostage->entindex() : 0, leader ? leader->entindex() : 0, c.alive, c.rescued, c.dead );
+}
+
+bool InRescueZone( const Vector &p )
+{
+	const float pt[3] = { p.x, p.y, p.z };
+	return tf_hostage_rules::InsideAny( g_zones, g_zoneCount, pt );
+}
+
+int LastKillerIndex( void ) { return g_lastKillerIndex; }
+int ZoneCount( void ) { return g_zoneCount; }
+
+bool ZoneCentre( int i, Vector &out )
+{
+	if( i < 0 || i >= g_zoneCount )
+		return false;
+	const tf_hostage_rules::Zone &z = g_zones[i];
+	out = Vector( ( z.mins[0] + z.maxs[0] ) * 0.5f, ( z.mins[1] + z.maxs[1] ) * 0.5f, ( z.mins[2] + z.maxs[2] ) * 0.5f );
+	return true;
+}
+}

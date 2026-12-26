@@ -13,7 +13,7 @@ namespace tf_score_panel
 namespace
 {
 // tf_game_mode::Mode and tf_round_rules::Phase wire values, repeated so this file needs neither header
-const int kClassic = 0, kBombDefuse = 1, kTeamDeathmatch = 2, kFreeForAll = 3, kElimination = 4, kVipAssassination = 5, kZombie = 6;
+const int kClassic = 0, kBombDefuse = 1, kTeamDeathmatch = 2, kFreeForAll = 3, kElimination = 4, kVipAssassination = 5, kZombie = 6, kHostageRescue = 7;
 const int kFreeze = 1, kLive = 2, kEnded = 3;
 }
 
@@ -28,6 +28,7 @@ Panel PanelFor( int mode, int phase, bool multiplayer, bool intermission )
 		return Panel::None;
 	case kBombDefuse:
 	case kVipAssassination:	// P15ba.1: the VIP rounds of as_ maps show the same frames
+	case kHostageRescue:	// P15cm.1: the hostage rescue rounds of cs_ maps show the same frames
 	case kElimination:	// P15az.7: the team rounds of fy_ / aim_ / cs_ show the same frames
 	case kZombie:	// P15ci.1: the Zombie rounds show the same frames (Human / Zombie)
 		return ( phase == kFreeze || phase == kLive || phase == kEnded ) ? Panel::Teams : Panel::None;
@@ -42,7 +43,7 @@ Panel PanelFor( int mode, int phase, bool multiplayer, bool intermission )
 
 int MiddleNumber( int mode, int limitByte )
 {
-	if( mode != kBombDefuse && mode != kTeamDeathmatch && mode != kElimination && mode != kVipAssassination && mode != kZombie )
+	if( mode != kBombDefuse && mode != kTeamDeathmatch && mode != kElimination && mode != kVipAssassination && mode != kZombie && mode != kHostageRescue )
 		return 0;
 	return limitByte > 0 ? limitByte : 0;
 }

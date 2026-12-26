@@ -63,7 +63,7 @@ DefaultPlay DefaultPlayFor( const char *map )
 	const tf_game_mode::Mode m = tf_game_mode::FromMapName( map, missing );
 	if( m == tf_game_mode::Mode::BombDefuse )
 		return DefaultPlay::BombDefuse;
-	if( m == tf_game_mode::Mode::Elimination )
+	if( m == tf_game_mode::Mode::Elimination || m == tf_game_mode::Mode::HostageRescue )	// P15cm.1: cs_ plays hostage rescue, still listed as team rounds (H2)
 		return tf_map_loadout::RuleForMap( map ) == tf_map_loadout::MapRule::MeleeOnly ? DefaultPlay::MeleeTeamRounds : DefaultPlay::TeamRounds;
 	if( m == tf_game_mode::Mode::VipAssassination )
 		return DefaultPlay::VipRounds;	// P15ba.1

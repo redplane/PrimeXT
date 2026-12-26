@@ -88,6 +88,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_intermission_view.cpp"
 	"tf_intermission_selftest.cpp"
 	"tf_vip_selftest.cpp"
+	"tf_hostage_selftest.cpp"
 	"tf_version_selftest.cpp"
 	"tf_player_body_selftest.cpp"
 	"tf_locked_rules_selftest.cpp"
@@ -174,6 +175,7 @@ list(APPEND CLDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_zombie_assets.cpp"	# a missing zombie model is an error
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_viewmodel_opacity.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_vip_rules.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_create_server.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_map_capacity.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_dropdown_rule.cpp"
