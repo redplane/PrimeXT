@@ -85,6 +85,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_vip_test.cpp"
 	"tf_vip_server.cpp"
 	"tf_hostage_server.cpp"
+	"tf_hostage_test.cpp"
 	"tf_melee_test.cpp"
 	"tf_locked_server.cpp"
 	"tf_handshake_server.cpp"

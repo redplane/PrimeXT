@@ -14,6 +14,8 @@ the Free Software Foundation, either version 3 of the License, or
 
 #include "hud.h"
 #include "utils.h"
+#include "studio.h"
+#include "filesystem_utils.h"
 #include "tf_hostage_rules.h"
 #include "tf_round_rules.h"
 #include "tf_game_mode.h"
@@ -23,10 +25,12 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_spectate_rules.h"
 #include "tf_name_tags.h"
 #include <string.h>
+#include <stdio.h>
+#include <vector>
 
 namespace {
 
-int g_passed, g_failed;
+int g_passed, g_failed, g_skipped;
 
 void Check( bool ok, const char *name )
 {
@@ -225,18 +229,183 @@ void TestHostageMode( void )
 	Check( tf_spectate_rules::Applies( Mode::HostageRescue ), "P15cm.1 spectate Applies: HostageRescue" );
 	Check( tf_name_tags::HudAllows( true, false, false, false, false, 0.0f, 7, 8 ) && !tf_name_tags::HudAllows( true, false, false, false, false, 0.0f, 8, 8 ), "P15cm.1 name tags: shown in mode 7 (a team mode), an unknown mode 8 still off" );
 }
+// ---- P15cm.2: the hostage NPC ----
+
+void TestHostageTraits( void )
+{
+	Trait t = Trait::Neutral;
+	bool random = true;
+	Check( TraitFromKey( "coward", t, random ) && !random && t == Trait::Coward && TraitFromKey( "BRAVE", t, random ) && !random && t == Trait::Brave && TraitFromKey( "Neutral", t, random ) && !random && t == Trait::Neutral,
+		"P15cm.2 TraitFromKey: the three names, any case, not random" );
+	t = Trait::Brave;
+	Check( TraitFromKey( "random", t, random ) && random && TraitFromKey( "", t, random ) && random && TraitFromKey( nullptr, t, random ) && random && t == Trait::Brave, "P15cm.2 TraitFromKey: random, empty, nullptr -> random (out untouched)" );
+	Check( !TraitFromKey( "hero", t, random ) && !random && t == Trait::Brave, "P15cm.2 TraitFromKey: an unknown word -> false, out untouched" );
+	Check( DrawTrait( 0.0f ) == Trait::Coward && DrawTrait( 0.333f ) == Trait::Coward && DrawTrait( 0.334f ) == Trait::Neutral && DrawTrait( 0.666f ) == Trait::Neutral && DrawTrait( 0.667f ) == Trait::Brave
+		&& DrawTrait( 0.9999f ) == Trait::Brave && DrawTrait( -1.0f ) == Trait::Coward && DrawTrait( 2.0f ) == Trait::Brave, "P15cm.2 DrawTrait: the thirds at 0, 0.333, 0.334, 0.666, 0.667, 0.9999 and out of range" );
+	int n[3] = {};
+	for( int i = 0; i < 30000; i++ )
+		n[(int)DrawTrait( ( i + 0.5f ) / 30000.0f )]++;
+	Check( n[0] == 10000 && n[1] == 10000 && n[2] == 10000, "P15cm.2 DrawTrait: 30 000 evenly spaced rolls give exactly one third each (H14)" );
+}
+
+void TestHostageSees( void )
+{
+	Check( SeesFor( 500.0f, true, true, false, 100.0f, -100.0f ), "P15cm.2 SeesFor: alive, in line of sight, 500 u, never announced -> sees" );
+	Check( !SeesFor( 500.0f, true, false, false, 100.0f, -100.0f ), "P15cm.2 SeesFor: a dead player is not seen" );
+	Check( !SeesFor( 500.0f, true, true, true, 100.0f, -100.0f ), "P15cm.2 SeesFor: a ghost is never seen (H9)" );
+	Check( !SeesFor( 500.0f, false, true, false, 100.0f, -100.0f ), "P15cm.2 SeesFor: no line of sight, not seen" );
+	Check( SeesFor( 984.2f, true, true, false, 100.0f, -100.0f ) && !SeesFor( 984.3f, true, true, false, 100.0f, -100.0f ), "P15cm.2 SeesFor: 25 m = 984.25 u (984.2 in, 984.3 out)" );
+	Check( !SeesFor( 500.0f, true, true, false, 100.0f, 90.1f ) && SeesFor( 500.0f, true, true, false, 100.0f, 90.0f ) && SeesFor( 500.0f, true, true, false, 100.0f, 80.0f ), "P15cm.2 SeesFor: once per player per 10 s (9.9 s no, 10.0 s yes)" );
+}
+
+void TestHostageAim( void )
+{
+	const HeldKind all[] = { HeldKind::None, HeldKind::Gun, HeldKind::Melee, HeldKind::Grenade, HeldKind::Shield, HeldKind::Other };
+	bool onlyGun = true;
+	for( HeldKind k : all )
+		onlyGun = onlyGun && ( AimCounts( k, true, 300.0f, 2.0f, true ) == ( k == HeldKind::Gun ));
+	Check( onlyGun, "P15cm.2 AimCounts: only a gun counts (none, knife, grenade, shield, C4 / tools do not)" );
+	Check( AimCounts( HeldKind::Gun, true, 590.5f, 0.0f, true ) && !AimCounts( HeldKind::Gun, true, 590.6f, 0.0f, true ), "P15cm.2 AimCounts: 15 m = 590.55 u (590.5 in, 590.6 out)" );
+	Check( AimCounts( HeldKind::Gun, true, 300.0f, 10.0f, true ) && !AimCounts( HeldKind::Gun, true, 300.0f, 10.1f, true ), "P15cm.2 AimCounts: the cone is 10 degrees (10.0 in, 10.1 out)" );
+	Check( !AimCounts( HeldKind::Gun, true, 300.0f, 1.0f, false ) && !AimCounts( HeldKind::Gun, false, 300.0f, 1.0f, true ), "P15cm.2 AimCounts: no line of sight, or a dead player, does not count" );
+
+	AimTimer t;
+	Check( !StepAim( t, true, 10.0f ) && !StepAim( t, true, 10.29f ), "P15cm.2 StepAim: not scared before 0.3 s of aim" );
+	Check( StepAim( t, true, 10.3f ), "P15cm.2 StepAim: scared at 0.3 s" );
+	Check( StepAim( t, false, 11.29f ), "P15cm.2 StepAim: still scared 0.99 s after the last aimed tick" );
+	Check( !StepAim( t, false, 11.31f ), "P15cm.2 StepAim: calm 1.01 s after the last aimed tick" );
+	AimTimer u;
+	StepAim( u, true, 20.0f );
+	StepAim( u, true, 20.2f );
+	StepAim( u, false, 20.25f );	// a break before 0.3 s resets the hold
+	Check( u.since < 0.0f && !StepAim( u, true, 20.3f ) && !StepAim( u, true, 20.55f ) && StepAim( u, true, 20.6f ), "P15cm.2 StepAim: a break in the aim resets the 0.3 s hold" );
+}
+
+void TestHostageVoice( void )
+{
+	bool groups = true, files = true;
+	for( int v = 0; v < (int)Voice::Count; v++ )
+	{
+		groups = groups && VoiceGroupCount( (Voice)v ) > 0;
+		for( int a = 0; a < VoiceGroupCount( (Voice)v ); a++ )
+			groups = groups && VoiceGroup( (Voice)v, a ) != nullptr && VoiceFileCount( VoiceGroup( (Voice)v, a )) > 0;
+		groups = groups && VoiceGroup( (Voice)v, VoiceGroupCount( (Voice)v )) == nullptr;
+	}
+	Check( groups && VoiceGroupCount( Voice::SeenBySf ) == 2 && !strcmp( VoiceGroup( Voice::SeenBySf, 0 ), "hwavect" ) && !strcmp( VoiceGroup( Voice::SeenBySf, 1 ), "hseenbyct" ) && !strcmp( VoiceGroup( Voice::SeenByRebel, 0 ), "hseenbyt" )
+		&& !strcmp( VoiceGroup( Voice::Pain, 0 ), "hpain" ) && !strcmp( VoiceGroup( Voice::Death, 0 ), "hdie" ) && !strcmp( VoiceGroup( Voice::Flashed, 0 ), "hflash" ) && VoiceGroupCount( Voice::Count ) == 0,
+		"P15cm.2 Voice: every voice has a group with files; SeenBySf draws from hwavect and hseenbyct; the names of the CS RED folders" );
+	for( int g = 0; g < VoiceGroupTotal(); g++ )
+	{
+		const char *group = VoiceGroupAt( g );
+		for( int i = 0; i < VoiceFileCount( group ); i++ )
+		{
+			const char *f = VoiceFile( group, i );
+			const size_t len = f ? strlen( f ) : 0;
+			files = files && f && !strncmp( f, "hostage/", 8 ) && len > 12 && !strcmp( f + len - 4, ".wav" ) && !strstr( f, "ztmp" ) && !strncmp( f + 8, group, strlen( group ));
+		}
+		files = files && VoiceFile( group, VoiceFileCount( group )) == nullptr && VoiceFile( group, -1 ) == nullptr;
+	}
+	Check( files && VoiceGroupTotal() == 12 && VoiceGroupAt( 12 ) == nullptr && VoiceFileCount( "nope" ) == 0 && VoiceFile( nullptr, 0 ) == nullptr && VoiceFileCount( "hwavect" ) == 6 && !strcmp( VoiceFile( "hwavect", 5 ), "hostage/hwavect/overhere2.wav" ),
+		"P15cm.2 VoiceFile: paths below sound/ start with hostage/<group>/ and end .wav, no .ztmp, out of range and unknown group give nothing" );
+	Check( !VoiceAllowed( 12.9f, 10.0f, false ) && VoiceAllowed( 13.0f, 10.0f, false ) && VoiceAllowed( 10.5f, 10.0f, true ) && VoiceAllowed( 100.0f, -100.0f, false ), "P15cm.2 VoiceAllowed: one line every 3 s (2.9 no, 3.0 yes); a death line is always allowed" );
+}
+
+void TestHostageSequences( void )
+{
+	bool names = true, unique = true;
+	for( int r = 0; r < (int)Seq::Count; r++ )
+	{
+		names = names && SeqName( (Seq)r, 0 ) != nullptr && SeqRoleName( (Seq)r )[0] != 0;
+		int count = 0;
+		while( SeqName( (Seq)r, count ))
+			count++;
+		for( int a = 0; a < count; a++ )
+			for( int b = a + 1; b < count; b++ )
+				unique = unique && strcmp( SeqName( (Seq)r, a ), SeqName( (Seq)r, b )) != 0;
+		names = names && SeqName( (Seq)r, -1 ) == nullptr;
+	}
+	Check( names && unique && SeqName( Seq::Count, 0 ) == nullptr && SeqRoleName( Seq::Count )[0] == 0, "P15cm.2 SeqName: every role has names, none repeated, out of range gives nothing" );
+	Check( !strcmp( SeqName( Seq::Idle, 0 ), "idle1" ) && !strcmp( SeqName( Seq::Wave, 0 ), "wave" ) && !strcmp( SeqName( Seq::Scared, 0 ), "fear1" ) && !strcmp( SeqName( Seq::Blinded, 0 ), "eye_wipe" ) && !strcmp( SeqName( Seq::Cower, 0 ), "cowering_in_corner" )
+		&& !strcmp( SeqName( Seq::WalkScared, 1 ), "walk" ) && !strcmp( SeqName( Seq::Run, 1 ), "run1" ), "P15cm.2 SeqName: the design's first names" );
+
+	// TestHostageModelComplete: the installed model has a name for every role, and the sequence-group files its sequences use
+	std::vector<uint8_t> mdl;
+	if( !fs::LoadFileToBuffer( kFallbackModel, mdl ) || mdl.size() < sizeof( studiohdr_t ))
+	{
+		g_skipped++;
+		gEngfuncs.Con_Printf( "SKIP P15cm.2 TestHostageModelComplete: %s is not installed (model not installed)\n", kFallbackModel );
+		return;
+	}
+	const studiohdr_t *hdr = (const studiohdr_t *)mdl.data();
+	const bool readable = hdr->ident == IDSTUDIOHEADER && hdr->seqindex > 0 && (size_t)hdr->seqindex + sizeof( mstudioseqdesc_t ) * hdr->numseq <= mdl.size();
+	Check( readable, "P15cm.2 TestHostageModelComplete: the installed hostage model is a readable studio model" );
+	if( !readable )
+		return;
+	const mstudioseqdesc_t *seq = (const mstudioseqdesc_t *)( mdl.data() + hdr->seqindex );
+	bool complete = true;
+	char missing[96] = "";
+	for( int r = 0; r < (int)Seq::Count; r++ )
+	{
+		bool found = false;
+		for( int a = 0; const char *name = SeqName( (Seq)r, a ); a++ )
+			for( int i = 0; i < hdr->numseq && !found; i++ )
+				found = !strcmp( seq[i].label, name );
+		if( !found )
+		{
+			complete = false;
+			strncat( missing, SeqRoleName( (Seq)r ), sizeof( missing ) - strlen( missing ) - 2 );
+			strcat( missing, " " );
+		}
+	}
+	Check( complete, "P15cm.2 TestHostageModelComplete: every Seq role has a name present in the model's sequence list" );
+	if( !complete )
+		gEngfuncs.Con_Printf( "  missing roles: %s\n", missing );
+
+	// the sequence groups: the engine builds <model dir>/<name>NN.mdl and stops the game when it is missing
+	bool groupsHere = true;
+	int needed = 0;
+	for( int i = 0; i < hdr->numseq; i++ )
+	{
+		const int g = seq[i].seqgroup;
+		if( g <= 0 || g >= hdr->numseqgroups )
+			continue;
+		needed |= 1 << g;
+	}
+	char stem[96];
+	strncpy( stem, kFallbackModel, sizeof( stem ) - 1 );
+	stem[sizeof( stem ) - 1] = 0;
+	*strrchr( stem, '.' ) = 0;
+	for( int g = 1; g < hdr->numseqgroups && g < 16; g++ )
+	{
+		if( !( needed & ( 1 << g )))
+			continue;
+		char path[128];
+		snprintf( path, sizeof( path ), "%s%i%i.mdl", stem, g / 10, g % 10 );
+		std::vector<uint8_t> grp;
+		const bool here = fs::LoadFileToBuffer( path, grp ) && grp.size() > 8 && !memcmp( grp.data(), "IDSQ", 4 );
+		groupsHere = groupsHere && here;
+		if( !here )
+			gEngfuncs.Con_Printf( "  sequence group file %s is missing\n", path );
+	}
+	Check( groupsHere && hdr->numseqgroups == 9, "P15cm.2 TestHostageModelComplete: every sequence-group file (hostage01..08.mdl, IDSQ) sits next to the model" );
+}
 }
 
 static void HostageSelfTest_f( void )
 {
-	g_passed = g_failed = 0;
+	g_passed = g_failed = g_skipped = 0;
 	TestHostageZones();
 	TestHostageFilter();
 	TestHostageKiller();
 	TestHostageTrait();
 	TestDecideHostage();
 	TestHostageMode();
-	gEngfuncs.Con_Printf( "tf_hostage_selftest: %d passed, %d failed\n", g_passed, g_failed );
+	TestHostageTraits();
+	TestHostageSees();
+	TestHostageAim();
+	TestHostageVoice();
+	TestHostageSequences();
+	gEngfuncs.Con_Printf( "tf_hostage_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );
 }
 
 void TF_Hostage_RegisterSelfTest( void )

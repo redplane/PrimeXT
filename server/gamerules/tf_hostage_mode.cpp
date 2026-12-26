@@ -112,6 +112,7 @@ public:
 };
 
 #ifdef TF_DEV_TESTS
+namespace tf_hostage_test { void Think( void ); bool Run( const char *what ); void RegisterCommands( void ); }
 static const char *SpMp( void ) { return gpGlobals->maxClients > 1 ? "multiplayer" : "single-player"; }
 
 void CHostageMode::Report( const char *stage, bool ok, const char *fmt, ... )
@@ -138,6 +139,7 @@ static CBasePlayer *PlayerOfTeam( tf_teams::Team t, bool alive )
 // kind 0: the round must have ended with winner / why; kind 1: the next round started with every hostage alive at its record
 void CHostageMode::TestThink( void )
 {
+	tf_hostage_test::Think();
 	if( !m_pend.stage || gpGlobals->time < m_pend.at )
 		return;
 	if( m_pend.kind == 0 )
@@ -266,7 +268,9 @@ void CHostageMode::RunStage( const char *what )
 		m_pend = { m_stageName, gpGlobals->time + 2.5f, gpGlobals->time + 6.0f, Winner::Rebel, tf_round_rules::Why::HostagesNotRescued, 0, m_round, h.total };
 		return;
 	}
-	ALERT( at_console, "tf_test_hostage: unknown stage %s (status zones killone reset rescue lastkill-rebel lastkill-sf lastkill-world timeout)\n", what );
+	if( tf_hostage_test::Run( what ))
+		return;
+	ALERT( at_console, "tf_test_hostage: unknown stage %s (status zones killone reset rescue lastkill-rebel lastkill-sf lastkill-world timeout react aim damage frag flash voice death-floor)\n", what );
 }
 #endif
 
@@ -310,6 +314,7 @@ void RegisterCvars( void )
 #ifdef TF_DEV_TESTS
 	g_engfuncs.pfnAddServerCommand( "tf_test_hostage", Cmd_TestHostage_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_follow", Cmd_HostageFollow_f );
+	tf_hostage_test::RegisterCommands();
 #endif
 }
 
