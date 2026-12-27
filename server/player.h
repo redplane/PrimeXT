@@ -26,6 +26,7 @@
 #include "weapons/tf_weapon_switch.h"
 #include "weapons/tf_loadout.h"
 #include "tf_loadout_server.h"
+#include "tf_chat.h"	// P15co.1: the flood gate of a player's chat
 
 
 #define PLAYER_FATAL_FALL_SPEED	1024	// approx 60 feet
@@ -438,7 +439,8 @@ public:
 	void PickHoldableItem( CBaseEntity *pObject );
 	void DropHoldableItem( void );
 
-	float m_flNextChatTime;
+	float m_flNextChatTime;	// P15co.1: the single-player (stock Host_Say) path only; multiplayer uses m_tfChatFlood
+	tf_chat::FloodGate m_tfChatFlood;	// P15co.1: at most 10 chat lines in 5 s (reset in ClientPutInServer)
 	int m_iStartMessage;	
 	int	m_iSndRoomtype;	// last roomtype set by sound entity
  

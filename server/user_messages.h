@@ -70,6 +70,8 @@ extern int gmsgStatusIcon;
 extern int gmsgSetupBones;
 extern int gmsgPostFxSettings;
 extern int gmsgTFLoadout;
+extern int gmsgTFChat;	// P15co.1: a chat line or a server note (tf_chat::EncodeLine)
+extern int gmsgTFChatRoster;	// P15co.1: the chat identity of the receiver (op 0)
 extern int gmsgTFVote;	// P15ca.17: the end-of-match vote (tf_map_vote.h)
 
 void LinkUserMessages();

@@ -37,6 +37,7 @@
 #include "tf_locked_rules.h"
 #include "tf_next_map.h"
 #include "tf_map_vote_server.h"
+#include "tf_chat_server.h"	// P15co.1
 #include "physcallback.h"
 #include "tf_kill_mark_server.h"
 #include <string>
@@ -321,6 +322,7 @@ void CHalfLifeMultiplay :: InitHUD( CBasePlayer *pl )
 	UpdateGameMode( pl );
 	Mode()->InitHUD( pl );	// P15b: TFMode message
 	tf_map_vote_server::SendState( pl );	// P15ca.17: a client who arrives during the vote gets the screen
+	tf_chat_server::SendIdentity( pl );	// P15co.1: TFChatRoster op 0 (the session and his own chat id; every map load)
 
 	// sending just one score makes the hud scoreboard active;  otherwise
 	// it is just disabled for single play

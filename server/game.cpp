@@ -36,6 +36,7 @@
 #include "tf_ghost_server.h"
 #include "tf_zombie_server.h"
 #include "tf_weather_server.h"
+#include "tf_chat_server.h"	// P15co.1
 #include "nav/tf_nav_world.h"
 #include "npc/tf_npc_spawner.h"
 #include "bot/tf_bot_manager.h"
@@ -2917,6 +2918,7 @@ void GameDLLInit( void )
 	tf_weather_server::RegisterCvars();	// P15ck.2: tf_weather, tf_weather_time
 	tf_spectate::RegisterCvars();	// P15ca.15: tf_spectate_mode (the test build adds tf_test_spectate)
 	tf_map_vote_server::RegisterCvars();	// P15ca.17: tf_map_vote
+	tf_chat_server::RegisterCommands();	// P15co.1: tf_say (the test build adds tf_test_chat)
 #ifdef TF_DEV_TESTS
 	tf_intermission_server::RegisterDevCommands();	// P15be.1
 	tf_map_vote_server::RegisterDevCommands();	// P15ca.17

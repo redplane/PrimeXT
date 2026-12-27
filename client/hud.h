@@ -326,6 +326,17 @@ private:
 //
 //-----------------------------------------------------
 //
+// Tactical Force P15co.1: the floating chat lines (hud_chat.cpp), multiplayer only
+class CHudChat : public CHudBase
+{
+public:
+	int Init( void );
+	int VidInit( void );
+	int Draw( float flTime );
+};
+//
+//-----------------------------------------------------
+//
 
 //
 //-----------------------------------------------------
@@ -748,6 +759,7 @@ public:
 	CHudScoreboard	m_Scoreboard;
 	CHudDeathNotice	m_DeathNotice;
 	CHudSayText	m_SayText;
+	CHudChat	m_Chat;	// P15co.1
 	CHudMenu		m_Menu;
 	CHudAmmoSecondary	m_AmmoSecondary;
 	CHudTextMessage	m_TextMessage;

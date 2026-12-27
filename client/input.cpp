@@ -251,6 +251,38 @@ void KB_Init( void )
 
 /*
 ============
+IN_ReleaseAllButtons
+
+P15co.1: the chat box takes the keyboard (the engine sends key-up events to the menu while it is open, so a button held when the box opens would stay down):
+every button is released as if its key went up, the scoreboard is hidden and a held drop key ends. Nothing is sent to the server for a button that was not down.
+============
+*/
+extern void TF_DropRelease( void );	// hud.cpp
+void IN_ReleaseAllButtons( const char *why )
+{
+	int released = 0;
+	const bool scoresDown = ( in_score.state & BUTTON_DOWN ) != 0;
+	kbutton_t *const all[] = { &in_mlook, &in_klook, &in_jlook, &in_left, &in_right, &in_forward, &in_back, &in_lookup, &in_lookdown, &in_moveleft, &in_moveright, &in_strafe,
+		&in_speed, &in_use, &in_jump, &in_attack, &in_attack2, &in_up, &in_down, &in_duck, &in_reload, &in_alt1, &in_score, &in_break };
+	for( kbutton_t *b : all )
+	{
+		const bool wasDown = ( b->state & BUTTON_DOWN ) != 0 || b->down[0] || b->down[1];
+		b->down[0] = b->down[1] = 0;
+		if( wasDown )
+		{
+			b->state &= ~BUTTON_DOWN;
+			b->state |= IMPULSE_UP;
+			released++;
+		}
+	}
+	if( scoresDown )
+		gHUD.m_Scoreboard.UserCmd_HideScores();
+	TF_DropRelease();
+	gEngfuncs.Con_DPrintf( "TFCHAT client release-buttons why=%s released=%d\n", why ? why : "", released );
+}
+
+/*
+============
 KB_Shutdown
 
 Clear kblist
