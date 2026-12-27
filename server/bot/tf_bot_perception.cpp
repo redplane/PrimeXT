@@ -330,10 +330,11 @@ bool tf_bot_perception::HostageInLine( CBasePlayer *shooter, const Vector &aimDi
 		height[i] = hv[i].height;
 	}
 	const Vector eye = shooter->EyePosition();
-	const Vector end = eye + aimDir * dist;
+	const float reach = dist + tf_bot::kHostageBeyondTarget;	// a shot that misses the target flies on: a hostage standing just behind him is in the line too
+	const Vector end = eye + aimDir * reach;
 	const float m[3] = { eye.x, eye.y, eye.z }, t[3] = { end.x, end.y, end.z };
 	int which = -1;
-	if( !tf_bot::HostageInLineOfFire( m, t, feet, height, nh, &which ))
+	if( !tf_bot::HostageInLineOfFire( m, t, feet, height, nh, &which, tf_bot::AimMargin( reach )))
 		return false;
 	g_holdEnt = hv[which].ent;
 #ifdef TF_DEV_TESTS

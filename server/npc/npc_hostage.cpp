@@ -603,6 +603,9 @@ int CNpcHostage::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, fl
 	const int took = BaseClass::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
 	const int attackerIdx = FNullEnt( pevAttacker ) ? 0 : ENTINDEX( ENT( pevAttacker ));
 	ALERT( at_aiconsole, "TFHOSTAGE damage ent=%d kind=%s attacker=%d dmg=%.1f hp=%.0f->%.0f\n", entindex(), tf_damage_kind::Name( kind ), attackerIdx, flDamage, before, pev->health );
+	if( attackerIdx > 0 && attackerIdx < 33 && !FNullEnt( pevAttacker ) && FBitSet( pevAttacker->flags, FL_FAKECLIENT ))
+		ALERT( at_console, "TFBOTH hostage-hurt ent=%d attacker=%d kind=%s dmg=%.1f hp=%.0f->%.0f inflictor=%s\n", entindex(), attackerIdx, tf_damage_kind::Name( kind ), flDamage, before, pev->health,
+			FNullEnt( pevInflictor ) ? "none" : STRING( pevInflictor->classname ));	// P15cm.6: a bot hurt a hostage (the evidence counts them)
 	if( pev->deadflag != DEAD_NO || m_bDying || pev->health <= 0.0f )
 		return took;	// Killed ran: the death line
 	if( kind == tf_damage_kind::Kind::Concussion )

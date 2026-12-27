@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "tf_intermission_server.h"
+#include "tf_hostage_server.h"	// P15cm.6
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot_roam.h"
@@ -530,7 +531,9 @@ void CTfBot::HandleStuck( CBasePlayer *pl, const Steer &s )
 		AbandonRoamGoal( "stuck" );		// P15bc.2: the third stuck re-plan on the same roam destination: drop it and pick another (avoided for a while)
 		return;
 	}
-	if( s.blockedFrom >= 0 && s.blockedTo >= 0 )
+	// P15cm.6: a hostage that stands in the way (a leader's follower, one that waits in a doorway) is a body, not a bad link: nothing is learned about the link for the map or the bot
+	const bool hostageBody = m_hostageActive && tf_hostage_server::HostageNear( pl->pev->origin, 96.0f );
+	if( s.blockedFrom >= 0 && s.blockedTo >= 0 && !hostageBody )
 	{
 		if( !( ClimbCareful() && tf_nav_climb::State( s.blockedFrom, s.blockedTo ) == tf_nav_climb::PlanState::Valid ))		// P15ci.5d (A4): a planned climb link's failures are learned, not ledgered
 			tf_nav_world::ReportStuck( tf_bot_nav::kMask, s.blockedFrom, s.blockedTo, pl->entindex());		// P15cg.1: two different bots close a link for the map

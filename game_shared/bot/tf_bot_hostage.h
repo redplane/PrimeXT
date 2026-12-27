@@ -18,15 +18,21 @@ namespace tf_bot
 constexpr float kHostageUnitsPerMeter = 39.37f;
 constexpr float kHostageGroupRadius = 6.0f * kHostageUnitsPerMeter;	// hostages within 6 m of each other form one group (single link)
 constexpr float kLeadLag = 6.0f * kHostageUnitsPerMeter;		// the leader walks when his farthest follower lags more than this
+constexpr float kTargetHoldS = 4.0f;					// the first seconds after a walk target is chosen it is kept while it stays a candidate (a re-plan on every change made the bots turn on the spot)
+constexpr float kClaimedPenalty = 1.6f;					// a hostage a teammate works on counts this much farther when the walk target is picked
+constexpr float kStartSpreadS = 4.0f;					// every Special Force bot leaves the spawn within this many seconds of the round going live (a ragged line, not five bots in one doorway)
 constexpr float kKeepTargetFactor = 1.3f;				// the hostage the bot walks to is kept unless another one is more than 23 % nearer (1 / 1.3)
 constexpr float kLeadLagHysteresis = 2.5f * kHostageUnitsPerMeter;	// a walking leader runs again only when the lag is below kLeadLag minus this
 constexpr float kLeadWaitLag = 14.0f * kHostageUnitsPerMeter;		// a follower this far behind: the leader goes back to it instead of on to the zone
 constexpr float kCallStand = 1.6f * kHostageUnitsPerMeter;		// a bot calls from within this (inside the 2 m close range: every characteristic follows, H17)
+constexpr int kMaxLeadFollowers = 2;						// a leader collects up to this many (three or four hostages in one doorway block each other: P15cm.3b waits for a body that is itself waiting)
+constexpr float kCollectRange = 8.0f * kHostageUnitsPerMeter;		// a leader first calls the other callable hostages of the group within this, up to kMaxLeadFollowers followers (a player collects the group too)
 constexpr float kCallAimTime = 0.25f;					// seconds on target before the Use press
 constexpr float kCallRepeat = 0.6f;					// at most one Use press per this
 constexpr float kCallJudge = 0.5f;					// seconds after a close press the bot looks whether the hostage follows; none: the hostage refuses it
 constexpr float kHostageBodyRadius = 16.0f;				// u, the line-of-fire capsule radius
-constexpr float kHostageTargetSlack = 8.0f;				// a hostage whose nearest point on the line is within this of the target's end is no obstacle (the target takes the bullet first)
+constexpr float kHostageBeyondTarget = 100.0f;				// u: the line of fire of a bot goes this far past the target (a miss flies on)
+constexpr float kHostageAimMargin = 0.02f, kHostageAimMarginMax = 24.0f;	// the shot is not on the line exactly (weapon cone, sustained-fire spread, the bot's aim error: about 3 degrees): the capsule radius grows by this share of the distance to the target, at most this many u
 constexpr int kMaxHostageGroups = 4;						// the target tables hold kMaxSites (4) targets
 constexpr float kHostageGuardShare = 0.7f;				// the share of the Rebel bots that guard the hostage groups (the rest hunt as before)
 constexpr float kGuardRadius = 10.0f * kHostageUnitsPerMeter;	// a Rebel guard holds a camp or cover spot within 10 m of its group
@@ -41,10 +47,11 @@ struct HostageView
 	bool following;			// it follows somebody
 	int leader;			// the player index it follows, 0 none
 	bool refusesMe;			// this bot learned (a close call that did not make it follow) that it refuses him: another bot takes it
-	bool lockedForMe;		// the 5 s lock of a failed far call is running for this bot
+	bool lockedForMe;		// the 5 s lock of a failed far call is running for this bot (informational: a call inside the 2 m close range ignores the lock, H17, and a bot only calls from inside it)
 	bool cowering;			// it hides after a gunfight (visible)
 	bool wasMine;			// it followed this bot earlier this round (it fled, or was left behind)
 	bool unreachable;		// the bot found no path to it
+	bool claimed;			// a teammate bot is going to, calling or going back for it (the team spreads over the hostages instead of crowding one door)
 	float pathToMe;			// the path length from the bot, < 0 = unknown (the straight distance is used)
 };
 
@@ -54,9 +61,10 @@ int GroupHostages( const HostageView *h, int n, int *groupOf, float ( *centres )
 
 enum class HostageTask : unsigned char { None = 0, GoTo, Call, LeadOut, Return, Hunt };
 const char *HostageTaskName( HostageTask t );		// "none" "goto" "call" "lead" "return" "hunt"
-struct HostageSelfIn { bool sf; int me; float pos[3]; int keepEnt = 0; };	// the bot: team Special Force, its player index, its feet, the hostage it walks to now (kept unless another is clearly nearer)
+struct HostageSelfIn { bool sf; int me; float pos[3]; int keepEnt = 0; bool strongKeep = false; };	// the bot: team Special Force, its player index, its feet, the hostage it walks to now (kept unless another is clearly nearer; strongKeep: kept while it is still a candidate, the first seconds after the choice)
 struct HostageOut { HostageTask task; int targetEnt; int followers; };
-// Special Force: followers (living, not rescued, following me) > 0 -> LeadOut; else a callable hostage (alive, not rescued, not following anybody, not refusing me, not locked for me)
+// Special Force: followers (living, not rescued, following me) > 0 -> LeadOut, but a callable hostage within kCollectRange is called first (Call when inside the call range, else GoTo: the group is led out together);
+// else a callable hostage (alive, not rescued, not following anybody, not refusing me, not locked for me)
 // within callRange of the bot -> Call (the nearest; a hostage that was mine and fled counts first); else the nearest hostage by path (the straight distance when the path is unknown) that is
 // alive, not rescued, not following, not refusing me and not unreachable -> Return when it was mine, else GoTo; none left -> Hunt. A Rebel: None.
 HostageOut DecideHostageTask( const HostageSelfIn &s, const HostageView *h, int n, float callRange );
@@ -64,9 +72,10 @@ inline bool IsHostageRole( Role r ) { return r == Role::Rescue || r == Role::Lea
 int HostageGuardCount( int rebelBots );		// the Rebel bots dealt to the hostage groups: 0 for none, else at least 1 and round( kHostageGuardShare x n )
 bool LeaderShouldWalk( float farthestFollowerLag );	// > kLeadLag
 bool LeaderWalking( float farthestFollowerLag, bool wasWalking );	// the same with the hysteresis (a walking leader keeps walking until the lag is below kLeadLag - kLeadLagHysteresis)
-// the line of fire: a hostage whose body capsule (radius kHostageBodyRadius, from its feet to its head) comes within the shot's line from the muzzle to the target, and is not at
-// the target's end (nearer than the target by more than kHostageTargetSlack) -> true: hold the shot. Returns the index of the first such hostage via `which` (-1 none).
-bool HostageInLineOfFire( const float muzzle[3], const float target[3], const float ( *hostageFeet )[3], const float *hostageHeights, int n, int *which = nullptr );
+// the line of fire: a hostage whose body capsule (radius kHostageBodyRadius + extraRadius, from its feet to its head) comes within the shot's line from the muzzle to the target (the target's own end
+// included: a Rebel standing beside a hostage is not shot at) -> true: hold the shot. Returns the index of the first such hostage via `which` (-1 none).
+bool HostageInLineOfFire( const float muzzle[3], const float target[3], const float ( *hostageFeet )[3], const float *hostageHeights, int n, int *which = nullptr, float extraRadius = 0.0f );
+float AimMargin( float distToTarget );		// the extra capsule radius for a shot of that length: kHostageAimMargin x distance, at most kHostageAimMarginMax
 // grenades: a hostage within `radius` of the landing point
 bool HostageNearBlast( const float landing[3], const float ( *hostageFeet )[3], int n, float radius );
 }

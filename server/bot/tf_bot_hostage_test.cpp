@@ -12,6 +12,9 @@ tf_test_bot_hostage <stage> [args], every result a line "TFBOTHTEST stage=<s> ..
   holdfire-check             ok when the line-of-fire rule held shots since "holdfire" and the hostage is unhurt
   lead-links                 for the first leading bot: the route to the nearest zone with the hostage's links has no node or link a hostage cannot take; the player's route may have some
   cam lead|call|goto|return|guard|sf|<slot> [dist] [up]   the host (noclip) beside the first bot of that role looking at its chest, for the screenshots
+  arm-shots                  event-driven screenshots (the host, noclip, goes beside the first bot that does it, then a screenshot): goto, call, lead, guard, then holdfire (set up after 60 s of the others) and return (arm-return)
+  arm-freeze                 every living Rebel bot is held frozen where it stands (a demonstration only: the Special Force bots can rescue without being hunted; a Rebel they see is still shot)
+  arm-rescue                 once per round, 8 s after it goes live: two hostages are put on the floor about 20 m from the nearest rescue zone with a living Special Force bot beside them (a position only: the bot calls, leads and the hostages follow by themselves), TFBOTHTEST rescue-near says where
   arm-return                 waits for a hostage that follows a bot, makes it a coward, fires a shot at it (it flees and stops following) and reports when a Special Force bot has gone back and it follows a bot again (FAIL after 120 s)
   sched <seconds> <command...>   runs the server command after that many seconds (prefix the command with "c:" to run it as the host's client command)
 
@@ -76,6 +79,7 @@ void Line( const char *stage, bool ok, const char *fmt, ... )
 const char *TeamName( CBasePlayer *p ) { return p->m_tfTeam == tf_teams::Team::SpecialForce ? "sf" : ( p->m_tfTeam == tf_teams::Team::Rebel ? "rebel" : "none" ); }
 
 CNpcHostage *Hostage( CBaseEntity *e ) { return e ? dynamic_cast<CNpcHostage *>( e ) : nullptr; }
+CNpcHostage *HostageByEnt( int idx );
 
 bool IsBot( CBaseEntity *e ) { return e && e->IsPlayer() && FBitSet( e->pev->flags, FL_FAKECLIENT ); }
 
@@ -360,6 +364,41 @@ CBasePlayer *CamBot( const char *who )
 	return nullptr;
 }
 
+void CamAt( CBasePlayer *p, float dist, float up )
+{
+	edict_t *host = INDEXENT( 1 );
+	if( FNullEnt( host ))
+		return;
+	// the point the camera looks at: the bot, or the middle between the bot and the hostage it works on
+	Vector focus = p->pev->origin + Vector( 0, 0, 10 );
+	if( CTfBot *b = tf_bot_manager::Find( p->entindex()))
+		if( CNpcHostage *h = HostageByEnt( b->HostageEnt()))
+			if( ( h->pev->origin - p->pev->origin ).Length() < 400.0f )
+				focus = ( p->pev->origin + h->pev->origin ) * 0.5f + Vector( 0, 0, 10 );
+	const float yaw0 = p->pev->v_angle.y / kRad2Deg;
+	// a camera spot beside or behind the bot with a clear line to the focus: the azimuths around the bot's right side first, the distance shrinking until a clear one is found
+	Vector pos = p->pev->origin + Vector( sinf( yaw0 ), -cosf( yaw0 ), 0.0f ) * dist + Vector( 0, 0, up );
+	bool found = false;
+	for( float scale = 1.0f; scale >= 0.35f && !found; scale -= 0.15f )
+		for( int k = 0; k < 12 && !found; k++ )
+		{
+			const float a = yaw0 + ( k & 1 ? 1.0f : -1.0f ) * (float)( ( k + 1 ) / 2 ) * 30.0f / kRad2Deg - 1.5708f;
+			const Vector c = p->pev->origin + Vector( cosf( a ), sinf( a ), 0.0f ) * dist * scale + Vector( 0, 0, up );
+			if( POINT_CONTENTS( c ) == CONTENTS_SOLID )
+				continue;
+			TraceResult tr;
+			UTIL_TraceLine( c, focus + Vector( 0, 0, 20 ), ignore_monsters, nullptr, &tr );
+			if( tr.flFraction < 0.98f )
+				continue;
+			pos = c;
+			found = true;
+		}
+	host->v.movetype = MOVETYPE_NOCLIP;
+	const Vector d = focus - ( pos + Vector( 0, 0, 17 ));
+	const float hd = sqrtf( d.x * d.x + d.y * d.y );
+	CLIENT_COMMAND( host, "tf_dev_setpos %.0f %.0f %.0f %.1f %.1f\n", pos.x, pos.y, pos.z, atan2f( d.y, d.x ) * kRad2Deg, -atan2f( d.z, hd > 1.0f ? hd : 1.0f ) * kRad2Deg );
+}
+
 void Cam( void )
 {
 	const char *who = CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "lead";
@@ -369,20 +408,107 @@ void Cam( void )
 		Line( "cam", false, "no bot for %s", who );
 		return;
 	}
-	edict_t *host = INDEXENT( 1 );
-	if( FNullEnt( host ))
-		return;
-	const float dist = CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : 150.0f, up = CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 40.0f;
-	const float yaw = p->pev->v_angle.y / kRad2Deg;
-	Vector pos = p->pev->origin + Vector( sinf( yaw ), -cosf( yaw ), 0.0f ) * dist + Vector( 0, 0, up );
-	for( float k = dist; POINT_CONTENTS( pos ) == CONTENTS_SOLID && k > 40.0f; k -= 15.0f )
-		pos = p->pev->origin + Vector( sinf( yaw ), -cosf( yaw ), 0.0f ) * k + Vector( 0, 0, up );
-	host->v.movetype = MOVETYPE_NOCLIP;
-	const Vector look = p->pev->origin + Vector( cosf( yaw ), sinf( yaw ), 0.0f ) * 60.0f + Vector( 0, 0, 10 );
-	const Vector d = look - ( pos + Vector( 0, 0, 17 ));
-	const float hd = sqrtf( d.x * d.x + d.y * d.y );
-	CLIENT_COMMAND( host, "tf_dev_setpos %.0f %.0f %.0f %.1f %.1f\n", pos.x, pos.y, pos.z, atan2f( d.y, d.x ) * kRad2Deg, -atan2f( d.z, hd > 1.0f ? hd : 1.0f ) * kRad2Deg );
+	CamAt( p, CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : 150.0f, CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 40.0f );
 	Line( "cam", true, "%s=%d role=%s task=%s", who, p->entindex(), tf_bot_manager::Find( p->entindex())->RoleLogName(), tf_bot::HostageTaskName( tf_bot_manager::Find( p->entindex())->HostageTaskNow()));
+}
+
+// arm-shots: one screenshot per situation, taken when it first happens (the host goes beside the bot, 0.6 s later the screenshot)
+bool g_shotsOn = false, g_shotDone[6] = {};
+float g_shotsStart = 0.0f, g_shotNext = 0.0f;
+void QueueScreenshot( float delay )
+{
+	if( g_nJobs >= 64 )
+		return;
+	Job &j = g_jobs[g_nJobs++];
+	j.at = gpGlobals->time + delay;
+	j.client = true;
+	snprintf( j.cmd, sizeof( j.cmd ), "screenshot\n" );
+}
+
+void ShotsThink( void )
+{
+	if( !g_shotsOn || gpGlobals->time < g_shotNext )
+		return;
+	g_shotNext = gpGlobals->time + 0.5f;
+	static const char *const names[6] = { "goto", "call", "lead", "guard", "holdfire", "return" };
+	for( int k = 0; k < 6; k++ )
+	{
+		if( g_shotDone[k] )
+			continue;
+		CBasePlayer *p = nullptr;
+		float dist = 170.0f, up = 50.0f;
+		if( k == 0 )
+		{
+			// a Special Force bot on its way to a hostage, within 25 m of it
+			for( int i = 1; i <= gpGlobals->maxClients && !p; i++ )
+			{
+				CTfBot *b = tf_bot_manager::Find( i );
+				CBasePlayer *c = (CBasePlayer *)UTIL_PlayerByIndex( i );
+				CNpcHostage *h = b ? HostageByEnt( b->HostageEnt()) : nullptr;
+				if( b && c && c->IsAlive() && b->HostageTaskNow() == tf_bot::HostageTask::GoTo && h && ( h->pev->origin - c->pev->origin ).Length() < 25.0f * 39.37f && ( h->pev->origin - c->pev->origin ).Length() > 8.0f * 39.37f )
+					p = c;
+			}
+		}
+		else if( k == 1 )
+			p = CamBot( "call" ), dist = 130.0f, up = 40.0f;
+		else if( k == 2 )
+		{
+			// a leader with a follower, on the way (not yet in the zone)
+			for( int i = 1; i <= gpGlobals->maxClients && !p; i++ )
+			{
+				CTfBot *b = tf_bot_manager::Find( i );
+				CBasePlayer *c = (CBasePlayer *)UTIL_PlayerByIndex( i );
+				if( b && c && c->IsAlive() && b->MissionRole() == tf_bot::Role::LeadOut && b->HostageFollowers() > 0 && b->LeadLag() > 80.0f && !tf_hostage_server::InRescueZone( c->pev->origin ))
+					p = c;
+			}
+			dist = 200.0f;
+		}
+		else if( k == 3 )
+		{
+			for( int i = 1; i <= gpGlobals->maxClients && !p; i++ )
+			{
+				CTfBot *b = tf_bot_manager::Find( i );
+				CBasePlayer *c = (CBasePlayer *)UTIL_PlayerByIndex( i );
+				Vector centre;
+				if( b && c && c->IsAlive() && b->MissionRole() == tf_bot::Role::GuardHostages && tf_bot_team::HostageGroupCentre( tf_bot_team::HostageGuardGroup( i ), centre ) && ( c->pev->origin - centre ).Length2D() < tf_bot::kGuardRadius )
+					p = c;
+			}
+			dist = 260.0f;
+			up = 90.0f;
+		}
+		else if( k == 4 )
+		{
+			if( gpGlobals->time - g_shotsStart < 60.0f )
+				continue;
+			if( g_holdHostage == 0 )
+			{
+				static int s_tries = 0;
+				if( ++s_tries > 6 )
+					g_shotDone[k] = true;
+				else
+					HoldFire();		// the setup (the line is logged); the shot comes when a shot has been held
+				continue;
+			}
+			if( tf_bot_perception::HostageHolds() <= g_holdBase )
+				continue;
+			p = CamBot( "sf" );
+			dist = 220.0f;
+			up = 70.0f;
+		}
+		else
+		{
+			p = CamBot( "return" );
+			dist = 150.0f;
+		}
+		if( !p )
+			continue;
+		CamAt( p, dist, up );
+		QueueScreenshot( 0.6f );
+		g_shotDone[k] = true;
+		ALERT( at_console, "TFBOTHTEST shot kind=%s slot=%d t=%.1f\n", names[k], p->entindex(), gpGlobals->time );
+		g_shotNext = gpGlobals->time + 2.0f;
+		return;
+	}
 }
 
 CNpcHostage *HostageByEnt( int idx )
@@ -454,6 +580,122 @@ void ReturnThink( void )
 	}
 }
 
+bool g_rescueOn = false;
+int g_rsRound = -1;
+float g_rsSeenAt = 0.0f;
+int g_rsDone = 0;
+
+// a floor point of the graph near the middle of a node group
+bool RescueSetup( void )
+{
+	CBaseEntity *ents[tf_hostage_server::kMaxRecords];
+	const int nh = tf_hostage_server::HostageEntities( ents, tf_hostage_server::kMaxRecords );
+	CBasePlayer *bot = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients && !bot; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		CTfBot *b = tf_bot_manager::Find( i );
+		if( p && b && p->IsAlive() && p->m_tfTeam == tf_teams::Team::SpecialForce && b->HostageTaskNow() != tf_bot::HostageTask::LeadOut )
+			bot = p;
+	}
+	CNpcHostage *hs[8] = {};
+	int nfound = 0;
+	for( int i = 0; i < nh && nfound < 8; i++ )
+		if( CNpcHostage *h = Hostage( ents[i] ))
+			if( !h->Following())
+				hs[nfound++] = h;
+	if( !bot || nfound < 2 || tf_hostage_server::ZoneCount() == 0 )
+		return false;
+	Vector zone;
+	if( !tf_hostage_server::ZonePoint( 0, zone ))
+		return false;
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	int cand[64];
+	const int n = g.NearestCandidates( tf_nav_world::FromVector( zone ), tf_hostage_rules::kAbilityHostage, 1000.0f, cand, 64 );
+	for( int i = 0; i < n; i++ )
+	{
+		const Vector fl = tf_nav_world::ToVector( g.At( cand[i] ).floor );
+		const float d = ( fl - zone ).Length2D();
+		if( d < 650.0f || d > 900.0f )
+			continue;
+		// the hostage's route from here to the zone
+		const int to = tf_bot_nav::NodeNearPoint( zone, 300.0f, bot->edict());
+		tf_nav::Path *p = new tf_nav::Path();
+		const tf_nav::SearchResult r = to >= 0 ? tf_nav_world::FindPath( cand[i], to, tf_hostage_rules::kAbilityHostage, nullptr, gpGlobals->time, *p, tf_hostage_server::HostageLinkCost()) : tf_nav::SearchResult::NoPath;
+		const float cost = p->cost;
+		delete p;
+		if( r != tf_nav::SearchResult::Found || cost > 1800.0f )
+			continue;
+		int grp[8];
+		const int m = g.NearestCandidates( tf_nav_world::FromVector( fl ), tf_hostage_rules::kAbilityHostage, 180.0f, grp, 8 );
+		if( m < 3 )
+			continue;
+		Vector at[8];
+		for( int k = 0; k < m && k < 8; k++ )
+			at[k] = tf_nav_world::ToVector( g.At( grp[k] ).floor );
+		// every living hostage not yet following (at most 4): on the floor points around the bot, the surplus beside the same points
+		const int nmove = nfound < 4 ? nfound : 4;
+		char list[64] = "";
+		for( int k = 0; k < nmove; k++ )
+		{
+			const int slot = 1 + k % ( m - 1 );
+			const Vector p = at[slot] + Vector( 24.0f * (float)( k / ( m - 1 )), 0, 0 );
+			hs[k]->StopFollowing( "test" );
+			UTIL_SetOrigin( hs[k], p + Vector( 0, 0, -hs[k]->pev->mins.z + 1.0f ));
+			hs[k]->pev->velocity = g_vecZero;
+			snprintf( list + strlen( list ), sizeof( list ) - strlen( list ), "%s%d", k ? "," : "", hs[k]->entindex());
+		}
+		UTIL_SetOrigin( bot, at[0] + Vector( 0, 0, 37.0f ));
+		bot->pev->velocity = g_vecZero;
+		ALERT( at_console, "TFBOTHTEST stage=rescue-near ok bot=%d hostages=%s at=(%.0f %.0f %.0f) zone=(%.0f %.0f %.0f) straight=%.0f route-cost=%.0f\n", bot->entindex(), list, fl.x, fl.y, fl.z, zone.x, zone.y, zone.z, d, cost );
+		g_pass++;
+		return true;
+	}
+	return false;
+}
+
+void RescueThink( void )
+{
+	if( !g_rescueOn || !g_pGameRules || !g_pGameRules->Mode() || !g_pGameRules->Mode()->KeepsHostages())
+		return;
+	tf_bot::MissionFacts f = { false, tf_bot::Phase::NoMission, 0, 0.0f, 0, 0.0f };
+	g_pGameRules->Mode()->GetMissionFacts( f );
+	if( f.phase != tf_bot::Phase::Live )
+		return;
+	if( f.round != g_rsRound )
+	{
+		g_rsRound = f.round;
+		g_rsSeenAt = gpGlobals->time;
+		g_rsDone = 0;
+	}
+	if( g_rsDone || gpGlobals->time - g_rsSeenAt < 8.0f )
+		return;
+	if( RescueSetup())
+		g_rsDone = 1;
+	else if( gpGlobals->time - g_rsSeenAt > 20.0f )
+	{
+		g_rsDone = 1;
+		ALERT( at_console, "TFBOTHTEST stage=rescue-near no setup found this round FAIL\n" );
+		g_fail++;
+	}
+}
+
+bool g_freezeRebels = false;
+void FreezeThink( void )
+{
+	if( !g_freezeRebels )
+		return;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && p->IsAlive() && tf_bot_manager::Find( i ) && p->m_tfTeam == tf_teams::Team::Rebel )
+		{
+			p->pev->flags |= FL_FROZEN;
+			p->pev->velocity = g_vecZero;
+		}
+	}
+}
+
 void Cmd_f( void )
 {
 	if( CMD_ARGC() < 2 )
@@ -498,6 +740,26 @@ void Cmd_f( void )
 	else if( !strcmp( stage, "holdfire-check" )) HoldFireCheck();
 	else if( !strcmp( stage, "lead-links" )) LeadLinks();
 	else if( !strcmp( stage, "cam" )) Cam();
+	else if( !strcmp( stage, "arm-rescue" ))
+	{
+		g_rescueOn = true;
+		g_rsRound = -1;
+		ALERT( at_console, "TFBOTHTEST arm-rescue armed\n" );
+	}
+	else if( !strcmp( stage, "arm-freeze" ))
+	{
+		g_freezeRebels = true;
+		ALERT( at_console, "TFBOTHTEST arm-freeze armed: the Rebel bots are frozen where they stand\n" );
+	}
+	else if( !strcmp( stage, "arm-shots" ))
+	{
+		g_shotsOn = true;
+		g_shotsStart = gpGlobals->time;
+		g_shotNext = 0.0f;
+		g_holdHostage = 0;
+		memset( g_shotDone, 0, sizeof( g_shotDone ));
+		ALERT( at_console, "TFBOTHTEST arm-shots armed\n" );
+	}
 	else if( !strcmp( stage, "arm-return" ))
 	{
 		g_retPhase = 1;
@@ -518,6 +780,9 @@ void Cmd_f( void )
 void TF_BotHostageTestFrame( void )
 {
 	ReturnThink();
+	RescueThink();
+	ShotsThink();
+	FreezeThink();
 	for( int i = 0; i < g_nJobs; )
 	{
 		if( g_jobs[i].at > gpGlobals->time )

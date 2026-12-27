@@ -5099,6 +5099,16 @@ void TestDecideHostageTask( void )
 	h[2] = HV( 12, 5 * m, 0 );
 	o = DecideHostageTask( me, h, 3, kCallStand );
 	Check( o.task == HostageTask::GoTo && o.targetEnt == 12, "hostage task: a clearly nearer hostage takes the walk over" );
+	me.keepEnt = 10;
+	h[2] = HV( 12, 5 * m, 0 );
+	me.strongKeep = true;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::GoTo && o.targetEnt == 10, "hostage task: right after the choice the kept target stays even when another is much nearer (strong keep)" );
+	h[0].refusesMe = true;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::GoTo && o.targetEnt == 12, "hostage task: the strong keep ends when the kept hostage is no longer a candidate" );
+	h[0].refusesMe = false;
+	me.strongKeep = false;
 	me.keepEnt = 99;
 	h[2] = HV( 12, 27 * m, 0 );
 	o = DecideHostageTask( me, h, 3, kCallStand );
@@ -5106,6 +5116,25 @@ void TestDecideHostageTask( void )
 	me.keepEnt = 0;
 	h[0] = HV( 10, 30 * m, 0 );
 	h[2] = HV( 12, 5 * m, 0 );
+	// a hostage a teammate works on counts 1.6 x farther: the team spreads over the hostages
+	{
+		HostageView two[2] = { HV( 30, 20 * m, 0 ), HV( 31, 25 * m, 0 ) };
+		two[0].claimed = true;
+		HostageSelfIn solo = { true, 3, { 0, 0, 0 } };
+		o = DecideHostageTask( solo, two, 2, kCallStand );
+		Check( o.task == HostageTask::GoTo && o.targetEnt == 31, "hostage task: the nearer hostage is claimed by a teammate (20 m x 1.6 = 32 m): the walk goes to the other one (25 m)" );
+		two[1].pos[0] = 40 * m;
+		o = DecideHostageTask( solo, two, 2, kCallStand );
+		Check( o.task == HostageTask::GoTo && o.targetEnt == 30, "hostage task: a claimed hostage is still taken when the other one is much farther (40 m)" );
+		two[1].claimed = true;
+		two[1].pos[0] = 25 * m;
+		o = DecideHostageTask( solo, two, 2, kCallStand );
+		Check( o.task == HostageTask::GoTo && o.targetEnt == 30, "hostage task: both claimed: the nearest" );
+		two[0].pos[0] = 0.5f * m;
+		o = DecideHostageTask( solo, two, 2, kCallStand );
+		Check( o.task == HostageTask::Call && o.targetEnt == 30, "hostage task: a claimed hostage inside the call stand is still called (a call decides, only the walk spreads)" );
+		Check( kClaimedPenalty > 1.0f && kStartSpreadS > 0.0f, "hostage task: the spread constants" );
+	}
 	// inside the call stand: Call (the nearest of two)
 	h[1] = HV( 11, 1.5f * m, 0 );
 	h[2] = HV( 12, 1.0f * m, 0 );
@@ -5117,7 +5146,7 @@ void TestDecideHostageTask( void )
 	Check( o.task == HostageTask::Call && o.targetEnt == 11, "hostage task: a hostage that refuses the bot is skipped" );
 	h[1].lockedForMe = true;
 	o = DecideHostageTask( me, h, 3, kCallStand );
-	Check( o.task == HostageTask::GoTo && o.targetEnt == 11, "hostage task: a locked hostage is not called, but the bot stays near it (GoTo)" );
+	Check( o.task == HostageTask::Call && o.targetEnt == 11, "hostage task: the lock of a failed far call does not stop a close call (H17: inside 2 m every hostage follows)" );
 	h[1].lockedForMe = false;
 	h[1].following = true;
 	h[1].leader = 7;
@@ -5140,10 +5169,39 @@ void TestDecideHostageTask( void )
 	h[0].leader = 3;
 	h[2] = HV( 12, 1.0f * m, 0 );
 	o = DecideHostageTask( me, h, 3, kCallStand );
-	Check( o.task == HostageTask::LeadOut && o.targetEnt == 10 && o.followers == 1, "hostage task: a follower -> LeadOut (with a callable hostage next to it)" );
+	h[2].refusesMe = true;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::LeadOut && o.targetEnt == 10 && o.followers == 1, "hostage task: a follower and no callable hostage near -> LeadOut (the one next to it refuses)" );
+	h[2].refusesMe = false;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::Call && o.targetEnt == 12 && o.followers == 1, "hostage task: a leader first calls a callable hostage inside the call stand (the group is collected)" );
+	h[2] = HV( 12, 6.0f * m, 0 );
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::GoTo && o.targetEnt == 12 && o.followers == 1, "hostage task: a callable hostage 6 m away is walked to first (inside the 8 m collect range)" );
+	h[2] = HV( 12, 8.5f * m, 0 );
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::LeadOut, "hostage task: a callable hostage beyond 8 m does not hold the leader back" );
+	{
+		// the cap: a leader with kMaxLeadFollowers followers collects no more
+		HostageView cap[4] = { HV( 40, 30 * m, 0 ), HV( 41, 30 * m, 5 * m ), HV( 42, 1.0f * m, 0 ), HV( 43, 3.0f * m, 0 ) };
+		cap[0].following = cap[1].following = true;
+		cap[0].leader = cap[1].leader = 3;
+		o = DecideHostageTask( me, cap, 4, kCallStand );
+		Check( o.task == HostageTask::LeadOut && o.followers == 2, "hostage task: a leader with two followers collects no third (the group would block itself in a doorway)" );
+		cap[1].following = false;
+		o = DecideHostageTask( me, cap, 4, kCallStand );
+		Check( o.task == HostageTask::Call && o.followers == 1 && o.targetEnt == 42, "hostage task: with one follower the next callable hostage is called" );
+		Check( kMaxLeadFollowers == 2, "hostage task: the follower cap is 2" );
+	}
+	h[2] = HV( 12, 6.0f * m, 0 );
+	h[2].unreachable = true;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::LeadOut, "hostage task: an unreachable hostage is not collected" );
+	h[2] = HV( 12, 1.0f * m, 0 );
 	h[0].alive = false;
 	o = DecideHostageTask( me, h, 3, kCallStand );
 	Check( o.task == HostageTask::Call && o.followers == 0, "hostage task: a dead follower is no follower" );
+	Check( kCollectRange > kCallStand && kCollectRange > kHostageGroupRadius, "hostage task: the collect range covers a group (6 m) and exceeds the call stand" );
 	// a hostage that was mine and fled: called first in range; gone back for first out of range
 	HostageView fl[2] = { HV( 20, 1.0f * m, 0 ), HV( 21, 40 * m, 0 ) };
 	fl[1].wasMine = true;
@@ -5180,10 +5238,12 @@ void TestHostageLineOfFire( void )
 	feet[0][1] = 0.0f;
 	feet[0][0] = 1020.0f;
 	Check( !HostageInLineOfFire( muzzle, target, feet, hgt, 1 ), "line of fire: behind the target (20 u): not held" );
+	Check( HostageInLineOfFire( muzzle, target, feet, hgt, 1, nullptr, 10.0f ), "line of fire: behind the target (20 u) but inside the aim margin (16 + 10): held" );
 	feet[0][0] = 1010.0f;
-	Check( !HostageInLineOfFire( muzzle, target, feet, hgt, 1 ), "line of fire: right behind the target (10 u): the target takes the bullet first" );
+	Check( HostageInLineOfFire( muzzle, target, feet, hgt, 1 ), "line of fire: right behind the target (10 u): a hostage beside the target is not shot at" );
 	feet[0][0] = 995.0f;
-	Check( !HostageInLineOfFire( muzzle, target, feet, hgt, 1 ), "line of fire: at the target's end (5 u short, within the slack): not held" );
+	Check( HostageInLineOfFire( muzzle, target, feet, hgt, 1 ), "line of fire: at the target's end (5 u short): held" );
+	Check( AimMargin( 1000.0f ) == 20.0f && AimMargin( 5000.0f ) == kHostageAimMarginMax && AimMargin( 0.0f ) == 0.0f && AimMargin( -4.0f ) == 0.0f && AimMargin( NAN ) == 0.0f, "line of fire: the aim margin is 2 % of the distance, at most 24 u" );
 	feet[0][0] = 960.0f;
 	Check( HostageInLineOfFire( muzzle, target, feet, hgt, 1 ), "line of fire: 40 u short of the target: held" );
 	feet[0][0] = 500.0f;
@@ -5197,6 +5257,7 @@ void TestHostageLineOfFire( void )
 	// a shot straight down at a target at the hostage's feet
 	const float down[3] = { 500, 0, 0 }, high[3] = { 500, 0, 300 };
 	feet[0][0] = 500;
+	feet[0][1] = 0.0f;
 	Check( HostageInLineOfFire( high, down, feet, hgt, 1 ), "line of fire: a shot straight down through the hostage's body to its feet is held (the line runs along the capsule)" );
 	// two hostages: the second one holds, which = 1
 	float two[2][3] = { { 500, 100, 0 }, { 300, 5, 0 } };
@@ -5207,7 +5268,9 @@ void TestHostageLineOfFire( void )
 		&& !HostageInLineOfFire( muzzle, target, feet, nullptr, 1 ), "line of fire: no hostage, a null table, a null muzzle or target: not held" );
 	// a zero-length shot
 	float one[1][3] = { { 0, 0, 0 } };
-	Check( !HostageInLineOfFire( muzzle, muzzle, one, hgt, 1 ), "line of fire: a zero-length shot holds nothing" );
+	Check( HostageInLineOfFire( muzzle, muzzle, one, hgt, 1 ), "line of fire: a zero-length shot from inside a hostage's body is held" );
+	one[0][0] = 500.0f;
+	Check( !HostageInLineOfFire( muzzle, muzzle, one, hgt, 1 ), "line of fire: a zero-length shot far from the hostage holds nothing" );
 	const float land[3] = { 0, 0, 0 };
 	float hf[2][3] = { { 100, 0, 0 }, { 500, 0, 0 } };
 	Check( HostageNearBlast( land, hf, 2, 150.0f ) && !HostageNearBlast( land, hf, 2, 99.0f ) && !HostageNearBlast( land, hf, 0, 150.0f ) && !HostageNearBlast( nullptr, hf, 2, 150.0f ), "frag blast: a hostage within the radius of the landing point stops the throw" );

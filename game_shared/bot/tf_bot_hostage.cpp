@@ -172,6 +172,27 @@ HostageOut DecideHostageTask( const HostageSelfIn &s, const HostageView *h, int 
 		}
 	if( o.followers > 0 )
 	{
+		// the rest of the group first: the nearest callable hostage within kCollectRange (a close call ignores the lock)
+		int near = -1;
+		float nearD = o.followers < kMaxLeadFollowers ? kCollectRange : -1.0f;
+		for( int i = 0; i < n; i++ )
+		{
+			const HostageView &v = h[i];
+			if( !v.alive || v.rescued || v.following || v.refusesMe || v.unreachable )
+				continue;
+			const float d = Dist3( s.pos, v.pos );
+			if( d <= nearD )
+			{
+				nearD = d;
+				near = i;
+			}
+		}
+		if( near >= 0 )
+		{
+			o.task = nearD <= callRange ? HostageTask::Call : HostageTask::GoTo;
+			o.targetEnt = h[near].ent;
+			return o;
+		}
 		o.task = HostageTask::LeadOut;
 		o.targetEnt = firstFollower;
 		return o;
@@ -191,7 +212,7 @@ HostageOut DecideHostageTask( const HostageSelfIn &s, const HostageView *h, int 
 		if( !v.alive || v.rescued || v.following || v.refusesMe )
 			continue;
 		const float straight = Dist3( s.pos, v.pos );
-		if( straight <= callRange && !v.lockedForMe )
+		if( straight <= callRange )
 		{
 			// a hostage that was mine and fled is called first; then the nearest
 			const bool better = callPick < 0 || ( v.wasMine && !callMine ) || ( v.wasMine == callMine && straight < callBest );
@@ -204,7 +225,7 @@ HostageOut DecideHostageTask( const HostageSelfIn &s, const HostageView *h, int 
 		}
 		if( v.unreachable )
 			continue;
-		const float d = allKnown ? v.pathToMe : straight;
+		const float d = ( allKnown ? v.pathToMe : straight ) * ( v.claimed ? kClaimedPenalty : 1.0f );
 		if( d < walkBest )
 		{
 			walkBest = d;
@@ -226,7 +247,7 @@ HostageOut DecideHostageTask( const HostageSelfIn &s, const HostageView *h, int 
 	{
 		// the walk keeps its hostage unless another one is clearly nearer (a path length and a straight distance flip a close choice back and forth)
 		int pick = walkPick;
-		if( keepPick >= 0 && keepD <= walkBest * kKeepTargetFactor + 1.0f )
+		if( keepPick >= 0 && ( s.strongKeep || keepD <= walkBest * kKeepTargetFactor + 1.0f ))
 			pick = keepPick;
 		// a hostage of his that fled is gone back for first, else the nearest
 		float best = 1e30f;
@@ -271,22 +292,28 @@ int HostageGuardCount( int rebelBots )
 	return n < 1 ? 1 : ( n > rebelBots ? rebelBots : n );
 }
 
-bool HostageInLineOfFire( const float muzzle[3], const float target[3], const float ( *hostageFeet )[3], const float *hostageHeights, int n, int *which )
+float AimMargin( float distToTarget )
+{
+	if( !( distToTarget > 0.0f ))
+		return 0.0f;
+	const float m = distToTarget * kHostageAimMargin;
+	return m > kHostageAimMarginMax ? kHostageAimMarginMax : m;
+}
+
+bool HostageInLineOfFire( const float muzzle[3], const float target[3], const float ( *hostageFeet )[3], const float *hostageHeights, int n, int *which, float extraRadius )
 {
 	if( which )
 		*which = -1;
 	if( !muzzle || !target || !hostageFeet || !hostageHeights || n <= 0 )
 		return false;
-	const float len = Dist3( muzzle, target );
+	const float radius = kHostageBodyRadius + ( extraRadius > 0.0f ? extraRadius : 0.0f );
 	for( int i = 0; i < n; i++ )
 	{
 		const float top[3] = { hostageFeet[i][0], hostageFeet[i][1], hostageFeet[i][2] + hostageHeights[i] };
 		float s = 0.0f;
 		const float d = SegSegDist( muzzle, target, hostageFeet[i], top, s );
-		if( d > kHostageBodyRadius )
+		if( d > radius )
 			continue;
-		if( s * len > len - kHostageTargetSlack )
-			continue;	// at the target's end: the target takes the bullet
 		if( which )
 			*which = i;
 		return true;

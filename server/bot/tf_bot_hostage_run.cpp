@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot_steer.h"
 #include "bot/tf_bot_team.h"
+#include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_hostage.h"
 #include "nav/tf_nav_world.h"
 #include "weapons/tf_speed.h"
@@ -38,6 +39,7 @@ namespace
 {
 constexpr float kRad2Deg = 180.0f / 3.14159265f;
 constexpr float kAimToleranceDeg = 7.0f;		// the view is on the hostage when it is within this angle of its chest
+constexpr float kZoneStandDist = 40.0f;			// the leader walks on to within this of the zone's middle before he waits (a hostage behind him must be inside the box too)
 constexpr float kCallBackoff = 3.0f;			// after a call that did not hold (the hostage cowers in a gunfight) the next one waits this long
 constexpr float kZoneRetarget = 4.0f;
 constexpr float kZoneSwitchFactor = 0.8f;		// another zone replaces the current one only when its path is shorter than this share of the current zone's			// the lead zone is chosen again at most this often
@@ -107,6 +109,7 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 		m_moveCap = 0.0f;
 		m_hostagePathAt = -100.0f;
 		m_gotoEnt = 0;
+		m_hostageLiveAt = -1.0f;
 		SetPlanMode( false );
 	}
 	if( f.phase != Phase::Live || !pl->IsAlive())
@@ -120,6 +123,11 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 			SetPlanMode( false );
 		}
 		return;
+	}
+	if( m_hostageLiveAt < 0.0f )
+	{
+		m_hostageLiveAt = now;
+		m_hostageGoAt = now + RANDOM_FLOAT( 0.0f, kStartSpreadS );
 	}
 	const Team team = pl->m_tfTeam == tf_teams::Team::Rebel ? Team::Rebel : ( pl->m_tfTeam == tf_teams::Team::SpecialForce ? Team::SpecialForce : Team::None );
 	if( team == Team::Rebel )
@@ -147,6 +155,8 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 	if( team != Team::SpecialForce )
 		return;
 
+	if( now < m_hostageGoAt )
+		return;		// the first seconds of the round: this bot has not set off yet (see kStartSpreadS)
 	// Special Force: what a player sees of every hostage, plus what the bot itself learned
 	HostageView v[tf_hostage_server::kMaxRecords];
 	const int n = tf_hostage_server::Snapshot( v, tf_hostage_server::kMaxRecords, pl );
@@ -164,6 +174,13 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 		v[i].wasMine = m_mine.Has( v[i].ent );
 		v[i].refusesMe = m_refusedBy.Has( v[i].ent );
 		v[i].unreachable = m_unreachable.Has( v[i].ent );
+		for( int b = 1; b <= gpGlobals->maxClients && !v[i].claimed; b++ )
+		{
+			CTfBot *mate = b != m_index ? tf_bot_manager::Find( b ) : nullptr;
+			CBasePlayer *mp = mate ? (CBasePlayer *)UTIL_PlayerByIndex( b ) : nullptr;
+			if( mp && mp->IsAlive() && mp->m_tfTeam == pl->m_tfTeam && mate->HostageEnt() == v[i].ent && mate->HostageTaskNow() != HostageTask::None && mate->HostageTaskNow() != HostageTask::Hunt && mate->HostageTaskNow() != HostageTask::LeadOut )
+				v[i].claimed = true;
+		}
 		HostagePath *hp = nullptr;
 		for( int k = 0; k < 16; k++ )
 			if( m_hostagePath[k].ent == v[i].ent )
@@ -216,6 +233,7 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 	s.pos[1] = feet.y;
 	s.pos[2] = feet.z;
 	s.keepEnt = m_hostageTask == HostageTask::GoTo || m_hostageTask == HostageTask::Return ? m_hostageEnt : 0;
+	s.strongKeep = now - m_hostageTaskAt < kTargetHoldS;
 	const HostageOut o = DecideHostageTask( s, v, n, kCallStand );
 	Role role = Role::None;
 	if( o.task == HostageTask::LeadOut )
@@ -224,6 +242,14 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 		role = Role::Rescue;
 	if( o.task != m_hostageTask || o.targetEnt != m_hostageEnt || role != m_role )
 	{
+		m_hostageTaskAt = now;
+		if( o.task == HostageTask::GoTo || o.task == HostageTask::Return )
+		{
+			char list[160] = "";
+			for( int i = 0; i < n && strlen( list ) < sizeof( list ) - 40; i++ )
+				snprintf( list + strlen( list ), sizeof( list ) - strlen( list ), "%s%d:%.0f/%.0f%s", list[0] ? "," : "", v[i].ent, ( Vector( v[i].pos[0], v[i].pos[1], v[i].pos[2] ) - feet ).Length(), v[i].pathToMe, v[i].unreachable ? "u" : ( v[i].following ? "f" : ( v[i].refusesMe ? "r" : "" )));
+			ALERT( at_aiconsole, "TFBOTH candidates slot=%d pick=%d (ent:straight/path) %s\n", m_index, o.targetEnt, list );
+		}
 		ALERT( at_console, "TFBOTH task slot=%d task=%s ent=%d followers=%d hostages=%d alive=%d rescued=%d\n", m_index, HostageTaskName( o.task ), o.targetEnt, o.followers, n, f.hostagesAlive, f.hostagesRescued );
 		if( o.targetEnt != m_hostageEnt || role != m_role )
 			m_follower.Clear();		// another goal: plan again
@@ -235,6 +261,8 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 	{
 		m_moveCap = 0.0f;
 		m_leadWalking = false;
+		m_leadBack = false;
+		m_leadZone = -1;		// the next lead chooses its zone anew
 		SetPlanMode( false );
 	}
 	RemoveMissionTasks();
@@ -287,7 +315,7 @@ void CTfBot::HostageMoveStep( CBasePlayer *pl, float dt )
 	{
 		m_unreachable.Add( m_hostageEnt );
 		m_gotoBestAt = now;
-		ALERT( at_console, "TFBOTH unreachable slot=%d ent=%d (no progress for %.0f s, %.0f u away)\n", m_index, m_hostageEnt, kGotoGiveUpS, flat );
+		ALERT( at_console, "TFBOTH unreachable slot=%d ent=%d (no progress for %.0f s, %.0f u away, follower=%d, way left %.0f)\n", m_index, m_hostageEnt, kGotoGiveUpS, flat, m_follower.Active() ? 1 : 0, left );
 		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
 		return;
 	}
@@ -421,8 +449,19 @@ void CTfBot::HostageLeadStep( CBasePlayer *pl, float dt )
 			m_hostageLogAt = now + 3.0f;
 			ALERT( at_console, "TFBOTH lead-back slot=%d lag=%.0f followers=%d\n", m_index, lag, nf );
 		}
-		WalkTo( pl, farthest, dt, false, true );
+		if( !m_leadBack || ( farthest - m_leadBackPos ).Length() > 200.0f )
+		{
+			m_follower.Clear();
+			m_leadBack = true;
+			m_leadBackPos = farthest;
+		}
+		WalkTo( pl, m_leadBackPos, dt, false, true );
 		return;
+	}
+	if( m_leadBack )
+	{
+		m_leadBack = false;
+		m_follower.Clear();		// the followers are near again: the route to the zone is planned anew
 	}
 	// the zone: the nearest by the hostage's path, kept for a while
 	if( m_leadZone < 0 || now - m_zoneChosenAt >= kZoneRetarget )
@@ -478,6 +517,11 @@ void CTfBot::HostageLeadStep( CBasePlayer *pl, float dt )
 			bestCost = costOf[m_leadZone];
 		}
 		const bool byPath = best >= 0 && bestCost >= 0.0f;
+		if( best < 0 && m_leadZone >= 0 )
+		{
+			best = m_leadZone;		// no route found this time (a probe from the feet that found no node, a search with no result): the chosen zone stays
+			bestCost = -1.0f;
+		}
 		if( best < 0 )
 			best = straight;		// no hostage route to any zone: the straight nearest (the plans then fail and the leader waits: no ladder, no impossible jump)
 		if( best != m_leadZone )
@@ -495,9 +539,10 @@ void CTfBot::HostageLeadStep( CBasePlayer *pl, float dt )
 		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
 		return;
 	}
-	if( tf_hostage_server::InRescueZone( feet ))
+	const float flat = ( m_leadPoint - feet ).Length2D();
+	if( tf_hostage_server::InRescueZone( feet ) && flat < kZoneStandDist )
 	{
-		// in the zone: the followers come in and are rescued; the leader waits for them
+		// at the middle of the zone: the followers come in (1.5 to 3 m behind him, so well inside) and are rescued; the leader waits for them
 		if( now >= m_hostageLogAt )
 		{
 			m_hostageLogAt = now + 2.0f;
@@ -506,6 +551,5 @@ void CTfBot::HostageLeadStep( CBasePlayer *pl, float dt )
 		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
 		return;
 	}
-	const float flat = ( m_leadPoint - feet ).Length2D();
 	WalkTo( pl, m_leadPoint, dt, flat < 160.0f && fabsf( m_leadPoint.z - feet.z ) < 60.0f, flat >= 160.0f );
 }

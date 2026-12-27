@@ -78,7 +78,7 @@ tf_hostage_memory::MapMemory g_memory;	// P15cm.4: for the whole map
 tf_hostage_memory::PlayerKey g_lastKey;	// the key of the last player who killed a hostage this round (latched at the kill, so a killer who left is still known)
 bool g_haveLastKey = false;
 int g_penaltyLines = 0;
-CBaseEntity *g_listEnts[kMaxRecords];	// P15cm.6: HostageEntitiesFrame
+int g_listIdx[kMaxRecords], g_listSerial[kMaxRecords];	// P15cm.6: HostageEntitiesFrame: edict numbers and serials, never entity pointers (a hostage rescued or killed later in the frame is freed at once by the engine)
 float g_listAt = -1.0f;
 int g_listN = 0;
 float g_forcedMemRoll = -1.0f;
@@ -294,11 +294,26 @@ int HostageEntitiesFrame( CBaseEntity **out, int max )
 	if( g_listAt != gpGlobals->time )
 	{
 		g_listAt = gpGlobals->time;
-		g_listN = HostageEntities( g_listEnts, kMaxRecords );
+		CBaseEntity *ents[kMaxRecords];
+		g_listN = HostageEntities( ents, kMaxRecords );
+		for( int i = 0; i < g_listN; i++ )
+		{
+			g_listIdx[i] = ents[i]->entindex();
+			g_listSerial[i] = ents[i]->edict()->serialnumber;
+		}
 	}
 	int n = 0;
-	for( ; n < g_listN && n < max; n++ )
-		out[n] = g_listEnts[n];
+	for( int i = 0; i < g_listN && n < max; i++ )
+	{
+		// resolved again at every call: an entity freed since the list was built (a rescue, a kill, the round reset) is skipped
+		edict_t *e = INDEXENT( g_listIdx[i] );
+		if( FNullEnt( e ) || e->free || e->serialnumber != g_listSerial[i] || !e->pvPrivateData )
+			continue;
+		CBaseEntity *b = CBaseEntity::Instance( e );
+		if( !b || ( b->pev->flags & FL_KILLME ))
+			continue;
+		out[n++] = b;
+	}
 	return n;
 }
 
@@ -310,8 +325,8 @@ int Snapshot( tf_bot::HostageView *out, int cap, CBasePlayer *me )
 	for( int i = 0; i < n && count < cap; i++ )
 	{
 		CNpcHostage *h = dynamic_cast<CNpcHostage *>( ents[i] );
-		if( !h )
-			continue;
+		if( !h || h->Dying() || h->Rescued() || ents[i]->pev->deadflag != DEAD_NO )
+			continue;	// the list is from the start of the frame: one killed or rescued since is no longer a hostage to a bot
 		tf_bot::HostageView v = {};
 		v.ent = ents[i]->entindex();
 		v.pos[0] = ents[i]->pev->origin.x;
@@ -341,6 +356,16 @@ bool ZonePoint( int i, Vector &out )
 	if( tr.flFraction < 1.0f && !tr.fAllSolid )
 		out = tr.vecEndPos;
 	return true;
+}
+
+bool HostageNear( const Vector &p, float radius )
+{
+	CBaseEntity *ents[kMaxRecords];
+	const int n = HostageEntitiesFrame( ents, kMaxRecords );
+	for( int i = 0; i < n; i++ )
+		if(( ents[i]->pev->origin - p ).Length() <= radius )
+			return true;
+	return false;
 }
 
 int NearestZone( const Vector &from, Vector &point )

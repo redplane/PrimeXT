@@ -695,8 +695,9 @@ private:
 	int m_hostageEnt = 0, m_hostageGroup = -1, m_followers = 0;
 	float m_callAimSince = -1.0f, m_lastUse = -100.0f, m_callJudgeAt = 0.0f, m_hostageLogAt = 0.0f, m_leadLag = 0.0f, m_zoneChosenAt = -100.0f, m_hostagePathAt = -100.0f, m_leadWaitAt = -100.0f;
 	int m_callEnt = 0, m_callFails = 0, m_leadZone = -1, m_followerEnt[8] = {}, m_gotoEnt = 0;
-	float m_gotoBest = 0.0f, m_gotoBestAt = 0.0f, m_gotoLastAt = 0.0f, m_callHoldUntil = 0.0f;
-	bool m_leadWalking = false, m_planHostage = false;
+	float m_gotoBest = 0.0f, m_gotoBestAt = 0.0f, m_gotoLastAt = 0.0f, m_callHoldUntil = 0.0f, m_hostageTaskAt = -100.0f, m_hostageLiveAt = -1.0f, m_hostageGoAt = 0.0f;
+	bool m_leadWalking = false, m_planHostage = false, m_leadBack = false;
+	Vector m_leadBackPos = Vector( 0, 0, 0 );
 	Vector m_leadPoint = Vector( 0, 0, 0 ), m_hostageCentre = Vector( 0, 0, 0 );
 	EntSet m_mine, m_refusedBy, m_unreachable;
 	struct HostagePath { int ent; float len; float at; } m_hostagePath[16] = {};
