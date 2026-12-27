@@ -237,6 +237,35 @@ void TestReservation( void )
 	Check( !strcmp( AssignWhy( Why::Voted ), "vote" ) && !strcmp( AssignWhy( Why::Random ), "vote-random" ) && !strcmp( AssignWhy( Why::Moved ), "vote-moved" ), "AssignWhy: vote, vote-random, vote-moved" );
 }
 
+void TestShouldNotify( void )
+{
+	const NotifyState ok = { true, false, true, true, true, 10.0f };
+	Check( ShouldNotify( ok, 10.5f ) && ShouldNotify( ok, 12.0f ), "notify: moved, not notified, human, HUD ready, alive 0.5 s" );
+	Check( !ShouldNotify( ok, 10.4f ) && !ShouldNotify( ok, 10.0f ), "notify: not before 0.5 s alive" );
+	NotifyState s = ok; s.moved = false;
+	Check( !ShouldNotify( s, 11.0f ), "notify: not moved (voted or random)" );
+	s = ok; s.notified = true;
+	Check( !ShouldNotify( s, 11.0f ), "notify: already notified" );
+	s = ok; s.human = false;
+	Check( !ShouldNotify( s, 11.0f ), "notify: a bot never" );
+	s = ok; s.hudReady = false;
+	Check( !ShouldNotify( s, 11.0f ), "notify: HUD not ready" );
+	s = ok; s.alive = false;
+	Check( !ShouldNotify( s, 11.0f ), "notify: dead" );
+	s = ok; s.aliveSince = -1.0f;
+	Check( !ShouldNotify( s, 11.0f ), "notify: aliveSince none" );
+}
+
+void TestMovedText( void )
+{
+	Check( MovedText( tf_teams::Team::Rebel, false ) == "Teams were uneven: you were moved to Rebel", "moved text: Rebel" );
+	Check( MovedText( tf_teams::Team::SpecialForce, false ) == "Teams were uneven: you were moved to Special Force", "moved text: Special Force" );
+	Check( MovedText( tf_teams::Team::Rebel, true ) == "Teams were uneven: you were moved to Ghosts (Rebel)", "moved text: Ghost Rebel" );
+	Check( MovedText( tf_teams::Team::SpecialForce, true ) == "Teams were uneven: you were moved to Special Force", "moved text: Ghost Special Force" );
+	Check( MovedText( tf_teams::Team::Unassigned, false ).empty() && MovedText( tf_teams::Team::Unassigned, true ).empty(), "moved text: Unassigned is empty" );
+	Check( kNotifySeconds == 5.0f && kNotifyDelay == 0.5f && kMovedTextChannel == 2, "notify constants: 5 s, 0.5 s, channel 2" );
+}
+
 void TestTeamVoteSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -248,6 +277,8 @@ void TestTeamVoteSelfTest_f( void )
 	TestDecideNonVoters();
 	TestBalanced();
 	TestReservation();
+	TestShouldNotify();
+	TestMovedText();
 	gEngfuncs.Con_Printf( "tf_team_vote_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

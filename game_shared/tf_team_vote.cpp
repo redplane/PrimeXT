@@ -170,4 +170,14 @@ Decision Decide( const std::vector<Voter> &humans, int bots, BotForce force, uns
 	d.specialForce = count[2];
 	return d;
 }
+bool ShouldNotify( const NotifyState &s, float now )
+{
+	return s.moved && !s.notified && s.human && s.hudReady && s.alive && s.aliveSince >= 0.0f && now - s.aliveSince >= kNotifyDelay;
+}
+
+std::string MovedText( tf_teams::Team to, bool ghost )
+{
+	const std::string label = TeamLabel( to, ghost );
+	return label.empty() ? std::string() : "Teams were uneven: you were moved to " + label;
+}
 }
