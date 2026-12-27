@@ -314,7 +314,7 @@ int CHudChat::Draw( float flTime )
 	if( !tf_chat_client::InGame() || gEngfuncs.pfnGetCvarFloat( "tf_chat_open" ) != 0.0f )
 		return 1;
 	const tf_chat_history::Entry *f[tf_chat::kFloatLines];
-	const int n = tf_chat_client::History().Floating( flTime, f, tf_chat::kFloatLines );
+	const int n = tf_chat_client::Floating( flTime, f, tf_chat::kFloatLines );
 	if( !n )
 		return 1;
 	const hud_panels::Metrics m = HUD_PanelMetrics();

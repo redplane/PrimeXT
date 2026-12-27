@@ -3,6 +3,8 @@ tf_chat_menu.cpp - Tactical Force P15co.1: the in-game chat box (menu_amd64.dll,
 A small box bottom-left over the running game (ui_renderworld 1: the game, the HUD and the round go on, the mouse cursor is free): the "To: Everyone / To: Teammates" button, the text field
 (up to 127 Latin characters), the counter and the help line. P15co.2 adds the history above them: a "History" row with the All / Team only buttons and the list of the lines this
 player received on the map (the client cvar tf_chat_history, game_shared/tf_chat_bridge.h), with a time column, wrapped text, the mouse wheel and a scroll bar.
+P15co.3 adds the "Players and mute" button (a panel beside the history: every connected player from the cvar tf_chat_roster with a Mute / Muted button) and the name click (a click on a sender's name in
+the history opens a bar: name, relation, Mute / Unmute / Cancel); both run the client commands tf_chat_mute <chatId> and tf_chat_unmute <chatId>.
 The screen reads the client cvar tf_chat_state (channel to open on, whether Teammates is allowed, the filter: client/tf_chat_client.cpp)
 and answers with tf_chat_input + the commands tf_chat_send <channel>, tf_chat_filter <all|team> and tf_chat_closed <channel>. It types text only: every key but the mouse goes to the field, so the player stops moving and shooting.
 Enter sends (the key-down is consumed here and the binding tf_chat has no key-up, so no shot is fired), Esc closes, Tab switches the channel. Virtual 1024 x 768 layout, anchored bottom-left.
@@ -40,6 +42,9 @@ namespace
 constexpr int kPanelX = 20, kPanelY = 322, kPanelW = 546, kPanelH = 358;
 constexpr int kHeadY = 330, kHeadH = 26, kLabelX = 32, kLabelW = 96, kAllX = 130, kAllW = 56, kTeamX = 192, kTeamW = 104;	// the "History" row
 constexpr int kListX = 32, kListY = 362, kListW = 522, kListH = 230;	// the history list (virtual 1024 x 768; about 280 px at 1600 x 900, as the mock-up)
+constexpr int kPlayersBtnX = 308, kPlayersBtnW = 246;	// the "Players and mute (n muted)" button, right of Team only
+constexpr int kPlayersX = 576, kPlayersW = 300;			// the players panel beside the history box (same top and bottom)
+constexpr int kBarH = 30, kBarNameX = 36, kBarNameW = 150, kBarNoteX = 190, kBarNoteW = 200, kBarActX = 398, kBarActW = 84, kBarCancelX = 488, kBarCancelW = 62;	// the name bar at the bottom of the list
 constexpr int kRowY = 606, kRowH = 32, kToX = 32, kToW = 134, kFieldX = 174, kFieldW = 304, kCountX = 484, kCountW = 70, kHelpY = 646, kHelpH = 24;
 
 constexpr int kUiChar = 16;
@@ -81,6 +86,9 @@ public:
 	void Scroll( int rows ) { m_scroll.SetOffset( m_scroll.offset + rows ); }
 	std::string Describe( void ) const;
 	int Count( void ) const { return (int)m_recs.size(); }
+	const tf_chat_bridge::Record *RecordAt( int i ) const { return i >= 0 && i < (int)m_recs.size() ? &m_recs[i] : nullptr; }
+	const tf_chat_bridge::Record *NameUnderCursor( void ) const;	// the record whose sender name the cursor is over (player lines only)
+	void SetHeight( int virtualH );	// the list is shorter while the name bar is up
 	const tf_chat_history::ScrollView &Scroll( void ) const { return m_scroll; }
 	void Rewrap( void );
 
@@ -102,6 +110,8 @@ private:
 	std::vector<tf_chat_bridge::Record> m_recs;
 	std::vector<Rec> m_layout;
 	std::vector<Row> m_rows;
+	struct NameRect { int x, y, w, h, rec; };
+	mutable std::vector<NameRect> m_names;	// the sender names drawn this frame (clickable)
 	tf_chat_history::ScrollView m_scroll;
 	HFont m_font[3] = { 0, 0, 0 }, m_timeFont = 0;
 	int m_fontTall = 0, m_fontMade[3] = { 0, 0, 0 }, m_timeTall = 0, m_timeColW = 0, m_textW = 0;
@@ -281,6 +291,7 @@ void CTFChatHistoryView::PollDrag( void )
 void CTFChatHistoryView::Draw( void )
 {
 	PollDrag();
+	m_names.clear();
 	UI_FillRect( m_scPos, m_scSize, PackRGBA( 0, 0, 0, 120 ));
 	const int rh = RowH(), visible = VisibleRows(), total = (int)m_rows.size();
 	if( total == 0 )
@@ -314,7 +325,10 @@ void CTFChatHistoryView::Draw( void )
 			{
 				const std::string piece = rec.full.substr( a, b - a );
 				UI_DrawString( m_font[sp.font], x, y, m_textW, rh, piece.c_str(), sp.color, m_fontTall, QM_LEFT, ETF_FORCECOL | ETF_NOSIZELIMIT | ETF_NO_WRAP );
-				x += PieceWidth( sp.font, piece );
+				const int pw = PieceWidth( sp.font, piece );
+				if( sp.font == kBold && m_recs[row.rec].kind == tf_chat::LineKind::Player )
+					m_names.push_back( { x, y, pw, rh, row.rec } );
+				x += pw;
 			}
 			spanStart = sp.end;
 		}
@@ -327,6 +341,21 @@ void CTFChatHistoryView::Draw( void )
 		UI_FillRect( tx, ty, tw, th, PackRGBA( 255, 255, 255, 28 ));
 		UI_FillRect( tx, ty + thy, tw, thh, m_dragging ? PackRGBA( 255, 205, 70, 255 ) : PackRGBA( 240, 180, 24, 235 ));
 	}
+}
+
+const tf_chat_bridge::Record *CTFChatHistoryView::NameUnderCursor( void ) const
+{
+	for( const NameRect &n : m_names )
+		if( UI_CursorInRect( n.x, n.y, n.w, n.h ))
+			return &m_recs[n.rec];
+	return nullptr;
+}
+
+void CTFChatHistoryView::SetHeight( int virtualH )
+{
+	size.h = virtualH;
+	CalcSizes();
+	m_scroll.SetTotals( (int)m_rows.size(), VisibleRows());
 }
 
 std::string CTFChatHistoryView::Describe( void ) const
@@ -345,6 +374,124 @@ std::string CTFChatHistoryView::Describe( void ) const
 	return std::string( head ) + " first=\"" + firstText + "\" last=\"" + lastText + "\"";
 }
 
+// the "Players and mute" panel: every connected player (the cvar tf_chat_roster) with his team colour, the BOT tag, "(you)" or a Mute / Muted button
+class CTFChatPlayersView : public CMenuBaseItem
+{
+public:
+	CTFChatPlayersView() { iFlags |= QMF_INACTIVE; }
+	void VidInit( void ) override;
+	void Draw( void ) override;
+	void SetRows( const std::vector<tf_chat_bridge::RosterRow> &rows );
+	const tf_chat_bridge::RosterRow *ButtonUnderCursor( void ) const;	// the row whose Mute / Muted button the cursor is over
+	const tf_chat_bridge::RosterRow *RowOfSlot( int slot ) const;
+	const tf_chat_bridge::RosterRow *RowOfChatId( unsigned id ) const;
+	void Wheel( int notches ) { m_scroll.Wheel( notches ); }
+	void Open( void ) { m_scroll.SetOffset( m_scroll.MaxOffset()); }	// the first rows
+	int MutedCount( void ) const { int n = 0; for( const auto &r : m_rows ) if( r.muted ) n++; return n; }
+	std::string Describe( void ) const;
+
+private:
+	struct Btn { int x, y, w, h, row; };
+	mutable std::vector<Btn> m_btns;
+	std::vector<tf_chat_bridge::RosterRow> m_rows;
+	tf_chat_history::ScrollView m_scroll;
+	HFont m_font = 0, m_bold = 0, m_small = 0;
+	int m_tall = 0, m_boldTall = 0, m_smallTall = 0;
+	static constexpr int kRowVirtual = 24, kTitleVirtual = 40;
+};
+
+void CTFChatPlayersView::VidInit( void )
+{
+	CMenuBaseItem::VidInit();
+	const int tall = (int)( 14 * uiStatic.scaleY );
+	m_font = MakeFont( m_font, m_tall, tall, 500, FONT_NONE );
+	m_bold = MakeFont( m_bold, m_boldTall, tall, 700, FONT_NONE );
+	m_small = MakeFont( m_small, m_smallTall, (int)( 11 * uiStatic.scaleY ), 500, FONT_NONE );
+	const int rows = ( m_scSize.h - (int)( kTitleVirtual * uiStatic.scaleY )) / (int)( kRowVirtual * uiStatic.scaleY );
+	m_scroll.SetTotals( (int)m_rows.size(), rows > 0 ? rows : 1 );
+}
+
+void CTFChatPlayersView::SetRows( const std::vector<tf_chat_bridge::RosterRow> &rows )
+{
+	m_rows = rows;
+	const int rh = (int)( kRowVirtual * uiStatic.scaleY ) > 0 ? (int)( kRowVirtual * uiStatic.scaleY ) : 1;
+	const int vis = ( m_scSize.h - (int)( kTitleVirtual * uiStatic.scaleY )) / rh;
+	m_scroll.SetTotals( (int)m_rows.size(), vis > 0 ? vis : 1 );
+}
+
+const tf_chat_bridge::RosterRow *CTFChatPlayersView::RowOfSlot( int slot ) const
+{
+	for( const auto &r : m_rows )
+		if( r.slot == slot )
+			return &r;
+	return nullptr;
+}
+
+const tf_chat_bridge::RosterRow *CTFChatPlayersView::RowOfChatId( unsigned id ) const
+{
+	for( const auto &r : m_rows )
+		if( r.chatId == id )
+			return &r;
+	return nullptr;
+}
+
+const tf_chat_bridge::RosterRow *CTFChatPlayersView::ButtonUnderCursor( void ) const
+{
+	if( !IsVisible())
+		return nullptr;
+	for( const Btn &b : m_btns )
+		if( UI_CursorInRect( b.x, b.y, b.w, b.h ))
+			return &m_rows[b.row];
+	return nullptr;
+}
+
+void CTFChatPlayersView::Draw( void )
+{
+	m_btns.clear();
+	const int rh = (int)( kRowVirtual * uiStatic.scaleY ), titleH = (int)( kTitleVirtual * uiStatic.scaleY );
+	UI_FillRect( m_scPos, m_scSize, PackRGBA( 12, 14, 18, 215 ));
+	UI_DrawString( m_small, m_scPos.x + (int)( 12 * uiStatic.scaleX ), m_scPos.y + (int)( 4 * uiStatic.scaleY ), m_scSize.w, titleH, "PLAYERS (MUTED = YOU NO LONGER SEE THEIR MESSAGES)", PackRGBA( 184, 190, 200, 255 ), (int)( 11 * uiStatic.scaleY ), QM_LEFT, ETF_FORCECOL | ETF_NOSIZELIMIT | ETF_NO_WRAP );
+	const int visible = m_scroll.visible > 0 ? m_scroll.visible : 1;
+	const int first = m_scroll.offset;	// the list is top-aligned and scrolls from the top: offset counts rows from the bottom, so the first shown row is total - visible - offset
+	const int top = m_scroll.total > visible ? m_scroll.total - visible - first : 0;
+	int y = m_scPos.y + titleH;
+	const tf_chat::Rgb noTeam = { (unsigned char)EngFuncs::GetCvarFloat( "hud_color_red" ), (unsigned char)EngFuncs::GetCvarFloat( "hud_color_green" ), (unsigned char)EngFuncs::GetCvarFloat( "hud_color_blue" ) };
+	UI::Scissor::PushScissor( m_scPos, m_scSize );
+	for( int i = top; i < (int)m_rows.size() && i < top + visible; i++, y += rh )
+	{
+		const tf_chat_bridge::RosterRow &r = m_rows[i];
+		const tf_chat::Rgb nc = tf_chat::NameColour( r.teamId, noTeam );
+		int x = m_scPos.x + (int)( 12 * uiStatic.scaleX );
+		UI_DrawString( m_bold, x, y, m_scSize.w, rh, r.name.c_str(), PackRGBA( nc.r, nc.g, nc.b, 255 ), m_boldTall, QM_LEFT, ETF_FORCECOL | ETF_NOSIZELIMIT | ETF_NO_WRAP );
+		x += g_FontMgr->GetTextWideScaled( m_bold, r.name.c_str(), m_boldTall );
+		if( r.bot )
+			UI_DrawString( m_font, x, y, m_scSize.w, rh, " BOT", PackRGBA( 211, 215, 221, 255 ), m_tall, QM_LEFT, ETF_FORCECOL | ETF_NOSIZELIMIT | ETF_NO_WRAP );
+		const int bw = (int)( 64 * uiStatic.scaleX ), bh = (int)( 20 * uiStatic.scaleY );
+		const int bx = m_scPos.x + m_scSize.w - bw - (int)( 14 * uiStatic.scaleX ), by = y + ( rh - bh ) / 2;
+		if( r.relation == 3 )
+		{
+			UI_DrawString( m_font, bx, y, bw, rh, "(you)", PackRGBA( 150, 150, 140, 255 ), m_tall, QM_RIGHT, ETF_FORCECOL | ETF_NOSIZELIMIT | ETF_NO_WRAP );
+			continue;
+		}
+		const bool over = UI_CursorInRect( bx, by, bw, bh );
+		UI_FillRect( bx, by, bw, bh, r.muted ? PackRGBA( over ? 170 : 138, 47, 37, 245 ) : PackRGBA( over ? 100 : 70, over ? 104 : 74, over ? 94 : 66, 240 ));
+		UI_DrawString( m_font, bx, by, bw, bh, r.muted ? "Muted" : "Mute", PackRGBA( 235, 235, 235, 255 ), m_tall, QM_CENTER, ETF_FORCECOL | ETF_NOSIZELIMIT | ETF_NO_WRAP );
+		m_btns.push_back( { bx, by, bw, bh, i } );
+	}
+	UI::Scissor::PopScissor();
+}
+
+std::string CTFChatPlayersView::Describe( void ) const
+{
+	std::string s = "TFCHATMENUPLAYERS muted=" + std::to_string( MutedCount()) + " rows=";
+	for( size_t i = 0; i < m_rows.size(); i++ )
+	{
+		const auto &r = m_rows[i];
+		s += ( i ? "|" : "" ) + r.name + "[" + ( r.bot ? "bot," : "" ) + ( r.relation == 3 ? "you," : "" ) + ( r.muted ? "muted," : "" ) + "rel=" + std::to_string( r.relation ) + ",team=" + std::to_string( r.teamId ) + "]";
+	}
+	return s;
+}
+
 class CTFChatMenu : public CMenuFramework
 {
 public:
@@ -358,6 +505,12 @@ public:
 	bool Escape( void ) { Close( "escape" ); return true; }
 	void SetFilter( bool team );		// the All / Team only buttons: asks the client (tf_chat_filter), which republishes
 	std::string HistoryLine( void ) { return m_view.Describe(); }
+	void TogglePlayers( void );		// the "Players and mute" button
+	bool PlayersOpen( void ) const { return m_playersOpen; }
+	std::string PlayersLine( void ) { return m_players.Describe(); }
+	bool MuteSlot( int slot, std::string &out );	// the Mute / Muted button of a row (the same path as the click)
+	bool ClickName( int record, std::string &out );	// a click on the sender name of a history record (prints the bar)
+	bool BarAction( bool cancel );		// the red Mute / Unmute button of the bar, or Cancel
 	void ScrollRows( int rows ) { m_view.Scroll( rows ); }
 	bool SwitchChannel( void );		// Tab / the To: button; false = refused (Teammates greyed out)
 	bool Send( void );			// Enter: true = sent; a blank text just closes
@@ -377,9 +530,21 @@ private:
 	static void CbTeamOnly( CMenuBaseItem *s, void *ex ) { static_cast<CTFChatMenu *>( s->Parent())->SetFilter( true ); }
 	void ApplyFilter( void );
 	void PollHistory( bool force );
+	void OpenBar( const tf_chat_bridge::Record &r );
+	void CloseBar( void );
+	std::string BarLine( void ) const;
+	static void CbPlayers( CMenuBaseItem *s, void *ex ) { static_cast<CTFChatMenu *>( s->Parent())->TogglePlayers(); }
+	static void CbBarAct( CMenuBaseItem *s, void *ex ) { static_cast<CTFChatMenu *>( s->Parent())->BarAction( false ); }
+	static void CbBarCancel( CMenuBaseItem *s, void *ex ) { static_cast<CTFChatMenu *>( s->Parent())->BarAction( true ); }
 
-	CMenuAction m_panel, m_to, m_count, m_help, m_label, m_all, m_teamOnly;
+	CMenuAction m_panel, m_to, m_count, m_help, m_label, m_all, m_teamOnly, m_playersBtn, m_playersPanel;
+	CMenuAction m_barBg, m_barName, m_barNote, m_barAct, m_barCancel;
 	CTFChatHistoryView m_view;
+	CTFChatPlayersView m_players;
+	bool m_playersOpen = false, m_barOpen = false;
+	unsigned m_barId = 0;
+	bool m_barMuted = false;
+	char m_playersText[48] = "Players and mute (0 muted)", m_barNameText[40] = "", m_barNoteText[48] = "", m_barActText[12] = "Mute";
 	int m_seenSeq = -1;
 	CTFChatField m_field;
 	tf_chat_bridge::State m_state = { 0, 0, false, 0, 0, 0 };
@@ -422,6 +587,21 @@ void CTFChatMenu::_Init()
 	Mk( m_teamOnly, "Team only", kTeamX, kHeadY, kTeamW, kHeadH, PackRGBA( 70, 74, 66, 235 ), PackRGBA( 100, 104, 94, 245 ), false );
 	m_teamOnly.onReleased = CbTeamOnly;
 	m_view.SetRect( kListX, kListY, kListW, kListH );
+	Mk( m_playersBtn, m_playersText, kPlayersBtnX, kHeadY, kPlayersBtnW, kHeadH, PackRGBA( 70, 74, 66, 235 ), PackRGBA( 100, 104, 94, 245 ), false );
+	m_playersBtn.onReleased = CbPlayers;
+	m_players.SetRect( kPlayersX, kPanelY, kPlayersW, kPanelH );
+	m_players.Hide();
+	Mk( m_barBg, "", kListX, kListY + kListH - kBarH, kListW, kBarH, PackRGBA( 255, 255, 255, 18 ), PackRGBA( 255, 255, 255, 18 ));
+	Mk( m_barName, m_barNameText, kBarNameX, kListY + kListH - kBarH, kBarNameW, kBarH );
+	m_barName.eTextAlignment = QM_LEFT;
+	Mk( m_barNote, m_barNoteText, kBarNoteX, kListY + kListH - kBarH, kBarNoteW, kBarH );
+	m_barNote.colorBase = st::Dim();
+	m_barNote.eTextAlignment = QM_LEFT;
+	Mk( m_barAct, m_barActText, kBarActX, kListY + kListH - kBarH + 3, kBarActW, kBarH - 6, PackRGBA( 138, 47, 37, 245 ), PackRGBA( 170, 60, 48, 255 ), false );
+	m_barAct.onReleased = CbBarAct;
+	Mk( m_barCancel, "Cancel", kBarCancelX, kListY + kListH - kBarH + 3, kBarCancelW, kBarH - 6, PackRGBA( 70, 74, 66, 235 ), PackRGBA( 100, 104, 94, 245 ), false );
+	m_barCancel.onReleased = CbBarCancel;
+	m_barBg.Hide(); m_barName.Hide(); m_barNote.Hide(); m_barAct.Hide(); m_barCancel.Hide();
 	Mk( m_count, m_countText, kCountX, kRowY, kCountW, kRowH );
 	m_count.colorBase = st::Dim();
 	m_count.eTextAlignment = QM_RIGHT;
@@ -434,7 +614,7 @@ void CTFChatMenu::_Init()
 	m_field.SetCharSize( QM_SMALLFONT );
 	m_field.eTextAlignment = QM_LEFT;
 	m_field.colorBase = PackRGBA( 255, 255, 255, 255 );
-	AddItem( m_panel ); AddItem( m_label ); AddItem( m_all ); AddItem( m_teamOnly ); AddItem( m_view ); AddItem( m_to ); AddItem( m_field ); AddItem( m_count ); AddItem( m_help );
+	AddItem( m_panel ); AddItem( m_label ); AddItem( m_all ); AddItem( m_teamOnly ); AddItem( m_playersBtn ); AddItem( m_players ); AddItem( m_view ); AddItem( m_barBg ); AddItem( m_barName ); AddItem( m_barNote ); AddItem( m_barAct ); AddItem( m_barCancel ); AddItem( m_to ); AddItem( m_field ); AddItem( m_count ); AddItem( m_help );
 }
 
 void CTFChatMenu::_VidInit()
@@ -455,8 +635,8 @@ void CTFChatMenu::_VidInit()
 		m_uiFont = CFontBuilder( "Trebuchet MS", uiTall, 500 ).Create();
 		m_uiFontTall = uiTall;
 	}
-	m_to.font = m_count.font = m_field.font = m_label.font = m_all.font = m_teamOnly.font = m_uiFont;
-	m_to.charSize = m_count.charSize = m_field.charSize = m_label.charSize = m_all.charSize = m_teamOnly.charSize = kUiChar;
+	m_to.font = m_count.font = m_field.font = m_label.font = m_all.font = m_teamOnly.font = m_playersBtn.font = m_barName.font = m_barNote.font = m_barAct.font = m_barCancel.font = m_uiFont;
+	m_to.charSize = m_count.charSize = m_field.charSize = m_label.charSize = m_all.charSize = m_teamOnly.charSize = m_playersBtn.charSize = m_barName.charSize = m_barNote.charSize = m_barAct.charSize = m_barCancel.charSize = kUiChar;
 }
 
 void CTFChatMenu::RestoreRenderWorld( void )
@@ -504,6 +684,118 @@ void CTFChatMenu::PollHistory( bool force )
 	m_view.SetRecords( recs, filterChanged );
 	if( filterChanged )
 		Con_DPrintf( "TFCHATMENU filter=%s records=%d\n", m_state.filter == 1 ? "team" : "all", n );
+	std::vector<tf_chat_bridge::RosterRow> rows;
+	tf_chat_bridge::DecodeRoster( EngFuncs::GetCvarString( "tf_chat_roster" ), rows );
+	m_players.SetRows( rows );
+	snprintf( m_playersText, sizeof( m_playersText ), "Players and mute (%d muted)", s.mutedCount );
+	if( m_barOpen )
+	{
+		const tf_chat_bridge::RosterRow *r = m_players.RowOfChatId( m_barId );
+		m_barMuted = r && r->muted;
+		snprintf( m_barActText, sizeof( m_barActText ), "%s", m_barMuted ? "Unmute" : "Mute" );
+	}
+}
+
+void CTFChatMenu::TogglePlayers( void )
+{
+	m_playersOpen = !m_playersOpen;
+	if( m_playersOpen )
+	{
+		m_players.Show();
+		m_players.Open();
+	}
+	else
+		m_players.Hide();
+	Con_DPrintf( "TFCHATMENU players %s\n", m_playersOpen ? "open" : "closed" );
+}
+
+void CTFChatMenu::OpenBar( const tf_chat_bridge::Record &r )
+{
+	if( r.kind != tf_chat::LineKind::Player || r.chatId == 0 || r.chatId == m_state.ownChatId )
+		return;
+	const tf_chat_bridge::RosterRow *row = m_players.RowOfChatId( r.chatId );
+	m_barId = r.chatId;
+	m_barMuted = row && row->muted;
+	snprintf( m_barNameText, sizeof( m_barNameText ), "%s", r.name.c_str());
+	const char *rel = !row ? "left the game" : ( row->relation == 1 ? "teammate" : ( row->relation == 2 ? "enemy" : "player" ));
+	snprintf( m_barNoteText, sizeof( m_barNoteText ), "%s%s", rel, ( row ? row->bot : r.bot ) ? ", bot" : "" );
+	snprintf( m_barActText, sizeof( m_barActText ), "%s", m_barMuted ? "Unmute" : "Mute" );
+	const tf_chat::Rgb noTeam = { (unsigned char)EngFuncs::GetCvarFloat( "hud_color_red" ), (unsigned char)EngFuncs::GetCvarFloat( "hud_color_green" ), (unsigned char)EngFuncs::GetCvarFloat( "hud_color_blue" ) };
+	const tf_chat::Rgb nc = tf_chat::NameColour( r.teamId, noTeam );
+	m_barName.colorBase = m_barName.colorFocus = PackRGBA( nc.r, nc.g, nc.b, 255 );
+	m_barOpen = true;
+	m_barBg.Show(); m_barName.Show(); m_barNote.Show(); m_barAct.Show(); m_barCancel.Show();
+	m_view.SetHeight( kListH - kBarH - 4 );
+	Con_DPrintf( "TFCHATMENU bar open chatid=%u\n", r.chatId );
+}
+
+void CTFChatMenu::CloseBar( void )
+{
+	if( !m_barOpen )
+		return;
+	m_barOpen = false;
+	m_barBg.Hide(); m_barName.Hide(); m_barNote.Hide(); m_barAct.Hide(); m_barCancel.Hide();
+	m_view.SetHeight( kListH );
+}
+
+std::string CTFChatMenu::BarLine( void ) const
+{
+	return std::string( "TFCHATMENUBAR open=" ) + ( m_barOpen ? "1" : "0" ) + " name=\"" + m_barNameText + "\" relation=\"" + m_barNoteText + "\" action=" + m_barActText + " chatid=" + std::to_string( m_barId );
+}
+
+bool CTFChatMenu::BarAction( bool cancel )
+{
+	if( !m_barOpen )
+		return false;
+	if( !cancel )
+	{
+		char cmd[48];
+		snprintf( cmd, sizeof( cmd ), "%s %u\n", m_barMuted ? "tf_chat_unmute" : "tf_chat_mute", m_barId );
+		EngFuncs::ClientCmd( false, cmd );
+	}
+	Con_DPrintf( "TFCHATMENU bar %s chatid=%u\n", cancel ? "cancel" : ( m_barMuted ? "unmute" : "mute" ), m_barId );
+	CloseBar();
+	return true;
+}
+
+bool CTFChatMenu::MuteSlot( int slot, std::string &out )
+{
+	const tf_chat_bridge::RosterRow *r = m_players.RowOfSlot( slot );
+	if( !r || r->relation == 3 )
+	{
+		out = "no button";
+		return false;
+	}
+	char cmd[48];
+	snprintf( cmd, sizeof( cmd ), "%s %u\n", r->muted ? "tf_chat_unmute" : "tf_chat_mute", r->chatId );
+	EngFuncs::ClientCmd( false, cmd );
+	out = std::string( r->muted ? "unmute " : "mute " ) + r->name;
+	return true;
+}
+
+bool CTFChatMenu::ClickName( int record, std::string &out )
+{
+	// the record-th line of another player in the list (0 = the oldest): the lines whose name a click can pick
+	const tf_chat_bridge::Record *r = nullptr;
+	for( int i = 0, k = 0; i < m_view.Count(); i++ )
+	{
+		const tf_chat_bridge::Record *c = m_view.RecordAt( i );
+		if( c->kind != tf_chat::LineKind::Player || c->chatId == 0 || c->chatId == m_state.ownChatId )
+			continue;
+		if( k++ == record )
+		{
+			r = c;
+			break;
+		}
+	}
+	if( !r )
+	{
+		out = "no name there";
+		return false;
+	}
+	OpenBar( *r );
+	out = BarLine();
+	return true;
 }
 
 void CTFChatMenu::SetFilter( bool team )
@@ -554,6 +846,9 @@ void CTFChatMenu::Show()
 	CMenuFramework::Show();
 	m_field.Clear();
 	ApplyChannel();
+	m_playersOpen = false;
+	m_players.Hide();
+	CloseBar();
 	PollHistory( true );
 	SetCursorToItem( m_field );
 	UI_EnableTextInput( true );
@@ -574,6 +869,9 @@ void CTFChatMenu::Close( const char *why )
 		return;
 	m_open = false;
 	m_field.Clear();
+	CloseBar();
+	m_playersOpen = false;
+	m_players.Hide();
 	char cmd[40];
 	EngFuncs::CvarSetString( "tf_chat_open", "0" );
 	snprintf( cmd, sizeof( cmd ), "tf_chat_closed %d\n", m_channel );
@@ -615,11 +913,28 @@ bool CTFChatMenu::KeyDown( int key )
 {
 	if( key == K_MWHEELUP || key == K_MWHEELDOWN )
 	{
-		m_view.Wheel( key == K_MWHEELUP ? 1 : -1 );	// older lines up, newer down
+		if( m_playersOpen && UI_CursorInRect( m_players.GetRenderPosition(), m_players.GetRenderSize()))
+			m_players.Wheel( key == K_MWHEELUP ? 1 : -1 );
+		else
+			m_view.Wheel( key == K_MWHEELUP ? 1 : -1 );	// older lines up, newer down
 		return true;
 	}
-	if( key == K_MOUSE1 && m_view.MouseDown())
-		return true;	// the scroll bar
+	if( key == K_MOUSE1 )
+	{
+		if( const tf_chat_bridge::RosterRow *r = m_players.ButtonUnderCursor())
+		{
+			std::string out;
+			MuteSlot( r->slot, out );
+			return true;
+		}
+		if( m_view.MouseDown())
+			return true;	// the scroll bar
+		if( const tf_chat_bridge::Record *rec = m_view.NameUnderCursor())
+		{
+			OpenBar( *rec );
+			return true;
+		}
+	}
 	if( key == K_MOUSE1 || key == K_MOUSE2 || key == K_MOUSE3 )
 		return CMenuFramework::KeyDown( key );	// the To: button and the filter buttons
 	if( UI::Key::IsEscape( key ))
@@ -712,6 +1027,37 @@ static void TFDevChatMenu_f( void )
 		const bool team = EngFuncs::CmdArgc() > 2 && !strcmp( EngFuncs::CmdArgv( 2 ), "team" );
 		m->SetFilter( team );
 	}
+	else if( !strcmp( a, "players" ))
+	{
+		// tf_dev_chat_menu players [close]: opens the panel (or closes it) and prints the rows
+		const bool close = EngFuncs::CmdArgc() > 2 && !strcmp( EngFuncs::CmdArgv( 2 ), "close" );
+		if( close == m->PlayersOpen())
+			m->TogglePlayers();
+		Con_Printf( "%s\n", m->PlayersLine().c_str());
+		return;
+	}
+	else if( !strcmp( a, "mute" ))
+	{
+		// tf_dev_chat_menu mute <slot>: the Mute / Muted button of that row
+		std::string out;
+		const bool ok = m->MuteSlot( EngFuncs::CmdArgc() > 2 ? atoi( EngFuncs::CmdArgv( 2 )) : 0, out );
+		Con_Printf( "TFCHATMENU mute %s: %s\n", ok ? "ok" : "refused", out.c_str());
+		return;
+	}
+	else if( !strcmp( a, "clickname" ))
+	{
+		// tf_dev_chat_menu clickname <record>: a click on the sender name of the nth line of another player (0 = the oldest in the list) opens the bar
+		std::string out;
+		const bool ok = m->ClickName( EngFuncs::CmdArgc() > 2 ? atoi( EngFuncs::CmdArgv( 2 )) : 0, out );
+		Con_Printf( "TFCHATMENU clickname %s: %s\n", ok ? "ok" : "refused", out.c_str());
+		return;
+	}
+	else if( !strcmp( a, "bar" ))
+	{
+		const bool cancel = EngFuncs::CmdArgc() > 2 && !strcmp( EngFuncs::CmdArgv( 2 ), "cancel" );
+		Con_Printf( "TFCHATMENU bar %s\n", m->BarAction( cancel ) ? ( cancel ? "cancelled" : "acted" ) : "none open" );
+		return;
+	}
 	else if( !strcmp( a, "wheel" ))
 	{
 		// tf_dev_chat_menu wheel <notches>: the key path of the mouse wheel (positive = up, older lines)
@@ -728,7 +1074,7 @@ static void TFDevChatMenu_f( void )
 	}
 	else if( strcmp( a, "state" ))
 	{
-		Con_Printf( "tf_dev_chat_menu <open|state|type <text>|typehex <hex>|tab|send|escape|filter <all|team>|scroll <rows>|wheel <notches>|history>\n" );
+		Con_Printf( "tf_dev_chat_menu <open|state|type <text>|typehex <hex>|tab|send|escape|filter <all|team>|scroll <rows>|wheel <notches>|history|players [close]|mute <slot>|clickname <record>|bar <mute|cancel>>\n" );
 		return;
 	}
 	Con_Printf( "%s\n", m->StateLine().c_str());
