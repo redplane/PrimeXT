@@ -134,6 +134,8 @@ public:
 	// P15cm.6 (the tests and the evidence read them)
 	tf_bot::HostageTask HostageTaskNow( void ) const { return m_hostageTask; }
 	int HostageEnt( void ) const { return m_hostageEnt; }
+	int FlankHopNow( void ) const { return m_flankHop; }		// P15cm.7 (the tests read it)
+	bool FlankControlled( void ) const { return m_flankCtl; }
 	int HostageFollowers( void ) const { return m_followers; }
 	bool LeadWalking( void ) const { return m_leadWalking; }
 	float LeadLag( void ) const { return m_leadLag; }
@@ -509,6 +511,10 @@ private:
 	void HostageLeadStep( CBasePlayer *pl, float dt );					// walk to the nearest rescue zone on the hostage's links, walk when the followers lag
 	void SetPlanMode( bool hostage );							// the ability mask and link cost the next plans use (the hostage's, or the player's)
 	bool HostageRolePushed( void ) const { return m_hostageActive; }
+	// P15cm.7: the Special Force flank / distract plan (tf_bot_flank_run.cpp): true while this bot's walk is the plan's (a flanker's hops, a distractor's hold, the second wave's wait)
+	bool FlankStep( CBasePlayer *pl, float dt );
+	CTfBot *CoverLeader( void );					// P15cm.7: the teammate leading followers that this bot covers when it has nothing to rescue
+	void HostageCoverStep( CBasePlayer *pl, float dt );
 	void RemoveMissionTasks( void );
 	void MoveStep( CBasePlayer *pl, float dt );
 	void CampStep( CBasePlayer *pl, float dt );
@@ -691,6 +697,9 @@ private:
 	// P15cm.6: the hostage rescue round
 	struct EntSet { int e[16]; int n = 0; bool Has( int v ) const { for( int i = 0; i < n; i++ ) if( e[i] == v ) return true; return false; } void Add( int v ) { if( !Has( v ) && n < 16 ) e[n++] = v; } void Clear( void ) { n = 0; } };
 	bool m_hostageActive = false;
+	bool m_flankCtl = false;			// P15cm.7: the bomb mission step handed this bot's walk to the flank plan
+	int m_flankPlan = -1, m_flankHop = 0;		// the plan this bot walks (a new plan restarts the hops) and its next hop
+	float m_flankHopAt = 0.0f, m_flankLogAt = 0.0f, m_flankLastAt = -100.0f;
 	tf_bot::HostageTask m_hostageTask = tf_bot::HostageTask::None;
 	int m_hostageEnt = 0, m_hostageGroup = -1, m_followers = 0;
 	float m_callAimSince = -1.0f, m_lastUse = -100.0f, m_callJudgeAt = 0.0f, m_hostageLogAt = 0.0f, m_leadLag = 0.0f, m_zoneChosenAt = -100.0f, m_hostagePathAt = -100.0f, m_leadWaitAt = -100.0f;

@@ -67,6 +67,9 @@ constexpr float kVoidRestartDelay = 3.0f;	// seconds between the void and the ne
 
 int PickC4Carrier( int rebelCount, unsigned seed );	// an index 0..rebelCount-1, -1 when there is no Rebel
 
+// P15cm.7 (H45): mp_roundtime 0 = "no explicit host value": the mode's own default (tf_game_mode::DefaultRoundMinutes, passed in); any other value is the host's, clamped
+constexpr float kRoundTimeAuto = 0.0f;
+float RoundMinutes( float cvarMinutes, float modeDefaultMinutes );
 float ClampRoundTime( float minutes );	// 1..9; NaN -> 2.5
 float ClampFreeze( float seconds );	// 0..60; NaN -> 0
 int ClampMaxRounds( float value );	// 0 (no limit) .. 250; NaN -> 9; fractions are cut

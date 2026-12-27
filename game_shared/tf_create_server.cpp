@@ -319,6 +319,17 @@ int DefaultRoundSeconds( GamePlay g )
 	return g == GamePlay::Zombie ? kDefaultZombieRoundSeconds : kDefaultRoundSeconds;
 }
 
+int DefaultRoundSecondsFor( GamePlay g, const char *map )
+{
+	if( g == GamePlay::Default || g == GamePlay::Ghost )
+	{
+		tf_game_mode::Missing missing = tf_game_mode::Missing::None;
+		if( map && tf_game_mode::FromMapName( map, missing ) == tf_game_mode::Mode::HostageRescue )
+			return kDefaultHostageRoundSeconds;
+	}
+	return DefaultRoundSeconds( g );
+}
+
 namespace
 {
 template<int N> int FromList( const char *saved, const int ( &list )[N], int def )
@@ -442,6 +453,9 @@ StartCheck PlanGame( const GameForm &f, bool mapInstalled, GamePlan &out )
 	int seconds = kDefaultRoundSeconds;
 	if( rounds && ParseRoundTime( f.roundTime.c_str(), seconds ) != RoundTimeCheck::Ok )
 		return StartCheck::BadRoundTime;
+	const int defaultSeconds = DefaultRoundSecondsFor( f.play, f.map.c_str());
+	if( rounds && Trim( f.roundTime ).empty())
+		seconds = defaultSeconds;	// P15cm.7 (H45): an empty field is the default of this play on this map (hostage rescue 5:00)
 
 	Form base = { f.room, ModeFor( f.play ), f.map, f.target, f.players, f.password, f.capacity };
 	StartPlan sp;
@@ -463,7 +477,8 @@ StartCheck PlanGame( const GameForm &f, bool mapInstalled, GamePlan &out )
 	if( rounds )
 	{
 		out.settings.push_back( { "tf_rounds_target", std::to_string( sp.target ) } );
-		out.settings.push_back( { "mp_roundtime", RoundTimeSetting( seconds ) } );
+		// P15cm.7 (H45): the default time is sent as 0 = "the mode's own default" so a later map of another mode (a vote, a rotation) keeps its own default; a time the host typed is explicit and wins
+		out.settings.push_back( { "mp_roundtime", seconds == defaultSeconds ? std::string( "0" ) : RoundTimeSetting( seconds ) } );
 	}
 	else if( f.play == GamePlay::TeamDeathmatch )
 	{

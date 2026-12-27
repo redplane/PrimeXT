@@ -159,8 +159,8 @@ void TestCreateServer( void )
 		"DefaultRoundSeconds: Zombie 3:00, every other play 2:30" );
 	cs::GameForm f = { "room", cs::GamePlay::Zombie, "de_dust2_cz", 9, 8, "", "3:00", 0, 10, false, 1 };
 	cs::GamePlan p;
-	Check( cs::PlanGame( f, true, p ) == cs::StartCheck::Ok && p.settings[0].name == "tf_mode" && p.settings[0].value == "zombie" && p.roundSeconds == 180 && p.settings[1].name == "tf_rounds_target" && p.settings[2].name == "mp_roundtime" && p.settings[2].value == "3",
-		"PlanGame( Zombie ) sends tf_mode zombie, the rounds target and a 3 minute round" );
+	Check( cs::PlanGame( f, true, p ) == cs::StartCheck::Ok && p.settings[0].name == "tf_mode" && p.settings[0].value == "zombie" && p.roundSeconds == 180 && p.settings[1].name == "tf_rounds_target" && p.settings[2].name == "mp_roundtime" && p.settings[2].value == "0",
+		"PlanGame( Zombie ) sends tf_mode zombie, the rounds target and the mode default round (0 = 3 minutes, P15cm.7)" );
 	f.roundTime = "2:00";
 	Check( cs::PlanGame( f, true, p ) == cs::StartCheck::Ok && p.roundSeconds == 120 && p.settings[2].value == "2", "PlanGame( Zombie ): a typed time wins" );
 	f.roundTime = "9:99";

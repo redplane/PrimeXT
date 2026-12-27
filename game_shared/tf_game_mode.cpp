@@ -110,6 +110,11 @@ bool KeepsBombSites( Mode m ) { return m == Mode::BombDefuse; }
 
 bool KeepsHostages( Mode m ) { return m == Mode::HostageRescue; }
 
+float DefaultRoundMinutes( Mode m )
+{
+	return m == Mode::HostageRescue ? 5.0f : ( m == Mode::Zombie ? 3.0f : 2.5f );
+}
+
 bool HasTeams( Mode m ) { return m == Mode::BombDefuse || m == Mode::TeamDeathmatch || m == Mode::Elimination || m == Mode::HostageRescue || m == Mode::VipAssassination || m == Mode::Zombie; }
 
 bool PlaysTeamRounds( Mode m ) { return m == Mode::BombDefuse || m == Mode::Elimination || m == Mode::HostageRescue || m == Mode::VipAssassination || m == Mode::Zombie; }

@@ -49,6 +49,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_aim.h"
 #include "bot/tf_bot_split.h"
 #include "bot/tf_bot_hostage.h"
+#include "bot/tf_bot_flank.h"
 #include "bot/tf_bot_shieldcarry.h"
 #include "npc/tf_npc_aim.h"
 #include "weapons/awp.h"
@@ -5290,6 +5291,157 @@ void TestLeaderWalk( void )
 	Check( kLeadWaitLag > kLeadLag && kLeadLagHysteresis < kLeadLag, "leader walk: the constants are ordered (hysteresis < 6 m < 14 m)" );
 }
 
+
+// ---- P15cm.7: the flank / distract plan (pure) ----
+void TestFlankTail( void )
+{
+	namespace fl = tf_bot_flank;
+	// a straight route of 30 m, a node every 5 m: the last 15 m are 3 links
+	int nodes[7];
+	float pts[7][3];
+	for( int i = 0; i < 7; i++ )
+	{
+		nodes[i] = 10 + i;
+		pts[i][0] = i * 5.0f * fl::kUnitsPerMeter;
+		pts[i][1] = pts[i][2] = 0.0f;
+	}
+	fl::Link out[16];
+	int n = fl::TailLinks( nodes, pts, 7, out, 16 );
+	Check( n == 3 && out[0].from == 15 && out[0].to == 16 && out[2].from == 13 && out[2].to == 14, "flank tail: a 30 m route has the links of its last 15 m only" );
+	// the link that crosses the 15 m mark is in: nodes every 7 m, the tail is 7 + 7 + 7 (the third crosses 14 -> 21 behind)
+	for( int i = 0; i < 7; i++ )
+		pts[i][0] = i * 7.0f * fl::kUnitsPerMeter;
+	n = fl::TailLinks( nodes, pts, 7, out, 16 );
+	Check( n == 3, "flank tail: the link across the 15 m mark is in (3 links of 7 m)" );
+	// a route shorter than 15 m: all links
+	n = fl::TailLinks( nodes, pts, 3, out, 16 );
+	Check( n == 2, "flank tail: a route shorter than 15 m gives all its links" );
+	Check( fl::TailLinks( nodes, pts, 1, out, 16 ) == 0 && fl::TailLinks( nodes, pts, 0, out, 16 ) == 0 && fl::TailLinks( nullptr, pts, 7, out, 16 ) == 0 && fl::TailLinks( nodes, pts, 7, out, 0 ) == 0, "flank tail: one node, none, null and cap 0 give no links" );
+	n = fl::TailLinks( nodes, pts, 7, out, 2 );
+	Check( n == 2, "flank tail: the cap limits the count" );
+	const fl::Link a = { 3, 4 }, b = { 4, 3 }, c = { 3, 5 };
+	Check( fl::SameLink( a, b ) && fl::SameLink( a, a ) && !fl::SameLink( a, c ), "flank tail: links are undirected" );
+}
+
+void TestFlankDistinct( void )
+{
+	namespace fl = tf_bot_flank;
+	const fl::Link a[3] = { { 1, 2 }, { 2, 3 }, { 3, 4 } };
+	const fl::Link shareLast[2] = { { 9, 8 }, { 4, 3 } };		// shares the last link (reversed)
+	const fl::Link apart[2] = { { 9, 8 }, { 8, 4 } };
+	Check( !fl::TailsDistinct( a, 3, shareLast, 2 ), "flank distinct: a shared last link (reversed) is not distinct" );
+	Check( fl::TailsDistinct( a, 3, apart, 2 ), "flank distinct: tails that share only the end node are distinct (links only)" );
+	Check( !fl::TailsDistinct( a, 0, apart, 2 ) && !fl::TailsDistinct( a, 3, apart, 0 ) && !fl::TailsDistinct( nullptr, 3, apart, 2 ), "flank distinct: an empty tail is false" );
+	// shared links only before the tail: the tails (the last 15 m of each) hold different links
+	const fl::Link t1[1] = { { 5, 6 } }, t2[1] = { { 7, 6 } };
+	Check( fl::TailsDistinct( t1, 1, t2, 1 ), "flank distinct: links shared before the tail do not count (they are not in the tails)" );
+}
+
+void TestIsFlank( void )
+{
+	namespace fl = tf_bot_flank;
+	Check( !fl::IsFlank( false, 100.0f, 100.0f, true ), "is flank: not found is no flank" );
+	Check( fl::IsFlank( true, 1000.0f, 2500.0f, true ) && !fl::IsFlank( true, 1000.0f, 2510.0f, true ), "is flank: 2.5 x the main length is the edge (2.51 x is not)" );
+	Check( !fl::IsFlank( true, 1000.0f, 1500.0f, false ), "is flank: shared tails are no flank" );
+}
+
+void TestDecideSplit( void )
+{
+	namespace fl = tf_bot_flank;
+	Check( fl::DecideSplit( 0, true, 0.5f ).kind == fl::PlanKind::None && fl::DecideSplit( 1, true, 0.5f ).kind == fl::PlanKind::None && fl::DecideSplit( 1, false, 0.5f ).kind == fl::PlanKind::None, "split: 0 or 1 bot: no plan" );
+	fl::Split s = fl::DecideSplit( 2, true, 0.0f );
+	Check( s.kind == fl::PlanKind::Flank && s.flankers == 1 && s.distractors == 1, "split: 2 bots flank 1 / 1" );
+	s = fl::DecideSplit( 2, true, 1.0f );
+	Check( s.flankers == 1 && s.distractors == 1, "split: 2 bots at roll 1 is still 1 / 1 (at least 1 each side)" );
+	s = fl::DecideSplit( 5, true, 0.0f );
+	Check( s.flankers == 2 && s.distractors == 3, "split: 5 bots at roll 0: 2 / 3" );
+	s = fl::DecideSplit( 5, true, 1.0f );
+	Check( s.flankers == 3 && s.distractors == 2, "split: 5 bots at roll 1: 3 / 2 (rounding to nearest)" );
+	bool six = true;
+	for( float r = 0.0f; r <= 1.0f; r += 0.1f )
+	{
+		s = fl::DecideSplit( 6, true, r );
+		six = six && s.flankers >= 2 && s.flankers <= 3 && s.flankers + s.distractors == 6;
+	}
+	Check( six, "split: 6 bots flank 2 to 3" );
+	s = fl::DecideSplit( 4, true, 5.0f );
+	Check( s.flankers == 2 && s.distractors == 2, "split: a roll above 1 is clamped" );
+	s = fl::DecideSplit( 5, false, 0.5f );
+	Check( s.kind == fl::PlanKind::Waves && s.wave1 == 3 && s.wave2 == 2 && s.flankers == 0, "split: no second route: two waves, ceil( n / 2 ) first (5: 3 + 2)" );
+	s = fl::DecideSplit( 4, false, 0.5f );
+	Check( s.wave1 == 2 && s.wave2 == 2, "split: 4 bots in two waves of 2" );
+	s = fl::DecideSplit( 2, false, 0.5f );
+	Check( s.wave1 == 1 && s.wave2 == 1, "split: 2 bots in two waves of 1" );
+	Check( !strcmp( fl::PlanKindName( fl::PlanKind::None ), "none" ) && !strcmp( fl::PlanKindName( fl::PlanKind::Flank ), "flank" ) && !strcmp( fl::PlanKindName( fl::PlanKind::Waves ), "waves" ), "split: the plan kind names" );
+}
+
+void TestAssignRoles( void )
+{
+	namespace fl = tf_bot_flank;
+	// bots 0..3: toSecond - toMain = 50, -20, 10, -20: the two flankers are 1 and 3 (a tie goes to the lower index first)
+	const float toSecond[4] = { 150.0f, 80.0f, 110.0f, 80.0f }, toMain[4] = { 100.0f, 100.0f, 100.0f, 100.0f };
+	unsigned char fk[4];
+	fl::AssignRoles( toSecond, toMain, 4, 2, fk );
+	Check( !fk[0] && fk[1] && !fk[2] && fk[3], "assign roles: the ranked choice (the bots nearest the second route's start)" );
+	fl::AssignRoles( toSecond, toMain, 4, 1, fk );
+	Check( !fk[0] && fk[1] && !fk[2] && !fk[3], "assign roles: a tie goes to the lower index" );
+	const float neg[3] = { -1.0f, 50.0f, 60.0f }, mn[3] = { 10.0f, 10.0f, 10.0f };
+	fl::AssignRoles( neg, mn, 3, 1, fk );
+	Check( !fk[0] && fk[1], "assign roles: an unknown (negative) distance counts as very far" );
+	fl::AssignRoles( toSecond, toMain, 4, 9, fk );
+	Check( fk[0] && fk[1] && fk[2] && fk[3], "assign roles: more flankers than bots marks everybody" );
+}
+
+void TestShouldPush( void )
+{
+	namespace fl = tf_bot_flank;
+	using W = fl::PushWhy;
+	Check( fl::ShouldPush( 5.0f, 5.0f, 2, 2, 5000.0f, false ) == W::None, "push: flankers far, hold 5 s: none" );
+	Check( fl::ShouldPush( 19.9f, 40.0f, 2, 2, 5000.0f, false ) == W::None && fl::ShouldPush( 20.0f, 40.0f, 2, 2, 5000.0f, false ) == W::Timeout, "push: 20 s of holding is the timeout (19.9 s none)" );
+	Check( fl::ShouldPush( -1.0f, 149.0f, 2, 2, 5000.0f, false ) == W::None && fl::ShouldPush( -1.0f, 150.0f, 2, 2, 5000.0f, false ) == W::Timeout, "push: nobody holds yet: the hard cap of the plan age ends it" );
+	Check( fl::ShouldPush( 0.0f, 10.0f, 2, 2, 393.6f, false ) == W::Arrived && fl::ShouldPush( 0.0f, 10.0f, 2, 2, 393.8f, false ) == W::None, "push: a flanker within 10 m (393.7 u): arrived (393.6 yes, 393.8 no)" );
+	Check( fl::ShouldPush( 0.0f, 10.0f, 2, 1, 5000.0f, false ) == W::FlankerDown, "push: a flanker down pushes at once" );
+	Check( fl::ShouldPush( 0.0f, 10.0f, 2, 0, -1.0f, false ) == W::FlankerDown, "push: every flanker down pushes at once" );
+	Check( fl::ShouldPush( 0.0f, 10.0f, 2, 2, 5000.0f, true ) == W::EnemyAtObjective, "push: a flanker fighting at the objective pushes" );
+	Check( fl::ShouldPush( 30.0f, 200.0f, 2, 1, 100.0f, true ) == W::FlankerDown, "push: the order is flanker-down, enemy-at-objective, arrived, timeout" );
+	Check( fl::ShouldPush( 30.0f, 200.0f, 2, 2, 100.0f, true ) == W::EnemyAtObjective && fl::ShouldPush( 30.0f, 200.0f, 2, 2, 100.0f, false ) == W::Arrived, "push: enemy-at-objective before arrived before timeout" );
+	Check( fl::ShouldPush( 30.0f, 200.0f, 0, 0, -1.0f, false ) == W::None, "push: no flankers planned (waves): none" );
+	Check( !strcmp( fl::PushWhyName( W::None ), "" ) && !strcmp( fl::PushWhyName( W::Arrived ), "arrived" ) && !strcmp( fl::PushWhyName( W::Timeout ), "timeout" ) && !strcmp( fl::PushWhyName( W::FlankerDown ), "flanker-down" ) && !strcmp( fl::PushWhyName( W::EnemyAtObjective ), "enemy-at-objective" ), "push: the reason names" );
+}
+
+void TestFlankFitsBomb( void )
+{
+	namespace fl = tf_bot_flank;
+	// DefuseFeasible: bombLeft > travel + defuse + 1; the flank adds 5 s: bombLeft > travel + 5 + defuse + 1
+	Check( fl::FlankFitsBomb( 40.0f, 20.0f, 10.0f ) && !fl::FlankFitsBomb( 36.0f, 20.0f, 10.0f ), "bomb flank: the margin of 5 s over DefuseFeasible (36 s no, 40 s yes)" );
+	Check( fl::FlankFitsBomb( 36.01f, 20.0f, 10.0f ) && !fl::FlankFitsBomb( 36.0f, 20.0f, 10.0f ), "bomb flank: both sides of the edge" );
+	Check( !fl::FlankFitsBomb( 8.0f, 5.0f, 10.0f ) && !fl::FlankFitsBomb( 0.0f, 0.0f, 10.0f ), "bomb flank: 8 s left is too short" );
+}
+
+void TestFlankHops( void )
+{
+	namespace fl = tf_bot_flank;
+	float pts[10][3];
+	for( int i = 0; i < 10; i++ )
+	{
+		pts[i][0] = i * 5.0f * fl::kUnitsPerMeter;
+		pts[i][1] = pts[i][2] = 0.0f;
+	}
+	int hops[16];
+	const int n = fl::HopIndices( pts, 10, hops, 16 );
+	Check( n >= 2 && hops[n - 1] == 9 && hops[0] == 3, "flank hops: a hop about every 12 m (3 nodes of 5 m), the last node always" );
+	Check( fl::HopIndices( pts, 1, hops, 16 ) == 1 && hops[0] == 0 && fl::HopIndices( pts, 0, hops, 16 ) == 0 && fl::HopIndices( pts, 10, hops, 1 ) == 1, "flank hops: one node, none, cap 1" );
+	// hold: the last node at least 12 m from the route end (nodes 5 m apart: node 6 is 15 m from node 9, node 7 is 10 m)
+	Check( fl::HoldIndex( pts, nullptr, 10 ) == 6 && fl::HoldIndex( pts, nullptr, 0 ) == -1, "flank hold: the last node at least 12 m before the objective" );
+	unsigned char cover[10] = {};
+	cover[5] = 1;
+	Check( fl::HoldIndex( pts, cover, 10 ) == 5, "flank hold: a cover node within 6 m of the hold node is preferred" );
+	cover[5] = 0;
+	cover[8] = 1;		// 5 m from the end: too near the objective
+	Check( fl::HoldIndex( pts, cover, 10 ) == 6, "flank hold: a cover node nearer than 12 m to the objective is not used" );
+	Check( fl::HoldIndex( pts, nullptr, 2 ) == 0, "flank hold: a route shorter than 12 m holds at its start" );
+}
+
 void TestHostageExperience( void )
 {
 	TargetExperience e;
@@ -5506,6 +5658,14 @@ void BotSelfTest_f( void )
 	TestHostageLineOfFire();
 	TestLeaderWalk();
 	TestHostageExperience();
+	TestFlankTail();
+	TestFlankDistinct();
+	TestIsFlank();
+	TestDecideSplit();
+	TestAssignRoles();
+	TestShouldPush();
+	TestFlankFitsBomb();
+	TestFlankHops();
 	{
 		int cp = 0, cf = 0;
 		TF_Climb_SelfTest( cp, cf );		// P15ci.5d: the learning store and the high-ground decisions (client/tf_climb_selftest.cpp)

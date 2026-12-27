@@ -33,6 +33,8 @@ enum class Missing : unsigned char { None = 0, Hostage, Vip, Escape };	// a pref
 bool FromSetting( const char *value, Mode &out, bool &known );
 // the prefix table, case-insensitive; a path is not stripped (the engine gives the bare map name)
 Mode FromMapName( const char *map, Missing &missing );
+// P15cm.7 (H45, human 2026-12-27): the round time of a mode when the host set none: hostage rescue 5:00, Zombie 3:00, every other mode 2:30
+float DefaultRoundMinutes( Mode m );
 bool KeepsHostages( Mode m );	// P15cm.1: HostageRescue only (the map filter and the rescue zones ask it)
 bool KeepsBombSites( Mode m );	// BombDefuse only (Zombie never: its mission is off)
 bool HasTeams( Mode m );	// P15s: BombDefuse, TeamDeathmatch, Elimination, HostageRescue, VipAssassination and Zombie (Special Force / Rebel; in a Zombie match Human / Zombie on the same two team numbers); FreeForAll has none
