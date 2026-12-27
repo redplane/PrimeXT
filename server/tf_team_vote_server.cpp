@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "cbase.h"
 #include "player.h"
 #include "gamerules.h"
+#include "tf_chat_server.h"
 #include "tf_team_vote_server.h"
 #include <string.h>
 #include <stdlib.h>
@@ -77,6 +78,40 @@ int Missing( void )
 }
 
 float SinceStart( void ) { return gpGlobals->time - g_levelStart; }
+
+// P15cn.3: a human who was moved by the balance step is told why, once: a centre text (5 s) and a chat note, to him only, when he is first alive on the voted map with his HUD ready
+void NotifyMoved( void )
+{
+	for( Entry &e : g_active.entries )
+	{
+		if( e.why != tf_team_vote::Why::Moved || e.gone || !e.applied )
+			continue;
+		CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( e.slot );
+		if( !IsHuman( pl ) || IdentityOf( pl ) != e.id )
+			continue;
+		const bool alive = pl->IsAlive();
+		if( !alive )
+			e.aliveSince = -1.0f;	// dead again before the text: the clock restarts at his next spawn
+		else if( e.aliveSince < 0.0f )
+			e.aliveSince = gpGlobals->time;
+		const tf_team_vote::NotifyState st = { true, e.notified, true, pl->m_fGameHUDInitialized != FALSE, alive, e.aliveSince };
+		if( !tf_team_vote::ShouldNotify( st, gpGlobals->time ))
+			continue;
+		const std::string text = tf_team_vote::MovedText( pl->m_tfTeam, g_active.ghost );
+		if( text.empty())
+			continue;
+		e.notified = true;
+		e.sent++;
+		hudtextparms_t tp = {};
+		tp.x = -1.0f; tp.y = 0.30f; tp.effect = 0;
+		tp.r1 = tp.r2 = 255; tp.g1 = tp.g2 = 180; tp.b1 = tp.b2 = 60; tp.a1 = tp.a2 = 255;
+		tp.fadeinTime = 0.2f; tp.fadeoutTime = 0.5f; tp.holdTime = tf_team_vote::kNotifySeconds; tp.fxTime = 0.0f; tp.channel = tf_team_vote::kMovedTextChannel;
+		UTIL_HudMessage( pl, tp, text.c_str());
+		// the one call site of the chat line: a server note to him only (P15co.1 path; P15co.4 adds the other notes)
+		tf_chat_server::Note( tf_chat::Audience::One( e.slot ), text.c_str());
+		ALERT( at_console, "TFTEAMVOTE notify player=%d userid=%d team=%s text=\"%s\"\n", e.slot, UserIdOf( pl ), Side( pl->m_tfTeam ), text.c_str());
+	}
+}
 #ifdef TF_DEV_TESTS
 // tf_test_teamvote at <seconds> <command...>: runs a server command <seconds> after the start of a level loaded after the command was typed (it survives the level change of a vote);
 // "client <slot> <command>" sends the command to that human's own console (a screenshot of his screen)
@@ -201,6 +236,8 @@ void Frame( void )
 				SERVER_COMMAND( UTIL_VarArgs( "%s\n", st.cmd.c_str()));
 		}
 #endif
+	if( g_hasActive )
+		NotifyMoved();
 	if( !g_hasActive || g_reserveEnded || tf_team_vote::Reserving( SinceStart()))
 		return;
 	g_reserveEnded = true;
@@ -279,6 +316,18 @@ void Cmd_Test_f( void )
 		snprintf( what, sizeof( what ), "player=%d team=%s want=%s why=%s want=%s", slot, Side( p->m_tfTeam ), CMD_ARGV( 3 ), e ? tf_team_vote::WhyLogName( e->why ) : "none", why );
 		Report( "check", teamOk && whyOk, what );
 	}
+	else if( !strcmp( a, "notified" ) && CMD_ARGC() > 3 )
+	{
+		const int slot = atoi( CMD_ARGV( 2 ));
+		const bool want = atoi( CMD_ARGV( 3 )) != 0;
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( slot );
+		Entry *e = p ? Find( p ) : nullptr;
+		const bool was = e && e->notified;
+		const int times = e ? e->sent : 0;
+		char what[96];
+		snprintf( what, sizeof( what ), "player=%d notified=%d want=%d times=%d", slot, was ? 1 : 0, want ? 1 : 0, times );
+		Report( "notified", was == want && times <= 1, what );
+	}
 	else if( !strcmp( a, "at" ) && CMD_ARGC() > 3 )
 	{
 		std::string cmd;
@@ -329,7 +378,7 @@ void Cmd_Test_f( void )
 		Commit( p );
 	}
 	else
-		ALERT( at_console, "usage: tf_test_teamvote <at s cmd|status|check slot rebel|sf|any|none voted|random|moved|none|counts|balance|plan_fake map slot:rebel|sf:voted|random|moved ...>\n" );
+		ALERT( at_console, "usage: tf_test_teamvote <at s cmd|status|check slot rebel|sf|any|none voted|random|moved|none|notified slot 0|1|counts|balance|plan_fake map slot:rebel|sf:voted|random|moved ...>\n" );
 }
 }
 
