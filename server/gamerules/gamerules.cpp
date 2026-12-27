@@ -38,6 +38,7 @@
 #include "tf_ghost_server.h"
 #include "tf_zombie_server.h"
 #include "tf_weather_server.h"
+#include "tf_team_vote_server.h"
 #include "weapons/tf_grenade.h"
 #include "weapons/tf_weapon_registry.h"
 
@@ -487,6 +488,7 @@ CGameRules *InstallGameRules( void )
 	tf_ghost_server::BeginMap( res );	// P15cf.2: Ghost is an overlay on the mission mode
 	tf_zombie_server::BeginMap( res );	// P15ci.1: Zombie is a mode of its own
 	tf_weather_server::BeginMap( res, bMultiplayer );	// P15ck.2: one weather plan per multiplayer map load (single-player: none)
+	tf_team_vote_server::BeginMap( res, bMultiplayer );	// P15cn.2: the vote's team placement applies to the voted map only (every other map load drops it)
 	tf_handshake_server::Publish( res );	// P15ax.5: the handshake answer follows every map change
 
 	ALERT( at_console, "TFGAMERULES rules=%s deathmatch=%d mode=%s source=%s map=%s setting=\"%s\"\n",
