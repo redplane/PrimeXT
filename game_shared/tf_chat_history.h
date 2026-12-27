@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #pragma once
 #include "tf_chat.h"
+#include "tf_chat_mute.h"
 #include <deque>
 
 namespace tf_chat_history
@@ -31,6 +32,8 @@ public:
 	const Entry &At( int i ) const { return m_lines[i]; }	// 0 = the oldest kept
 	// the lines to float now: at most min( cap, kFloatLines ), none older than kFloatSeconds, oldest first (the newest is the last)
 	int Floating( float now, const Entry **out, int cap ) const;
+	// P15co.3: the same without the lines of a muted sender (and the notes about a muted player): they do not float and do not count towards the six
+	int Floating( float now, const tf_chat_mute::MuteSet &m, const Entry **out, int cap ) const;
 private:
 	std::deque<Entry> m_lines;
 	int m_next = 1;
@@ -40,8 +43,12 @@ private:
 // Free For All, the classic mode and a spectator are sent no team line, so Team only is an empty list there (not an error).
 enum class Filter : unsigned char { All = 0, TeamOnly = 1 };
 bool Shows( const Entry &e, Filter f );
+// P15co.3: a muted sender's lines and the notes about a muted player (the note's chat id is its subject; a note about nobody has id 0 and is never hidden) are hidden for the muter
+bool Muted( const Entry &e, const tf_chat_mute::MuteSet &m );
+bool Shows( const Entry &e, Filter f, const tf_chat_mute::MuteSet &m );
 // the entries the filter shows, oldest first (out[0] is the oldest); at most cap; returns how many
 int View( const History &h, Filter f, const Entry **out, int cap );
+int View( const History &h, Filter f, const tf_chat_mute::MuteSet &m, const Entry **out, int cap );
 
 // the scroll state of the open box: offset = rows scrolled up from the bottom (0 = at the bottom, the newest row visible)
 struct ScrollView

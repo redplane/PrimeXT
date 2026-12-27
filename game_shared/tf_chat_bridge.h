@@ -43,5 +43,20 @@ struct Record
 // one record per entry, fields <seq> TAB <clock> TAB <kind> TAB <flags> TAB <teamId> TAB <chatId> TAB <senderSlot> TAB <name> TAB <text> and a LF at the end; (kind 0 line / 1 note, flags bit 0 team, bit 1 bot); a tab, a newline or any byte below 32 inside
 // a name or a text is sent as a space. Empty for no entries.
 std::string EncodeHistory( const tf_chat_history::Entry *const *view, int n );
-int DecodeHistory( const char *text, std::vector<Record> &out );	// appends; returns the records decoded, a malformed record is skipped and the others still decode
+int DecodeHistory( const char *text, std::vector<Record> &out );
+
+// P15co.3: the players of the "Players and mute" panel (cvar tf_chat_roster, sorted by team then name by the client)
+struct RosterRow
+{
+	int slot = 0;
+	unsigned chatId = 0;
+	bool bot = false;
+	int teamId = 0;		// 0 none, 1 Rebel, 2 Special Force
+	int relation = 0;	// 0 player, 1 teammate, 2 enemy, 3 you
+	bool muted = false;
+	std::string name;
+};
+// "<slot> TAB <chatId> TAB <flags> TAB <teamId> TAB <relation> TAB <muted> TAB <name> LF" per player (flags bit 0 bot); control bytes in a name become spaces
+std::string EncodeRoster( const std::vector<RosterRow> &rows );
+int DecodeRoster( const char *text, std::vector<RosterRow> &out );	// appends; a malformed row is skipped	// appends; returns the records decoded, a malformed record is skipped and the others still decode
 }

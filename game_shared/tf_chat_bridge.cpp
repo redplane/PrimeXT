@@ -129,4 +129,61 @@ int DecodeHistory( const char *text, std::vector<Record> &out )
 	}
 	return decoded;
 }
+
+std::string EncodeRoster( const std::vector<RosterRow> &rows )
+{
+	std::string out;
+	char head[96];
+	for( const RosterRow &r : rows )
+	{
+		snprintf( head, sizeof( head ), "%d\t%u\t%d\t%d\t%d\t%d\t", r.slot, r.chatId, r.bot ? 1 : 0, r.teamId, r.relation, r.muted ? 1 : 0 );
+		out += head;
+		AppendClean( out, r.name );
+		out += '\n';
+	}
+	return out;
+}
+
+int DecodeRoster( const char *text, std::vector<RosterRow> &out )
+{
+	if( !text )
+		return 0;
+	int decoded = 0;
+	const char *p = text;
+	while( *p )
+	{
+		const char *e = strchr( p, '\n' );
+		const std::string rec = e ? std::string( p, e - p ) : std::string( p );
+		p = e ? e + 1 : p + rec.size();
+		std::string f[7];
+		size_t at = 0;
+		bool ok = true;
+		for( int i = 0; i < 6 && ok; i++ )
+		{
+			const size_t t = rec.find( '\t', at );
+			if( t == std::string::npos ) { ok = false; break; }
+			f[i] = rec.substr( at, t - at );
+			at = t + 1;
+		}
+		if( !ok )
+			continue;
+		f[6] = rec.substr( at );
+		unsigned long long slot, chat, flags, team, rel, muted;
+		if( !ToNumber( f[0], slot ) || !ToNumber( f[1], chat ) || !ToNumber( f[2], flags ) || !ToNumber( f[3], team ) || !ToNumber( f[4], rel ) || !ToNumber( f[5], muted ))
+			continue;
+		if( slot > 255 || chat > 0xFFFFFFFFull || flags > 1 || team > 2 || rel > 3 || muted > 1 || f[6].empty())
+			continue;
+		RosterRow r;
+		r.slot = (int)slot;
+		r.chatId = (unsigned)chat;
+		r.bot = flags != 0;
+		r.teamId = (int)team;
+		r.relation = (int)rel;
+		r.muted = muted != 0;
+		r.name = f[6];
+		out.push_back( r );
+		decoded++;
+	}
+	return decoded;
+}
 }

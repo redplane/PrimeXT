@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 #pragma once
 #include "tf_teams.h"
 #include <string>
+#include <vector>
 
 namespace tf_chat
 {
@@ -82,6 +83,22 @@ struct Line
 };
 int EncodeLine( const Line &l, unsigned char *buf, int cap );	// bytes written; 0 on overflow or a field too long
 bool DecodeLine( const unsigned char *buf, int len, Line &out );	// false = truncated, unknown kind, team byte > 2, over-long field
+
+// P15co.3: the roster of the chat (user message TFChatRoster): who is connected, by chat id. Op Full (0) opens a map load: the session, the receiver's own slot and chat id, no entries (the players follow as Put
+// messages, at most kRosterChunk per message: a user message holds 192 bytes); op Put (1): entries added or replaced; op Remove (2): the entries' slots are gone (their chat ids are carried too).
+enum class RosterOp : unsigned char { Full = 0, Put = 1, Remove = 2 };
+struct RosterEntry { int slot = 0; unsigned chatId = 0; bool bot = false; };
+struct RosterMsg
+{
+	RosterOp op = RosterOp::Full;
+	unsigned session = 0;
+	int yourSlot = 0;
+	unsigned yourChatId = 0;
+	std::vector<RosterEntry> entries;
+};
+constexpr int kRosterChunk = 24, kRosterMaxBytes = 11 + kRosterChunk * 6;
+int EncodeRoster( const RosterMsg &m, unsigned char *buf, int cap );	// bytes written; 0 on overflow, too many entries or a bad slot
+bool DecodeRoster( const unsigned char *buf, int len, RosterMsg &out );	// false = truncated, unknown op, too many entries
 
 float FloatAlpha( float ageSeconds );	// 1 until kFloatSeconds - kFloatFadeSeconds, linear to 0 at kFloatSeconds
 Rgb NameColour( int teamId, Rgb noTeam );	// Rebel 255 110 90, Special Force 110 165 255 (tf_tdm_rules::HudColour); else noTeam
