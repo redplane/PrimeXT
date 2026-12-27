@@ -751,6 +751,63 @@ void TestFindPathLinkCost( void )
 	DestroyScratch( sc );
 }
 
+// P15cm.7c (H50): the nearest goal by route length, and the components of an agent with a link view
+void TestFindPathToAny( void )
+{
+	// a - b - c - d on a line (100 apart), a - e - f a detour to a second goal f: a to d = 300, a to f = 200 (nearer by route, farther by straight line from d's side)
+	Graph *gp = new Graph();
+	Graph &g = *gp;
+	const int a = AddN( g, 0, 0, 0 ), b = AddN( g, 100, 0, 0 ), c = AddN( g, 200, 0, 0 ), d = AddN( g, 300, 0, 0 ), e = AddN( g, 0, 100, 0 ), f = AddN( g, 0, 200, 0 );
+	Bi( g, a, b );
+	Bi( g, b, c );
+	Bi( g, c, d );
+	Bi( g, a, e );
+	Bi( g, e, f );
+	SearchScratch *sc = CreateScratch();
+	Path *p = new Path();
+	const AbilityMask foot = kAbilityFootOnly;
+	unsigned char goal[kMaxNodes] = {};
+	goal[d] = 1;
+	goal[f] = 1;
+	Check( FindPathToAny( g, a, goal, foot, nullptr, nullptr, *sc, *p ) == SearchResult::Found && p->nodes[p->count - 1] == f && p->count == 3 && Near( p->cost, 200.0f ), "P15cm.7c FindPathToAny: the goal nearer by route length wins" );
+	goal[f] = 0;
+	Check( FindPathToAny( g, a, goal, foot, nullptr, nullptr, *sc, *p ) == SearchResult::Found && p->nodes[p->count - 1] == d && p->count == 4 && Near( p->cost, 300.0f ), "P15cm.7c FindPathToAny: a single flagged goal is reached" );
+	goal[a] = 1;
+	Check( FindPathToAny( g, a, goal, foot, nullptr, nullptr, *sc, *p ) == SearchResult::Found && p->count == 1 && p->nodes[0] == a && Near( p->cost, 0.0f ), "P15cm.7c FindPathToAny: the start flagged is a 1-node path" );
+	goal[a] = 0;
+	goal[d] = 0;
+	Check( FindPathToAny( g, a, goal, foot, nullptr, nullptr, *sc, *p ) == SearchResult::BadGoal, "P15cm.7c FindPathToAny: no flagged node is BadGoal" );
+	Check( FindPathToAny( g, a, nullptr, foot, nullptr, nullptr, *sc, *p ) == SearchResult::BadGoal, "P15cm.7c FindPathToAny: a null flag list is BadGoal" );
+	goal[d] = 1;
+	Check( FindPathToAny( g, a, goal, 0, nullptr, nullptr, *sc, *p ) == SearchResult::Disabled, "P15cm.7c FindPathToAny: no ability is Disabled" );
+	Check( FindPathToAny( g, -1, goal, foot, nullptr, nullptr, *sc, *p ) == SearchResult::BadStart, "P15cm.7c FindPathToAny: an invalid start is BadStart" );
+	TestCost cost;
+	cost.fromBlocked = c;
+	cost.slotBlocked = 1;		// c -> d (c's links: b first, d second)
+	cost.allow = false;
+	Check( FindPathToAny( g, a, goal, foot, nullptr, &cost, *sc, *p ) == SearchResult::NoPath, "P15cm.7c FindPathToAny: the only way not allowed is NoPath" );
+	cost.allow = true;
+	cost.extra = 40.0f;
+	Check( FindPathToAny( g, a, goal, foot, nullptr, &cost, *sc, *p ) == SearchResult::Found && Near( p->cost, 340.0f ), "P15cm.7c FindPathToAny: the extra cost of a link is added" );
+	// the components of an agent with a link view: a one-way link a -> b is not an edge when the view refuses it
+	Graph *hp = new Graph();
+	Graph &h = *hp;
+	const int h0 = AddN( h, 0, 0, 0 ), h1 = AddN( h, 100, 0, 0 );
+	Bi( h, h0, h1 );
+	std::vector<int> comp;
+	Check( h.Components( foot, nullptr, comp ) == 1 && comp[h0] == comp[h1], "P15cm.7c Components: a two-way pair is one component" );
+	TestCost refuse;
+	refuse.fromBlocked = h1;
+	refuse.slotBlocked = 0;		// h1 -> h0
+	refuse.allow = false;
+	Check( h.Components( foot, &refuse, comp ) == 2 && comp[h0] != comp[h1], "P15cm.7c Components: a link the view refuses makes the other side a dead end (two components)" );
+	Check( h.Components( foot, comp ) == 1, "P15cm.7c Components: the plain overload is unchanged" );
+	delete p;
+	delete gp;
+	delete hp;
+	DestroyScratch( sc );
+}
+
 // P15cb.7: the graph limit is 4 096, the .pwf format limit stays 1 024
 void TestNavLimits( void )
 {
@@ -1044,6 +1101,7 @@ void NavSelfTest_f( void )
 	TestTakeoffLedge();
 	TestLinkBlockers();
 	TestFindPathLinkCost();
+	TestFindPathToAny();
 	TestNavLimits();	// P15cb.7
 	TestPwfLimit();
 	TestRealFile();

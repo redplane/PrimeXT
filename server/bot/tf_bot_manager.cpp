@@ -41,6 +41,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_bomb_vis.h"
 #include "nav/tf_nav_world.h"
 #include "bot/tf_bot_roam_run.h"
+#include "bot/tf_bot_chat_server.h"
 #include <string.h>
 #include <stdlib.h>
 #include <string>
@@ -878,6 +879,7 @@ void tf_bot_manager::RegisterCvars( void )
 	CVAR_REGISTER( &tf_bot_unlimited_ammo );
 	tf_bot_perception::RegisterCvars();
 	tf_bot_map::RegisterCvars();
+	tf_bot_chat_server::RegisterCvars();		// P15co.5: tf_bot_chat (the host setting)
 	g_engfuncs.pfnAddServerCommand( "tf_bot_add", Cmd_Add_f );
 	g_engfuncs.pfnAddServerCommand( "tf_bot_kick", Cmd_Kick_f );
 	g_engfuncs.pfnAddServerCommand( "tf_bot_kill", Cmd_Kill_f );
@@ -951,6 +953,7 @@ void tf_bot_manager::LevelStart( void )
 	tf_bot_team::Reset();
 	tf_bot_flank_server::Reset();		// P15cm.7
 	tf_bot_zombie_server::LevelStart();		// P15ci.5
+	tf_bot_chat_server::LevelStart();		// P15co.5: the lines file, every bot forgotten
 	tf_bot_cover::Reset();		// P15bb.7
 	memset( g_shieldCount, 0, sizeof( g_shieldCount ));
 	memset( g_shieldCountDrawn, 0, sizeof( g_shieldCountDrawn ));
@@ -1017,6 +1020,7 @@ void tf_bot_manager::OnDisconnect( edict_t *e )
 	if( idx >= 1 && idx < 33 && g_bots[idx] )
 	{
 		ALERT( at_console, "TFBOT disconnect slot=%d\n", idx );
+		tf_bot_chat_server::OnBotGone( idx );		// P15co.5
 		Remove( idx );
 	}
 }
@@ -1487,6 +1491,7 @@ void tf_bot_manager::Frame( void )
 	tf_ghost_bot::Frame();		// P15cf.9 (D9.5): the footstep cues of running ghosts
 	tf_bot_zombie_server::Frame();		// P15ci.5: the groups and camp spots of a Zombie countdown
 	tf_bot_cover::Update( gpGlobals->time );		// P15bb.7: shield cover: a follower for every shield holder
+	tf_bot_chat_server::Frame();		// P15co.5: bot chat: spawn tracking, scheduled greetings, the typing queue
 #ifdef TF_DEV_TESTS
 	TF_Bot_SpacingStatsFrame();
 	TF_Bot_RoamTestFrame( gpGlobals->time );

@@ -48,7 +48,7 @@ namespace cs = tf_create_server;
 
 namespace
 {
-const int kRowX = 290, kCtlX = 500, kCtlW = 500, kRowH = 40, kFirstY = 180, kPlayersW = 270;	// P15ck.8: two more rows (Weather, Time of day): 40 high, from y 180, so 14 rows still end above 768
+const int kRowX = 290, kCtlX = 500, kCtlW = 500, kRowH = 37, kFirstY = 168, kPlayersW = 270;	// P15ck.8: two more rows (Weather, Time of day): 40 high from y 180; P15co.5: one more (Bot chat): 37 high from y 168, so 15 rows (Fill and its auto-kick box on) end above y 722 (mainui does not draw a text field whose top is within 40 px of the screen bottom: CMenuField::Draw)
 
 bool IEqual( const std::string &a, const std::string &b )
 {
@@ -101,6 +101,7 @@ public:
 	void SetBotKick( bool on );	// P15ca.21: test build hook and LoadSaved; works while the box is hidden
 	bool SetBotDifficulty( const char *name );
 	bool SetSpectate( const char *name );	// P15ca.15
+	bool SetBotChat( const char *name );	// P15co.5: on, plans, off or a label (On, Team plans only, Off)
 	bool SetWeather( const char *word );	// P15ck.8: a setting word (random, off, clear, rain, snow, fog, storm) or a label; refused when the game play does not offer it
 	bool SetWeatherTime( const char *word );	// P15ck.8: random, original, dawn, dusk, night; refused when the game play does not offer it
 	void OnWeather( void );	// P15ck.8: Time of day is greyed while Weather is Off
@@ -116,12 +117,13 @@ public:
 	std::string m_startExec;	// P15ca.16: tf_dev_createserver okexec <cfg> runs this config right after the map command, so an evidence script continues once the map has started
 #endif
 
-	CMenuAction title, lblRoom, lblPlay, lblMap, lblTeam, lblA, lblB, lblSpectate, lblWeather, lblWeatherTime, lblBots, lblDiff, lblPlayers, lblPassword, lblCap;
+	CMenuAction title, lblRoom, lblPlay, lblMap, lblTeam, lblA, lblB, lblSpectate, lblWeather, lblWeatherTime, lblBots, lblDiff, lblBotChat, lblPlayers, lblPassword, lblCap;
 	CMenuField room, password, roundTime;
 	CTFDropDownStr play, map, botDiff, team, spectate, weather, weatherTime;	// P15ck.8: weather, weatherTime
 	CTFDropDownGroup m_drops;	// P15bt.1: at most one of the three lists is open
 	CMenuCheckBox bots, botKick;	// botKick: P15ca.21, hidden while bots is off
 	CMenuSwitch target, tdmKills, ffaKills, matchTime;
+	CMenuSwitch botChat;	// P15co.5: On | Team plans only | Off (segments in the item order of cs::BotChat; a drop-down's list would run off the screen under Bot difficulty)
 	CTFDropDownStr players;	// P15ce.9: a drop-down of 2 to 32, up (it sits low on the screen)
 	CMenuPicButton *ok;
 	CMenuYesNoMessageBox confirm;
@@ -138,6 +140,7 @@ private:
 	const char *CurrentMap( void ) { const char *m = map.GetItem(); return m ? m : ""; }
 	int CurrentKills( void );
 	tf_team_choice::Choice CurrentTeam( void ) { tf_team_choice::Choice c; tf_team_choice::FromSaved( team.GetItem(), c ); return c; }
+	cs::BotChat CurrentBotChat( void ) { const int s = botChat.GetState(); return s >= 0 && s < (int)cs::BotChat::Count ? (cs::BotChat)s : cs::kDefaultBotChat; }	// P15co.5
 	int CurrentBotDiff( void ) { const char *s = botDiff.GetItem(); for( int d = 0; d < cs::kBotDifficultyCount; d++ ) if( s && !strcmp( s, cs::BotDifficultyName( d ))) return d; return cs::kDefaultBotDifficulty; }
 	cs::Spectate CurrentSpectate( void ) { return cs::SpectateFromSaved( spectate.GetItem()); }
 	tf_weather_choice::HostKind CurrentWeather( void ) { return cs::WeatherKindFromSaved( weather.GetItem()); }	// P15ck.8: the item value is the setting word
@@ -190,6 +193,7 @@ void CTFCreateServerMenu::_Init( void )
 	EngFuncs::CvarRegister( "ui_tf_cs_bots", "0", FCVAR_ARCHIVE );
 	EngFuncs::CvarRegister( "ui_tf_cs_botkick", "1", FCVAR_ARCHIVE );	// P15ca.21
 	EngFuncs::CvarRegister( "ui_tf_cs_botdiff", "1", FCVAR_ARCHIVE );
+	EngFuncs::CvarRegister( "ui_tf_cs_bot_chat", cs::BotChatWord( cs::kDefaultBotChat ), FCVAR_ARCHIVE );	// P15co.5: setting words (on, plans, off); an older menu saved none: On
 	EngFuncs::CvarRegister( "ui_tf_cs_spectate", cs::SpectateName( cs::kDefaultSpectate ), FCVAR_ARCHIVE );	// P15ca.15
 	EngFuncs::CvarRegister( "ui_tf_cs_weather", tf_weather_choice::SettingWord( tf_weather_choice::HostKind::Random ), FCVAR_ARCHIVE );	// P15ck.8: setting words; an older menu has none: Random
 	EngFuncs::CvarRegister( "ui_tf_cs_weather_time", tf_weather_choice::SettingWord( tf_weather_choice::HostTime::Random ), FCVAR_ARCHIVE );
@@ -199,9 +203,9 @@ void CTFCreateServerMenu::_Init( void )
 	ok = AddButton( "OK", "Start the server", PC_OK, CbOk );
 	AddButton( "Cancel", "Back to Multiplayer", PC_CANCEL, VoidCb( &CTFCreateServerMenu::Hide ));
 
-	CMenuAction *labels[] = { &lblRoom, &lblPlay, &lblMap, &lblTeam, &lblA, &lblB, &lblSpectate, &lblWeather, &lblWeatherTime, &lblBots, &lblDiff, &lblPlayers, &lblPassword };
-	static const char *const names[] = { "Room name", "Game play", "Map", "Team", "Round time", "Rounds", "Spectate", "Weather", "Time of day", "Bots", "Bot difficulty", "Players", "Password" };
-	for( int i = 0; i < 13; i++ )
+	CMenuAction *labels[] = { &lblRoom, &lblPlay, &lblMap, &lblTeam, &lblA, &lblB, &lblSpectate, &lblWeather, &lblWeatherTime, &lblBots, &lblDiff, &lblBotChat, &lblPlayers, &lblPassword };
+	static const char *const names[] = { "Room name", "Game play", "Map", "Team", "Round time", "Rounds", "Spectate", "Weather", "Time of day", "Bots", "Bot difficulty", "Bot chat", "Players", "Password" };
+	for( int i = 0; i < 14; i++ )
 	{
 		labels[i]->szName = names[i];
 		labels[i]->iFlags |= QMF_INACTIVE;
@@ -229,6 +233,8 @@ void CTFCreateServerMenu::_Init( void )
 	play.onChanged = CbPlay;
 	for( int d = 0; d < cs::kBotDifficultyCount; d++ )
 		botDiff.AddItem( cs::BotDifficultyName( d ), cs::BotDifficultyName( d ));
+	for( int i = 0; i < (int)cs::BotChat::Count; i++ )	// P15co.5: one segment per value, in the order of cs::BotChat
+		botChat.AddSwitch( cs::BotChatLabel( (cs::BotChat)i ));
 	for( int i = 0; i < (int)cs::Spectate::Count; i++ )
 		spectate.AddItem( cs::SpectateName( (cs::Spectate)i ), cs::SpectateName( (cs::Spectate)i ));	// P15ca.15
 	weather.onChanged = CbWeather;	// P15ck.8: the lists are filled per game play (FillWeatherRows)
@@ -275,6 +281,9 @@ void CTFCreateServerMenu::_Init( void )
 		sw->bKeepToggleWidth = true;
 	}
 
+	botChat.bMouseToggle = false;	// P15co.5: a click selects the segment under the cursor; the widths follow the texts ("Team plans only" is long), so it is not in the equal-width list above
+	botChat.bKeepToggleWidth = false;
+
 	confirm.onPositive = CbConfirmed;
 	confirm.SetMessage( "Starting a new game will exit any current game, OK to exit?" );
 	confirm.Link( this );
@@ -292,6 +301,7 @@ void CTFCreateServerMenu::_Init( void )
 	AddItem( bots );
 	AddItem( botKick );	// P15ca.21: after bots, so the Spectate list (row 6) draws over it
 	AddItem( password );
+	AddItem( botChat );	// P15co.5
 	AddItem( botDiff );
 	AddItem( weatherTime );	// P15ck.8: the lists open downward, over the rows below; the upper row is added later so it draws on top
 	AddItem( weather );
@@ -312,7 +322,7 @@ void CTFCreateServerMenu::_Init( void )
 
 void CTFCreateServerMenu::_VidInit( void )
 {
-	CMenuAction *labels[] = { &lblRoom, &lblPlay, &lblMap, &lblTeam, &lblA, &lblB, &lblSpectate, &lblWeather, &lblWeatherTime, &lblBots, &lblDiff, &lblPlayers, &lblPassword };
+	CMenuAction *labels[] = { &lblRoom, &lblPlay, &lblMap, &lblTeam, &lblA, &lblB, &lblSpectate, &lblWeather, &lblWeatherTime, &lblBots, &lblDiff, &lblBotChat, &lblPlayers, &lblPassword };
 	for( int i = 0; i < 10; i++ )
 		labels[i]->SetRect( kRowX, kFirstY + i * kRowH, 200, 36 );
 	auto at = [&]( CMenuBaseItem &it, int row ) { it.SetRect( kCtlX, kFirstY + row * kRowH, kCtlW, 36 ); };
@@ -509,13 +519,13 @@ void CTFCreateServerMenu::ApplyBotRows( void )
 	botDiff.MenuClose();	// a list open while the row moves would stay at the old place
 	players.MenuClose();
 	auto place = [&]( CMenuBaseItem &it, int row, int w ) { it.SetRect( kCtlX, kFirstY + row * kRowH, w, 36 ); it.VidInit(); };
-	place( botDiff, below, kCtlW ); place( password, below + 2, kCtlW );
-	players.SetRect( kCtlX, kFirstY + ( below + 1 ) * kRowH + 2, kPlayersW, 32 );	// P15ce.9: 32 high so that 17 rows fit above it at 1024x768; room on the right for the hint
+	place( botDiff, below, kCtlW ); place( botChat, below + 1, kCtlW ); place( password, below + 3, kCtlW );	// P15co.5: Bot chat sits under Bot difficulty
+	players.SetRect( kCtlX, kFirstY + ( below + 2 ) * kRowH + 2, kPlayersW, 32 );	// P15ce.9: 32 high so that 17 rows fit above it at 1024x768; room on the right for the hint
 	players.VidInit();
-	lblCap.SetRect( kCtlX + kPlayersW + 12, kFirstY + ( below + 1 ) * kRowH, kCtlW - kPlayersW - 12, 36 );
+	lblCap.SetRect( kCtlX + kPlayersW + 12, kFirstY + ( below + 2 ) * kRowH, kCtlW - kPlayersW - 12, 36 );
 	lblCap.VidInit();
-	CMenuAction *labels[] = { &lblDiff, &lblPlayers, &lblPassword };
-	for( int i = 0; i < 3; i++ )
+	CMenuAction *labels[] = { &lblDiff, &lblBotChat, &lblPlayers, &lblPassword };
+	for( int i = 0; i < 4; i++ )
 	{
 		labels[i]->SetRect( kRowX, kFirstY + ( below + i ) * kRowH, 200, 36 );
 		labels[i]->VidInit();
@@ -624,6 +634,7 @@ void CTFCreateServerMenu::LoadSaved( void )
 	bots.bChecked = atoi( EngFuncs::GetCvarString( "ui_tf_cs_bots" )) != 0;
 	botKick.bChecked = atoi( EngFuncs::GetCvarString( "ui_tf_cs_botkick" )) != 0;	// P15ca.21
 	botDiff.SelectItem( cs::BotDifficultyFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_botdiff" )), false );
+	botChat.SetState( (int)cs::BotChatFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_bot_chat" )));	// P15co.5: an older menu saved none: On
 	spectate.SelectItem( (int)cs::SpectateFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_spectate" )), false );	// P15ca.15
 	tf_team_choice::Choice tc;
 	tf_team_choice::FromSaved( EngFuncs::GetCvarString( tf_team_choice::kSavedCvar ), tc );	// P15ca.16: a bad value is Auto
@@ -648,6 +659,7 @@ void CTFCreateServerMenu::SaveChoices( void )
 	EngFuncs::CvarSetString( "ui_tf_cs_bots", bots.bChecked ? "1" : "0" );
 	EngFuncs::CvarSetString( "ui_tf_cs_botkick", botKick.bChecked ? "1" : "0" );	// P15ca.21
 	EngFuncs::CvarSetString( "ui_tf_cs_botdiff", std::to_string( CurrentBotDiff()).c_str());
+	EngFuncs::CvarSetString( "ui_tf_cs_bot_chat", cs::BotChatWord( CurrentBotChat()));	// P15co.5
 	EngFuncs::CvarSetString( "ui_tf_cs_spectate", cs::SpectateName( CurrentSpectate()));	// P15ca.15
 	EngFuncs::CvarSetString( "ui_tf_cs_weather", tf_weather_choice::SettingWord( CurrentWeather()));	// P15ck.8
 	EngFuncs::CvarSetString( "ui_tf_cs_weather_time", tf_weather_choice::SettingWord( CurrentWeatherTime()));
@@ -844,6 +856,17 @@ bool CTFCreateServerMenu::SetWeatherTime( const char *word )
 	return false;
 }
 
+bool CTFCreateServerMenu::SetBotChat( const char *name )
+{
+	for( int i = 0; i < (int)cs::BotChat::Count; i++ )
+		if( IEqual( cs::BotChatWord( (cs::BotChat)i ), name ? name : "" ) || IEqual( cs::BotChatLabel( (cs::BotChat)i ), name ? name : "" ))
+		{
+			botChat.SetState( i );
+			return true;
+		}
+	return false;
+}
+
 bool CTFCreateServerMenu::SetBotDifficulty( const char *name )
 {
 	for( int d = 0; d < cs::kBotDifficultyCount; d++ )
@@ -927,6 +950,16 @@ std::string CTFCreateServerMenu::DevClick( const char *target )
 		else if( row == "tdmkills" ) { sw = &tdmKills; values = cs::kTdmKills; count = cs::kKillChoiceCount; }
 		else if( row == "ffakills" ) { sw = &ffaKills; values = cs::kFfaKills; count = cs::kKillChoiceCount; }
 		else if( row == "time" ) { sw = &matchTime; values = cs::kMatchMinutes; count = cs::kTimeChoiceCount; }
+		else if( row == "botchat" )	// P15co.5: click botchat:<0 On | 1 Team plans only | 2 Off>: the segments are as wide as their texts, so the cursor goes to the middle of the text part
+		{
+			static const float kAt[3] = { 0.07f, 0.47f, 0.90f };
+			if( value < 0 || value > 2 ) return "refused unknown-value";
+			Point p = botChat.GetRenderPosition(); Size sz = botChat.GetRenderSize();
+			UI_MouseMove( p.x + (int)( sz.w * kAt[value] ), p.y + sz.h / 2 );
+			KeyDown( K_MOUSE1 );
+			KeyUp( K_MOUSE1 );
+			return "ok";
+		}
 		else return "refused unknown-target";
 		int at = -1;
 		for( int i = 0; i < count; i++ ) if( values[i] == value ) at = i;
@@ -991,11 +1024,11 @@ std::string CTFCreateServerMenu::State( void )
 	const cs::GamePlay g = CurrentPlay();
 	const bool rounds = cs::IsRoundBased( g );
 	const char *setting = cs::ModeSetting( cs::ModeFor( g ));
-	snprintf( buf, sizeof( buf ), "TFCREATESTATE room=\"%s\" play=\"%s\" mode=%s map=%s maps=%d rows=%s roundtime=%s target=%s kills=%s time=%s bots=%s botkick=%s botdiffrow=%d botdiff=%s spectate=%s players=%d password=%s team=%s weather=%s weathertime=%s weathertimegrey=%d open=%s openCount=%d cap=%d",
+	snprintf( buf, sizeof( buf ), "TFCREATESTATE room=\"%s\" play=\"%s\" mode=%s map=%s maps=%d rows=%s roundtime=%s target=%s kills=%s time=%s bots=%s botkick=%s botdiffrow=%d botdiff=%s botchat=%s botchatrow=%d spectate=%s players=%d password=%s team=%s weather=%s weathertime=%s weathertimegrey=%d open=%s openCount=%d cap=%d",
 		room.GetBuffer(), cs::GamePlayName( g ), setting[0] ? setting : "default", CurrentMap(), (int)m_shown.size(), rounds ? "round" : ( g == cs::GamePlay::TeamDeathmatch ? "tdm" : "ffa" ),
 		rounds ? roundTime.GetBuffer() : "-", rounds ? std::to_string( cs::kTargets[target.GetState()] ).c_str() : "-",
 		rounds ? "-" : std::to_string( CurrentKills()).c_str(), rounds ? "-" : std::to_string( cs::kMatchMinutes[matchTime.GetState()] ).c_str(),
-		bots.bChecked ? "fill" : "off", BotKickName(), ( botDiff.pos.y - kFirstY ) / kRowH, bots.bChecked ? cs::BotDifficultyName( CurrentBotDiff()) : "grey", cs::SpectateSetting( CurrentSpectate()),
+		bots.bChecked ? "fill" : "off", BotKickName(), ( botDiff.pos.y - kFirstY ) / kRowH, bots.bChecked ? cs::BotDifficultyName( CurrentBotDiff()) : "grey", cs::BotChatWord( CurrentBotChat()), ( botChat.pos.y - kFirstY ) / kRowH, cs::SpectateSetting( CurrentSpectate()),
 		CurrentPlayers(), password.GetBuffer()[0] ? "set" : "empty", tf_team_choice::RowActiveForCreate( g ) ? tf_team_choice::LogName( CurrentTeam()) : "grey", tf_weather_choice::SettingWord( CurrentWeather()), tf_weather_choice::SettingWord( CurrentWeatherTime()), cs::WeatherTimeActive( CurrentWeather()) ? 0 : 1, m_drops.OpenName(), m_drops.OpenCount(), m_capacity );
 	return buf;
 }
@@ -1019,6 +1052,7 @@ bool CTFCreateServerMenu::Start( bool confirmed )
 	f.spectate = CurrentSpectate();	// P15ca.15
 	f.weather = CurrentWeather();	// P15ck.8
 	f.weatherTime = CurrentWeatherTime();
+	f.botChat = CurrentBotChat();	// P15co.5
 	cs::GamePlan plan;
 	const cs::StartCheck check = cs::PlanGame( f, !m_shown.empty() && MapInstalled( f.map ), plan );
 	if( check == cs::StartCheck::NoMap || check == cs::StartCheck::MapNotForPlay )
@@ -1078,16 +1112,17 @@ bool CTFCreateServerMenu::Start( bool confirmed )
 		EngFuncs::CvarSetString( s.name.c_str(), s.value.c_str());
 	for( const cs::Setting &s : plan.weather )	// P15ck.8: tf_weather and tf_weather_time, for every map reached without a vote (P15ck.2 reads them at each map load)
 		EngFuncs::CvarSetString( s.name.c_str(), s.value.c_str());
+	EngFuncs::CvarSetString( plan.botChat.name.c_str(), plan.botChat.value.c_str());	// P15co.5: tf_bot_chat, read at every bot line
 	EngFuncs::CvarSetValue( "public", 1.0f );	// listed on the LAN and the Internet; no private option
 	EngFuncs::CvarSetValue( "sv_nat", 0.0f );
 	EngFuncs::CvarSetValue( "maxplayers", (float)plan.base.players );
 
 	const bool rounds = cs::IsRoundBased( plan.play );
-	Con_DPrintf( "TFCREATE start team=%s map=%s play=\"%s\" mode=%s target=%s roundtime=%s kills=%s time=%s bots=%s botkick=%s botdiff=%s spectate=%s weather=%s weathertime=%s players=%d cap=%d room=\"%s\" password=%s\n", tf_team_choice::LogName( tf_team_choice::RowActiveForCreate( plan.play ) ? CurrentTeam() : tf_team_choice::Choice::Auto ), plan.base.map.c_str(),
+	Con_DPrintf( "TFCREATE start team=%s map=%s play=\"%s\" mode=%s target=%s roundtime=%s kills=%s time=%s bots=%s botkick=%s botdiff=%s spectate=%s weather=%s weathertime=%s botchat=%s players=%d cap=%d room=\"%s\" password=%s\n", tf_team_choice::LogName( tf_team_choice::RowActiveForCreate( plan.play ) ? CurrentTeam() : tf_team_choice::Choice::Auto ), plan.base.map.c_str(),
 		cs::GamePlayName( plan.play ), plan.base.modeSetting.empty() ? "default" : plan.base.modeSetting.c_str(),
 		rounds ? std::to_string( plan.base.target ).c_str() : "-", rounds ? cs::FormatRoundTime( plan.roundSeconds ).c_str() : "-",
 		plan.kills ? std::to_string( plan.kills ).c_str() : "-", rounds ? "-" : std::to_string( plan.matchMinutes ).c_str(),
-		plan.fillBots ? "fill" : "off", plan.fillBots ? ( plan.autoKickBots ? "on" : "off" ) : "hidden", tolower_name( cs::BotDifficultyName( plan.botDifficulty )).c_str(), cs::SpectateSetting( plan.spectate ), plan.weather[0].value.c_str(), plan.weather[1].value.c_str(), plan.base.players, m_capacity, plan.base.hostname.c_str(), plan.base.password.empty() ? "empty" : "set" );
+		plan.fillBots ? "fill" : "off", plan.fillBots ? ( plan.autoKickBots ? "on" : "off" ) : "hidden", tolower_name( cs::BotDifficultyName( plan.botDifficulty )).c_str(), cs::SpectateSetting( plan.spectate ), plan.weather[0].value.c_str(), plan.weather[1].value.c_str(), plan.botChat.value.c_str(), plan.base.players, m_capacity, plan.base.hostname.c_str(), plan.base.password.empty() ? "empty" : "set" );
 
 	// hack as the stock screen: wait three frames so the old server shuts down, reapply maxplayers and start the map
 	char mapEsc[256];
@@ -1141,6 +1176,7 @@ std::string tf_create_server_menu::Dev( const char *action, const char *value )
 	if( a == "weathertime" ) return m->SetWeatherTime( v.c_str()) ? "ok" : "refused bad-weathertime";
 	if( a == "team" ) return m->SetTeam( v.c_str()) ? "ok" : "refused bad-team";
 	if( a == "botdiff" ) return m->SetBotDifficulty( v.c_str()) ? "ok" : "refused bad-botdiff";
+	if( a == "botchat" ) return m->SetBotChat( v.c_str()) ? "ok" : "refused bad-botchat";	// P15co.5
 	if( a == "loadouts" ) { m->OpenLoadouts( true ); return "ok"; }
 	if( a == "opendrop" ) { if( v == "play" || v == "mode" ) m->play.MenuOpen(); else if( v == "botdiff" ) m->botDiff.MenuOpen(); else if( v == "team" ) m->team.MenuOpen(); else if( v == "spectate" ) m->spectate.MenuOpen(); else if( v == "weather" ) m->weather.MenuOpen(); else if( v == "weathertime" ) m->weatherTime.MenuOpen(); else m->map.MenuOpen(); return "ok"; }	// opendrop play|map|botdiff (default map; mode is an alias of play)
 	if( a == "closedrop" ) { m->play.MenuClose(); m->map.MenuClose(); m->botDiff.MenuClose(); m->team.MenuClose(); m->spectate.MenuClose(); m->weather.MenuClose(); m->weatherTime.MenuClose(); return "ok"; }

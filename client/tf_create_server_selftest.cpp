@@ -557,6 +557,48 @@ void TestWeatherRows( void )
 	Check( !WeatherTimeActive( HostKind::Off ) && WeatherTimeActive( HostKind::Random ) && WeatherTimeActive( HostKind::Clear ) && WeatherTimeActive( HostKind::Storm ), "WeatherTimeActive: only Off greys Time of day" );
 }
 
+// P15co.5: the Bot chat row
+void TestCreateServerBotChat( void )
+{
+	Check( BotChatFromSaved( "on" ) == BotChat::On && BotChatFromSaved( "plans" ) == BotChat::PlansOnly && BotChatFromSaved( "off" ) == BotChat::Off, "BotChat: the saved words" );
+	Check( BotChatFromSaved( " OFF " ) == BotChat::Off && BotChatFromSaved( "Plans" ) == BotChat::PlansOnly && BotChatFromSaved( "Team plans only" ) == BotChat::PlansOnly, "BotChat: letter case, spaces and the label" );
+	Check( BotChatFromSaved( nullptr ) == BotChat::On && BotChatFromSaved( "" ) == BotChat::On && BotChatFromSaved( "loud" ) == BotChat::On, "BotChat: nullptr, empty and unknown (an older menu) are On" );
+	Check( !strcmp( BotChatLabel( BotChat::On ), "On" ) && !strcmp( BotChatLabel( BotChat::PlansOnly ), "Team plans only" ) && !strcmp( BotChatLabel( BotChat::Off ), "Off" ) && !BotChatLabel( BotChat::Count )[0], "BotChat: labels" );
+	Check( !strcmp( BotChatWord( BotChat::On ), "on" ) && !strcmp( BotChatWord( BotChat::PlansOnly ), "plans" ) && !strcmp( BotChatWord( BotChat::Off ), "off" ) && !BotChatWord( BotChat::Count )[0], "BotChat: words" );
+	GameForm f = { "Chat", GamePlay::Default, "de_dust2_cz", 5, 8, "", "2:30", 100, 10, true, 1 };
+	Check( f.botChat == BotChat::On, "BotChat: a form built without the row is On" );
+	GamePlan base;
+	Check( PlanGame( f, true, base ) == StartCheck::Ok && base.botChat.name == "tf_bot_chat" && base.botChat.value == "on", "BotChat: the default form sends tf_bot_chat on" );
+	bool ok = true;
+	for( int i = 0; i < (int)BotChat::Count; i++ )
+	{
+		f.botChat = (BotChat)i;
+		GamePlan p;
+		if( PlanGame( f, true, p ) != StartCheck::Ok || p.botChat.name != "tf_bot_chat" || p.botChat.value != BotChatWord( (BotChat)i )
+			|| p.settings.size() != base.settings.size() || p.weather.size() != 2 ) ok = false;
+		for( size_t k = 0; k < p.settings.size(); k++ )
+			if( p.settings[k].name != base.settings[k].name || ( p.settings[k].value != base.settings[k].value )) ok = false;
+	}
+	Check( ok, "BotChat: every value sends its word and leaves `settings` (count, order, values) and `weather` unchanged" );
+	f.botChat = BotChat::Off;
+	ok = true;
+	for( int g = 0; g < (int)GamePlay::Count; g++ )
+	{
+		f.play = (GamePlay)g;
+		f.map = "de_dust2_cz";
+		GamePlan p;
+		if( PlanGame( f, true, p ) != StartCheck::Ok || p.botChat.value != "off" ) ok = false;
+	}
+	Check( ok, "BotChat: Off is sent for all five game plays (also with Fill with bots off)" );
+	f.fillBots = false; f.botChat = BotChat::PlansOnly;
+	GamePlan p2;
+	Check( PlanGame( f, true, p2 ) == StartCheck::Ok && p2.botChat.value == "plans", "BotChat: sent with Fill with bots off (bots can be added by command)" );
+	f.botChat = (BotChat)77;
+	Check( PlanGame( f, true, p2 ) == StartCheck::Ok && p2.botChat.value == "on", "BotChat: an out-of-range value is On" );
+	f.map = ""; f.botChat = BotChat::Off;
+	Check( PlanGame( f, true, p2 ) == StartCheck::NoMap, "BotChat: a plan with no map is still NoMap" );
+}
+
 void CreateServerSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -578,6 +620,7 @@ void CreateServerSelfTest_f( void )
 	TestSpectate();
 	TestAutoKickSetting();
 	TestWeatherRows();	// P15ck.8
+	TestCreateServerBotChat();	// P15co.5
 	gEngfuncs.Con_Printf( "tf_create_server_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

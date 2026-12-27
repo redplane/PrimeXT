@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_bomb.h"
 #include "tf_team_choice.h"
 #include "bot/tf_bot_manager.h"
+#include "bot/tf_bot_chat_server.h"
 #include "tf_team_vote_server.h"
 #include <math.h>
 #include <string.h>
@@ -244,6 +245,7 @@ void CTeamModeBase::SendMissionResults( int round, Winner w )
 {
 	if( w != Winner::Rebel && w != Winner::SpecialForce )
 		return;
+	tf_bot_chat_server::OnRoundResult( w == Winner::Rebel ? (int)Team::Rebel : (int)Team::SpecialForce );	// P15co.5: the bots of the winning / losing team may react
 	int success = 0, failed = 0;
 	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
 	{
