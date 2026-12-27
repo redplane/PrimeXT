@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_bomb.h"
 #include "tf_team_choice.h"
 #include "bot/tf_bot_manager.h"
+#include "tf_team_vote_server.h"
 #include <math.h>
 #include <string.h>
 
@@ -80,7 +81,12 @@ void CTeamModeBase::AssignTeam( CBasePlayer *pl )
 	const tf_team_choice::Choice pref = tf_team_choice::FromUserInfo( raw );
 	Team team = tf_teams::AutoAssign( counts[1], counts[2] );
 	const char *why = "auto";
-	if( pref == tf_team_choice::Choice::Rebel ) { team = Team::Rebel; why = "choice"; }
+	// P15cn.2: a human who took part in the end-of-match vote gets the team decided for him (voted map only; a late joiner or a new player has none and is placed as today)
+	tf_team_vote::Why voteWhy = tf_team_vote::Why::Voted;
+	Team planned = Team::Unassigned;
+	const bool fromVote = human && tf_team_vote_server::PlannedTeam( pl, planned, voteWhy );
+	if( fromVote ) { team = planned; why = tf_team_vote::AssignWhy( voteWhy ); }
+	else if( pref == tf_team_choice::Choice::Rebel ) { team = Team::Rebel; why = "choice"; }
 	else if( pref == tf_team_choice::Choice::SpecialForce ) { team = Team::SpecialForce; why = "choice"; }
 	ALERT( at_console, "TFTEAM assign player=%d team=%s why=%s pref=%s\n", pl->entindex(), tf_team_mode::LogName( team ), why, human && raw && raw[0] ? ( pref == tf_team_choice::Choice::Auto ? "0" : tf_team_choice::UserInfoValue( pref )) : "none" );
 	ApplyTeam( pl, team, why, false );
@@ -272,6 +278,7 @@ void CTeamModeBase::CountTeams( CBasePlayer *except, int counts[3] )
 		if( t >= 1 && t <= 2 )
 			counts[t]++;
 	}
+	tf_team_vote_server::AddReserved( except, counts );	// P15cn.2: the humans of the vote who are not back yet count on their decided team
 }
 
 // a free spot of the class, round-robin; null when the map has none. P15cg.5: a spot is taken only while a living other player is within
