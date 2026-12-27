@@ -24,7 +24,7 @@ constexpr int kOptions = 3;
 struct Voter { int slot; int userId; Pick pick; unsigned order; };
 
 // does the Team stage run before the match that `next` (tf_game_mode::Resolve of the next map and game play, multiplayer) describes? Modes with Rebel / Special Force
-// teams: bomb defuse, team rounds, VIP, team deathmatch (Ghost is an overlay on the mission modes). Classic, Free For All and Zombie: no
+// teams: bomb defuse, team rounds, hostage rescue, VIP, team deathmatch (Ghost is an overlay on the mission modes). Classic, Free For All and Zombie: no
 bool StageApplies( const tf_game_mode::Resolution &next );
 const char *OptionLabel( Pick p, bool ghost );	// "Rebel" ("Ghosts (Rebel)" for ghost), "Special Force", "Random"; "" for None
 const char *TeamLabel( tf_teams::Team t, bool ghost );	// "Rebel" ("Ghosts (Rebel)" for ghost), "Special Force"; "" for Unassigned
