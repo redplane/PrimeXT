@@ -41,6 +41,16 @@ void TestStageApplies( void )
 	Check( !Applies( "ffa", "de_dust2" ) && !Applies( "ffa", "cs_italy" ), "stage applies: Free For All has no Team stage" );
 	Check( !Applies( "classic", "de_dust2" ) && !Applies( "classic", "fy_pool_day" ) && !Applies( "", "es_icecap" ), "stage applies: the classic mode (and a map with no mission) has no Team stage" );
 	Check( !Applies( "zombie", "zm_x" ) && !Applies( "zombie", "de_dust2" ), "stage applies: Zombie has no Team stage" );
+	// every mode with Rebel / Special Force teams applies, whatever modes exist (bomb defuse, team rounds, hostage rescue, VIP, TDM); Zombie, Free For All and Classic do not
+	bool every = true;
+	for( int m = (int)tf_game_mode::Mode::Classic; m <= (int)tf_game_mode::Mode::HostageRescue; m++ )
+	{
+		tf_game_mode::Resolution r = tf_game_mode::Resolve( "", "de_dust2", true, true );
+		r.mode = (tf_game_mode::Mode)m;
+		const bool want = m != (int)tf_game_mode::Mode::Zombie && tf_game_mode::HasTeams( r.mode );
+		every = every && StageApplies( r ) == want;
+	}
+	Check( every && StageApplies( [] { tf_game_mode::Resolution r = tf_game_mode::Resolve( "", "de_dust2", true, true ); r.mode = tf_game_mode::Mode::HostageRescue; return r; }() ), "stage applies: every team mode, hostage rescue included (cs_ maps), no Zombie / Free For All / Classic" );
 	Check( !Applies( "", "de_dust2", false ) && !Applies( "tdm", "de_dust2", false ) && !Applies( "ghost", "de_dust2", false ), "stage applies: single-player resolutions have no Team stage" );
 }
 

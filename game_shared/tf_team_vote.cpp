@@ -13,17 +13,9 @@ namespace tf_team_vote
 {
 bool StageApplies( const tf_game_mode::Resolution &next )
 {
-	using tf_game_mode::Mode;
-	switch( next.mode )
-	{
-	case Mode::BombDefuse:
-	case Mode::Elimination:
-	case Mode::VipAssassination:
-	case Mode::TeamDeathmatch:
-		return true;
-	default:
-		return false;	// Classic, Free For All, Zombie
-	}
+	// every mode with Rebel / Special Force teams (bomb defuse, team rounds, hostage rescue, VIP, team deathmatch; Ghost is an overlay on them), except Zombie
+	// (Human / Zombie on the same team numbers); not Classic and Free For All
+	return tf_game_mode::HasTeams( next.mode ) && next.mode != tf_game_mode::Mode::Zombie;
 }
 
 const char *OptionLabel( Pick p, bool ghost )
