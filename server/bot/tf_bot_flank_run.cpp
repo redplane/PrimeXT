@@ -33,6 +33,10 @@ the Free Software Foundation, either version 3 of the License, or
 #include <stdio.h>
 #include <string.h>
 
+#ifdef TF_DEV_TESTS
+extern cvar_t tf_dev_bot_early_fetch_cvar;
+#endif
+
 namespace tf_bot_flank_server
 {
 namespace
@@ -512,7 +516,7 @@ void Frame( void )
 			End( g.obj == Objective::Bomb ? "bomb-over" : "no-objective", now );
 		return;
 	}
-	if( want == Objective::Hostages )
+	if( want == Objective::Hostages && EarlyFetchMode() > 0 )
 	{
 		// P15cm.7b (H46): the P15cm.7 planner is for the case where the Rebels already hold a room: no plan is made until a Special Force bot has seen a Rebel in a hostage room,
 		// the early fetch (kEarlyFetchWindow, no start spread, a far enemy run past) lasts while that has not happened
@@ -589,7 +593,15 @@ Role RoleOf( int slot )
 }
 
 bool Active( void ) { return g.active; }
-bool EarlyFetchOpen( int round, float liveAge ) { return tf_bot::EarlyFetchOpen( liveAge, g.round == round && g.held ); }
+int EarlyFetchMode( void )
+{
+#ifdef TF_DEV_TESTS
+	return (int)tf_dev_bot_early_fetch_cvar.value;
+#else
+	return 2;
+#endif
+}
+bool EarlyFetchOpen( int round, float liveAge ) { return EarlyFetchMode() > 0 && tf_bot::EarlyFetchOpen( liveAge, g.round == round && g.held ); }
 bool Pushed( void ) { return g.active && g.pushed; }
 Objective ObjectiveKind( void ) { return g.active ? g.obj : Objective::None; }
 tf_bot_flank::PlanKind Kind( void ) { return g.active ? g.kind : tf_bot_flank::PlanKind::None; }

@@ -495,10 +495,14 @@ void RunBanStage( const char *what )
 	if( !strcmp( what, "banspawn" ))
 	{
 		// the loadout of the design: AWP, Glock, knife, M61, flashbang; the equip gives everything the mode does not ban, the first allowed slot in hand
-		const char *wire = "1,awp,glock18,knife,m61,flashbang";
+		// P15cm.7b: "banspawn <client#> <primary token>" tries another primary (ak47 for the hostage round check, H48)
+		const char *tok = CMD_ARGC() > 3 && strncmp( CMD_ARGV( 3 ), "weapon_", 7 ) ? CMD_ARGV( 3 ) : "awp";
+		char wire[96], first[48];
+		snprintf( wire, sizeof( wire ), "1,%s,glock18,knife,m61,flashbang", tok );
+		snprintf( first, sizeof( first ), "weapon_%s", tok );
 		tf_loadout_server::OnUserInfo( pl, wire, "test" );
 		tf_loadout_server::Equip( pl, "test" );
-		const char *want[] = { "weapon_awp", "weapon_glock18", "weapon_knife", "weapon_m61", "weapon_flashbang" };
+		const char *want[] = { first, "weapon_glock18", "weapon_knife", "weapon_m61", "weapon_flashbang" };
 		bool ok = true;
 		char held[160] = "", wrong[160] = "";
 		for( const char *w : want )

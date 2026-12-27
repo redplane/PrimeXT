@@ -295,7 +295,7 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 			for( int i = 0; i < m_pc.seenCount; i++ )
 				if( m_pc.seen[i].dist < nearest )
 					nearest = m_pc.seen[i].dist;
-			if( EarlyRunPast( tf_bot_flank_server::EarlyFetchOpen( f.round, now - m_hostageLiveAt ), nearest, now - m_hitAt, kFightFirstDist ))
+			if( tf_bot_flank_server::EarlyFetchMode() >= 2 && EarlyRunPast( tf_bot_flank_server::EarlyFetchOpen( f.round, now - m_hostageLiveAt ), nearest, now - m_hitAt, kFightFirstDist ))
 				task.desire = kCarryRunDesire;
 		}
 		m_tasks.Push( task );

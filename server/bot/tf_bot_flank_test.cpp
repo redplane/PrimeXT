@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <stdarg.h>
 #include <math.h>
 
+cvar_t tf_dev_bot_early_fetch_cvar = { "tf_dev_bot_early_fetch", "2", 0 };		// P15cm.7b evidence: 2 the early fetch (the product), 1 the early fetch without the run-past of far enemies, 0 off (the P15cm.7 behaviour: spread start, plan at once)
 cvar_t tf_dev_bot_flank_draw_cvar = { "tf_dev_bot_flank_draw", "0", 0 };		// 1: the plan's main route (blue) and second route (orange) are drawn to the host
 
 namespace
@@ -292,6 +293,7 @@ void TF_BotFlankTestFrame( void )
 
 void TF_Bot_RegisterFlankTest( void )
 {
+	CVAR_REGISTER( &tf_dev_bot_early_fetch_cvar );
 	CVAR_REGISTER( &tf_dev_bot_flank_draw_cvar );
 	g_engfuncs.pfnAddServerCommand( "tf_test_bot_flank", Cmd_f );
 }
