@@ -37,6 +37,7 @@
 #include "tf_locked_rules.h"
 #include "tf_next_map.h"
 #include "tf_map_vote_server.h"
+#include "tf_team_vote_server.h"
 #include "physcallback.h"
 #include "tf_kill_mark_server.h"
 #include <string>
@@ -172,6 +173,7 @@ extern cvar_t mp_chattime;
 void CHalfLifeMultiplay :: Think ( void )
 {
 	Mode()->Think();	// P15b
+	tf_team_vote_server::Frame();	// P15cn.2: the end of the voter reservation window
 
 	///// Check game rules /////
 	static int last_frags;
@@ -194,7 +196,10 @@ void CHalfLifeMultiplay :: Think ( void )
 		{
 			tf_map_vote_server::Outcome out;
 			if( tf_map_vote_server::Frame( gpGlobals->time, out ) == tf_map_vote_server::FrameResult::Finished )
+			{
+				tf_team_vote_server::Commit( out.teamPlan );	// P15cn.2: the placement of the humans for the voted map (ignored when empty)
 				ChangeLevel( out.map.c_str(), out.setMode ? out.tfMode.c_str() : nullptr, out.weatherVote.c_str());
+			}
 			return;
 		}
 

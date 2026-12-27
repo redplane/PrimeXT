@@ -21,6 +21,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_weather_server.h"
 #include "tf_weather_choice.h"
 #include "tf_team_vote.h"
+#include "tf_team_vote_server.h"
+#include "bot/tf_bot_profile.h"
 #include "tf_game_mode.h"
 #include <algorithm>
 #include <string>
@@ -77,7 +79,8 @@ struct State
 	unsigned voteSeq = 0;		// counts up per accepted Team pick
 	unsigned teamOrder[kMaxVoters + 1];	// by entity index: the order number of the player's last Team pick, 0 = none
 	tf_game_mode::Resolution nextRes = { tf_game_mode::Mode::Classic, tf_game_mode::Source::Default, tf_game_mode::Missing::None, false, tf_game_mode::Mode::Classic };	// the next match's mode (for P15cn.2)
-	std::vector<tf_team_vote::Voter> teamVoters;	// the connected humans' final picks, set when the stage closes (for P15cn.2)
+	std::vector<tf_team_vote::Voter> teamVoters;	// the connected humans' final picks, set when the stage closes
+	tf_team_vote::Decision teamDecision;	// P15cn.2: the placement decided when the stage closed
 };
 State g;
 #ifdef TF_DEV_TESTS
@@ -205,15 +208,20 @@ std::vector<std::string> PlayNames( void )
 std::string g_devYourTeam;	// tf_test_mapvote your_team <label>: the Show screen's "Your team" line before P15cn.2 decides a team
 #endif
 
-// the team label decided for the player at entity index idx ("" = none: the Show screen has no team line). P15cn.2 makes it return the decided team
+// the team label decided for the player at entity index idx ("" = none: the Show screen has no team line): the placement of P15cn.2, matched by slot and user id
 std::string YourTeamLabel( int idx )
 {
-	(void)idx;
 #ifdef TF_DEV_TESTS
-	return g_devYourTeam;
-#else
-	return "";
+	if( !g_devYourTeam.empty())
+		return g_devYourTeam;
 #endif
+	if( !g.teamFinished || idx < 1 || idx > kMaxVoters )
+		return "";
+	const std::string id = tf_team_vote_server::IdentityOf( (CBasePlayer *)UTIL_PlayerByIndex( idx ));
+	for( const tf_team_vote::Placement &p : g.teamDecision.humans )
+		if( p.slot == idx && p.id == id )
+			return tf_team_vote::TeamLabel( p.team, g.teamGhost );
+	return "";
 }
 
 void SendTo( CBasePlayer *pl, Stage s, float now, bool strings )
@@ -358,6 +366,28 @@ void EnterTeam( float now )
 	Broadcast( Stage::Team, now, true );
 }
 
+// P15cn.2: place every connected human from the picks and the bots connected now (tf_team_vote::Decide) and log it
+void DecideTeams( void )
+{
+	int bots = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && IsBot( p ))
+			bots++;
+	}
+	tf_bot::TeamArg arg = tf_bot::TeamArg::Auto;
+	if( !tf_bot::ParseTeamArg( CVAR_GET_STRING( "tf_bot_join_team" ), arg ))
+		arg = tf_bot::TeamArg::Auto;
+	const tf_team_vote::BotForce force = tf_team_vote::FromBotTeamArg( (int)arg );
+	const char *forceName = force == tf_team_vote::BotForce::Rebel ? "rebel" : ( force == tf_team_vote::BotForce::SpecialForce ? "sf" : "any" );
+	g.teamDecision = tf_team_vote::Decide( g.teamVoters, bots, force, (unsigned)RANDOM_LONG( 0, 0x7fffffff ));
+	const tf_team_vote::Decision &d = g.teamDecision;
+	ALERT( at_console, "TFTEAMVOTE decide humans=%d bots=%d force=%s rebels=%d sf=%d botsRebel=%d botsSf=%d moved=%d unbalanced=%d\n", (int)d.humans.size(), bots, forceName, d.rebels, d.specialForce, d.botsRebel, d.botsSf, d.moved, d.unbalanced ? 1 : 0 );
+	for( const tf_team_vote::Placement &p : d.humans )
+		ALERT( at_console, "TFTEAMVOTE place player=%d userid=%d pick=%s team=%s why=%s\n", p.slot, p.userId, tf_team_vote::PickLogName( p.pick ), p.team == tf_teams::Team::Rebel ? "rebel" : "sf", tf_team_vote::WhyLogName( p.why ));
+}
+
 // the Team stage is over (the Weather or the Show stage follows): log each connected human's final pick, keep them for the placement
 void FinishTeam( void )
 {
@@ -371,7 +401,7 @@ void FinishTeam( void )
 	{
 		if( !IsHuman( i ))
 			continue;
-		tf_team_vote::Voter v = { i, GETPLAYERUSERID( INDEXENT( i )), tf_team_vote::PickFromOption( g.votes[i] + 1 ), g.teamOrder[i] };
+		tf_team_vote::Voter v = { i, GETPLAYERUSERID( INDEXENT( i )), tf_team_vote::PickFromOption( g.votes[i] + 1 ), g.teamOrder[i], tf_team_vote_server::IdentityOf( (CBasePlayer *)UTIL_PlayerByIndex( i )) };
 		if( g.votes[i] < 0 || g.votes[i] >= tf_team_vote::kOptions )
 			v.pick = tf_team_vote::Pick::None, v.order = 0;
 		else
@@ -380,6 +410,7 @@ void FinishTeam( void )
 		ALERT( at_console, "TFVOTE team player=%d userid=%d pick=%s order=%u\n", v.slot, v.userId, tf_team_vote::PickLogName( v.pick ), v.order );
 	}
 	ALERT( at_console, "TFVOTE result stage=team counts=%d,%d,%d\n", counts[0], counts[1], counts[2] );
+	DecideTeams();
 }
 
 std::vector<std::string> WeatherLabels( void )
@@ -582,6 +613,24 @@ FrameResult Frame( float now, Outcome &out )
 	out.setMode = g.winnerPlay != g.current;
 	out.tfMode = tf_create_server::ModeSetting( tf_create_server::ModeFor( g.winnerPlay ));
 	out.weatherVote = g.weatherStage ? g.weatherVote : "";
+	out.teamPlan = tf_team_vote_server::Plan();
+	if( g.teamRan && g.teamFinished )
+	{
+		out.teamPlan.map = g.winnerMap;
+		out.teamPlan.ghost = g.teamGhost;
+		for( const tf_team_vote::Placement &p : g.teamDecision.humans )
+		{
+			// a human who left after the stage closed is not planned for (his place is not reserved)
+			CBasePlayer *pl = ( p.slot >= 1 && p.slot <= gpGlobals->maxClients ) ? (CBasePlayer *)UTIL_PlayerByIndex( p.slot ) : nullptr;
+			const bool here = pl && pl->IsPlayer() && !IsBot( pl ) && FBitSet( pl->pev->flags, FL_CLIENT ) && tf_team_vote_server::IdentityOf( pl ) == p.id;
+			if( !here )
+			{
+				ALERT( at_console, "TFTEAMVOTE place player=%d userid=%d gone before the level change\n", p.slot, p.userId );
+				continue;
+			}
+			out.teamPlan.entries.push_back( { p.slot, p.userId, p.id, p.team, p.why, p.pick, false, false } );
+		}
+	}
 	ALERT( at_console, "TFVOTE finished map=%s play=%s weather=\"%s\"\n", out.map.c_str(), tf_create_server::GamePlayName( g.winnerPlay ), out.weatherVote.c_str());
 	g.running = false;
 	return FrameResult::Finished;
