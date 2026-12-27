@@ -113,6 +113,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_chat_client.cpp"	# P15co.1
 	"hud_chat.cpp"
 	"tf_chat_selftest.cpp"
+	"tf_bot_chat_selftest.cpp"	# P15co.5
 	"tf_map_vote_selftest.cpp"
 	"tf_team_vote_selftest.cpp"
 	"tf_bomb_selftest.cpp"
