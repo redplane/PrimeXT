@@ -5442,6 +5442,41 @@ void TestFlankHops( void )
 	Check( fl::HoldIndex( pts, nullptr, 2 ) == 0, "flank hold: a route shorter than 12 m holds at its start" );
 }
 
+// P15cm.7b (H46): the early fetch
+void TestEarlyFetch( void )
+{
+	using namespace tf_bot;
+	Check( !EarlyFetchOpen( -1.0f, false ) && EarlyFetchOpen( 0.0f, false ) && EarlyFetchOpen( 44.99f, false ) && !EarlyFetchOpen( 45.0f, false ) && !EarlyFetchOpen( 300.0f, false ), "early fetch: open from the live moment to kEarlyFetchWindow (45 s), not before and not after" );
+	Check( !EarlyFetchOpen( 0.0f, true ) && !EarlyFetchOpen( 10.0f, true ), "early fetch: a Rebel seen in a hostage room closes it at once" );
+	Check( kEarlyFetchWindow == 45.0f, "early fetch: the window is 45 s" );
+	Check( FetchStartDelayMax( true ) == 0.0f && FetchStartDelayMax( false ) == kStartSpreadS, "early fetch: no start spread while open, kStartSpreadS after" );
+	Check( EarlyRunPast( true, 800.1f, 5.0f, 800.0f ) && !EarlyRunPast( true, 800.0f, 5.0f, 800.0f ) && EarlyRunPast( true, 1e9f, 5.0f, 800.0f ), "early run-past: an enemy farther than 800 u (none seen counts) is run past, 800 u exactly is fought" );
+	Check( EarlyRunPast( true, 2000.0f, 1.0f, 800.0f ) && !EarlyRunPast( true, 2000.0f, 0.99f, 800.0f ) && !EarlyRunPast( false, 2000.0f, 5.0f, 800.0f ), "early run-past: not after a hit in the last second, never when the early fetch is over" );
+	const float centres[2][3] = { { 0.0f, 0.0f, 0.0f }, { 3000.0f, 0.0f, 0.0f } };
+	const float at1[3] = { 472.0f, 0.0f, 500.0f }, at2[3] = { 473.0f, 0.0f, 0.0f }, at3[3] = { 3000.0f, 300.0f, 0.0f }, at4[3] = { 1500.0f, 0.0f, 0.0f };
+	Check( RebelHoldsRoom( at1, centres, 2 ) && !RebelHoldsRoom( at2, centres, 2 ), "room held: a Rebel within 12 m (472.4 u, flat: the height does not count) of a group, 473 u not" );
+	Check( RebelHoldsRoom( at3, centres, 2 ) && !RebelHoldsRoom( at4, centres, 2 ) && !RebelHoldsRoom( at1, centres, 0 ) && !RebelHoldsRoom( nullptr, centres, 2 ) && !RebelHoldsRoom( at1, nullptr, 2 ), "room held: any group counts, midway no, no group / null no" );
+}
+
+// P15cm.7b (H47): the bomb flank only when the flankers arrive in time
+void TestFlankArrivesInTime( void )
+{
+	namespace fl = tf_bot_flank;
+	// bombLeft > flank x 1.3 + hold walk + 5 + defuse + 1: flank 10 s, hold 4.5 s, defuse 10 s: 13 + 4.5 + 5 + 10 + 1 = 33.5
+	Check( fl::FlankArrivesInTime( 33.51f, 10.0f, 4.5f, 10.0f ) && !fl::FlankArrivesInTime( 33.5f, 10.0f, 4.5f, 10.0f ), "bomb flank in time: both sides of the edge (33.5 s)" );
+	Check( fl::kFlankTravelSlack == 1.3f && fl::FlankArrivesInTime( 44.0f, 10.0f, 4.5f, 10.0f ) && !fl::FlankArrivesInTime( 44.0f, 20.0f, 4.5f, 10.0f ), "bomb flank in time: a 45 s bomb, a 10 s flank fits, a 20 s flank does not (the flank walk counts x 1.3)" );
+	Check( !fl::FlankArrivesInTime( 44.0f, 26.0f, 4.5f, 10.0f ) && !fl::FlankArrivesInTime( 0.0f, 0.0f, 0.0f, 10.0f ) && !fl::FlankArrivesInTime( 8.0f, 1.0f, 1.0f, 10.0f ), "bomb flank in time: a 26 s flank (3800 u), 0 s and 8 s left: no" );
+	// it never admits what FlankFitsBomb (the old rule) refuses
+	bool stricter = true;
+	for( float left = 5.0f; left < 60.0f; left += 0.5f )
+		for( float t = 0.0f; t < 40.0f; t += 1.0f )
+			if( fl::FlankArrivesInTime( left, t, 4.5f, 10.0f ) && !fl::FlankFitsBomb( left, t, 10.0f ))
+				stricter = false;
+	Check( stricter, "bomb flank in time: stricter than FlankFitsBomb everywhere" );
+	// the hold walk counts: a longer walk to the bomb from the hold spot shrinks the room
+	Check( fl::FlankArrivesInTime( 34.0f, 10.0f, 4.5f, 10.0f ) && !fl::FlankArrivesInTime( 34.0f, 10.0f, 5.5f, 10.0f ), "bomb flank in time: the hold bot's walk counts" );
+}
+
 void TestHostageExperience( void )
 {
 	TargetExperience e;
@@ -5666,6 +5701,8 @@ void BotSelfTest_f( void )
 	TestShouldPush();
 	TestFlankFitsBomb();
 	TestFlankHops();
+	TestEarlyFetch();
+	TestFlankArrivesInTime();
 	{
 		int cp = 0, cf = 0;
 		TF_Climb_SelfTest( cp, cf );		// P15ci.5d: the learning store and the high-ground decisions (client/tf_climb_selftest.cpp)

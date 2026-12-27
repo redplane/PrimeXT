@@ -127,6 +127,11 @@ bool FlankFitsBomb( float bombLeft, float flankTravel, float defuseTime )
 	return tf_bot::DefuseFeasible( bombLeft, flankTravel + kFlankExtraTimeBomb, defuseTime );
 }
 
+bool FlankArrivesInTime( float bombLeft, float flankTravel, float holdTravel, float defuseTime )
+{
+	return tf_bot::DefuseFeasible( bombLeft, flankTravel * kFlankTravelSlack + holdTravel + kFlankExtraTimeBomb, defuseTime );
+}
+
 int HopIndices( const float ( *points )[3], int n, int *out, int cap )
 {
 	if( !points || !out || n <= 0 || cap <= 0 )

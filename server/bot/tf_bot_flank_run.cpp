@@ -40,6 +40,7 @@ namespace
 using tf_nav::Path;
 using tf_nav::SearchResult;
 
+constexpr float kPushWalkFactor = 1.4f;		// the bomb-clock push counts the straight walk of the nearest bot to the bomb x this (a real walk is longer than the straight line); the flank test (H47) counts the same walk for the hold spot
 constexpr float kBaseLinkExtra = 150.0f;		// the per-link cost of the bots' usual search (BotBreakCost), kept so the main route is the one the bots walk anyway
 
 // the link view of the second search: the usual per-link cost, and a main-route link costs kUsedLinkFactor x its length (H35: different routes come from the existing search with a cost on links already used)
@@ -91,6 +92,9 @@ struct State
 	float nextAt = 0.0f;
 	float waveAt = 0.0f;
 	bool skipLogged = false;
+	float liveAt = -1.0f;		// P15cm.7b (H46): the first live frame of a hostage round (the early fetch is counted from it)
+	bool held = false;		// a Special Force bot saw a Rebel in a hostage room: the Rebels hold it, the early fetch is over
+	bool earlyLogged = false, earlyEndLogged = false;
 };
 State g;
 #ifdef TF_DEV_TESTS
@@ -133,13 +137,16 @@ int Tail( const Path &p, tf_bot_flank::Link *out, int cap )
 	return tf_bot_flank::TailLinks( p.nodes, ( const float ( * )[3] )flat.data(), p.count, out, cap );
 }
 
-int SfBots( CBasePlayer **out, int cap )
+// the living Special Force bots; skipLeaders: not the ones that already lead hostages out (P15cm.7b: a plan made after the early fetch is for the others)
+int SfBots( CBasePlayer **out, int cap, bool skipLeaders = false )
 {
 	int n = 0;
 	for( int i = 1; i <= gpGlobals->maxClients && n < cap; i++ )
 	{
 		CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( i );
 		if( !pl || !pl->IsPlayer() || !pl->IsAlive() || pl->m_tfTeam != tf_teams::Team::SpecialForce || !FBitSet( pl->pev->flags, FL_FAKECLIENT ) || !tf_bot_manager::Find( i ))
+			continue;
+		if( skipLeaders && tf_bot_manager::Find( i )->HostageFollowers() > 0 )
 			continue;
 		out[n++] = pl;
 	}
@@ -204,7 +211,7 @@ void Skip( const char *why, Objective obj )
 bool Build( const tf_bot::MissionFacts &f, Objective obj, float now )
 {
 	CBasePlayer *bots[33];
-	const int nb = SfBots( bots, 33 );
+	const int nb = SfBots( bots, 33, obj == Objective::Hostages );
 	if( nb < 2 )
 	{
 		if( !g.skipLogged )
@@ -310,6 +317,17 @@ bool Build( const tf_bot::MissionFacts &f, Objective obj, float now )
 			g.active = false;
 			return true;
 		}
+		// P15cm.7b (H47): a flank that cannot arrive in time is not made: everyone goes straight to the P15o defuse (the bomb-clock push would end it before the flankers got there)
+		const float holdTravel = tf_bot_flank::kHoldBefore * kPushWalkFactor / tf_speed::kBaseMaxSpeed;
+		if( flank && !tf_bot_flank::FlankArrivesInTime( f.bombLeft, secLen / tf_speed::kBaseMaxSpeed, holdTravel, tf_bomb_rules::kDefuseTime ))
+		{
+			delete mainP;
+			delete secP;
+			ALERT( at_console, "TFBOTFLANK skip objective=bomb why=flank-too-slow left=%.1f flank=%.1f hold=%.1f\n", f.bombLeft, secLen / tf_speed::kBaseMaxSpeed, holdTravel );
+			g.made = true;
+			g.active = false;
+			return true;
+		}
 	}
 #ifdef TF_DEV_TESTS
 	g_mainLine.clear();
@@ -403,6 +421,41 @@ bool Build( const tf_bot::MissionFacts &f, Objective obj, float now )
 	return true;
 }
 
+// P15cm.7b (H46): a Special Force bot sees a Rebel in a hostage room (within kRoomHeldRadius of a group of living hostages): the Rebels hold it
+bool RoomHeldNow( void )
+{
+	CBasePlayer *bots[33];
+	const int nb = SfBots( bots, 33 );
+	if( nb <= 0 )
+		return false;
+	tf_bot::HostageView v[tf_hostage_server::kMaxRecords];
+	const int n = tf_hostage_server::Snapshot( v, tf_hostage_server::kMaxRecords, bots[0] );
+	if( n <= 0 )
+		return false;
+	int groupOf[tf_hostage_server::kMaxRecords];
+	float centres[tf_bot::kMaxHostageGroups][3];
+	const int groups = tf_bot::GroupHostages( v, n, groupOf, centres, tf_bot::kMaxHostageGroups );
+	for( int i = 0; i < nb; i++ )
+	{
+		CTfBot *b = tf_bot_manager::Find( bots[i]->entindex());
+		if( !b )
+			continue;
+		for( int k = 0; k < b->Pc().seenCount; k++ )
+		{
+			CBasePlayer *e = (CBasePlayer *)UTIL_PlayerByIndex( b->Pc().seen[k].ent );
+			if( !e || !e->IsPlayer() || !e->IsAlive() || e->m_tfTeam != tf_teams::Team::Rebel )
+				continue;
+			const float at[3] = { e->pev->origin.x, e->pev->origin.y, e->pev->origin.z };
+			if( tf_bot::RebelHoldsRoom( at, centres, groups ))
+			{
+				ALERT( at_console, "TFBOTFLANK early-fetch held by=%d rebel=%d\n", bots[i]->entindex(), e->entindex());
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 void End( const char *why, float now )
 {
 	if( !g.active )
@@ -459,6 +512,27 @@ void Frame( void )
 			End( g.obj == Objective::Bomb ? "bomb-over" : "no-objective", now );
 		return;
 	}
+	if( want == Objective::Hostages )
+	{
+		// P15cm.7b (H46): the P15cm.7 planner is for the case where the Rebels already hold a room: no plan is made until a Special Force bot has seen a Rebel in a hostage room,
+		// the early fetch (kEarlyFetchWindow, no start spread, a far enemy run past) lasts while that has not happened
+		if( g.liveAt < 0.0f )
+			g.liveAt = now;
+		if( !g.held && !g.made && now - g.liveAt >= 1.0f )
+			g.held = RoomHeldNow();
+		if( !g.earlyLogged )
+		{
+			g.earlyLogged = true;
+			ALERT( at_console, "TFBOTFLANK early-fetch start round=%d window=%.0f\n", f.round, tf_bot::kEarlyFetchWindow );
+		}
+		if( !g.earlyEndLogged && !tf_bot::EarlyFetchOpen( now - g.liveAt, g.held ))
+		{
+			g.earlyEndLogged = true;
+			ALERT( at_console, "TFBOTFLANK early-fetch end why=%s age=%.1f\n", g.held ? "held" : "window", now - g.liveAt );
+		}
+		if( !g.held )
+			return;
+	}
 	if( !g.made )
 	{
 		if( Build( f, want, now ))
@@ -498,7 +572,7 @@ void Frame( void )
 			if( d < nb2 )
 				nb2 = d;
 		}
-		if( nb > 0 && !tf_bot_flank::FlankFitsBomb( f.bombLeft, nb2 * 1.4f / tf_speed::kBaseMaxSpeed, tf_bomb_rules::kDefuseTime ))
+		if( nb > 0 && !tf_bot_flank::FlankFitsBomb( f.bombLeft, nb2 * kPushWalkFactor / tf_speed::kBaseMaxSpeed, tf_bomb_rules::kDefuseTime ))
 			why = tf_bot_flank::PushWhy::Timeout;
 	}
 	if( why != tf_bot_flank::PushWhy::None )
@@ -515,6 +589,7 @@ Role RoleOf( int slot )
 }
 
 bool Active( void ) { return g.active; }
+bool EarlyFetchOpen( int round, float liveAge ) { return tf_bot::EarlyFetchOpen( liveAge, g.round == round && g.held ); }
 bool Pushed( void ) { return g.active && g.pushed; }
 Objective ObjectiveKind( void ) { return g.active ? g.obj : Objective::None; }
 tf_bot_flank::PlanKind Kind( void ) { return g.active ? g.kind : tf_bot_flank::PlanKind::None; }

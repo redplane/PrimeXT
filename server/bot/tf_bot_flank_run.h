@@ -21,6 +21,7 @@ enum class Objective : unsigned char { None = 0, Hostages, Bomb };
 void Reset( void );			// a new level
 void Frame( void );			// StartFrame, after tf_bot_team::Update: makes the plan, watches the push; 2 Hz
 Role RoleOf( int slot );		// the plan role of that player slot (None when no plan or the bot has none)
+bool EarlyFetchOpen( int round, float liveAge );	// P15cm.7b (H46): the early fetch of that round is open at that age (seconds since it went live): no plan yet, the bots go straight for the hostages
 bool Active( void );			// a plan is held for this round and has not ended
 bool Pushed( void );			// everybody goes in
 Objective ObjectiveKind( void );

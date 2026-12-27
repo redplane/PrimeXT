@@ -26,6 +26,7 @@ constexpr float kWaveGap = 4.0f;				// the second wave leaves 4 s after the firs
 constexpr float kHoldBefore = 12.0f * kUnitsPerMeter;		// distractors hold at the last cover at least 12 m before the objective
 constexpr float kFlankExtraTimeBomb = 5.0f;			// bomb: the flank must still leave this margin after DefuseFeasible
 constexpr float kHopLength = 12.0f * kUnitsPerMeter;		// a flanker walks the second route in hops of about this length (each hop is a short walk the usual way)
+constexpr float kFlankTravelSlack = 1.3f;			// P15cm.7b (H47): a flanker walks about this much longer than the straight run (hops, doors, fights)
 constexpr int kMaxTail = 64;					// links kept of a route tail
 
 struct Link { int from, to; };					// undirected: (a,b) == (b,a)
@@ -52,6 +53,9 @@ enum class PushWhy : unsigned char { None = 0, Arrived, Timeout, FlankerDown, En
 PushWhy ShouldPush( float holdAge, float planAge, int flankersPlanned, int flankersAlive, float nearestFlankerToObjective, bool flankerFightingAtObjective );
 // bomb defuse (H36): the flank is used only when DefuseFeasible( bombLeft, flankTravel + kFlankExtraTimeBomb, defuseTime )
 bool FlankFitsBomb( float bombLeft, float flankTravel, float defuseTime );
+// P15cm.7b (H47): a planted-bomb retake flanks only when the flankers can still arrive and the bomb can still be defused: bombLeft > flankTravel x kFlankTravelSlack + holdTravel (the walk of the nearest bot at
+// the hold spot to the bomb: the bomb-clock push ends the hold when that bot could just defuse in time) + kFlankExtraTimeBomb + defuseTime + 1 (DefuseFeasible). Times in seconds.
+bool FlankArrivesInTime( float bombLeft, float flankTravel, float holdTravel, float defuseTime );
 // the hop nodes of a route (indices into the node list): every node where the length since the last hop reaches kHopLength, and always the last node; returns the count (at most cap)
 int HopIndices( const float ( *points )[3], int n, int *out, int cap );
 // the index of the node of a route where a distractor holds: the last node at least kHoldBefore (straight line) from the objective (the last node of the list); -1 for an empty route.
