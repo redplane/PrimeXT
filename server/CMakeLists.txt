@@ -96,6 +96,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_weather_server.cpp"	# P15ck.2
 	"tf_weather_test.cpp"
 	"tf_map_vote_server.cpp"
+	"tf_team_vote_server.cpp"
 	"tf_chat_server.cpp"	# P15co.1
 	"tf_handshake_test.cpp"
 	"tf_locked_test.cpp"

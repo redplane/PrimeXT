@@ -14,6 +14,7 @@
 ****/
 #include "tf_intermission_server.h"
 #include "tf_map_vote_server.h"
+#include "tf_team_vote_server.h"
 #include "tf_spawn_file_server.h"
 #include "extdll.h"
 #include "eiface.h"
@@ -2922,6 +2923,7 @@ void GameDLLInit( void )
 #ifdef TF_DEV_TESTS
 	tf_intermission_server::RegisterDevCommands();	// P15be.1
 	tf_map_vote_server::RegisterDevCommands();	// P15ca.17
+	tf_team_vote_server::RegisterDevCommands();	// P15cn.2: tf_test_teamvote
 	tf_player_marks_server::RegisterDevCommands();	// P15ch.1: tf_test_playermarks
 	tf_name_tags_server::RegisterDevCommands();	// P15ca.20: tf_test_nametags
 	tf_spawn_file_server::RegisterCommands();	// P15bk.1
