@@ -46,6 +46,13 @@ int HostageEntities( CBaseEntity **out, int max );	// the living hostage_entity 
 // P15cm.3b (H42, H44): the link view of a hostage's route search (no link into a kNodeNoHostage node, none through a breakable, only the links a person takes: tf_hostage_rules::HostageMayTake);
 // the one object CNpcHostage::PathLinkCost returns and a Special Force bot that leads hostages plans with (P15cm.6)
 const tf_nav::ILinkCost *HostageLinkCost( void );
+// P15cm.7c: the strongly connected component of a node in the graph a hostage walks (its abilities, its link view); -1 for none. Recomputed at most every 5 s (breakables change links).
+int HostageComponent( int node, float now );
+// P15cm.7c (H50): the goal nodes of an escort: every node a hostage may stand on (its abilities, not kNodeNoHostage) that lies inside a rescue zone at least `ZoneStopDepthFor( half width )` deep (deep = false: just inside),
+// and, when fromNode >= 0 and has a component, in the same hostage component as fromNode (so a hostage can both reach it and leave it). goal[0..cap) gets 0 / 1, zoneOf[node] the zone; returns the number of goal nodes.
+int MarkZoneGoals( unsigned char *goal, int *zoneOf, int cap, int fromNode, bool deep, float now );
+float ZoneDepth( const Vector &p, int *zone = nullptr );	// the depth of p in the deepest zone it is inside (see tf_hostage_rules::InsideDepth), < 0 outside every zone
+float ZoneStopDepth( int zone );				// the depth a leader stops at in that zone (tf_hostage_rules::ZoneStopDepthFor of its half width)
 
 // P15cm.6: what a bot sees of the hostages (the same as a player: where each one is, whether it follows somebody, whether it cowers; never its characteristic, its roll or whom it refuses).
 // Fills at most cap views of the living, not rescued hostages (the bot's own fields wasMine, refusesMe, unreachable, pathToMe are left for the caller); `me` may be null. Returns the count.

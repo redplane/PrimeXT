@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_nav
 {
+class ILinkCost;
 struct Link { int16_t to; uint16_t flags; uint8_t derived; float distance; Vec3 jumpVelocity; };
 // origin: the waypoint as stored in the file (player hull centre); floor: where an agent's feet go (the adapter derives it)
 struct Node { Vec3 origin; Vec3 floor; uint32_t flags; float radius; uint8_t derived; uint8_t linkCount; Link links[kMaxLinks]; };
@@ -41,6 +42,8 @@ public:
 	LoadReport Report( void ) const;
 	// component id per node for the allowed subgraph (-1 = not allowed); returns the component count
 	int Components( AbilityMask m, std::vector<int> &compOut ) const;
+	// P15cm.7c: the same for an agent with a link view (a link the cost does not allow is not an edge): the components a hostage walks, not the ones a player does
+	int Components( AbilityMask m, const ILinkCost *cost, std::vector<int> &compOut ) const;
 
 private:
 	std::vector<Node> m_nodes;

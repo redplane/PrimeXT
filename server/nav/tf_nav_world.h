@@ -43,6 +43,8 @@ int NearestReachableNode( const Vector &feet, tf_nav::AbilityMask m, edict_t *ag
 // cost == nullptr: the links blocked by a destroyable entity are closed (P14g); a per-agent ILinkCost may open them
 // P15cb.5: dangerTeam: the agent's team (0 unassigned, 1 Rebel, 2 Special Force) for the learned danger cost; -1 = every team's heat (estimates), tf_nav_danger::kNoDanger (-2) = none (NPCs: they route as before P15cb.5)
 tf_nav::SearchResult FindPath( int from, int to, tf_nav::AbilityMask m, const tf_nav::EdgeBlacklist *own, float now, tf_nav::Path &out, const tf_nav::ILinkCost *cost = nullptr, int dangerTeam = -1, bool ignoreLearned = false );		// P15cg.1: ignoreLearned = a fresh attempt past the map-wide blocks
+// P15cm.7c (H50): the same to the nearest by route of the flagged nodes (goal[node] != 0); out ends at that node
+tf_nav::SearchResult FindPathToAny( int from, const unsigned char *goal, tf_nav::AbilityMask m, const tf_nav::EdgeBlacklist *own, float now, tf_nav::Path &out, const tf_nav::ILinkCost *cost = nullptr, int dangerTeam = -1 );
 #ifdef TF_DEV_TESTS
 void ResetSearchBudget( void );		// tests: more than the per-frame number of searches in one command
 #endif

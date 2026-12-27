@@ -50,6 +50,7 @@ namespace
 {
 const Vector kHostageMins( -10.0f, -10.0f, 0.0f ), kHostageMaxs( 10.0f, 10.0f, 62.0f );	// the Counter-Strike hostage hull, the origin at the feet
 const Vector kHostageDuckMaxs( 10.0f, 10.0f, 36.0f );		// P15cm.3b: ducked for a crouch link: 36 u high (the engine picks the 36 u clipping hull below 54 u, as for a crouched player)
+constexpr float kOffGraphReach = 300.0f;		// P15cm.7c: a walk whose end stands off the graph goes to the nearest waypoint within this
 constexpr float kYieldTime = 3.0f, kRebelScare = 2.0f, kFlinchTime = 0.6f, kSenseGap = 0.1f;
 constexpr float kReplanGap = 10.0f, kReplanMove = 5.0f * 39.37f, kCoverArrive = 24.0f, kCoverGiveUp = 12.0f, kCoverPickBudget = 2.0f, kPathFailMemory = 1.0f;	// P15cm.3b (H42): no route: it waits and plans again every second
 constexpr int kCoverCandidates = 24, kCoverSearchesPerThink = 4, kCoverEvaluateMax = 8;
@@ -643,6 +644,21 @@ BOOL CNpcHostage::BuildRoute( const Vector &vecGoal, int iMoveFlag, CBaseEntity 
 		return BaseClass::BuildRoute( vecGoal, iMoveFlag, pTarget );
 	const tf_nav::Graph &g = tf_nav_world::Graph();
 	const int to = tf_nav_world::NearestReachableNode( vecGoal, m_ability, edict());
+	// P15cm.7c (H50): an end of the walk that stands off the graph (the leader on a stair or a ledge no waypoint is near, the hostage itself after a landing): the walk goes to the nearest waypoint
+	// within kOffGraphReach instead (the stock route, a short straight walk); it plans on the graph again at the next re-plan. Before, there was no route at all and the hostage waited
+	if( to < 0 || tf_nav_world::NearestReachableNode( FeetPos(), m_ability, edict()) < 0 )
+	{
+		int cand[8];
+		const bool offStart = to >= 0;
+		const Vector at = offStart ? FeetPos() : vecGoal;
+		const int n = g.NearestCandidates( tf_nav_world::FromVector( at ), m_ability, kOffGraphReach, cand, 8 );
+		for( int i = 0; i < n; i++ )
+			if( !( g.At( cand[i] ).flags & tf_nav::kNodeNoHostage ))
+			{
+				ALERT( at_aiconsole, "TFHOSTAGE off-graph ent=%d end=%s node=%d\n", entindex(), offStart ? "hostage" : "goal", cand[i] );
+				return BaseClass::BuildRoute( tf_nav_world::ToVector( g.At( cand[i] ).floor ), iMoveFlag, pTarget );
+			}
+	}
 	if( to >= 0 && ( g.At( to ).flags & tf_nav::kNodeNoHostage ))
 	{
 		// the search never enters such a node (PathLinkCost): the goal becomes the nearest waypoint a hostage may use
@@ -719,6 +735,7 @@ tf_npc_move::Agent CNpcHostage::MoveAgent( void )
 	a.launches = &m_iLaunches;
 	a.lastLaunch = &m_flLastLaunch;
 	a.onLaunch = &CNpcHostage::LaunchThunk;
+	a.walkToLedge = true;		// P15cm.7c (H50)
 	return a;
 }
 
@@ -1453,7 +1470,8 @@ void CNpcHostage::ServiceMove( float now )
 					delete pp;
 				}
 			}
-			ALERT( at_console, "TFHOSTAGE wait ent=%d leader=%d why=no-route dist=%.1fm dz=%.0f from=%d(0x%x) to=%d(0x%x) search=%d busy=%d\n", entindex(), l->entindex(), dist / kInchesPerMeter, lf.z - me.z, from, ff, to, tf, res, m_bRouteBusy ? 1 : 0 );
+			ALERT( at_console, "TFHOSTAGE wait ent=%d leader=%d why=no-route dist=%.1fm dz=%.0f from=%d(0x%x) to=%d(0x%x) search=%d busy=%d comp=%d/%d at=(%.0f %.0f %.0f) leader-at=(%.0f %.0f %.0f)\n", entindex(), l->entindex(), dist / kInchesPerMeter, lf.z - me.z, from, ff, to, tf, res, m_bRouteBusy ? 1 : 0,
+				tf_hostage_server::HostageComponent( from, now ), tf_hostage_server::HostageComponent( to, now ), me.x, me.y, me.z, lf.x, lf.y, lf.z );
 		}
 		if( dist <= kFollowFar && dist > 24.0f )
 			FaceTowards( lf );

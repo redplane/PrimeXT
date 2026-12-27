@@ -11,6 +11,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #include "tf_nav_graph.h"
 #include "tf_nav_takeoff.h"
+#include "tf_nav_blockers.h"
 #include <string.h>
 
 namespace tf_nav
@@ -146,6 +147,11 @@ int Graph::NearestCandidates( const Vec3 &p, AbilityMask m, float maxDist, int *
 // iterative Tarjan over the allowed subgraph
 int Graph::Components( AbilityMask m, std::vector<int> &comp ) const
 {
+	return Components( m, nullptr, comp );
+}
+
+int Graph::Components( AbilityMask m, const ILinkCost *cost, std::vector<int> &comp ) const
+{
 	const int n = Count();
 	comp.assign( n, -1 );
 	std::vector<int> index( n, -1 ), low( n, 0 ), stack, callNode, callSlot;
@@ -167,7 +173,7 @@ int Graph::Components( AbilityMask m, std::vector<int> &comp ) const
 			if( s < m_nodes[v].linkCount )
 			{
 				callSlot.back() = s + 1;
-				if( !LinkAllowed( v, s, m ))
+				if( !LinkAllowed( v, s, m ) || ( cost && !cost->Allowed( v, s )))
 					continue;
 				const int w = m_nodes[v].links[s].to;
 				if( index[w] == -1 )

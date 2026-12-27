@@ -30,6 +30,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_name_tags.h"
 #include "hud_panels.h"
 #include <string.h>
+#include <math.h>
 #include <stdio.h>
 #include <vector>
 
@@ -76,6 +77,29 @@ void TestHostageZones( void )
 	n = BuildZones( nullptr, 0, spawns, 3, out6, 8 );
 	const float near2[3] = { 500, 100, 10 }, none[3] = { 5000, 5000, 5000 };
 	Check( InsideAny( out6, n, near2 ) && !InsideAny( out6, n, none ) && !InsideAny( nullptr, 3, near2 ) && !InsideAny( out6, 0, near2 ), "P15cm.1 InsideAny: any zone, none, null, zero count" );
+}
+
+// P15cm.7c (H50): how deep a point is inside a zone, and where a leader stops
+void TestZoneDepth( void )
+{
+	const auto Near = []( float a, float b ) { return fabsf( a - b ) < 0.05f; };
+	const float mn[3] = { 0, 0, 0 }, mx[3] = { 400, 200, 50 };
+	const Zone b = BrushZone( mn, mx );
+	const float mid[3] = { 200, 100, 25 }, nearX[3] = { 30, 100, 25 }, nearY[3] = { 200, 190, 25 }, edge[3] = { 0, 100, 25 }, out[3] = { -1, 100, 25 }, below[3] = { 200, 100, -1 };
+	Check( Near( InsideDepth( b, mid ), 100.0f ) && Near( InsideDepth( b, nearX ), 30.0f ) && Near( InsideDepth( b, nearY ), 10.0f ), "P15cm.7c InsideDepth: the horizontal distance to the nearest side (100 in the middle of a 200 wide box, 30, 10)" );
+	Check( Near( InsideDepth( b, edge ), 0.0f ) && InsideDepth( b, out ) < 0.0f && InsideDepth( b, below ) < 0.0f, "P15cm.7c InsideDepth: on the edge 0, outside or below the box negative" );
+	const float o[3] = { 0, 0, 0 };
+	const Zone sp = SpawnZone( o );
+	const float s0[3] = { 0, 0, 0 }, s1[3] = { 100, 0, 0 }, s2[3] = { 157.4f, 0, 0 }, s3[3] = { 160, 0, 0 };
+	Check( Near( InsideDepth( sp, s0 ), kSpawnRescueRadius ) && Near( InsideDepth( sp, s1 ), kSpawnRescueRadius - 100.0f ) && InsideDepth( sp, s2 ) >= 0.0f && InsideDepth( sp, s2 ) < 1.0f && InsideDepth( sp, s3 ) < 0.0f,
+		"P15cm.7c InsideDepth: a spawn zone is a circle (4 m in the middle, less toward the rim, negative outside)" );
+	Check( Near( ZoneStopDepthFor( 1000.0f ), kZoneStopDepth ) && Near( ZoneStopDepthFor( 100.0f ), 60.0f ) && Near( ZoneStopDepthFor( 0.0f ), 0.0f ) && Near( ZoneStopDepthFor( -5.0f ), 0.0f ), "P15cm.7c ZoneStopDepthFor: 4 m for a big zone, 0.6 of the half width for a small one, 0 for none" );
+	Check( Near( kZoneStopDepth, 157.48f ) && kZoneStopDepth > 3.0f * kInchesPerMeter, "P15cm.7c: a leader stops 4 m deep, more than the 3 m the followers trail behind him" );
+	// the stop depth of the 128 u info zone (half width 64): 38.4 u, the middle is 64
+	const float ip[3] = { 0, 0, 0 };
+	const Zone info = PointZone( ip );
+	const float ic[3] = { 0, 0, 0 };
+	Check( InsideDepth( info, ic ) >= ZoneStopDepthFor( 64.0f ), "P15cm.7c: the middle of a small zone is always deep enough to stop in" );
 }
 
 void TestHostageFilter( void )
@@ -886,6 +910,7 @@ static void HostageSelfTest_f( void )
 {
 	g_passed = g_failed = g_skipped = 0;
 	TestHostageZones();
+	TestZoneDepth();
 	TestHostageFilter();
 	TestHostageKiller();
 	TestHostageTrait();
