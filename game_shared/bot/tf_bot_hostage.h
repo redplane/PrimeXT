@@ -33,6 +33,8 @@ constexpr float kCallJudge = 0.5f;					// seconds after a close press the bot lo
 constexpr float kHostageBodyRadius = 16.0f;				// u, the line-of-fire capsule radius
 constexpr float kHostageBeyondTarget = 100.0f;				// u: the line of fire of a bot goes this far past the target (a miss flies on)
 constexpr float kHostageAimMargin = 0.02f, kHostageAimMarginMax = 24.0f;	// the shot is not on the line exactly (weapon cone, sustained-fire spread, the bot's aim error: about 3 degrees): the capsule radius grows by this share of the distance to the target, at most this many u
+constexpr float kEarlyFetchWindow = 45.0f;				// P15cm.7b (H46): the first seconds of a round the Special Force bots go straight for the hostages (no start spread, no plan, a far enemy is run past) unless the Rebels already hold a room
+constexpr float kRoomHeldRadius = 12.0f * kHostageUnitsPerMeter;	// P15cm.7b: a Rebel seen within this of a hostage group means the Rebels hold that room
 constexpr int kMaxHostageGroups = 4;						// the target tables hold kMaxSites (4) targets
 constexpr float kHostageGuardShare = 0.7f;				// the share of the Rebel bots that guard the hostage groups (the rest hunt as before)
 constexpr float kGuardRadius = 10.0f * kHostageUnitsPerMeter;	// a Rebel guard holds a camp or cover spot within 10 m of its group
@@ -68,6 +70,14 @@ struct HostageOut { HostageTask task; int targetEnt; int followers; };
 // within callRange of the bot -> Call (the nearest; a hostage that was mine and fled counts first); else the nearest hostage by path (the straight distance when the path is unknown) that is
 // alive, not rescued, not following, not refusing me and not unreachable -> Return when it was mine, else GoTo; none left -> Hunt. A Rebel: None.
 HostageOut DecideHostageTask( const HostageSelfIn &s, const HostageView *h, int n, float callRange );
+// P15cm.7b (H46): the early fetch. Open while the round is younger than kEarlyFetchWindow (liveAge, seconds since it went live; < 0 = not live) and no Special Force bot has seen a Rebel in a hostage room.
+bool EarlyFetchOpen( float liveAge, bool roomHeld );
+// the seconds a bot waits before it sets off: 0 while the early fetch is open (straight away), else up to kStartSpreadS (the ragged line of P15cm.6)
+float FetchStartDelayMax( bool earlyOpen );
+// the walk of a bot in the early fetch keeps going past an enemy it sees: open, the nearest seen enemy farther than fightFirstDist (1e9 = none seen) and not hit in the last second (sinceHit)
+bool EarlyRunPast( bool earlyOpen, float nearestSeenDist, float sinceHit, float fightFirstDist );
+// a Rebel at `rebel` is in a hostage room: within kRoomHeldRadius (straight, flat) of one of the group centres
+bool RebelHoldsRoom( const float rebel[3], const float ( *groupCentres )[3], int groups );
 inline bool IsHostageRole( Role r ) { return r == Role::Rescue || r == Role::LeadOut || r == Role::GuardHostages; }
 int HostageGuardCount( int rebelBots );		// the Rebel bots dealt to the hostage groups: 0 for none, else at least 1 and round( kHostageGuardShare x n )
 bool LeaderShouldWalk( float farthestFollowerLag );	// > kLeadLag

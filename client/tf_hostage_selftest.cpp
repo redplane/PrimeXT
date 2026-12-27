@@ -17,6 +17,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "studio.h"
 #include "filesystem_utils.h"
 #include "tf_hostage_rules.h"
+#include "tf_hostage_ban.h"
+#include "weapons/tf_weapon_registry.h"
 #include "tf_hostage_memory.h"
 #include "tf_loadout_choice.h"
 #include "tf_round_rules.h"
@@ -821,6 +823,35 @@ void TestShowsHostageCounts( void )
 }
 
 // P15cm.5: the three frames above the bottom clock
+// P15cm.7b (H48): a Rebel of a hostage round carries only secondaries, shotguns, sub machine guns, the knife and the shield
+void TestHostageBan( void )
+{
+	namespace hb = tf_hostage_ban;
+	using WC = tf_weapon_registry::WeaponClass;
+	Check( hb::RebelMayCarry( WC::Pistol ) && hb::RebelMayCarry( WC::Shotgun ) && hb::RebelMayCarry( WC::SubmachineGun ) && hb::RebelMayCarry( WC::Melee ) && hb::RebelMayCarry( WC::Shield ), "hostage ban: pistols, shotguns, sub machine guns, melee and the shield are allowed" );
+	Check( hb::RebelBanned( WC::Rifle ) && hb::RebelBanned( WC::MarksmanRifle ) && hb::RebelBanned( WC::SniperRifle ) && hb::RebelBanned( WC::Grenade ), "hostage ban: rifles, marksman rifles, sniper rifles and every grenade are banned" );
+	Check( hb::RebelMayCarry( WC::Equipment ) && hb::RebelMayCarry( WC::Tool ), "hostage ban: the C4 and the dev tool are not guns (allowed)" );
+	// every registry weapon: the verdict is by its class, and the named weapons of the design fall as the human said
+	int checked = 0, wrong = 0;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		const bool banned = hb::RebelBanned( e.weaponClass );
+		const bool wantBanned = e.weaponClass == WC::Rifle || e.weaponClass == WC::MarksmanRifle || e.weaponClass == WC::SniperRifle || e.weaponClass == WC::Grenade;
+		checked++;
+		if( banned != wantBanned )
+			wrong++;
+		const char *n = e.classname;
+		const bool banNamed = !strcmp( n, "weapon_ak47" ) || !strcmp( n, "weapon_m4a1" ) || !strcmp( n, "weapon_awp" ) || !strcmp( n, "weapon_aug" ) || !strcmp( n, "weapon_m61" ) || !strcmp( n, "weapon_flashbang" ) || !strcmp( n, "weapon_famasg2" );
+		const bool allowNamed = !strcmp( n, "weapon_hkusp" ) || !strcmp( n, "weapon_m3" ) || !strcmp( n, "weapon_xm1014" ) || !strcmp( n, "weapon_mp5navy" ) || !strcmp( n, "weapon_p90" ) || !strcmp( n, "weapon_knife" ) || !strcmp( n, "weapon_ballisticshield" ) || !strcmp( n, "weapon_serbu" ) || !strcmp( n, "weapon_deagle" );
+		if(( banNamed && !banned ) || ( allowNamed && banned ))
+			wrong++;
+	}
+	Check( checked == tf_weapon_registry::Count() && checked > 30 && wrong == 0, "hostage ban: every registry weapon follows its class (AK-47, M4A1, AWP, AUG, FAMAS, M61 and the flashbang banned; USP, Deagle, M3, XM1014, MP5, P90, Serbu, knife and shield allowed)" );
+	// a weapon of a class nobody listed is banned (the allow-list): the class count is pinned so a new class has to be decided here
+	Check( (int)WC::Shield == 10, "hostage ban: the registry has 11 weapon classes (a new one must be decided in tf_hostage_ban.h)" );
+}
+
 void TestHostageLayout( void )
 {
 	const int sizes[3][2] = { { 1600, 900 }, { 1920, 1080 }, { 1024, 768 } };
@@ -884,6 +915,7 @@ static void HostageSelfTest_f( void )
 	TestHostageEndText();
 	TestShowsHostageCounts();
 	TestHostageLayout();
+	TestHostageBan();
 	gEngfuncs.Con_Printf( "tf_hostage_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );
 }
 

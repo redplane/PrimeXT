@@ -330,4 +330,31 @@ bool HostageNearBlast( const float landing[3], const float ( *hostageFeet )[3], 
 			return true;
 	return false;
 }
+bool EarlyFetchOpen( float liveAge, bool roomHeld )
+{
+	return !roomHeld && liveAge >= 0.0f && liveAge < kEarlyFetchWindow;
+}
+
+float FetchStartDelayMax( bool earlyOpen )
+{
+	return earlyOpen ? 0.0f : kStartSpreadS;
+}
+
+bool EarlyRunPast( bool earlyOpen, float nearestSeenDist, float sinceHit, float fightFirstDist )
+{
+	return earlyOpen && nearestSeenDist > fightFirstDist && sinceHit >= 1.0f;
+}
+
+bool RebelHoldsRoom( const float rebel[3], const float ( *groupCentres )[3], int groups )
+{
+	if( !rebel || !groupCentres )
+		return false;
+	for( int i = 0; i < groups; i++ )
+	{
+		const float dx = rebel[0] - groupCentres[i][0], dy = rebel[1] - groupCentres[i][1];
+		if( dx * dx + dy * dy <= kRoomHeldRadius * kRoomHeldRadius )
+			return true;
+	}
+	return false;
+}
 }

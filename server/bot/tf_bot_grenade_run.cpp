@@ -116,8 +116,9 @@ void CTfBot::GiveRoundGrenades( CBasePlayer *pl, const char *why )
 	if( !pl || !pl->IsAlive())
 		return;
 	const bool vip = g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->IsVip( pl );
-	const bool meleeOnly = tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::MeleeOnly;
 	const bool banned = tf_vip_server::Banned( pl, WEAPON_M61 );
+	// P15cm.7b (H48): a Rebel of a hostage round carries no grenade of any kind: both are banned, the bot is given none
+	const bool meleeOnly = tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::MeleeOnly || ( banned && tf_vip_server::Banned( pl, WEAPON_FLASHBANG ));
 	const int held[2] = { GrenadeCount( pl, GrenadeKind::Frag ), GrenadeCount( pl, GrenadeKind::Flash ) };
 	const int maxCarry[2] = { GrenadeCarryFor( true, DefOfKind( GrenadeKind::Frag ).maxCarry ), GrenadeCarryFor( true, DefOfKind( GrenadeKind::Flash ).maxCarry ) };	// P15bv.4: a bot carries 2
 	const bool ghostRebel = tf_ghost_server::IsGhostTeam( pl );	// P15cf.6 (D6.4): the knife and exactly 1 flashbang, no frag

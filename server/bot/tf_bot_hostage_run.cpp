@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_team.h"
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_hostage.h"
+#include "bot/tf_bot_flank_run.h"
 #include "bot/tf_bot_mission.h"
 #include "nav/tf_nav_world.h"
 #include "weapons/tf_speed.h"
@@ -130,7 +131,8 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 	if( m_hostageLiveAt < 0.0f )
 	{
 		m_hostageLiveAt = now;
-		m_hostageGoAt = now + RANDOM_FLOAT( 0.0f, kStartSpreadS );
+		// P15cm.7b (H46): in the early fetch every bot sets off at once; the ragged line (kStartSpreadS) stays for a round whose rooms the Rebels already hold
+		m_hostageGoAt = now + RANDOM_FLOAT( 0.0f, FetchStartDelayMax( tf_bot_flank_server::EarlyFetchOpen( f.round, 0.0f )));
 	}
 	const Team team = pl->m_tfTeam == tf_teams::Team::Rebel ? Team::Rebel : ( pl->m_tfTeam == tf_teams::Team::SpecialForce ? Team::SpecialForce : Team::None );
 	if( team == Team::Rebel )
@@ -284,6 +286,16 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 				if( m_pc.seen[i].dist < nearest )
 					nearest = m_pc.seen[i].dist;
 			if( nearest > kFightFirstDist && now - m_hitAt >= 1.0f )
+				task.desire = kCarryRunDesire;
+		}
+		else if( role == Role::Rescue && m_hostageTask != HostageTask::Hunt )
+		{
+			// P15cm.7b (H46): in the early fetch a bot on its way to a hostage runs past an enemy it sees farther than kFightFirstDist (not hit in the last second): it reaches and calls the hostage first
+			float nearest = 1e9f;
+			for( int i = 0; i < m_pc.seenCount; i++ )
+				if( m_pc.seen[i].dist < nearest )
+					nearest = m_pc.seen[i].dist;
+			if( tf_bot_flank_server::EarlyFetchMode() >= 2 && EarlyRunPast( tf_bot_flank_server::EarlyFetchOpen( f.round, now - m_hostageLiveAt ), nearest, now - m_hitAt, kFightFirstDist ))
 				task.desire = kCarryRunDesire;
 		}
 		m_tasks.Push( task );

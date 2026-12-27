@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_map_reset.h"
 #include "tf_round_rules.h"
 #include "tf_hostage_rules.h"
+#include "tf_hostage_ban.h"
 #include "tf_hostage_server.h"
 #include "npc/npc_hostage.h"
 #include <string.h>
@@ -32,6 +33,17 @@ public:
 	tf_game_mode::Mode Kind() const override { return tf_game_mode::Mode::HostageRescue; }
 	const char *GetGameDescription() const override { return "Tactical Force - Hostage Rescue"; }
 	bool KeepsHostages() const override { return true; }
+
+	// P15cm.7b (H48): a Rebel of a hostage round carries only secondaries, shotguns, sub machine guns, the knife and the shield: no other primary, no grenade (humans and bots, spawn and pick-up)
+	bool WeaponBanned( const CBasePlayer *pl, int weaponId ) const override
+	{
+		if( CTeamRoundModeBase::WeaponBanned( pl, weaponId ))	// a Ghost match's own rule
+			return true;
+		if( !pl || pl->m_tfTeam != tf_teams::Team::Rebel )
+			return false;
+		const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( weaponId );
+		return we && tf_hostage_ban::RebelBanned( we->weaponClass );
+	}
 
 	// no bomb mission (the bots' mission code needs bomb sites), but the real phase, round and clock: the bots respect the freeze and the restart (the hostage tasks are P15cm.6)
 	void GetMissionFacts( tf_bot::MissionFacts &out ) const override
