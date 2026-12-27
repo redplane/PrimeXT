@@ -13,6 +13,8 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #pragma once
 #include "bot/tf_bot_chat.h"
+#include "extdll.h"
+#include "util.h"
 
 class CBasePlayer;
 
@@ -29,4 +31,13 @@ void OnBotGone( int slot );	// the bot of this slot left: its queue and state dr
 tf_bot_chat::Setting CurrentSetting( void );	// the host setting, read now
 // P15co.6: a plan line: true when it was queued (the same rationing is not applied to plan lines; they have their own gates in the plan code); false when the setting, the file or the group does not allow it
 bool CanSay( tf_bot_chat::Event e );		// the setting allows this event and its group has lines
+
+// ---- P15co.6: the team plan lines ----
+// What the bot is doing now, as the hooks know it: the count of seen enemies, the place text (a landmark or "near me"), the site, the decision's reason (logs only).
+struct PlanDetail { int count = -1; const char *place = nullptr; const char *site = nullptr; const char *why = nullptr; };
+// One call at the moment a bot commits to a decision (the same code path that writes its TFBOT decision line). Allowed by tf_bot_chat::PlanAllowed (setting on / plans, a team mode, not a zombie,
+// alive, 5 s after the spawn, 20 s after the bot's last plan, the team's window) it is sent at once to the bot's team only (BotSay, Channel::Team); else one skip line.
+void Plan( CBasePlayer *bot, tf_bot_chat::Event e, const PlanDetail &d );
+// the nearest landmark (bombsite A / B, the hostages, our spawn, their spawn, the VIP) within 20 m of the point, else "near me"
+const char *PlaceFor( CBasePlayer *bot, const Vector &where );
 }

@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_trigger_mode.h"
 #include "bot/tf_bot_weapon_tactics.h"
 #include "bot/tf_bot.h"
+#include "bot/tf_bot_chat_server.h"
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot_roam.h"
 #include "bot/tf_bot_roam_run.h"
@@ -425,6 +426,49 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 			}
 		}
 		m_targetEnt = pick;
+	}
+	// P15co.6: team plan lines: "enemy spotted" (the count and a landmark or "near me") after 8 s without seeing one, and "need backup" on the false -> true change
+	{
+		const int seenN = m_pc.seenCount < 8 ? m_pc.seenCount : 8;
+		Vector sum = g_vecZero;
+		int known = 0;
+		for( int i = 0; i < seenN; i++ )
+			if( const Entry *se2 = m_mem.LastKnown( m_pc.seen[i].ent ))
+			{
+				sum = sum + Vector( se2->pos.x, se2->pos.y, se2->pos.z );
+				known++;
+			}
+		if( seenN > 0 && known > 0 && tf_bot_chat::SpotEdge( seenN, m_lastSeenAt, now ))
+		{
+			tf_bot_chat_server::PlanDetail pd;
+			pd.count = seenN;
+			pd.place = tf_bot_chat_server::PlaceFor( pl, sum * ( 1.0f / (float)known ));
+			pd.why = "spotted";
+			ALERT( at_console, "TFBOT spotted slot=%d count=%d place=\"%s\"\n", m_index, seenN, pd.place );		// the decision line of the plan line
+			tf_bot_chat_server::Plan( pl, tf_bot_chat::Event::PlanSpotted, pd );
+		}
+		bool need = false;
+		if( seenN >= tf_bot_chat::kBackupMinEnemies && (int)pl->pev->health <= tf_bot_chat::kBackupMaxHealthPct )
+		{
+			int mates = 0;
+			for( int i = 1; i <= gpGlobals->maxClients; i++ )
+			{
+				CBasePlayer *m = (CBasePlayer *)UTIL_PlayerByIndex( i );
+				if( m && m != pl && m->IsPlayer() && m->IsAlive() && m->m_tfTeam == pl->m_tfTeam && ( m->pev->origin - pl->pev->origin ).Length() <= tf_bot_chat::kBackupMateRadius )
+					mates++;
+			}
+			need = tf_bot_chat::NeedsBackup( seenN, mates, (int)pl->pev->health );
+		}
+		if( need && !m_backupSaid && known > 0 )
+		{
+			tf_bot_chat_server::PlanDetail pd;
+			pd.count = seenN;
+			pd.place = tf_bot_chat_server::PlaceFor( pl, sum * ( 1.0f / (float)known ));
+			pd.why = "backup";
+			ALERT( at_console, "TFBOT backup slot=%d enemies=%d health=%.0f place=\"%s\"\n", m_index, seenN, pl->pev->health, pd.place );		// the decision line of the plan line
+			tf_bot_chat_server::Plan( pl, tf_bot_chat::Event::PlanBackup, pd );
+		}
+		m_backupSaid = need;
 	}
 	const bool haveSeen = pick >= 0;
 	if( haveSeen )

@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules/tf_mode.h"
 #include "weapons/tf_weapon_registry.h"
 #include "bot/tf_bot.h"
+#include "bot/tf_bot_chat_server.h"
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot_steer.h"
 #include "bot/tf_bot_combat.h"
@@ -197,7 +198,14 @@ void CTfBot::AmmoStep( CBasePlayer *pl, float now, bool haveSeen, float nearest 
 	if( a != m_ammoAction || now >= m_ammoLogAt )
 	{
 		if( a != m_ammoAction )
+		{
 			ALERT( at_console, "TFBOT ammo low slot=%d weapon=%s clip=%d action=%s\n", m_index, STRING( act->pev->classname ), w->m_pWeaponContext->m_iClip, kActionName[(int)a] );
+			if(( a == AmmoAction::Reload || a == AmmoAction::Cover ) && now - m_lowSeenAt < tf_bot_chat::kInFightSeconds )		// P15co.6: reloading in a fight
+			{
+				tf_bot_chat_server::PlanDetail pd; pd.why = kActionName[(int)a];
+				tf_bot_chat_server::Plan( pl, tf_bot_chat::Event::PlanReload, pd );
+			}
+		}
 		m_ammoLogAt = now + 4.0f;
 	}
 	m_ammoAction = a;

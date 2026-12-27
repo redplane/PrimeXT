@@ -10,6 +10,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_bot_chat.h"
 #include <string.h>
 #include <stdio.h>
+#include <math.h>
 #include <rapidjson/document.h>
 #include <rapidjson/error/en.h>
 
@@ -34,12 +35,12 @@ std::string Trimmed( const char *v )
 }
 
 // the placeholder names a line may hold; a '{' that starts none of them makes the line unusable
-enum class Slot { None, Victim, Killer, Me, Place, Site, Count };
+enum class Slot { None, Victim, Killer, Me, Place, Site, Count, Them };
 
 bool SlotAt( const std::string &s, size_t at, Slot &which, size_t &len )
 {
 	static const struct { const char *tok; Slot slot; } t[] = { { "{victim}", Slot::Victim }, { "{killer}", Slot::Killer }, { "{me}", Slot::Me },
-		{ "{place}", Slot::Place }, { "{site}", Slot::Site }, { "{count}", Slot::Count } };
+		{ "{place}", Slot::Place }, { "{site}", Slot::Site }, { "{count}", Slot::Count }, { "{them}", Slot::Them } };
 	for( const auto &x : t )
 	{
 		const size_t n = strlen( x.tok );
@@ -74,6 +75,8 @@ bool LineOk( const std::string &s )
 	return true;
 }
 }
+
+const char *const kNearMe = "near me";
 
 Setting ParseSetting( const char *v, bool *known )
 {
@@ -301,6 +304,11 @@ bool Expand( const std::string &line, const Fill &f, std::string &out )
 			case Slot::Count:
 				if( f.count >= 0 ) { snprintf( num, sizeof( num ), "%d", f.count ); v = num; }
 				break;
+			case Slot::Them:	// the count said for a plan line: "just 1", "3 of them"
+				if( f.count == 1 ) snprintf( num, sizeof( num ), "just 1" );
+				else if( f.count > 1 ) snprintf( num, sizeof( num ), "%d of them", f.count );
+				if( f.count >= 1 ) v = num;
+				break;
 			default: break;
 			}
 			if( !v || !v[0] )
@@ -347,5 +355,104 @@ int PickLineAvoiding( const std::vector<std::string> &g, int lastIndex, const in
 	const int pick = pool[(size_t)( Unit( seed ) * (float)pool.size()) % pool.size()];
 	Expand( g[pick], f, out );
 	return pick;
+}
+
+PlanRefusal PlanAllowed( const PlanFacts &f )
+{
+	if( !f.multiplayer || !AllowsPlans( f.setting )) return PlanRefusal::Setting;
+	if( !f.modeHasTeams || !f.onTeam ) return PlanRefusal::NoTeam;
+	if( f.zombieSide ) return PlanRefusal::Zombie;
+	if( !f.alive ) return PlanRefusal::Dead;
+	if( !SpawnQuietOver( f.now, f.spawnAt )) return PlanRefusal::SpawnQuiet;
+	if( f.now >= f.lastPlanAt && f.now - f.lastPlanAt < kPlanBotGap ) return PlanRefusal::BotGap;
+	if( f.teamLinesInWindow >= kPlanTeamPerMinute ) return PlanRefusal::TeamWindow;
+	return PlanRefusal::None;
+}
+
+const char *PlanRefusalName( PlanRefusal r )
+{
+	switch( r )
+	{
+	case PlanRefusal::Setting: return "setting";
+	case PlanRefusal::NoTeam: return "no-team";
+	case PlanRefusal::Zombie: return "zombie";
+	case PlanRefusal::Dead: return "dead";
+	case PlanRefusal::SpawnQuiet: return "spawn-quiet";
+	case PlanRefusal::BotGap: return "bot-gap";
+	case PlanRefusal::TeamWindow: return "team-window";
+	default: return "";
+	}
+}
+
+void TeamPlanWindow::Reset() { m_n = 0; for( int i = 0; i < kPlanTeamPerMinute; i++ ) m_t[i] = 0.0f; }
+
+int TeamPlanWindow::InWindow( float now ) const
+{
+	int n = 0;
+	for( int i = 0; i < m_n; i++ )
+		if( now >= m_t[i] && now - m_t[i] < kPlanTeamWindow ) n++;
+	return n;
+}
+
+bool TeamPlanWindow::Reserve( float now )
+{
+	for( int i = 0; i < m_n; i++ )
+		if( now < m_t[i] ) { m_n = 0; break; }	// the clock went back
+	float keep[kPlanTeamPerMinute];
+	int k = 0;
+	for( int i = 0; i < m_n; i++ )
+		if( now - m_t[i] < kPlanTeamWindow ) keep[k++] = m_t[i];
+	for( int i = 0; i < k; i++ ) m_t[i] = keep[i];
+	m_n = k;
+	if( k >= kPlanTeamPerMinute ) return false;
+	m_t[m_n++] = now;
+	return true;
+}
+
+const char *NearestLandmark( const Landmark *l, int n, float x, float y, float z, float radius )
+{
+	const char *best = kNearMe;
+	float bestD = radius;
+	for( int i = 0; l && i < n; i++ )
+	{
+		const float dx = l[i].x - x, dy = l[i].y - y, dz = l[i].z - z;
+		const float d = sqrtf( dx * dx + dy * dy + dz * dz );
+		if( d <= bestD && ( best == kNearMe || d < bestD ))
+		{
+			best = l[i].name;
+			bestD = d;
+		}
+	}
+	return best;
+}
+
+bool NeedsBackup( int seenEnemies, int matesNear, int healthPercent )
+{
+	return seenEnemies >= kBackupMinEnemies && seenEnemies > matesNear && healthPercent <= kBackupMaxHealthPct;
+}
+
+bool SpotEdge( int seenNow, float lastSeenAt, float now )
+{
+	return seenNow >= 1 && ( now < lastSeenAt || now - lastSeenAt >= kSpotQuiet );
+}
+
+bool HasDirectionWord( const char *text )
+{
+	static const char *const w[] = { "north", "south", "east", "west", "left", "right", "behind", "ahead", "in front", "above", "below", "upstairs", "downstairs" };
+	std::string t( text ? text : "" );
+	for( char &c : t ) if( c >= 'A' && c <= 'Z' ) c = (char)( c - 'A' + 'a' );
+	for( const char *x : w )
+	{
+		size_t at = 0;
+		const size_t n = strlen( x );
+		while(( at = t.find( x, at )) != std::string::npos )
+		{
+			const bool lb = at == 0 || !( t[at - 1] >= 'a' && t[at - 1] <= 'z' );
+			const bool rb = at + n >= t.size() || !( t[at + n] >= 'a' && t[at + n] <= 'z' );
+			if( lb && rb ) return true;
+			at += n;
+		}
+	}
+	return false;
 }
 }

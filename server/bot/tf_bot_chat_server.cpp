@@ -15,10 +15,16 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules/tf_mode.h"
 #include "bot/tf_bot_chat_server.h"
 #include "bot/tf_bot_manager.h"
+#include "bot/tf_bot.h"
+#include "weapons.h"
 #include "tf_chat_server.h"
 #include "tf_zombie_server.h"
 #include "tf_weather_server.h"
 #include "tf_build.h"
+#include "tf_game_mode.h"
+#include "tf_hostage_server.h"
+#include "bot/tf_bot_map.h"
+#include <math.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,6 +49,8 @@ float g_shotAt = 0.0f;
 
 struct BotState
 {
+	float lastPlanAt = -1000.0f, c4DroppedSeenAt = -1000.0f;	// P15co.6
+	bool hadC4 = false;
 	bool known = false, wasAlive = false, wasZombie = false, wasWaiting = false, greeted = false, weatherDone = false;
 	float spawnAt = -1000.0f, nextWait = 0.0f;
 	int last[(int)Event::Count];
@@ -67,6 +75,8 @@ constexpr float kRoundResultDelay = 0.5f;
 // counters (tf_dev_bot_chat state)
 int g_sent[(int)Event::Count];
 int g_skipped[8];
+TeamPlanWindow g_teamWin[3];	// P15co.6: one per team number (1 Rebel, 2 Special Force)
+int g_planSent[(int)Event::Count], g_planSkipped[9];	// [PlanRefusal 1..7], [8] = no-lines
 const char *const kWhy[8] = { "setting", "spawn-quiet", "chance", "server-window", "no-lines", "disconnected", "side", "dropped" };
 enum Why { WhySetting = 0, WhySpawnQuiet, WhyChance, WhyWindow, WhyNoLines, WhyGone, WhySide, WhyDropped };
 
@@ -220,6 +230,66 @@ void LoadFile( void )
 	}
 }
 
+bool ModeHasTeams( void )
+{
+	return g_pGameRules && g_pGameRules->IsMultiplayer() && tf_game_mode::HasTeams( g_pGameRules->Mode()->Kind());
+}
+
+Vector CentreOfClass( const char *cls )
+{
+	Vector sum = g_vecZero;
+	int n = 0;
+	CBaseEntity *e = nullptr;
+	while( cls && ( e = UTIL_FindEntityByClassname( e, cls )) != nullptr )
+	{
+		if( e->GetAbsOrigin() == g_vecZero ) continue;
+		sum = sum + e->GetAbsOrigin();
+		n++;
+	}
+	return n ? sum * ( 1.0f / (float)n ) : g_vecZero;
+}
+
+// the landmarks of this moment for a bot: the bomb sites, the hostages (living), its own and the other team's spawn, the VIP (living); names are in `names` (kept alive by the caller)
+int Landmarks( CBasePlayer *bot, std::string *names, Landmark *out, int cap )
+{
+	int n = 0;
+	auto add = [&]( const std::string &nm, const Vector &p )
+	{
+		if( n < cap && !( p == g_vecZero ))
+		{
+			names[n] = nm;
+			out[n] = { nullptr, p.x, p.y, p.z };
+			n++;
+		}
+	};
+	for( int i = 0; i < tf_bot_map::SiteCount(); i++ )
+		add( std::string( "at bombsite " ) + tf_bot_map::SiteName( i ), tf_bot_map::Centre( i ));
+	CBaseEntity *hs[16];
+	const int nh = tf_hostage_server::HostageEntities( hs, 16 );
+	if( nh > 0 )
+	{
+		Vector sum = g_vecZero;
+		for( int i = 0; i < nh; i++ ) sum = sum + hs[i]->GetAbsOrigin();
+		add( "at the hostages", sum * ( 1.0f / (float)nh ));
+	}
+	const tf_teams::Team mine = bot->m_tfTeam;
+	const tf_teams::Team theirs = mine == tf_teams::Team::Rebel ? tf_teams::Team::SpecialForce : tf_teams::Team::Rebel;
+	add( "at our spawn", CentreOfClass( tf_teams::SpawnClass( mine )));
+	add( "at their spawn", CentreOfClass( tf_teams::SpawnClass( theirs )));
+	const int vip = tf_mode::Active() ? tf_mode::Active()->VipIndex() : 0;
+	if( vip > 0 )
+		if( CBasePlayer *v = PlayerAt( vip ))
+			if( v->IsAlive() && v != bot ) add( "near the VIP", v->pev->origin );
+	for( int i = 0; i < n; i++ ) out[i].name = names[i].c_str();
+	return n;
+}
+
+void PlanSkip( int slot, Event e, PlanRefusal r )
+{
+	g_planSkipped[(int)r]++;
+	ALERT( at_aiconsole, "TFBOTCHAT skip bot=%d event=%s why=%s\n", slot, EventName( e ), PlanRefusalName( r ));
+}
+
 void Send( Queued &q )
 {
 	CBasePlayer *bot = BotAt( q.slot );
@@ -294,6 +364,52 @@ void Dev_f( void )
 		const bool ok = Offer( slot, e, f, force );
 		ALERT( at_console, "TFBOTCHAT dev say slot=%d event=%s force=%d queued=%d\n", slot, EventName( e ), force ? 1 : 0, ok ? 1 : 0 );
 	}
+	else if( !strcmp( w, "plan" ) && CMD_ARGC() > 3 )
+	{
+		// tf_dev_bot_chat plan <slot> <event> [count [place...]]: raises a plan event through the plan gates (the bot-gap, the team window, the spawn quiet)
+		const int slot = atoi( CMD_ARGV( 2 ));
+		Event e;
+		if( !EventFromName( CMD_ARGV( 3 ), e ) || !IsPlan( e ))
+		{
+			ALERT( at_console, "TFBOTCHAT dev plan: unknown plan event \"%s\"\n", CMD_ARGV( 3 ));
+			return;
+		}
+		PlanDetail d;
+		std::string place;
+		const bool force = CMD_ARGC() > 4 && !strcmp( CMD_ARGV( CMD_ARGC() - 1 ), "force" );
+		const int last = force ? CMD_ARGC() - 1 : CMD_ARGC();
+		if( last > 4 ) d.count = atoi( CMD_ARGV( 4 ));
+		for( int i = 5; i < last; i++ ) place += ( i > 5 ? " " : "" ) + std::string( CMD_ARGV( i ));
+		d.place = place.empty() ? kNearMe : place.c_str();
+		d.site = "B";
+		d.why = "dev";
+		const int before = g_planSent[(int)e];
+		if( CBasePlayer *fb = BotAt( slot ))
+			if( force )	// the evidence runs: skip the bot gap, the team window and the spawn quiet to show every group's text
+			{
+				g_bot[slot].lastPlanAt = -1000.0f;
+				g_bot[slot].spawnAt = -1000.0f;
+				if( (int)fb->m_tfTeam >= 1 && (int)fb->m_tfTeam <= 2 ) g_teamWin[(int)fb->m_tfTeam].Reset();
+			}
+		Plan( BotAt( slot ), e, d );
+		ALERT( at_console, "TFBOTCHAT dev plan slot=%d event=%s sent=%d\n", slot, EventName( e ), g_planSent[(int)e] > before ? 1 : 0 );
+	}
+	else if( !strcmp( w, "landmarks" ))
+	{
+		std::string names[10];
+		Landmark lm[10];
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CBasePlayer *b = BotAt( i );
+			if( !b ) continue;
+			const int n = Landmarks( b, names, lm, 10 );
+			char line[400];
+			snprintf( line, sizeof( line ), "TFBOTCHAT landmarks bot=%d team=%d at=(%.0f %.0f %.0f) nearest=\"%s\" list=", i, (int)b->m_tfTeam, b->pev->origin.x, b->pev->origin.y, b->pev->origin.z, PlaceFor( b, b->pev->origin ));
+			ALERT( at_console, "%s", line );
+			for( int k = 0; k < n; k++ ) ALERT( at_console, "%s(%.0f %.0f %.0f) ", lm[k].name, lm[k].x, lm[k].y, lm[k].z );
+			ALERT( at_console, "\n" );
+		}
+	}
 	else
 		ALERT( at_console, "tf_dev_bot_chat state | reset | reload | say <slot> <event> [force]\n" );
 }
@@ -318,6 +434,67 @@ bool CanSay( Event e )
 	return g_fileOk && SettingAllows( CurrentSetting(), e ) && e != Event::Count && !g_file.group[(int)e].empty();
 }
 
+const char *PlaceFor( CBasePlayer *bot, const Vector &where )
+{
+	std::string names[10];
+	Landmark lm[10];
+	const int n = bot ? Landmarks( bot, names, lm, 10 ) : 0;
+	static char s_place[48];
+	const char *r = NearestLandmark( lm, n, where.x, where.y, where.z, kLandmarkRadius );
+	snprintf( s_place, sizeof( s_place ), "%s", r );	// the names live in this call's strings
+	return s_place;
+}
+
+void Plan( CBasePlayer *bot, Event e, const PlanDetail &d )
+{
+	if( !bot || !IsPlan( e ) || !g_pGameRules || !g_pGameRules->IsMultiplayer()) return;
+	const int slot = bot->entindex();
+	if( slot < 1 || slot >= kSlots ) return;
+	BotState &st = g_bot[slot];
+	const float now = gpGlobals->time;
+	const int team = (int)bot->m_tfTeam;
+	PlanFacts f;
+	f.setting = CurrentSetting();
+	f.multiplayer = true;
+	f.modeHasTeams = ModeHasTeams();
+	f.onTeam = team == 1 || team == 2;
+	f.zombieSide = IsZombieSide( bot );
+	f.alive = bot->IsAlive();
+	f.now = now;
+	f.spawnAt = st.spawnAt;
+	f.lastPlanAt = st.lastPlanAt;
+	f.teamLinesInWindow = f.onTeam ? g_teamWin[team].InWindow( now ) : 0;
+	const PlanRefusal r = PlanAllowed( f );
+	if( r != PlanRefusal::None ) { PlanSkip( slot, e, r ); return; }
+	if( !g_fileOk || g_file.group[(int)e].empty()) { g_planSkipped[8]++; ALERT( at_aiconsole, "TFBOTCHAT skip bot=%d event=%s why=no-lines\n", slot, EventName( e )); return; }
+	Fill fl;
+	const std::string me = STRING( bot->pev->netname );
+	fl.me = me.c_str();
+	fl.count = d.count;
+	fl.place = d.place;
+	fl.site = d.site;
+	std::string text;
+	const int idx = PickLineAvoiding( g_file.group[(int)e], st.last[(int)e], g_recent[(int)e], kRecentLines, fl, Seed(), text );
+	if( idx < 0 ) { g_planSkipped[8]++; ALERT( at_aiconsole, "TFBOTCHAT skip bot=%d event=%s why=no-lines\n", slot, EventName( e )); return; }
+	if( !g_teamWin[team].Reserve( now )) { PlanSkip( slot, e, PlanRefusal::TeamWindow ); return; }
+	for( int i = kRecentLines - 1; i > 0; i-- ) g_recent[(int)e][i] = g_recent[(int)e][i - 1];
+	g_recent[(int)e][0] = idx;
+	st.lastPlanAt = now;
+	st.last[(int)e] = idx;
+	g_planSent[(int)e]++;
+	char detail[96] = "";
+	if( d.count >= 0 ) snprintf( detail + strlen( detail ), sizeof( detail ) - strlen( detail ), "count=%d ", d.count );
+	if( d.place ) snprintf( detail + strlen( detail ), sizeof( detail ) - strlen( detail ), "place=%s ", d.place );
+	if( d.site ) snprintf( detail + strlen( detail ), sizeof( detail ) - strlen( detail ), "site=%s ", d.site );
+	if( d.why ) snprintf( detail + strlen( detail ), sizeof( detail ) - strlen( detail ), "why=%s", d.why );
+	ALERT( at_console, "TFBOTCHAT line bot=%d kind=plan event=%s channel=team team=%s detail=\"%s\" text=\"%s\" t=%.1f\n", slot, EventName( e ), team == 1 ? "rebel" : "sf", detail, text.c_str(), now );
+	tf_chat_server::BotSay( bot, tf_chat::Channel::Team, text.c_str());
+#ifdef TF_DEV_TESTS
+	if( tf_dev_bot_chat_shot_cvar.value > 0.5f && g_shotAt <= 0.0f && team == (int)PlayerAt( 1 )->m_tfTeam )
+		g_shotAt = gpGlobals->time + 0.8f;		// only a line the host receives (his own team)
+#endif
+}
+
 void RegisterCvars( void )
 {
 	CVAR_REGISTER( &tf_bot_chat_cvar );
@@ -334,6 +511,7 @@ void LevelStart( void )
 	for( Sched &s : g_sched ) s = Sched();
 	for( Queued &q : g_queue ) q = Queued();
 	g_gate.Reset();
+	for( TeamPlanWindow &w : g_teamWin ) w.Reset();
 	for( auto &r : g_recent ) for( int &x : r ) x = -1;
 	g_nextFrame = 0.0f;
 	g_roundAt = 0.0f;
@@ -456,6 +634,17 @@ void Frame( void )
 		}
 		if( zombie && !st.wasZombie )	// a first zombie spawn (or the round's first zombies): one taunt a little later
 			ScheduleAt( i, Event::ZombieTaunt, now + kTauntDelayMin + Unit( Seed()) * ( kTauntDelayMax - kTauntDelayMin ));
+		// P15co.6: the bot picked up the dropped C4 (it knew the bomb was dropped within the last 10 s and now holds it)
+		bool hasC4 = false;
+		if( alive )
+			for( int sl = 0; sl < MAX_ITEM_TYPES && !hasC4; sl++ )
+				for( CBasePlayerItem *it = bot->m_rgpPlayerItems[sl]; it; it = it->m_pNext )
+					if( it->TF_IsBomb()) { hasC4 = true; break; }
+		if( CTfBot *tb = tf_bot_manager::Find( i ))
+			if( tb->KnowsBombDropped()) st.c4DroppedSeenAt = now;
+		if( hasC4 && !st.hadC4 && now - st.c4DroppedSeenAt < 10.0f )
+			Plan( bot, Event::PlanBombPickup, PlanDetail() );
+		st.hadC4 = hasC4;
 		st.wasAlive = alive;
 		st.wasZombie = zombie;
 		const bool waiting = !alive || frozen;

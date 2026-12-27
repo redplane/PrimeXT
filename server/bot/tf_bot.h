@@ -130,6 +130,7 @@ public:
 	int AmmoActionNow( void ) const { return (int)m_ammoAction; }
 	bool IsVipBot( void ) const { return m_isVip; }		// P15ba.6: this bot is the VIP of the round (no pickups; P15ba.8: he raises the shield while he moves and lowers it to fight)
 	const char *RoleLogName( void ) const { return tf_bot::RoleName( m_role ); }
+	bool KnowsBombDropped( void ) const { return m_mem.Bomb() == tf_bot::BombKind::Dropped; }		// P15co.6: the bot knows the C4 lies dropped
 	tf_bot::Role MissionRole( void ) const { return m_role; }		// P15cf.1: the tests read it
 	// P15cm.6 (the tests and the evidence read them)
 	tf_bot::HostageTask HostageTaskNow( void ) const { return m_hostageTask; }
@@ -746,6 +747,7 @@ private:
 	Vector m_flashFrom = Vector( 0, 0, 0 );
 	Vector m_lastSeenPos = Vector( 0, 0, 0 );		// the nearest enemy in view at the last brain tick that saw one (the Server notes overwrite a stale sighting in the memory)
 	int m_lastSeenEnt = 0;
+	bool m_backupSaid = false;		// P15co.6: "need backup" was said for this spell (said on the false -> true change only)
 	float m_lastSeenAt = -100.0f;
 	int m_sightLogged = -1;
 	bool m_blindFire = false;
