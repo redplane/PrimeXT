@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <stdio.h>
 #include <initializer_list>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -216,6 +217,199 @@ void TestStateBridge()
 	Check( !DecodeState( "", o ) && !DecodeState( nullptr, o ) && !DecodeState( "1 2 3", o ) && !DecodeState( "1 0 1 0 0 5 junk", o ) && !DecodeState( "1 5 1 0 0 5", o ) && !DecodeState( "1 0 7 0 0 5", o ), "state: a malformed text decodes as false" );
 }
 
+// ---- P15co.2: the history of the open box ----
+
+tf_chat::Line MkLine( const char *name, const char *text, bool team, bool bot, int teamId )
+{
+	tf_chat::Line l;
+	l.name = name; l.text = text; l.team = team; l.bot = bot; l.teamId = teamId; l.senderSlot = 3; l.chatId = bot ? 0x80000007u : 3u;
+	return l;
+}
+
+void TestHistoryRing()
+{
+	using namespace tf_chat_history;
+	History h;
+	Line l = MkLine( "a", "x", false, false, 1 );
+	for( int i = 1; i <= 100; i++ )
+	{
+		l.text = "m" + std::to_string( i );
+		h.Add( l, "10:00", (float)i );
+	}
+	bool inOrder = h.Count() == 100;
+	for( int i = 0; i < 100 && inOrder; i++ )
+		inOrder = h.At( i ).line.text == "m" + std::to_string( i + 1 ) && h.At( i ).seq == i + 1 && ( i == 0 || h.At( i ).seq > h.At( i - 1 ).seq );
+	Check( inOrder, "history ring: 100 lines kept in order, the seq numbers rise" );
+	l.text = "m101";
+	h.Add( l, "10:01", 101.0f );
+	Check( h.Count() == 100 && h.At( 0 ).line.text == "m2" && h.At( 99 ).line.text == "m101" && h.At( 99 ).seq == 101, "history ring: the 101st line drops the oldest" );
+	Check( std::string( h.At( 99 ).clock ) == "10:01", "history ring: every entry keeps the time it arrived" );
+	h.Clear();
+	l.text = "again";
+	h.Add( l, "10:02", 0.0f );
+	Check( h.Count() == 1 && h.At( 0 ).seq == 1, "history ring: Clear empties it and the numbers start again at 1" );
+}
+
+void TestFilter()
+{
+	using namespace tf_chat_history;
+	History h;
+	h.Add( MkLine( "p1", "everyone line", false, false, 1 ), "10:00", 0 );
+	h.Add( MkLine( "p2", "team line", true, false, 1 ), "10:00", 0 );
+	h.Add( MkLine( "bot", "bot team line", true, true, 1 ), "10:00", 0 );
+	Line note; note.kind = LineKind::Note; note.text = "a server note";
+	h.Add( note, "10:00", 0 );
+	h.Add( MkLine( "bot", "bot everyone", false, true, 2 ), "10:00", 0 );
+	const Entry *v[10];
+	int n = View( h, Filter::All, v, 10 );
+	Check( n == 5 && v[0]->line.text == "everyone line" && v[4]->line.text == "bot everyone", "filter All: every line, team line and note, oldest first" );
+	n = View( h, Filter::TeamOnly, v, 10 );
+	Check( n == 2 && v[0]->line.text == "team line" && v[1]->line.text == "bot team line", "filter Team only: the team lines (a bot's too), not the notes or the Everyone lines" );
+	Check( !Shows( h.At( 3 ), Filter::TeamOnly ) && Shows( h.At( 3 ), Filter::All ), "filter: a note shows under All only" );
+	History e;
+	e.Add( MkLine( "p", "all everyone", false, false, 0 ), "10:00", 0 );
+	e.Add( note, "10:00", 0 );
+	Check( View( e, Filter::TeamOnly, v, 10 ) == 0 && View( e, Filter::All, v, 10 ) == 2, "filter: a history with no team line is an empty list under Team only (Free For All, spectator)" );
+	Check( View( h, Filter::All, v, 2 ) == 2 && View( h, Filter::All, nullptr, 2 ) == 0 && View( h, Filter::All, v, 0 ) == 0, "filter: the capacity of the caller and a null output are respected" );
+}
+
+void TestHistoryBridge()
+{
+	using namespace tf_chat_history;
+	History h;
+	for( int i = 0; i < 100; i++ )
+	{
+		Line l = MkLine( ( i % 3 ) ? "Alpha" : "Bot Cobalt", ( "text number " + std::to_string( i )).c_str(), i % 2 == 0, i % 3 == 0, i % 3 );
+		if( i % 7 == 0 ) { l.kind = LineKind::Note; l.team = false; l.bot = false; l.name.clear(); l.senderSlot = 0; l.chatId = 0; l.teamId = 0; }
+		char clock[8];
+		snprintf( clock, sizeof( clock ), "%02d:%02d", i / 60, i % 60 );
+		h.Add( l, clock, 0.0f );
+	}
+	const Entry *view[100];
+	const int n = View( h, Filter::All, view, 100 );
+	const std::string text = tf_chat_bridge::EncodeHistory( view, n );
+	std::vector<tf_chat_bridge::Record> recs;
+	const int got = tf_chat_bridge::DecodeHistory( text.c_str(), recs );
+	bool same = got == 100 && recs.size() == 100;
+	for( int i = 0; i < 100 && same; i++ )
+	{
+		const Entry &e = *view[i];
+		const tf_chat_bridge::Record &r = recs[i];
+		same = r.seq == e.seq && !strcmp( r.clock, e.clock ) && r.kind == e.line.kind && r.team == e.line.team && r.bot == e.line.bot && r.teamId == e.line.teamId && r.chatId == e.line.chatId
+			&& r.senderSlot == e.line.senderSlot && r.name == e.line.name && r.text == e.line.text;
+	}
+	Check( same, "history bridge: 100 mixed records round-trip with every field" );
+	Check( text.size() < 25000, "history bridge: 100 records stay under 25 KB" );
+	History t;
+	t.Add( MkLine( "Na\tme\n", "te\txt\r\nmore", false, false, 1 ), "10:00", 0 );
+	const Entry *tv[1] = { &t.At( 0 ) };
+	std::vector<tf_chat_bridge::Record> one;
+	Check( tf_chat_bridge::DecodeHistory( tf_chat_bridge::EncodeHistory( tv, 1 ).c_str(), one ) == 1 && one[0].name == "Na me " && one[0].text == "te xt  more", "history bridge: a tab or newline in a name or text comes back as a space" );
+	std::vector<tf_chat_bridge::Record> mixed;
+	const char *bad = "1\t10:00\t0\t1\t1\t5\t3\tAlpha\tgood one\n"
+		"garbage with no tabs\n"
+		"2\t10:00\t9\t0\t0\t0\t0\t\tbad kind\n"
+		"3\t10:00\t0\t7\t0\t0\t0\tx\tbad flags\n"
+		"x\t10:00\t0\t0\t0\t0\t0\tx\tbad seq\n"
+		"4\t10:00\t0\t0\t3\t0\t0\tx\tbad team\n"
+		"5\t10:00\t1\t0\t0\t0\t0\t\ta note\n";
+	Check( tf_chat_bridge::DecodeHistory( bad, mixed ) == 2 && mixed.size() == 2 && mixed[0].seq == 1 && mixed[0].text == "good one" && mixed[1].seq == 5 && mixed[1].kind == LineKind::Note, "history bridge: malformed records are skipped, the others decode" );
+	std::vector<tf_chat_bridge::Record> none;
+	Check( tf_chat_bridge::EncodeHistory( view, 0 ).empty() && tf_chat_bridge::EncodeHistory( nullptr, 3 ).empty() && tf_chat_bridge::DecodeHistory( "", none ) == 0 && tf_chat_bridge::DecodeHistory( nullptr, none ) == 0 && none.empty(), "history bridge: an empty view encodes to an empty text and decodes to nothing" );
+}
+
+void TestScrollView()
+{
+	using namespace tf_chat_history;
+	ScrollView s;
+	s.SetTotals( 30, 10 );
+	s.Open();
+	Check( s.offset == 0 && s.AtBottom() && s.MaxOffset() == 20, "scroll: opens at the bottom (offset 0)" );
+	s.Added( 4 );
+	s.SetTotals( 34, 10 );
+	Check( s.offset == 0 && s.AtBottom(), "scroll: a line added while at the bottom keeps the view at the bottom" );
+	s.SetOffset( 5 );
+	s.Added( 3 );
+	s.SetTotals( 37, 10 );
+	Check( s.offset == 8 && !s.AtBottom(), "scroll: scrolled up 5 rows and 3 rows added -> 8, the same lines stay in place" );
+	s.SetOffset( 1000 );
+	Check( s.offset == s.MaxOffset() && s.offset == 27, "scroll: clamped at the top" );
+	s.Open();
+	s.Wheel( 1 );
+	Check( s.offset == 3, "scroll: one wheel notch up is 3 rows" );
+	s.Wheel( -1 );
+	s.Wheel( -1 );
+	Check( s.offset == 0, "scroll: the wheel down stops at the bottom" );
+	s.Wheel( 100 );
+	Check( s.offset == s.MaxOffset(), "scroll: the wheel up stops at the top" );
+	s.Open();
+	Check( s.offset == 0, "scroll: a filter change (Open) goes back to the bottom" );
+	ScrollView small;
+	small.SetTotals( 4, 10 );
+	small.Wheel( 5 );
+	small.SetOffset( 3 );
+	small.Added( 2 );
+	small.SetTotals( 6, 10 );
+	Check( small.offset == 0 && small.MaxOffset() == 0, "scroll: a total smaller than the visible rows is always at 0" );
+	ScrollView t;
+	t.SetTotals( 100, 10 );
+	t.SetOffset( 90 );
+	t.SetTotals( 40, 10 );
+	Check( t.offset == 30, "scroll: the totals shrinking (lines dropped) clamp the offset" );
+	int y = -1, h = -1;
+	ScrollView b;
+	b.SetTotals( 100, 10 );
+	Check( b.Thumb( 200, 24, y, h ) && h == 24 && y == 200 - 24, "scroll bar: at the bottom the thumb is at the bottom of the track (minimum height 24)" );
+	b.SetOffset( b.MaxOffset());
+	Check( b.Thumb( 200, 24, y, h ) && y == 0, "scroll bar: at the top the thumb is at the top" );
+	b.DragTo( 88, 200, 24 );
+	Check( b.offset == b.MaxOffset() - 45 || b.offset == b.MaxOffset() / 2, "scroll bar: a drag to the middle of the travel scrolls to the middle" );
+	b.DragTo( 5000, 200, 24 );
+	Check( b.offset == 0, "scroll bar: a drag past the end is the bottom" );
+	ScrollView none;
+	none.SetTotals( 5, 10 );
+	Check( !none.Thumb( 200, 24, y, h ), "scroll bar: nothing to scroll shows no thumb" );
+}
+
+struct Mono { int cw; };
+int MonoWidth( const char *s, int n, void *ctx ) { (void)s; return n * ( (Mono *)ctx )->cw; }
+
+void TestWrapRows()
+{
+	using namespace tf_chat_history;
+	Mono m = { 10 };
+	int br[40];
+	Check( WrapRows( MonoWidth, &m, "short", 200, br, 40 ) == 1 && br[0] == 5, "wrap: a short line is one row" );
+	Check( WrapRows( MonoWidth, &m, "", 200, br, 40 ) == 1 && br[0] == 0, "wrap: an empty text is one empty row" );
+	// "aaa bbb ccc ddd" at 80 px = 8 characters: "aaa bbb " / "ccc ddd"
+	int n = WrapRows( MonoWidth, &m, "aaa bbb ccc ddd", 80, br, 40 );
+	Check( n == 2 && br[0] == 8 && br[1] == 15, "wrap: a long line breaks at word boundaries" );
+	// exactly fits: 8 characters in 80 px
+	Check( WrapRows( MonoWidth, &m, "abcdefgh", 80, br, 40 ) == 1, "wrap: a line that exactly fits stays one row" );
+	// a 127-letter word breaks at the edge: 127 / 8 = 15 full rows + 7
+	const std::string word( 127, 'w' );
+	n = WrapRows( MonoWidth, &m, word.c_str(), 80, br, 40 );
+	bool edge = n == 16 && br[14] == 120 && br[15] == 127;
+	for( int i = 0; i < n - 1 && edge; i++ )
+		edge = br[i] == ( i + 1 ) * 8;
+	Check( edge, "wrap: a 127-letter word breaks at the edge of the column" );
+	// a word longer than the column after short words: "ab " then the long word starts a new row
+	n = WrapRows( MonoWidth, &m, "ab cdefghijklmn", 80, br, 40 );
+	Check( n == 3 && br[0] == 3 && br[1] == 11 && br[2] == 15, "wrap: a long word moves to the next row, then breaks at the edge" );
+	n = WrapRows( MonoWidth, &m, "ab cdefghijklmnopqrst", 80, br, 40 );
+	Check( n == 4 && br[0] == 3 && br[1] == 11 && br[2] == 19 && br[3] == 21, "wrap: a word of 18 letters takes three more rows" );
+	Check( WrapRows( MonoWidth, &m, "aa     bb", 50, br, 40 ) == 2 && br[0] == 7, "wrap: the spaces after a word stay with its row" );
+	// capacity
+	n = WrapRows( MonoWidth, &m, word.c_str(), 80, br, 4 );
+	Check( n == 4 && br[3] == 127, "wrap: the capacity of the caller is respected, the last row takes the rest" );
+	Check( WrapRows( nullptr, &m, "x", 80, br, 4 ) == 0 && WrapRows( MonoWidth, &m, "x", 80, nullptr, 4 ) == 0 && WrapRows( MonoWidth, &m, "x", 80, br, 0 ) == 0, "wrap: bad arguments give 0 rows" );
+	Check( WrapRows( MonoWidth, &m, "abc", 0, br, 4 ) == 3, "wrap: a zero width still makes progress (one character per row)" );
+	// the time column is never part of the text width
+	const int list = 500, timeCol = 60, bar = 12, pad = 16;
+	const int text = TextColumnWidth( list, timeCol, bar, pad );
+	Check( text == 412 && text + timeCol + bar + pad == list && TextColumnWidth( 10, 60, 12, 16 ) == 1, "wrap: the text column is the list minus the time column, the bar and the paddings (at least 1)" );
+}
+
 void TestChatSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -230,6 +424,11 @@ void TestChatSelfTest_f( void )
 	TestMigrateKeys();
 	TestBotChatId();
 	TestStateBridge();
+	TestHistoryRing();
+	TestFilter();
+	TestHistoryBridge();
+	TestScrollView();
+	TestWrapRows();
 	gEngfuncs.Con_Printf( "TFCHATTEST tf_chat_selftest: passed=%d failed=%d\n", g_passed, g_failed );
 }
 }
