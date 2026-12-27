@@ -162,6 +162,12 @@ if(BUILD_MENU)
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_map_capacity.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_spawn_file.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_map_vote.cpp"
+		"${CMAKE_SOURCE_DIR}/menu/tf_chat_menu.cpp"	# P15co.1
+		"${CMAKE_SOURCE_DIR}/game_shared/tf_chat.cpp"
+		"${CMAKE_SOURCE_DIR}/game_shared/tf_chat_bridge.cpp"
+		"${CMAKE_SOURCE_DIR}/game_shared/tf_teams.cpp"
+		"${CMAKE_SOURCE_DIR}/game_shared/tf_tdm_rules.cpp"
+		"${CMAKE_SOURCE_DIR}/game_shared/tf_round_rules.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_weather_choice.cpp"	# P15ck.2: the host weather choices (P15ck.8 and .9 use them in the menu)
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_game_mode.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_vip_rules.cpp"

@@ -21,6 +21,7 @@
 #include "hud.h"
 #include "utils.h"
 #include "parsemsg.h"
+#include "tf_chat_client.h"	// P15co.1
 
 extern float *GetClientColor( int clientIndex );
 
@@ -160,6 +161,8 @@ int CHudSayText :: MsgFunc_SayText( const char *pszName, int iSize, void *pbuf )
 
 void CHudSayText :: SayTextPrint( const char *pszBuf, int iBufSize, int clientIndex )
 {
+	if( tf_chat_client::OnLegacyText( pszBuf ))
+		return;	// P15co.1: in multiplayer legacy text is a chat note; single-player keeps this element
 	int i;
 	// find an empty string slot
 	for( i = 0; i < MAX_LINES; i++ )

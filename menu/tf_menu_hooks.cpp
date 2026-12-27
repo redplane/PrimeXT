@@ -14,15 +14,64 @@ the Free Software Foundation, either version 3 of the License, or
 #include "Utils.h"
 #include "ModHooks.h"
 #include "tf_version.h"
+#include "tf_chat.h"
 #include <stdio.h>
 #include <string.h>
 #include <string>
+
+// P15co.1: the chat key. Enter (default of the "tf_chat" action) opens the chat box; the old y / u chat binds go. An existing config is changed once (ui_tf_keys_rev, archived):
+// tf_chat::MigrateKeys decides from the current bindings, anything the player chose himself is kept. Called by the frame hook, which first runs after config.cfg was executed.
+static int FindKey( const char *name )
+{
+	for( int i = 0; ; i++ )
+	{
+		const char *n = EngFuncs::KeynumToString( i );
+		if( !n || !strcmp( n, "<OUT OF RANGE>" ))
+			return -1;
+		if( !strcmp( n, name ))	// exact: the engine names the key codes of the capital letters too (a letter key is the lower-case one)
+			return i;
+	}
+}
+
+static void TF_MenuKeysMigrate( void )
+{
+	static bool done = false;
+	if( done )
+		return;
+	done = true;
+	if( EngFuncs::GetCvarFloat( "ui_tf_keys_rev" ) >= 1.0f )
+		return;
+	const int enter = FindKey( "ENTER" ), y = FindKey( "y" ), u = FindKey( "u" );
+	if( enter < 0 || y < 0 || u < 0 )
+		return;
+	bool elsewhere = false;
+	for( int i = 0; ; i++ )
+	{
+		const char *n = EngFuncs::KeynumToString( i );
+		if( !n || !strcmp( n, "<OUT OF RANGE>" ))
+			break;
+		const char *b = EngFuncs::KEY_GetBinding( i );
+		if( b && !_stricmp( b, "tf_chat" ))
+			elsewhere = true;
+	}
+	const tf_chat::KeyFacts f = { EngFuncs::KEY_GetBinding( enter ), EngFuncs::KEY_GetBinding( y ), EngFuncs::KEY_GetBinding( u ), elsewhere };
+	const tf_chat::KeyChange c = tf_chat::MigrateKeys( f );
+	if( c.enterToChat )
+		EngFuncs::KEY_SetBinding( enter, "tf_chat" );
+	if( c.unbindY )
+		EngFuncs::KEY_SetBinding( y, "" );
+	if( c.unbindU )
+		EngFuncs::KEY_SetBinding( u, "" );
+	EngFuncs::CvarSetString( "ui_tf_keys_rev", "1" );
+	Con_DPrintf( "TFKEYS migrate enter=%s y=%s u=%s\n", c.enterToChat ? "chat" : "kept", c.unbindY ? "unbound" : "kept", c.unbindU ? "unbound" : "kept" );
+}
 
 // The game DLL cannot open a menu box: when a server must not start (a Zombie match without its files) it puts the text in the cvar tf_menu_error (registered below) and sends the host back to the
 // main menu with `disconnect`. This frame hook waits until the client is out of the game, then shows the text in a message box at the main menu and clears the cvar. Called by DevFrame too
 // (the test build's own frame hook replaces this one).
 void TF_MenuErrorPoll( void )
 {
+	TF_MenuKeysMigrate();	// P15co.1: once, on the first frame (config.cfg has run)
 	const char *text = EngFuncs::GetCvarString( "tf_menu_error" );
 	if( !text || !text[0] || EngFuncs::ClientInGame())
 		return;	// nothing to show, or the host is still in the server: wait for the disconnect
@@ -44,6 +93,7 @@ void MenuInit( void )
 #else
 	const char *kind = "game";
 #endif
+	EngFuncs::CvarRegister( "ui_tf_keys_rev", "0", FCVAR_ARCHIVE );	// P15co.1: the one-time key change of an existing config
 	EngFuncs::CvarRegister( "tf_menu_error", "", 0 );	// the text of an error the server wants the main menu to show (tf_zombie_server::RefuseFrame)
 	ModHooks::SetFrameCallback( TF_MenuErrorPoll );
 

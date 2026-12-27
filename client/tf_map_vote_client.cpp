@@ -63,6 +63,7 @@ int TF_MsgVote( const char *pszName, int iSize, void *pbuf )
 	if( strings && g_running )
 	{
 		gEngfuncs.Con_DPrintf( "TFVOTE client open screen\n" );
+		gEngfuncs.pfnClientCmd( "menu_tfchat_close\n" );	// P15co.1: the vote screen replaces an open chat box
 		gEngfuncs.pfnClientCmd( "menu_tfvote_ingame\n" );
 	}
 	return 1;
@@ -109,6 +110,7 @@ void Menu_f( void )
 	if( g_running )
 	{
 		gEngfuncs.Con_DPrintf( "TFVOTE client open screen\n" );
+		gEngfuncs.pfnClientCmd( "menu_tfchat_close\n" );	// P15co.1: the vote screen replaces an open chat box
 		gEngfuncs.pfnClientCmd( "menu_tfvote_ingame\n" );
 	}
 	else

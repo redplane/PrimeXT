@@ -94,6 +94,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_weather_server.cpp"	# P15ck.2
 	"tf_weather_test.cpp"
 	"tf_map_vote_server.cpp"
+	"tf_chat_server.cpp"	# P15co.1
 	"tf_handshake_test.cpp"
 	"tf_locked_test.cpp"
 	"world.cpp"
@@ -128,6 +129,7 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_team_choice.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_next_map.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_map_vote.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_chat.cpp"	# P15co.1
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_create_server.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_version.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_choice.cpp"
