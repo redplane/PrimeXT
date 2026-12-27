@@ -699,7 +699,7 @@ private:
 	bool m_hostageActive = false;
 	bool m_flankCtl = false;			// P15cm.7: the bomb mission step handed this bot's walk to the flank plan
 	int m_flankPlan = -1, m_flankHop = 0;		// the plan this bot walks (a new plan restarts the hops) and its next hop
-	float m_flankHopAt = 0.0f, m_flankLogAt = 0.0f;
+	float m_flankHopAt = 0.0f, m_flankLogAt = 0.0f, m_flankLastAt = -100.0f;
 	tf_bot::HostageTask m_hostageTask = tf_bot::HostageTask::None;
 	int m_hostageEnt = 0, m_hostageGroup = -1, m_followers = 0;
 	float m_callAimSince = -1.0f, m_lastUse = -100.0f, m_callJudgeAt = 0.0f, m_hostageLogAt = 0.0f, m_leadLag = 0.0f, m_zoneChosenAt = -100.0f, m_hostagePathAt = -100.0f, m_leadWaitAt = -100.0f;

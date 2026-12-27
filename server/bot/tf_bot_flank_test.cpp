@@ -26,6 +26,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include <stdarg.h>
 #include <math.h>
 
+cvar_t tf_dev_bot_flank_draw_cvar = { "tf_dev_bot_flank_draw", "0", 0 };		// 1: the plan's main route (blue) and second route (orange) are drawn to the host
+
 namespace
 {
 using namespace tf_bot_flank_server;
@@ -115,10 +117,12 @@ void CamAt( CBasePlayer *p, float dist, float up )
 	CLIENT_COMMAND( host, "tf_dev_setpos %.0f %.0f %.0f %.1f %.1f\n", pos.x, pos.y, pos.z, atan2f( d.y, d.x ) * kRad2Deg, -atan2f( d.z, hd > 1.0f ? hd : 1.0f ) * kRad2Deg );
 }
 
+float g_shotAt = 0.0f;		// the screenshot of the shot last placed (the host's client command, 0.8 s after the camera moved)
+
 void Shot( CBasePlayer *p, float dist, float up )
 {
 	CamAt( p, dist, up );
-	SERVER_COMMAND( "tf_test_bot_hostage sched 0.8 c:screenshot\n" );
+	g_shotAt = gpGlobals->time + 0.8f;
 }
 
 void Status( void )
@@ -154,6 +158,13 @@ void Check( void )
 
 void ShotsThink( void )
 {
+	if( g_shotAt > 0.0f && gpGlobals->time >= g_shotAt )
+	{
+		g_shotAt = 0.0f;
+		edict_t *host = INDEXENT( 1 );
+		if( !FNullEnt( host ))
+			CLIENT_COMMAND( host, "screenshot\n" );
+	}
 	if( !g_shotsOn || gpGlobals->time < g_shotNext || !Active())
 		return;
 	g_shotNext = gpGlobals->time + 0.5f;
@@ -230,6 +241,33 @@ void Cmd_f( void )
 		CamAt( p, CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : 190.0f, CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 60.0f );
 		Line( "cam", true, "slot=%d role=%s", p->entindex(), RoleName( RoleOf( p->entindex())));
 	}
+	else if( !strcmp( stage, "top" ))
+	{
+		// the host high above the middle of the two groups, looking straight down (with tf_dev_bot_flank_draw 1 the two routes show)
+		Vector mid( 0, 0, 0 );
+		int n = 0;
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( p && p->IsAlive() && RoleOf( i ) != Role::None )
+			{
+				mid = mid + p->pev->origin;
+				n++;
+			}
+		}
+		edict_t *host = INDEXENT( 1 );
+		if( n == 0 || FNullEnt( host ))
+		{
+			Line( "top", false, "no bot with a role" );
+			return;
+		}
+		mid = mid * ( 1.0f / n );
+		const float h = CMD_ARGC() > 2 ? (float)atof( CMD_ARGV( 2 )) : 1500.0f;
+		host->v.movetype = MOVETYPE_NOCLIP;
+		CLIENT_COMMAND( host, "tf_dev_setpos %.0f %.0f %.0f %.1f %.1f\n", mid.x, mid.y, mid.z + h, 90.0f, 89.0f );
+		g_shotAt = gpGlobals->time + 1.0f;
+		Line( "top", true, "bots=%d at=(%.0f %.0f %.0f)", n, mid.x, mid.y, mid.z + h );
+	}
 	else if( !strcmp( stage, "arm-shots" ))
 	{
 		g_shotsOn = true;
@@ -247,11 +285,14 @@ void Cmd_f( void )
 
 void TF_BotFlankTestFrame( void )
 {
+	if( tf_dev_bot_flank_draw_cvar.value != 0.0f )
+		DevDraw();
 	ShotsThink();
 }
 
 void TF_Bot_RegisterFlankTest( void )
 {
+	CVAR_REGISTER( &tf_dev_bot_flank_draw_cvar );
 	g_engfuncs.pfnAddServerCommand( "tf_test_bot_flank", Cmd_f );
 }
 #endif // TF_DEV_TESTS

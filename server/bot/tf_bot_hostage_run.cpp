@@ -243,6 +243,8 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 		role = Role::LeadOut;
 	else if( o.task == HostageTask::GoTo || o.task == HostageTask::Call || o.task == HostageTask::Return )
 		role = Role::Rescue;
+	else if( o.task == HostageTask::Hunt && CoverLeader() != nullptr )
+		role = Role::Rescue;		// P15cm.7: nothing left to rescue and a teammate leads hostages out: cover him instead of hunting alone (HostageCoverStep); decided before the change test, or the walk is cleared every tick
 	if( o.task != m_hostageTask || o.targetEnt != m_hostageEnt || role != m_role )
 	{
 		m_hostageTaskAt = now;
@@ -260,8 +262,6 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 	m_hostageTask = o.task;
 	m_hostageEnt = o.targetEnt;
 	m_followers = o.followers;
-	if( o.task == HostageTask::Hunt && role == Role::None && CoverLeader() != nullptr )
-		role = Role::Rescue;		// P15cm.7: nothing left to rescue and a teammate leads hostages out: cover him instead of hunting alone (HostageCoverStep)
 	if( role != Role::LeadOut )
 	{
 		m_moveCap = 0.0f;

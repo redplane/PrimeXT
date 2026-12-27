@@ -28,6 +28,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_hostage.h"
 #include "nav/tf_nav_world.h"
 #include "weapons/tf_speed.h"
+#include "weapons.h"
 #include <vector>
 #include <stdio.h>
 #include <string.h>
@@ -92,6 +93,12 @@ struct State
 	bool skipLogged = false;
 };
 State g;
+#ifdef TF_DEV_TESTS
+struct Seg { Vector a, b; };
+std::vector<Seg> g_mainLine, g_secLine;		// the two routes of the plan (tf_dev_bot_flank_draw)
+size_t g_drawCursor = 0;
+float g_drawNext = 0.0f;
+#endif
 
 Vector FloorOf( int node )
 {
@@ -304,6 +311,14 @@ bool Build( const tf_bot::MissionFacts &f, Objective obj, float now )
 			return true;
 		}
 	}
+#ifdef TF_DEV_TESTS
+	g_mainLine.clear();
+	g_secLine.clear();
+	for( int i = 0; i + 1 < mainP->count; i++ )
+		g_mainLine.push_back( { FloorOf( mainP->nodes[i] ) + Vector( 0, 0, 12 ), FloorOf( mainP->nodes[i + 1] ) + Vector( 0, 0, 12 ) } );
+	for( int i = 0; r2 == SearchResult::Found && i + 1 < secP->count; i++ )
+		g_secLine.push_back( { FloorOf( secP->nodes[i] ) + Vector( 0, 0, 20 ), FloorOf( secP->nodes[i + 1] ) + Vector( 0, 0, 20 ) } );
+#endif
 	const tf_bot_flank::Split sp = tf_bot_flank::DecideSplit( nb, flank, RANDOM_FLOAT( 0.0f, 1.0f ));
 	g.made = true;
 	g.active = sp.kind != tf_bot_flank::PlanKind::None;
@@ -557,6 +572,40 @@ void DevForgetPlan( void )
 	g.round = -1;
 }
 
+// tf_dev_bot_flank_draw 1: the main route (blue) and the second route (orange) of the plan as beams to the host, 48 per 0.2 s
+void DevDraw( void )
+{
+	const float now = gpGlobals->time;
+	if( now < g_drawNext || !g.active )
+		return;
+	g_drawNext = now + 0.2f;
+	edict_t *host = INDEXENT( 1 );
+	if( FNullEnt( host ) || !( host->v.flags & FL_CLIENT ))
+		return;
+	std::vector<Seg> all;
+	std::vector<int> col;
+	for( const Seg &s : g_mainLine ) { all.push_back( s ); col.push_back( 0 ); }
+	for( const Seg &s : g_secLine ) { all.push_back( s ); col.push_back( 1 ); }
+	if( all.empty())
+		return;
+	for( int i = 0; i < 48; i++ )
+	{
+		if( g_drawCursor >= all.size())
+			g_drawCursor = 0;
+		const Seg &s = all[g_drawCursor];
+		const int c = col[g_drawCursor++];
+		MESSAGE_BEGIN( MSG_ONE, SVC_TEMPENTITY, nullptr, host );
+			WRITE_BYTE( TE_BEAMPOINTS );
+			WRITE_COORD( s.a.x ); WRITE_COORD( s.a.y ); WRITE_COORD( s.a.z );
+			WRITE_COORD( s.b.x ); WRITE_COORD( s.b.y ); WRITE_COORD( s.b.z );
+			WRITE_SHORT( g_sModelIndexLaser );
+			WRITE_BYTE( 0 ); WRITE_BYTE( 10 ); WRITE_BYTE( 6 ); WRITE_BYTE( 16 ); WRITE_BYTE( 0 );
+			WRITE_BYTE( c ? 255 : 60 ); WRITE_BYTE( c ? 150 : 140 ); WRITE_BYTE( c ? 0 : 255 );
+			WRITE_BYTE( 255 ); WRITE_BYTE( 10 );
+		MESSAGE_END();
+	}
+}
+
 int DevFlankersAlive( void )
 {
 	int n = 0;
@@ -589,6 +638,9 @@ bool CTfBot::FlankStep( CBasePlayer *pl, float dt )
 	}
 	const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
 	const Role role = RoleOf( m_index );
+	if( now - m_flankLastAt > 1.0f )
+		m_flankHopAt = now;		// another task ran (a fight, a hunt): the no-progress clock of the hop counts only the time this walk runs
+	m_flankLastAt = now;
 	if( role == Role::Wave2 )
 	{
 		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );		// the second wave stands at its start until kWaveGap is over
@@ -639,7 +691,7 @@ bool CTfBot::FlankStep( CBasePlayer *pl, float dt )
 	if( now >= m_flankLogAt )
 	{
 		m_flankLogAt = now + 5.0f;
-		ALERT( at_aiconsole, "TFBOTFLANK walk slot=%d hop=%d/%d dist=%.0f\n", m_index, m_flankHop, HopCount(), ( hop - feet ).Length());
+		ALERT( at_console, "TFBOTFLANK walk slot=%d hop=%d/%d dist=%.0f dz=%.0f follower=%d pos=(%.0f %.0f %.0f)\n", m_index, m_flankHop, HopCount(), ( hop - feet ).Length2D(), hop.z - feet.z, m_follower.Active() ? 1 : 0, feet.x, feet.y, feet.z );
 	}
 	WalkTo( pl, hop, dt, false, false );
 	return true;

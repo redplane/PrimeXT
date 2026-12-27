@@ -39,5 +39,6 @@ bool Controls( int slot, float now );
 void DevForcePush( tf_bot_flank::PushWhy why );	// tf_test_bot_flank
 void DevForgetPlan( void );				// the next Frame makes a new plan
 int DevFlankersAlive( void );
+void DevDraw( void );					// tf_dev_bot_flank_draw: the two routes as beams to the host
 #endif
 }
