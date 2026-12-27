@@ -39,8 +39,9 @@ namespace tf_hostage_server
 {
 namespace
 {
-bool g_relaxNoHostage = false;			// P15cm.7d: the mapper's kNodeNoHostage is not a wall on this map (see ReviewStranding)
+bool g_relaxNoHostage = false;			// P15cm.7d: the mapper's kNodeNoHostage is not a wall on this map (see ReviewStranding); cleared with every new map
 int g_compCount = -1;
+bool g_strandLogged = false;
 
 // H23, H42: no link into a waypoint node flagged kNodeNoHostage (the mesh has no such flag; P15cm.7d: unless the flags strand a hostage, see ReviewStranding); the links a breakable blocks stay closed as for every NPC;
 // only the links a person takes (HostageMayTake: no crouch-jump, no boost jump, a jump up to 46 u up and 96 u across, a drop up to 210 u); P15cm.7d: and not a link the hostages themselves have reported stuck (learned, 45 s)
@@ -145,6 +146,9 @@ void Clear( void )
 	g_round = 0;
 	g_fight = tf_hostage_rules::FightLog();
 	Turns().Clear();
+	g_relaxNoHostage = false;		// P15cm.7d: a new map respects the mapper's flags again
+	g_strandLogged = false;
+	g_compCount++;
 }
 
 void BeginMap( void )
@@ -443,7 +447,6 @@ int ReviewStranding( void )
 {
 	if( !tf_nav_world::Loaded() || g_zoneCount <= 0 || g_recordCount <= 0 )
 		return 0;
-	const tf_nav::Graph &g = tf_nav_world::Graph();
 	static unsigned char goal[tf_nav::kMaxNodes];
 	static int zoneOf[tf_nav::kMaxNodes];
 	int stranded = 0;
@@ -466,16 +469,14 @@ int ReviewStranding( void )
 		}
 		if( stranded == 0 || g_relaxNoHostage || pass == 1 )
 		{
-			static bool logged = false;
-			if( stranded > 0 || pass == 1 || !logged )
+			if( stranded > 0 || pass == 1 || !g_strandLogged )
 				ALERT( at_console, "TFHOSTAGE stranding map=%s hostages=%d stranded=%d no-hostage-flags=%s\n", STRING( gpGlobals->mapname ), g_recordCount, stranded, g_relaxNoHostage ? "relaxed" : "respected" );
-			logged = true;
+			g_strandLogged = true;
 			break;
 		}
 		g_relaxNoHostage = true;		// the flags strand a hostage: they are advice on this map (a second pass says whether that helped)
 		g_compCount++;
 		ALERT( at_console, "TFHOSTAGE stranded hostage record=%d (%d of %d): the kNodeNoHostage flags are only advice on this map\n", first, stranded, g_recordCount );
-		(void)g;
 	}
 	return stranded;
 }
