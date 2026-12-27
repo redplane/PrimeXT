@@ -394,6 +394,19 @@ HostageLayout LayoutHostage( const Metrics &m )
 	return H;
 }
 
+int SpectateTextTop( const Metrics &m, int lineH, bool hostageCounts )
+{
+	int y = m.screenH - lineH * 5;
+	if( hostageCounts )
+	{
+		const HostageLayout H = LayoutHostage( m );
+		const int above = H.frame[0].y - Margin( m.screenH ) - ( lineH * 2 + 4 );
+		if( above < y )
+			y = above;
+	}
+	return y;
+}
+
 static Rect UnionOf( const Rect &a, const Rect &b )
 {
 	if( a.w <= 0 || a.h <= 0 ) return b;

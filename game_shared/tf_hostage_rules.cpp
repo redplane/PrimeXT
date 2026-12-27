@@ -159,6 +159,208 @@ float ZoneStopDepthFor( float halfWidth )
 	return cap < kZoneStopDepth ? ( cap > 0.0f ? cap : 0.0f ) : kZoneStopDepth;
 }
 
+bool ApproachNodeOk( float flatDist, float dz, bool clearWalk )
+{
+	return clearWalk && flatDist >= 0.0f && flatDist <= kApproachReach && fabsf( dz ) <= kApproachRise;
+}
+
+void ApproachSpot( const float middle[3], const float towardApproach[2], float halfWidth, float out[3] )
+{
+	out[0] = middle[0];
+	out[1] = middle[1];
+	out[2] = middle[2];
+	const float len = sqrtf( towardApproach[0] * towardApproach[0] + towardApproach[1] * towardApproach[1] );
+	if( len < 1.0f )
+		return;
+	float r = halfWidth * kApproachSpotShare;
+	if( r > kApproachSpotMax )
+		r = kApproachSpotMax;
+	if( r < 0.0f )
+		r = 0.0f;
+	out[0] -= towardApproach[0] / len * r;
+	out[1] -= towardApproach[1] / len * r;
+}
+
+bool NarrowLink( const NarrowFacts &l )
+{
+	if( l.flags & ( kLinkFlagJump | kLinkFlagDouble | kLinkFlagCrouchJump ))
+		return true;
+	if( l.derived & kLinkDerivedDropBit )
+		return true;
+	if( l.crouch )
+		return true;
+	if( fabsf( l.rise ) >= kNarrowRise )
+		return true;
+	return l.clearWidth >= 0.0f && l.clearWidth < kNarrowWidth;
+}
+
+void LinkTurns::Clear( void )
+{
+	for( int i = 0; i < kTurnLinks; i++ )
+	{
+		m_slot[i].used = false;
+		m_slot[i].from = m_slot[i].to = m_slot[i].holder = -1;
+		m_slot[i].holderSince = m_slot[i].holderLast = 0.0f;
+		m_slot[i].queued = 0;
+		for( int k = 0; k < kTurnQueue; k++ )
+		{
+			m_slot[i].queue[k] = 0;
+			m_slot[i].queueLast[k] = 0.0f;
+		}
+	}
+}
+
+LinkTurns::Slot *LinkTurns::Find( int from, int to )
+{
+	for( int i = 0; i < kTurnLinks; i++ )
+		if( m_slot[i].used && m_slot[i].from == from && m_slot[i].to == to )
+			return &m_slot[i];
+	return nullptr;
+}
+
+const LinkTurns::Slot *LinkTurns::Find( int from, int to ) const
+{
+	for( int i = 0; i < kTurnLinks; i++ )
+		if( m_slot[i].used && m_slot[i].from == from && m_slot[i].to == to )
+			return &m_slot[i];
+	return nullptr;
+}
+
+bool LinkTurns::HolderLive( const Slot &s, float now ) const
+{
+	return s.holder > 0 && now - s.holderLast <= kTurnGrace && now - s.holderSince <= kTurnHoldMax;
+}
+
+// the queue loses the entries not heard from for a while (a waiter that left) and the holder that lapsed
+void LinkTurns::Drop( Slot &s, float now )
+{
+	int n = 0;
+	for( int k = 0; k < s.queued; k++ )
+		if( now - s.queueLast[k] <= kTurnGrace )
+		{
+			s.queue[n] = s.queue[k];
+			s.queueLast[n] = s.queueLast[k];
+			n++;
+		}
+	s.queued = n;
+	if( s.holder > 0 && !HolderLive( s, now ))
+		s.holder = -1;
+}
+
+Turn LinkTurns::Request( int from, int to, int who, float now, float waitedFor )
+{
+	if( who <= 0 )
+		return Turn::Go;
+	Slot *s = Find( from, to );
+	if( !s )
+	{
+		for( int i = 0; i < kTurnLinks && !s; i++ )
+			if( !m_slot[i].used )
+				s = &m_slot[i];
+		if( !s )
+		{
+			// the table is full: reuse a slot nobody holds or waits for
+			for( int i = 0; i < kTurnLinks && !s; i++ )
+			{
+				Drop( m_slot[i], now );
+				if( m_slot[i].holder <= 0 && m_slot[i].queued == 0 )
+					s = &m_slot[i];
+			}
+		}
+		if( !s )
+			return Turn::Go;		// every slot is busy: no rule rather than a wrong wait
+		s->used = true;
+		s->from = from;
+		s->to = to;
+		s->holder = -1;
+		s->queued = 0;
+	}
+	Drop( *s, now );
+	if( s->holder == who )
+	{
+		s->holderLast = now;
+		return Turn::Go;
+	}
+	// the queue: who is in it keeps his place; a newcomer goes to the back
+	int pos = -1;
+	for( int k = 0; k < s->queued; k++ )
+		if( s->queue[k] == who )
+			pos = k;
+	if( pos < 0 && s->queued < kTurnQueue )
+	{
+		pos = s->queued++;
+		s->queue[pos] = who;
+	}
+	if( pos >= 0 )
+		s->queueLast[pos] = now;
+	const bool free = s->holder <= 0;
+	const bool first = pos <= 0;		// the head of the queue (or no room in it: first come)
+	if(( free && first ) || waitedFor >= kTurnWaitMax )
+	{
+		s->holder = who;
+		s->holderSince = now;
+		s->holderLast = now;
+		if( pos >= 0 )
+		{
+			for( int k = pos; k + 1 < s->queued; k++ )
+			{
+				s->queue[k] = s->queue[k + 1];
+				s->queueLast[k] = s->queueLast[k + 1];
+			}
+			s->queued--;
+		}
+		return Turn::Go;
+	}
+	if( pos < 0 )
+		return free ? Turn::Go : Turn::Wait;		// no room in the queue: the one who finds the link free goes
+	return Turn::Wait;
+}
+
+void LinkTurns::Release( int from, int to, int who )
+{
+	Slot *s = Find( from, to );
+	if( !s )
+		return;
+	if( s->holder == who )
+		s->holder = -1;
+	for( int k = 0; k < s->queued; k++ )
+		if( s->queue[k] == who )
+		{
+			for( int j = k; j + 1 < s->queued; j++ )
+			{
+				s->queue[j] = s->queue[j + 1];
+				s->queueLast[j] = s->queueLast[j + 1];
+			}
+			s->queued--;
+			break;
+		}
+	if( s->holder <= 0 && s->queued == 0 )
+		s->used = false;
+}
+
+int LinkTurns::Holder( int from, int to, float now ) const
+{
+	const Slot *s = Find( from, to );
+	return s && HolderLive( *s, now ) ? s->holder : 0;
+}
+
+int LinkTurns::Queued( int from, int to, float now ) const
+{
+	const Slot *s = Find( from, to );
+	if( !s )
+		return 0;
+	int n = 0;
+	for( int k = 0; k < s->queued; k++ )
+		if( now - s->queueLast[k] <= kTurnGrace )
+			n++;
+	return n;
+}
+
+const char *TurnName( Turn t )
+{
+	return t == Turn::Go ? "go" : ( t == Turn::Wait ? "wait" : "" );
+}
+
 int BuildZones( const Zone *brushAndPoint, int nBrushAndPoint, const float ( *sfSpawns )[3], int nSpawns, Zone *out, int cap )
 {
 	if( !out || cap <= 0 )

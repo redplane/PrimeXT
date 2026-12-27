@@ -41,9 +41,11 @@ namespace
 constexpr float kRad2Deg = 180.0f / 3.14159265f;
 constexpr float kAimToleranceDeg = 7.0f;		// the view is on the hostage when it is within this angle of its chest
 constexpr float kZoneSpotShare = 0.45f, kZoneSpotMax = 72.0f;	// the waiting spot of a leader: this share of the zone's half width from its middle, at most this many u, at an angle of his slot
+constexpr float kApproachStretchMax = 8.0f;		// P15cm.7d (H51): the last stretch off the graph, from the approach node into the zone, takes at most this long
 constexpr float kZoneStandDist = 28.0f;			// the leader walks on to within this of the zone's middle before he waits (a hostage behind him must be inside the box too)
 constexpr float kCallBackoff = 3.0f;			// after a call that did not hold (the hostage cowers in a gunfight) the next one waits this long
 constexpr float kZoneRetarget = 4.0f;
+constexpr float kZoneSwitchSlack = 150.0f;		// P15cm.7d: and by this much path cost
 constexpr float kZoneSwitchFactor = 0.8f;		// another zone replaces the current one only when its path is shorter than this share of the current zone's			// the lead zone is chosen again at most this often
 constexpr float kGotoGiveUpS = 25.0f;			// no progress toward a hostage for this long: it is unreachable for this bot (retried after kUnreachableForgetS)
 constexpr float kUnreachableForgetS = 20.0f;
@@ -272,6 +274,8 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 		m_leadRouteBack = true;
 		m_leadGoalNode = -1;
 		m_leadByNode = false;
+		m_leadApproach = m_leadAppReached = false;
+		m_leadAppBan = -1;
 		m_leadZone = -1;		// the next lead chooses its zone anew
 		SetPlanMode( false );
 	}
@@ -626,17 +630,21 @@ void CTfBot::HostageLeadStep( CBasePlayer *pl, float dt )
 		const int nz = tf_hostage_server::ZoneCount();
 		// P15cm.7c (H50): the rescue spot is the nearest node by ROUTE length that lies deep enough inside a zone and that a hostage can both reach and leave (the same hostage component as the leader's node),
 		// not the node nearest the zone's middle; no such node (a sparse graph): just inside a zone, then in any component; then the old search to each zone's middle below
-		bool byNode = false;
+		// P15cm.7d (H51): a zone with no waypoint inside (cs_italy: a 128 u box): the stage kStageApproach picks the nearest node by route that has a clear straight walk to the zone's middle (a hostage component node within 10 m);
+		// he walks the route to it, then the last stretch off the graph
+		bool byNode = false, approach = false;
 		int goalNode = -1;
 		if( nz > 0 )
 		{
 			static unsigned char goalFlags[tf_nav::kMaxNodes];
 			static int goalZone[tf_nav::kMaxNodes];
 			const int fromNode = tf_nav_world::NearestReachableNode( feet, tf_hostage_rules::kAbilityHostage, m_edict );
-			for( int stage = 0; stage < 3 && fromNode >= 0 && !byNode && !busy; stage++ )
+			for( int stage = 0; stage < tf_hostage_server::kStageCount && fromNode >= 0 && !byNode && !busy; stage++ )
 			{
-				if( tf_hostage_server::MarkZoneGoals( goalFlags, goalZone, tf_nav::kMaxNodes, stage < 2 ? fromNode : -1, stage == 0, now ) <= 0 )
+				if( tf_hostage_server::MarkZoneGoals( goalFlags, goalZone, tf_nav::kMaxNodes, stage < tf_hostage_server::kStageInsideAny ? fromNode : -1, stage, now ) <= 0 )
 					continue;
+				if( stage == tf_hostage_server::kStageApproach && m_leadAppBan >= 0 && m_leadAppBan < tf_nav::kMaxNodes && now < m_leadAppBanUntil )
+					goalFlags[m_leadAppBan] = 0;		// an approach node whose last stretch failed a moment ago is not tried again yet
 				Path *path = new Path();
 				const SearchResult r = tf_nav_world::FindPathToAny( fromNode, goalFlags, tf_hostage_rules::kAbilityHostage, &m_blacklist, now, *path, tf_hostage_server::HostageLinkCost(), (int)pl->m_tfTeam );
 				if( r == SearchResult::Busy )
@@ -647,12 +655,16 @@ void CTfBot::HostageLeadStep( CBasePlayer *pl, float dt )
 					best = goalZone[goalNode];
 					bestCost = path->cost;
 					byNode = best >= 0;
+					approach = byNode && stage == tf_hostage_server::kStageApproach;
 					if( byNode && m_leadGoalNode >= 0 && m_leadGoalNode != goalNode && m_leadGoalNode < tf_nav::kMaxNodes && goalFlags[m_leadGoalNode] )
 					{
 						// two near-equal spots made the leader turn back and forth: the spot he walks to stays unless the other is clearly nearer
 						Path *cur = new Path();
 						const SearchResult rc = tf_nav_world::FindPath( fromNode, m_leadGoalNode, tf_hostage_rules::kAbilityHostage, &m_blacklist, now, *cur, tf_hostage_server::HostageLinkCost(), (int)pl->m_tfTeam, false );
-						if( rc == SearchResult::Found && bestCost > cur->cost * kZoneSwitchFactor )
+						// P15cm.7d: on the last stretch off the graph (he walked past the approach node and the nearest node is another one now: the log showed 66 <-> 67 every 4 s, path 0) he never switches; before it,
+						// the other spot must be nearer by more than a slack as well
+						const bool stay = m_leadApproach && m_leadAppReached;
+						if( rc == SearchResult::Found && ( stay || bestCost > cur->cost * kZoneSwitchFactor - kZoneSwitchSlack ))
 						{
 							goalNode = m_leadGoalNode;
 							best = goalZone[goalNode];
@@ -719,14 +731,31 @@ void CTfBot::HostageLeadStep( CBasePlayer *pl, float dt )
 			best = straight;		// no hostage route to any zone: the straight nearest (the plans then fail and the leader waits: no ladder, no impossible jump)
 		if( best != m_leadZone || ( byNode && goalNode != m_leadGoalNode ))
 		{
-			ALERT( at_console, "TFBOTH lead slot=%d zone=%d by=%s path=%.0f followers=%d abilities=0x%x lag=%.0f node=%d\n", m_index, best, byNode ? "route" : ( byPath ? "path" : ( nz ? "straight-no-route" : "none" )), byPath ? bestCost : -1.0f, nf, (unsigned)m_planMask, lag, byNode ? goalNode : -1 );
+			ALERT( at_console, "TFBOTH lead slot=%d zone=%d by=%s path=%.0f followers=%d abilities=0x%x lag=%.0f node=%d\n", m_index, best, approach ? "approach" : ( byNode ? "route" : ( byPath ? "path" : ( nz ? "straight-no-route" : "none" ))), byPath ? bestCost : -1.0f, nf, (unsigned)m_planMask, lag, byNode ? goalNode : -1 );
 			m_follower.Clear();
+		}
+		if( approach && ( goalNode != m_leadGoalNode || !m_leadApproach ))
+		{
+			m_leadAppReached = false;
+			m_leadAppAt = now;
 		}
 		m_leadZone = best;
 		m_zoneChosenAt = now;
 		m_leadByNode = byNode;
+		m_leadApproach = approach;
 		m_leadGoalNode = byNode ? goalNode : -1;
-		if( byNode )
+		if( approach )
+		{
+			// the route to the approach node, then the spot in the zone on the side away from it (the followers come in behind him)
+			m_leadAppFloor = tf_nav_world::ToVector( tf_nav_world::Graph().At( goalNode ).floor );
+			Vector middle;
+			tf_hostage_server::ZonePoint( best, middle );
+			const float mid[3] = { middle.x, middle.y, middle.z }, toward[2] = { m_leadAppFloor.x - middle.x, m_leadAppFloor.y - middle.y };
+			float spot[3];
+			tf_hostage_rules::ApproachSpot( mid, toward, tf_hostage_server::ZoneHalfWidth( best ), spot );
+			m_leadPoint = Vector( spot[0], spot[1], spot[2] );
+		}
+		else if( byNode )
 			m_leadPoint = tf_nav_world::ToVector( tf_nav_world::Graph().At( goalNode ).floor );		// P15cm.7c: the spot itself, deep enough inside the zone for the followers behind him
 		else if( best >= 0 )
 		{
@@ -745,8 +774,38 @@ void CTfBot::HostageLeadStep( CBasePlayer *pl, float dt )
 		return;
 	}
 	const float flat = ( m_leadPoint - feet ).Length2D();
-	const bool deepEnough = m_leadByNode && tf_hostage_server::ZoneDepth( feet ) >= tf_hostage_server::ZoneStopDepth( m_leadZone );		// P15cm.7c: another leader on the spot does not keep him walking
-	if( tf_hostage_server::InRescueZone( feet ) && ( flat < kZoneStandDist || deepEnough ))
+	const Vector hostagePt = tf_hostage_server::RescuePoint( feet );		// P15cm.7d: the height of a hostage's origin, as the rescue test itself (the box is 3D)
+	const bool deepEnough = m_leadByNode && !m_leadApproach && tf_hostage_server::ZoneDepth( hostagePt ) >= tf_hostage_server::ZoneStopDepth( m_leadZone );		// P15cm.7c: another leader on the spot does not keep him walking
+	if( m_leadApproach && !m_leadAppReached )
+	{
+		// P15cm.7d (H51): the route ends at the approach node; he stands on it (or already in the zone) before the last stretch
+		if(( m_leadAppFloor - feet ).Length2D() < 40.0f && fabsf( m_leadAppFloor.z - feet.z ) < 60.0f )
+		{
+			m_leadAppReached = true;
+			m_leadAppAt = now;
+			ALERT( at_console, "TFBOTH lead-approach slot=%d at-node=%d zone=%d flat-to-spot=%.0f\n", m_index, m_leadGoalNode, m_leadZone, flat );
+		}
+		else if( tf_hostage_server::InRescueZone( hostagePt ) && flat < 160.0f )
+			m_leadAppReached = true;
+		else
+		{
+			WalkTo( pl, m_leadAppFloor, dt, false, false );
+			return;
+		}
+	}
+	if( m_leadApproach && m_leadAppReached && now - m_leadAppAt > kApproachStretchMax && !tf_hostage_server::InRescueZone( hostagePt ))
+	{
+		// the straight stretch did not bring him into the box in time (a door, a body, a step): this node is banned for a while and the spot is chosen again
+		ALERT( at_console, "TFBOTH lead-approach-fail slot=%d node=%d zone=%d flat-to-spot=%.0f\n", m_index, m_leadGoalNode, m_leadZone, flat );
+		m_leadAppBan = m_leadGoalNode;
+		m_leadAppBanUntil = now + 30.0f;
+		m_leadApproach = m_leadAppReached = false;
+		m_zoneChosenAt = -100.0f;
+		m_leadGoalNode = -1;
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return;
+	}
+	if( tf_hostage_server::InRescueZone( hostagePt ) && ( flat < kZoneStandDist || deepEnough ))
 	{
 		// at the middle of the zone (or deep enough inside it): the followers come in (1.5 to 3 m behind him, so well inside) and are rescued; the leader waits for them
 		if( now >= m_hostageLogAt )
@@ -755,6 +814,11 @@ void CTfBot::HostageLeadStep( CBasePlayer *pl, float dt )
 			ALERT( at_console, "TFBOTH lead-wait slot=%d in-zone followers=%d lag=%.0f\n", m_index, nf, lag );
 		}
 		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return;
+	}
+	if( m_leadApproach && m_leadAppReached )
+	{
+		WalkTo( pl, m_leadPoint, dt, true, false );		// P15cm.7d: the last stretch off the graph, straight
 		return;
 	}
 	WalkTo( pl, m_leadPoint, dt, flat < 160.0f && fabsf( m_leadPoint.z - feet.z ) < 60.0f, flat >= 160.0f );

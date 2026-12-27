@@ -659,7 +659,7 @@ BOOL CNpcHostage::BuildRoute( const Vector &vecGoal, int iMoveFlag, CBaseEntity 
 				return BaseClass::BuildRoute( tf_nav_world::ToVector( g.At( cand[i] ).floor ), iMoveFlag, pTarget );
 			}
 	}
-	if( to >= 0 && ( g.At( to ).flags & tf_nav::kNodeNoHostage ))
+	if( to >= 0 && ( g.At( to ).flags & tf_nav::kNodeNoHostage ) && !tf_hostage_server::NoHostageRelaxed())
 	{
 		// the search never enters such a node (PathLinkCost): the goal becomes the nearest waypoint a hostage may use
 		int cand[32];
@@ -948,6 +948,105 @@ bool CNpcHostage::RequestYield( CBaseEntity *from )
 	return StartBodyYield( from, now, "asked" );
 }
 
+// P15cm.7d (H51): the crowd rule. A narrow link (a doorway, a ledge, a hop, a crouch passage: tf_hostage_rules::NarrowLink) takes one following hostage at a time: the first to reach its start holds the ticket
+// (tf_hostage_server::Turns) until it is across; the others stand kQueueBack before the start, in the order they came, and go when the ticket is free. A ticket lapses when its holder stops asking, after
+// kTurnHoldMax, and a hostage that has waited kTurnWaitMax goes anyway. true = this one waits (the caller does not move it).
+bool CNpcHostage::WaitForTurn( float now )
+{
+	using namespace tf_hostage_rules;
+	if( !tf_nav_world::Loaded())
+		return false;
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	int from = -1, to = -1;
+	const bool haveLink = m_navFollower.Active() && m_navFollower.CurrentLink( from, to ) && from >= 0 && to >= 0;
+	LinkTurns &turns = tf_hostage_server::Turns();
+	if( m_turnState == TurnState::Granted )
+	{
+		if( haveLink && from == m_turnFrom && to == m_turnTo )
+			m_turnOnLink = true;
+		const bool across = m_turnOnLink && !( haveLink && from == m_turnFrom && to == m_turnTo );
+		if( across || now - m_turnGrantedAt > 4.0f + kTurnHoldMax )
+		{
+			EndTurn();		// it is across (the follower is on the next link) or it never got onto the link: the ticket is free
+		}
+		else
+		{
+			turns.Request( m_turnFrom, m_turnTo, entindex(), now, 0.0f );		// it holds it: asking again keeps it
+			return false;
+		}
+	}
+	if( m_turnState == TurnState::None )
+	{
+		if( !haveLink || !tf_hostage_server::LinkNarrow( from, to ))
+			return false;
+		const Vector start = tf_nav_world::ToVector( g.At( from ).floor );
+		if(( start - GetAbsOrigin()).Length2D() > kQueueBack + 40.0f )
+			return false;		// it is well along the link already (a re-plan in the middle of it): no waiting
+		m_turnFrom = from;
+		m_turnTo = to;
+		m_turnSince = now;
+		m_turnGoalUntil = 0.0f;
+		m_turnAnnounced = false;
+		m_turnState = TurnState::Waiting;
+	}
+	else if( m_turnState == TurnState::Waiting && ( tf_nav_world::ToVector( g.At( m_turnFrom ).floor ) - GetAbsOrigin()).Length2D() > kQueueBack + 120.0f )
+	{
+		EndTurn();		// it was taken away from the link (a cover run, a yield, a new route): the wait is over
+		return false;
+	}
+	// waiting for (or asking for) the turn at m_turnFrom -> m_turnTo
+	const Turn t = turns.Request( m_turnFrom, m_turnTo, entindex(), now, now - m_turnSince );
+	if( t == Turn::Go )
+	{
+		const float waited = now - m_turnSince;
+		if( waited > 0.2f )
+			ALERT( at_console, "TFHOSTAGE turn go ent=%d link=%d->%d waited=%.1fs\n", entindex(), m_turnFrom, m_turnTo, waited );
+		m_turnState = TurnState::Granted;
+		m_turnGrantedAt = now;
+		m_turnOnLink = haveLink && from == m_turnFrom && to == m_turnTo;
+		return false;
+	}
+	if( !m_turnAnnounced )
+	{
+		m_turnAnnounced = true;
+		// the first think of the wait: where it stands back (kQueueBack before the start of the link, away from its far end), once
+		m_nTurnWaits++;
+		const Vector me = GetAbsOrigin();
+		const Vector start = tf_nav_world::ToVector( g.At( m_turnFrom ).floor ), end = tf_nav_world::ToVector( g.At( m_turnTo ).floor );
+		Vector away( start.x - end.x, start.y - end.y, 0.0f );
+		const float len = away.Length();
+		const float have = ( start - me ).Length2D();
+		if( len > 1.0f && have < kQueueBack * 0.75f )
+		{
+			away = away * ( 1.0f / len );
+			Vector dest;
+			if( FreeStep( this, me, away, kQueueBack - have, dest ))
+			{
+				m_turnGoal = dest;
+				m_turnGoalUntil = now + 2.5f;
+			}
+		}
+		ALERT( at_console, "TFHOSTAGE turn wait ent=%d link=%d->%d holder=%d queued=%d back=%d\n", entindex(), m_turnFrom, m_turnTo, turns.Holder( m_turnFrom, m_turnTo, now ), turns.Queued( m_turnFrom, m_turnTo, now ), m_turnGoalUntil > now ? 1 : 0 );
+	}
+	Vector d = m_turnGoal - GetAbsOrigin();
+	d.z = 0.0f;
+	if( now < m_turnGoalUntil && d.Length() > 24.0f )
+		MoveTo( FollowMove::Walk, m_turnGoal );
+	else
+		MoveTo( FollowMove::Stand, GetAbsOrigin());
+	return true;
+}
+
+void CNpcHostage::EndTurn( void )
+{
+	if( m_turnState != TurnState::None )
+		tf_hostage_server::Turns().Release( m_turnFrom, m_turnTo, entindex());
+	m_turnState = TurnState::None;
+	m_turnFrom = m_turnTo = -1;
+	m_turnOnLink = false;
+	m_turnGoalUntil = 0.0f;
+}
+
 bool CNpcHostage::ServiceBodyYield( float now )
 {
 	if( now >= m_bodyYieldUntil )
@@ -1052,6 +1151,7 @@ void CNpcHostage::StopFollowing( const char *why )
 	m_bFollowing = m_bPaused = 0;
 	m_hLeader = nullptr;
 	m_lastFollow = tf_hostage_rules::FollowMove::Stand;
+	EndTurn();
 	MoveTo( tf_hostage_rules::FollowMove::Stand, GetAbsOrigin());
 }
 
@@ -1449,6 +1549,7 @@ void CNpcHostage::ServiceMove( float now )
 	m_lastFollow = mv;
 	if( mv == FollowMove::Stand || mv == FollowMove::Wait )
 	{
+		EndTurn();		// P15cm.7d: it is not going anywhere: no ticket
 		MoveTo( FollowMove::Stand, me );
 		if( mv == FollowMove::Wait )
 			m_nWait++;
@@ -1477,6 +1578,8 @@ void CNpcHostage::ServiceMove( float now )
 			FaceTowards( lf );
 		return;
 	}
+	if( WaitForTurn( now ))
+		return;		// P15cm.7d (H51): its turn at a narrow link has not come
 	MoveTo( mv, lf );
 }
 

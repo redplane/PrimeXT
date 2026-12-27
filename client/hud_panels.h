@@ -152,6 +152,9 @@ struct HostageLayout
 	int labelScale, gap;
 };
 HostageLayout LayoutHostage( const Metrics &m );
+// P15cm.7d (H51): the spectator text (the name line, a gap of 4, the keys line: 2 * lineH + 4 high) never overlaps the hostage counts; its top is the usual 5 lines above the bottom edge,
+// or, when the counts are shown, above their frames (one margin clear), whichever is higher
+int SpectateTextTop( const Metrics &m, int lineH, bool hostageCounts );
 // the limit label goes on the side of the box that faces the screen centre: above it when the box is in the lower half (beside the bottom clock), below it (one pad away) in the upper half (the top score frames)
 TdmLayout LayoutTdm( const Metrics &m, const ClockLayout &clock, int limitLabelW );
 // P15y (human 2026-12-04): the round clock stays at the bottom centre in every mode ("do not change the round time position"); the SCORE display of the team deathmatch and of the
