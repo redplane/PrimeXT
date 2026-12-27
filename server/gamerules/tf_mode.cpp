@@ -67,7 +67,7 @@ public:
 };
 
 // P15f round settings (design 4; the CS names, the TFM values)
-cvar_t mp_roundtime_cvar = { "mp_roundtime", "2.5", FCVAR_SERVER };		// minutes, clamped 1..9
+cvar_t mp_roundtime_cvar = { "mp_roundtime", "0", FCVAR_SERVER };		// minutes, clamped 1..9; 0 = the mode's own default (P15cm.7: hostage rescue 5, Zombie 3, else 2.5)
 cvar_t mp_freezetime_cvar = { "mp_freezetime", "0", FCVAR_SERVER };		// seconds, clamped 0..60
 cvar_t tf_rounds_target_cvar = { "tf_rounds_target", "9", FCVAR_SERVER };	// P15ax.3: the bomb-defuse match is a best of N rounds: 5, 7, 9, 11 or 13 (anything else: 9); latched when the match starts. mp_maxrounds is retired
 cvar_t mp_round_restart_delay_cvar = { "mp_round_restart_delay", "5", FCVAR_SERVER };	// seconds, clamped 1..15

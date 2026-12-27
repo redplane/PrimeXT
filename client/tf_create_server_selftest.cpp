@@ -358,7 +358,7 @@ void TestPlanGame( void )
 	}
 
 	f = { "r", GamePlay::Default, "de_x", 9, 8, "", "", 100, 10, false, 9 };
-	Check( PlanGame( f, true, p ) == StartCheck::Ok && p.roundSeconds == 150 && Is( p, "mp_roundtime", "2.5" ) && Is( p, "tf_bot_difficulty", "1" ), "PlanGame: an empty round time is 2:30, a difficulty outside the list is Normal" );
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && p.roundSeconds == 150 && Is( p, "mp_roundtime", "0" ) && Is( p, "tf_bot_difficulty", "1" ), "PlanGame: an empty round time is 2:30 (sent as 0 = the mode's default, P15cm.7), a difficulty outside the list is Normal" );
 	f.map = "cs_office";
 	Check( PlanGame( f, false, p ) == StartCheck::NoMap, "PlanGame: not installed is NoMap before MapNotForPlay" );
 	f.map = "";
@@ -375,8 +375,30 @@ void TestPlanGame( void )
 	for( const char *m : { "cs_office", "fy_x" } )
 	{
 		f.map = m;
-		Check( PlanGame( f, true, p ) == StartCheck::Ok && Is( p, "tf_mode", "" ) && Is( p, "tf_rounds_target", "5" ) && Is( p, "mp_roundtime", "2.5" ) && p.roundSeconds == 150, "PlanGame: Default on a cs_ or fy_ map is Ok with the round settings" );
+		// P15cm.7 (H45, human 2026-12-27): a typed 2:30 is explicit on a hostage map (its default is 5:00), the default on fy_x (sent as 0)
+		Check( PlanGame( f, true, p ) == StartCheck::Ok && Is( p, "tf_mode", "" ) && Is( p, "tf_rounds_target", "5" ) && Is( p, "mp_roundtime", !strcmp( m, "cs_office" ) ? "2.5" : "0" ) && p.roundSeconds == 150, "PlanGame: Default on a cs_ or fy_ map is Ok with the round settings" );
 	}
+}
+
+// P15cm.7 (H45, human 2026-12-27): a hostage rescue round defaults to 5:00, every other mode keeps its own default
+void TestHostageRoundTime( void )
+{
+	Check( kDefaultHostageRoundSeconds == 300 && DefaultRoundSecondsFor( GamePlay::Default, "cs_office" ) == 300 && DefaultRoundSecondsFor( GamePlay::Ghost, "CS_italy" ) == 300, "round time: Default and Ghost on a cs_ map default to 5:00" );
+	Check( DefaultRoundSecondsFor( GamePlay::Default, "de_dust2" ) == 150 && DefaultRoundSecondsFor( GamePlay::Default, "fy_x" ) == 150 && DefaultRoundSecondsFor( GamePlay::Default, "as_oilrig" ) == 150 && DefaultRoundSecondsFor( GamePlay::Ghost, "de_x" ) == 150, "round time: bomb, fy_ and as_ maps keep 2:30" );
+	Check( DefaultRoundSecondsFor( GamePlay::TeamDeathmatch, "cs_office" ) == 150 && DefaultRoundSecondsFor( GamePlay::FreeForAll, "cs_office" ) == 150 && DefaultRoundSecondsFor( GamePlay::Zombie, "cs_office" ) == 180 && DefaultRoundSecondsFor( GamePlay::Default, nullptr ) == 150 && DefaultRoundSecondsFor( GamePlay::Default, "" ) == 150, "round time: TDM and FFA 2:30, Zombie 3:00 on any map, no map 2:30" );
+	GameForm f = { "r", GamePlay::Default, "cs_office", 9, 8, "", "", 100, 10, false, 9 };
+	GamePlan p;
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && p.roundSeconds == 300 && Is( p, "mp_roundtime", "0" ), "PlanGame: an empty field on a cs_ map is 5:00, sent as 0 (the mode's default)" );
+	f.roundTime = "5:00";
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && p.roundSeconds == 300 && Is( p, "mp_roundtime", "0" ), "PlanGame: a typed 5:00 on a cs_ map is the default" );
+	f.roundTime = "4:00";
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && p.roundSeconds == 240 && Is( p, "mp_roundtime", "4" ), "PlanGame: a typed 4:00 on a cs_ map wins and is sent" );
+	f.play = GamePlay::Ghost; f.roundTime = "";
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && p.roundSeconds == 300 && Is( p, "mp_roundtime", "0" ), "PlanGame: Ghost on a cs_ map is 5:00 too" );
+	f.map = "de_x";
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && p.roundSeconds == 150 && Is( p, "mp_roundtime", "0" ), "PlanGame: Ghost on a de_ map is 2:30" );
+	f.play = GamePlay::TeamDeathmatch; f.map = "cs_office";
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && !Find( p, "mp_roundtime" ), "PlanGame: TDM on a cs_ map sends no round time" );
 }
 
 // P15ca.15: the Spectate drop-down
@@ -552,6 +574,7 @@ void CreateServerSelfTest_f( void )
 	TestRoundTime();
 	TestLimitsAndBots();
 	TestPlanGame();
+	TestHostageRoundTime();
 	TestSpectate();
 	TestAutoKickSetting();
 	TestWeatherRows();	// P15ck.8

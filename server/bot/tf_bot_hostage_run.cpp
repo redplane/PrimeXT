@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_team.h"
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_hostage.h"
+#include "bot/tf_bot_mission.h"
 #include "nav/tf_nav_world.h"
 #include "weapons/tf_speed.h"
 #include <math.h>
@@ -46,6 +47,7 @@ constexpr float kZoneRetarget = 4.0f;
 constexpr float kZoneSwitchFactor = 0.8f;		// another zone replaces the current one only when its path is shorter than this share of the current zone's			// the lead zone is chosen again at most this often
 constexpr float kGotoGiveUpS = 25.0f;			// no progress toward a hostage for this long: it is unreachable for this bot (retried after kUnreachableForgetS)
 constexpr float kUnreachableForgetS = 20.0f;
+constexpr float kCoverDist = 6.0f * 39.37f;		// P15cm.7: a covering bot stays within this of its leader
 
 Vector Feet( CBasePlayer *pl ) { return pl->pev->origin + Vector( 0, 0, pl->pev->mins.z ); }
 
@@ -258,6 +260,8 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 	m_hostageTask = o.task;
 	m_hostageEnt = o.targetEnt;
 	m_followers = o.followers;
+	if( o.task == HostageTask::Hunt && role == Role::None && CoverLeader() != nullptr )
+		role = Role::Rescue;		// P15cm.7: nothing left to rescue and a teammate leads hostages out: cover him instead of hunting alone (HostageCoverStep)
 	if( role != Role::LeadOut )
 	{
 		m_moveCap = 0.0f;
@@ -270,7 +274,72 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 	m_role = role;
 	m_hostageGroup = -1;
 	if( role != Role::None )
-		m_tasks.Push( TaskStack::Make( TaskId::MoveToPosition ));
+	{
+		Task task = TaskStack::Make( TaskId::MoveToPosition );
+		if( role == Role::LeadOut )
+		{
+			// P15cm.7: a leader avoids a fight where it can: an enemy farther than kFightFirstDist that has not hit it lately is run past (the desire of the C4 carrier's walk); a near enemy or a hit is fought
+			float nearest = 1e9f;
+			for( int i = 0; i < m_pc.seenCount; i++ )
+				if( m_pc.seen[i].dist < nearest )
+					nearest = m_pc.seen[i].dist;
+			if( nearest > kFightFirstDist && now - m_hitAt >= 1.0f )
+				task.desire = kCarryRunDesire;
+		}
+		m_tasks.Push( task );
+	}
+}
+
+// P15cm.7: the teammate this bot covers: the nearest living Special Force bot that leads followers
+CTfBot *CTfBot::CoverLeader( void )
+{
+	CBasePlayer *pl = Player();
+	if( !pl )
+		return nullptr;
+	CTfBot *best = nullptr;
+	float bd = 1e30f;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CTfBot *b = i != m_index ? tf_bot_manager::Find( i ) : nullptr;
+		CBasePlayer *p = b ? (CBasePlayer *)UTIL_PlayerByIndex( i ) : nullptr;
+		if( !p || !p->IsAlive() || p->m_tfTeam != pl->m_tfTeam || b->MissionRole() != Role::LeadOut || b->HostageFollowers() <= 0 )
+			continue;
+		const float d = ( p->pev->origin - pl->pev->origin ).Length();
+		if( d < bd )
+		{
+			bd = d;
+			best = b;
+		}
+	}
+	return best;
+}
+
+// P15cm.7: walk within kCoverDist of the leader and stand guard (the view along the leader's way; an enemy in view is fought by the task above this walk)
+void CTfBot::HostageCoverStep( CBasePlayer *pl, float dt )
+{
+	CTfBot *leader = CoverLeader();
+	CBasePlayer *lp = leader ? leader->Player() : nullptr;
+	if( !lp )
+	{
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return;
+	}
+	const Vector feet = Feet( pl );
+	const Vector lf = Feet( lp );
+	const float flat = ( lf - feet ).Length2D();
+	if( gpGlobals->time >= m_hostageLogAt )
+	{
+		m_hostageLogAt = gpGlobals->time + 4.0f;
+		ALERT( at_console, "TFBOTH cover slot=%d leader=%d dist=%.0f\n", m_index, lp->entindex(), flat );
+	}
+	if( flat > kCoverDist || fabsf( lf.z - feet.z ) > 120.0f )
+	{
+		WalkTo( pl, lf, dt, false, true );
+		return;
+	}
+	const float yr = lp->pev->v_angle.y / kRad2Deg;
+	Look( pl, pl->EyePosition() + Vector( cosf( yr ), sinf( yr ), 0.0f ) * 600.0f, dt, 1.0f );
+	Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
 }
 
 // ---- the walk of the Rescue and LeadOut roles ----
@@ -282,6 +351,13 @@ void CTfBot::HostageMoveStep( CBasePlayer *pl, float dt )
 		HostageLeadStep( pl, dt );
 		return;
 	}
+	if( m_hostageTask == HostageTask::Hunt )
+	{
+		HostageCoverStep( pl, dt );		// P15cm.7
+		return;
+	}
+	if( m_hostageTask == HostageTask::GoTo && FlankStep( pl, dt ))
+		return;		// P15cm.7 (H35): the team plan walks this bot (a flanker's hops, a distractor's hold, the second wave's wait) until it pushes in
 	CNpcHostage *h = HostageByIndex( m_hostageEnt );
 	if( !h )
 	{

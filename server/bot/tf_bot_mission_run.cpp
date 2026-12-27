@@ -27,6 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_map.h"
 #include "bot/tf_bot_team.h"
+#include "bot/tf_bot_flank_run.h"
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot_steer.h"
 #include "bot/tf_bot_mission.h"
@@ -240,6 +241,13 @@ void CTfBot::MissionStep( CBasePlayer *pl, float now )
 	if( m_relocate && ( oo.role == Role::Carry || oo.role == Role::Rush ) && oo.task == TaskId::PlantBomb )
 	{
 		oo.task = TaskId::MoveToPosition;		// walk to the other node first
+		oo.pressAttack = false;
+	}
+	// P15cm.7 (H36): the retake of a planted bomb follows the team's flank / distract plan until it pushes in; the defuser choice and DefuseFeasible are unchanged and take over after the push
+	m_flankCtl = s.team == Team::SpecialForce && f.bombState == 1 && o.role != Role::Escape && o.role != Role::Hunt && tf_bot_flank_server::ObjectiveKind() == tf_bot_flank_server::Objective::Bomb && tf_bot_flank_server::Controls( m_index, now );
+	if( m_flankCtl )
+	{
+		oo.task = TaskId::MoveToPosition;
 		oo.pressAttack = false;
 	}
 	RemoveMissionTasks();
@@ -500,6 +508,8 @@ void CTfBot::MoveStep( CBasePlayer *pl, float dt )
 		HostageMoveStep( pl, dt );		// P15cm.6
 		return;
 	}
+	if( m_flankCtl && FlankStep( pl, dt ))
+		return;		// P15cm.7 (H36)
 	if( m_vipActive && ( m_role == Role::VipEscape || m_role == Role::Escort || m_role == Role::Guard ))
 	{
 		VipMoveStep( pl, dt );

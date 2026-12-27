@@ -27,6 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_perception.h"
 #include "bot/tf_bot_map.h"
 #include "bot/tf_bot_team.h"
+#include "bot/tf_bot_flank_run.h"
 #include "bot/tf_bot_cover_board.h"
 #include "bot/tf_bot_shieldcarry.h"
 #include "tf_ghost_rules.h"
@@ -838,6 +839,8 @@ void TF_Bot_RegisterSpacingTest( void );
 void TF_Bot_RegisterCoverTest( void );
 void TF_Bot_RegisterBombDropTest( void );	// P15cf.1
 void TF_Bot_RegisterHostageTest( void );	// P15cm.6
+void TF_Bot_RegisterFlankTest( void );	// P15cm.7
+void TF_BotFlankTestFrame( void );	// P15cm.7
 void TF_Bot_RegisterTacticsTest( void );	// P15cf.4
 void TF_Bot_RegisterGhostSfTest( void );	// P15cf.9
 void TF_GhostSf_TestFrame( void );	// P15cf.9
@@ -901,6 +904,7 @@ void tf_bot_manager::RegisterCvars( void )
 	TF_Bot_RegisterCoverTest();
 	TF_Bot_RegisterBombDropTest();
 	TF_Bot_RegisterHostageTest();
+	TF_Bot_RegisterFlankTest();	// P15cm.7
 	CVAR_REGISTER( &tf_dev_bot_tactics_log_cvar );
 	TF_Bot_RegisterTacticsTest();
 	TF_Bot_RegisterGhostSfTest();
@@ -945,6 +949,7 @@ void tf_bot_manager::LevelStart( void )
 	tf_bot_nav::LevelInit();
 	tf_bot_map::LevelInit();		// phase C: the bomb sites of the map
 	tf_bot_team::Reset();
+	tf_bot_flank_server::Reset();		// P15cm.7
 	tf_bot_zombie_server::LevelStart();		// P15ci.5
 	tf_bot_cover::Reset();		// P15bb.7
 	memset( g_shieldCount, 0, sizeof( g_shieldCount ));
@@ -1472,6 +1477,7 @@ void tf_bot_manager::Frame( void )
 	}
 	g_wasBuilding = tf_nav_world::Building();
 	tf_bot_team::Update();		// phase C: the team board, once per 0.5 s, before the bots run
+	tf_bot_flank_server::Frame();		// P15cm.7: the Special Force flank / distract plan (hostage rescue and the retake of a planted bomb), 2 Hz
 	tf_ghost_bot::Frame();		// P15cf.9 (D9.5): the footstep cues of running ghosts
 	tf_bot_zombie_server::Frame();		// P15ci.5: the groups and camp spots of a Zombie countdown
 	tf_bot_cover::Update( gpGlobals->time );		// P15bb.7: shield cover: a follower for every shield holder
@@ -1479,6 +1485,7 @@ void tf_bot_manager::Frame( void )
 	TF_Bot_SpacingStatsFrame();
 	TF_Bot_RoamTestFrame( gpGlobals->time );
 	TF_Bot_NavMeshTestFrame( gpGlobals->time );	// P15cb.4
+	TF_BotFlankTestFrame();	// P15cm.7
 	TF_Bot_ZReachFrame( gpGlobals->time );	// P15cj
 	TF_Bot_RerouteTestFrame( gpGlobals->time );	// P15cg.1
 	TF_GhostSf_TestFrame();	// P15cf.9

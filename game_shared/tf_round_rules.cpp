@@ -143,6 +143,11 @@ int PickC4Carrier( int rebelCount, unsigned seed )
 	return (int)( seed % (unsigned)rebelCount );
 }
 
+float RoundMinutes( float cvarMinutes, float modeDefaultMinutes )
+{
+	return ClampRoundTime( cvarMinutes == kRoundTimeAuto ? modeDefaultMinutes : cvarMinutes );
+}
+
 float ClampRoundTime( float minutes )
 {
 	if( minutes != minutes )
