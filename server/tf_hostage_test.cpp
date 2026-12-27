@@ -318,6 +318,8 @@ namespace
 //  link-refused [k] [ladder]  a hostage-allowed node pair that only a link a person takes but a hostage does not (a crouch-jump, a boost jump, a long jump, a high drop; "ladder": a ladder) joins: the hostage
 //                        stands at the near node, its leader at the far one; it waits where it is (TFHOSTAGE wait why=no-route), never moves off the ledge, and plans again every second
 //  blocked [k]           a Special Force bot stands still in the narrowest spot of the hostage's route to its leader and is moved away after 14 s: the hostage slides past it, re-routes around it or waits for it
+//  blocked-hostage [k]   P15cm.6b: the same, but the body in the narrowest spot is a second hostage that stands (does not follow) and never leaves: the first hostage asks it to step aside (the tie-break,
+//                        tf_hostage_rules::YieldsTo) and reaches its leader (before P15cm.6b it waited for the standing hostage for ever)
 constexpr float kMetre = 39.37f;
 using tf_nav::MoveStyle;
 
@@ -335,7 +337,8 @@ struct NavStage
 	int block0 = 0, wait0 = 0, hp0 = 0;
 	bool blockerGone = false;
 	float firstBlock = 0.0f;		// the time of the first block event
-	EHANDLE blocker, leader;
+	EHANDLE blocker, leader, blockerH, blockerH2;		// blockerH: the standing hostage of blocked-hostage
+	int yield0 = 0;
 } g_n;
 
 const char *StyleText( MoveStyle s )
@@ -796,7 +799,8 @@ void ZombieThink( void )
 // the stage commands: false = not a navigation stage
 bool RunNav( const char *what )
 {
-	const bool inv = !strcmp( what, "nav-source" ), link = !strncmp( what, "link-", 5 ), blocked = !strcmp( what, "blocked" ), zombie = !strncmp( what, "zombie-", 7 );
+	const bool inv = !strcmp( what, "nav-source" ), link = !strncmp( what, "link-", 5 ), blocked = !strcmp( what, "blocked" ) || !strcmp( what, "blocked-hostage" ), zombie = !strncmp( what, "zombie-", 7 );
+	const bool blockedH = !strcmp( what, "blocked-hostage" );
 	if( !inv && !link && !blocked && !zombie )
 		return false;
 	if( zombie )
@@ -982,7 +986,18 @@ bool RunNav( const char *what )
 
 	// blocked: the hostage's route (walk and run links only), the narrowest spot on it
 	CBasePlayer *blocker = SecondSf( sf ), *blocker2 = blocker ? SecondSf( blocker, sf ) : nullptr;
-	for( int i = 1; i <= gpGlobals->maxClients && i < 33 && blocker && !blocker2; i++ )		// no third Special Force bot: any other bot (the hostage fears a Rebel for two seconds, then goes on)
+	CNpcHostage *blockerH = blockedH ? HostageN( 1 ) : nullptr, *blockerH2 = blockedH ? HostageN( 2 ) : nullptr;		// a second standing hostage beside the first fills a doorway one body leaves room in
+	if( blockedH )
+	{
+		if( !blockerH || blockerH == h )
+		{
+			Line( what, false, "needs a second living hostage to stand in the way" );
+			return true;
+		}
+		blocker = sf;		// not used as a body: the stage only needs the check below to pass
+		blocker2 = nullptr;
+	}
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33 && blocker && !blocker2 && !blockedH; i++ )		// no third Special Force bot: any other bot (the hostage fears a Rebel for two seconds, then goes on)
 	{
 		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
 		if( p && p->IsPlayer() && p->IsAlive() && ( p->pev->flags & FL_FAKECLIENT ) && p != sf && p != blocker )
@@ -1087,7 +1102,17 @@ bool RunNav( const char *what )
 	Begin( what, 0.8f );
 	g_s.hostage = h;
 	g_s.sf = sf;
-	g_n.blocker = blocker;
+	g_n.blocker = blockedH ? nullptr : blocker;
+	g_n.blockerH = blockerH;
+	g_n.blockerH2 = blockerH2;
+	for( CNpcHostage *bh : { blockerH, blockerH2 } )
+		if( bh )
+		{
+			bh->DevForgetAnnounced();
+			bh->pev->health = bh->pev->max_health;
+			bh->DevSetTrait( tf_hostage_rules::Trait::Brave );
+			bh->DevResetCall();
+		}
 	if( !PlaceClear( sf, h, 1.7f * kMetre, 20.0f ))
 	{
 		Finish( what, false, "no clear spot for the leader at node %d", bestA );
@@ -1103,8 +1128,9 @@ void NavThink( CNpcHostage *h, CBasePlayer *sf )
 {
 	const float now = gpGlobals->time;
 	const char *name = g_s.name;
-	const bool refused = !strcmp( name, "link-refused" ), blocked = !strcmp( name, "blocked" );
+	const bool refused = !strcmp( name, "link-refused" ), blockedH = !strcmp( name, "blocked-hostage" ), blocked = !strcmp( name, "blocked" ) || blockedH;
 	CBasePlayer *bl = g_n.blocker ? (CBasePlayer *)(CBaseEntity *)g_n.blocker : nullptr;
+	CNpcHostage *blH = g_n.blockerH ? dynamic_cast<CNpcHostage *>( (CBaseEntity *)g_n.blockerH ) : nullptr, *blH2 = g_n.blockerH2 ? dynamic_cast<CNpcHostage *>( (CBaseEntity *)g_n.blockerH2 ) : nullptr;
 	if( g_s.step == 0 )
 	{
 		h->Call( sf, true );
@@ -1116,6 +1142,14 @@ void NavThink( CNpcHostage *h, CBasePlayer *sf )
 		// the leader goes to the far side at once; the hostage plans its own way
 		ALERT( at_console, "TFHOSTAGETEST %s: hostage feet (%.0f %.0f %.0f) nearest node %d (wanted %d), leader goal node %d\n", name, h->FeetPos().x, h->FeetPos().y, h->FeetPos().z, tf_nav_world::NearestReachableNode( h->FeetPos(), h->Ability(), h->edict()), g_n.a, g_n.c );
 		PutPlayer( sf, PlayerSpot( g_n.c ), PlayerSpot( g_n.c ) + Vector( 100, 0, 0 ), g_n.leaderDuck );
+		if( blockedH && blH )
+		{
+			const Vector side( -g_n.midDir.y, g_n.midDir.x, 0.0f );
+			PutHostage( blH, g_n.midPos + ( blH2 ? side * 17.0f : g_vecZero ));		// standing hostages in the narrowest spot (they follow no one and never leave)
+			if( blH2 )
+				PutHostage( blH2, g_n.midPos - side * 17.0f );
+			g_n.yield0 = blH->DevYieldCount() + ( blH2 ? blH2->DevYieldCount() : 0 ) + h->DevYieldCount();
+		}
 		if( blocked && bl )
 		{
 			// the doorway: one body, or two side by side (33 u apart) when a second bot is there to fill it
@@ -1158,6 +1192,14 @@ void NavThink( CNpcHostage *h, CBasePlayer *sf )
 			Finish( name, waited && still && h->Following() && !g_n.air, "refused by %s: the hostage waited (%d thinks with no route), moved at most %.0f u from its start in 8 s, %.1f m from its leader, airborne=%d, still following=%d",
 				g_n.kind, h->DevWaitCount() - g_n.wait0, g_n.maxMoved, dist / kMetre, g_n.air ? 1 : 0, h->Following() ? 1 : 0 );
 		}
+		return;
+	}
+	if( blockedH )
+	{
+		// P15cm.6b: the blocker never leaves; the hostage must reach its leader within 45 s (the standing hostage steps aside when asked)
+		if( dist <= 3.0f * kMetre || t >= 45.0f )
+			Finish( name, dist <= 3.0f * kMetre, "a standing hostage in the narrowest spot (%.0f u wide) at (%.0f %.0f %.0f): the hostage %s its leader (%.1f m) after %.1f s, %d block events, %d yields (blocker alive=%d)", g_n.width, g_n.midPos.x, g_n.midPos.y,
+				g_n.midPos.z, dist <= 3.0f * kMetre ? "reached" : "did not reach", dist / kMetre, t, h->DevBlockedCount() - g_n.block0, ( blH ? blH->DevYieldCount() : 0 ) + ( blH2 ? blH2->DevYieldCount() : 0 ) + h->DevYieldCount() - g_n.yield0, blH ? 1 : 0 );
 		return;
 	}
 	if( blocked )
@@ -1223,7 +1265,7 @@ void Think( void )
 		ZombieThink();
 		return;
 	}
-	if( !strncmp( name, "link-", 5 ) || !strcmp( name, "blocked" ))
+	if( !strncmp( name, "link-", 5 ) || !strncmp( name, "blocked", 7 ))
 	{
 		if( !sf )
 			Finish( name, false, "the leader is gone" );

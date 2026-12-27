@@ -228,7 +228,9 @@ void Place( CBasePlayer *p, const Vector &feet, const Vector &lookDir )
 	p->pev->fixangle = 1;
 }
 
-void HoldFire( void )
+int g_passBase = 0;
+bool g_rebelShoots = false;
+void HoldFire( bool rebelShoots = false )
 {
 	CBaseEntity *ents[tf_hostage_server::kMaxRecords];
 	const int n = tf_hostage_server::HostageEntities( ents, tf_hostage_server::kMaxRecords );
@@ -262,8 +264,18 @@ void HoldFire( void )
 			// the Rebel stands frozen behind the hostage, the Special Force bot in front of it, both on the hostage's floor line
 			Place( sf, feet - dir * 200.0f, dir );
 			Place( rebel, feet + dir * 200.0f, dir * -1.0f );
-			rebel->pev->flags |= FL_FROZEN;
-			sf->pev->takedamage = DAMAGE_NO;
+			g_rebelShoots = rebelShoots;
+			g_passBase = tf_bot_perception::HostageRebelPasses();
+			if( rebelShoots )
+			{
+				sf->pev->flags |= FL_FROZEN;		// P15cm.6b (H37): the Rebel is the shooter, the Special Force bot the frozen target behind the hostage: the Rebel fires, the hostage may be hit
+				rebel->pev->takedamage = DAMAGE_NO;
+			}
+			else
+			{
+				rebel->pev->flags |= FL_FROZEN;
+				sf->pev->takedamage = DAMAGE_NO;
+			}
 			g_holdBase = tf_bot_perception::HostageHolds();
 			g_holdHostage = ents[i]->entindex();
 			g_holdHealth = ents[i]->pev->health;
@@ -279,6 +291,12 @@ void HoldFireCheck( void )
 	CBaseEntity *e = g_holdHostage > 0 ? CBaseEntity::Instance( INDEXENT( g_holdHostage )) : nullptr;
 	const bool alive = e && e->IsAlive();
 	const int holds = tf_bot_perception::HostageHolds() - g_holdBase;
+	if( g_rebelShoots )
+	{
+		const int passes = tf_bot_perception::HostageRebelPasses() - g_passBase;
+		Line( "holdfire-rebel-check", passes > 0, "rebel-passes=%d (shots a Rebel took with the hostage in the line) sf-holds-meanwhile=%d (other Special Force bots; the plain holdfire stage pins the SF hold) hostage-alive=%d health=%.0f (was %.0f)", passes, holds, alive ? 1 : 0, alive ? e->pev->health : 0.0f, g_holdHealth );
+		return;
+	}
 	Line( "holdfire-check", alive && holds > 0 && e->pev->health >= g_holdHealth, "holds=%d hostage-alive=%d health=%.0f (was %.0f)", holds, alive ? 1 : 0, alive ? e->pev->health : 0.0f, g_holdHealth );
 }
 
@@ -413,7 +431,7 @@ void Cam( void )
 }
 
 // arm-shots: one screenshot per situation, taken when it first happens (the host goes beside the bot, 0.6 s later the screenshot)
-bool g_shotsOn = false, g_shotDone[6] = {};
+bool g_shotsOn = false, g_shotDone[8] = {};
 float g_shotsStart = 0.0f, g_shotNext = 0.0f;
 void QueueScreenshot( float delay )
 {
@@ -430,8 +448,8 @@ void ShotsThink( void )
 	if( !g_shotsOn || gpGlobals->time < g_shotNext )
 		return;
 	g_shotNext = gpGlobals->time + 0.5f;
-	static const char *const names[6] = { "goto", "call", "lead", "guard", "holdfire", "return" };
-	for( int k = 0; k < 6; k++ )
+	static const char *const names[8] = { "goto", "call", "lead", "guard", "holdfire", "return", "escort-near-zone", "escort-in-zone" };
+	for( int k = 0; k < 8; k++ )
 	{
 		if( g_shotDone[k] )
 			continue;
@@ -495,10 +513,26 @@ void ShotsThink( void )
 			dist = 220.0f;
 			up = 70.0f;
 		}
-		else
+		else if( k == 5 )
 		{
 			p = CamBot( "return" );
 			dist = 150.0f;
+		}
+		else
+		{
+			// P15cm.6b: a leader with a follower that is 6 to 25 m from a rescue zone (k 6), then one standing in the zone with a follower (k 7): natural play, nobody is placed
+			for( int i = 1; i <= gpGlobals->maxClients && !p; i++ )
+			{
+				CTfBot *b = tf_bot_manager::Find( i );
+				CBasePlayer *c = (CBasePlayer *)UTIL_PlayerByIndex( i );
+				if( !b || !c || !c->IsAlive() || b->MissionRole() != tf_bot::Role::LeadOut || b->HostageFollowers() <= 0 )
+					continue;
+				const float zd = tf_hostage_server::ZoneDistance( c->pev->origin );
+				if( k == 6 ? ( zd > 6.0f * 39.37f && zd < 25.0f * 39.37f && !tf_hostage_server::InRescueZone( c->pev->origin ) && b->LeadLag() < 300.0f ) : tf_hostage_server::InRescueZone( c->pev->origin ))
+					p = c;
+			}
+			dist = 230.0f;
+			up = 70.0f;
 		}
 		if( !p )
 			continue;
@@ -737,7 +771,8 @@ void Cmd_f( void )
 	else if( !strcmp( stage, "return" )) Return();
 	else if( !strcmp( stage, "guard" )) Guard();
 	else if( !strcmp( stage, "holdfire" )) HoldFire();
-	else if( !strcmp( stage, "holdfire-check" )) HoldFireCheck();
+	else if( !strcmp( stage, "holdfire-check" ) || !strcmp( stage, "holdfire-rebel-check" )) HoldFireCheck();
+	else if( !strcmp( stage, "holdfire-rebel" )) HoldFire( true );
 	else if( !strcmp( stage, "lead-links" )) LeadLinks();
 	else if( !strcmp( stage, "cam" )) Cam();
 	else if( !strcmp( stage, "arm-rescue" ))

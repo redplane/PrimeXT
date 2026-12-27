@@ -50,6 +50,7 @@ BOOL CNpcBase::BuildRoute( const Vector &vecGoal, int iMoveFlag, CBaseEntity *pT
 	if( !tf_nav_world::Loaded())
 		return BaseClass::BuildRoute( vecGoal, iMoveFlag, pTarget );
 
+	m_bRouteBusy = false;
 	const int from = tf_nav_world::NearestReachableNode( FeetPos(), m_ability, edict() );
 	const int to = tf_nav_world::NearestReachableNode( vecGoal, m_ability, edict() );
 	if( from < 0 || to < 0 )
@@ -75,6 +76,7 @@ BOOL CNpcBase::BuildRoute( const Vector &vecGoal, int iMoveFlag, CBaseEntity *pT
 	}
 	else if( tf_npc_spawner::DebugLevel() >= 1 )
 		ALERT( at_console, "TFNPC path idx=%d from=%d to=%d result=%s\n", entindex(), from, to, SearchResultName( r ));
+	m_bRouteBusy = r == SearchResult::Busy;
 	delete path;
 	return ok;	// Busy (budget) or no path: false, the schedule fails and re-asks
 }

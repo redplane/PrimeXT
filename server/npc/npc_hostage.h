@@ -45,6 +45,9 @@ public:
 	void Call( CBasePlayer *pl, bool fromCrosshair );		// builds the CallFacts, decides, applies the result and logs one TFHOSTAGE call line
 	void StopFollowing( const char *why );				// "called-off", "leader-dead", "leader-left", "leader-team", "gunfight", "rescued", "round"
 	bool Following( void ) const { return m_bFollowing != 0; }
+	float NoRouteFor( float now ) const { return m_noRouteSince >= 0.0f ? now - m_noRouteSince : 0.0f; }	// P15cm.6b: how long it has had no route to its leader
+	float LeaderDist( void );					// P15cm.6b: its feet to its leader's feet (0 with no leader)
+	bool RequestYield( CBaseEntity *from );				// P15cm.6b: a hostage that blocks this one asks it to step aside (the tie-break: tf_hostage_rules::YieldsTo)
 	bool WasFollowing( void ) const { return m_bWasFollowing != 0; }	// P15cm.4 (H33): it died while it followed a leader (set in Killed, before the follow state is cleared)
 	// P15cm.4 (H32): the Special Force players it refuses this round (rolled at the round start by tf_hostage_server::RoundStartRolls)
 	void ClearRefused( void ) { m_nRefused = 0; m_backUntil = m_nextBack = 0.0f; }
@@ -103,6 +106,10 @@ private:
 	void ServiceMove( float now );					// what to do about the leader: FollowStep, the doorway step-aside, the cover run
 	void ServiceCues( float now );					// the voice cues: a rescue zone near, a grenade near
 	void StartFlee( const Vector &fightPos );
+	bool ServiceBodyYield( float now );				// P15cm.6b: stepping aside for a body that blocked it (the tie-break), then holding
+	bool StartBodyYield( CBaseEntity *from, float now, const char *why );
+	bool ResolveBlock( CBaseEntity *body, float now, float blockedFor );	// P15cm.6b: who steps aside (YieldsTo): this one, or the hostage that blocks it is asked to
+	bool HopToward( const Vector &lf, float now );			// P15cm.6b: no route to the leader: a straight walk of up to 160 u toward him (nothing in the way, floor under it)
 	bool ServiceBackAway( float now );				// P15cm.4 (H32): a refused Special Force player within 5 m: it walks 3 m away from him along the navigation (not to cover), at most every 2 s, never while it follows
 	void StepCoverPick( float now );				// the cover spot: at most 4 path searches per think, over several thinks
 	void MoveTo( tf_hostage_rules::FollowMove mv, const Vector &goal );	// Stand: stop; Walk / Run: the route schedule to the goal (re-planned when it moved 1 m or every second)
@@ -148,6 +155,10 @@ private:
 	tf_hostage_memory::PlayerKey m_refused[tf_hostage_memory::kMaxKillers];
 	int m_nRefused = 0;
 	float m_backUntil = 0.0f, m_nextBack = 0.0f;
+	float m_noRouteSince = -1.0f, m_nextHop = 0.0f, m_bodyYieldUntil = 0.0f, m_bodyYieldStart = 0.0f;	// P15cm.6b (not saved)
+	Vector m_bodyYieldGoal;
+	int m_nBlockYields = 0, m_nHops = 0;
+	float m_nextYieldLog = 0.0f;
 	Vector m_backGoal;
 	int m_bDying = 0;
 	// P15cm.3b (not saved: a load re-plans)
@@ -189,6 +200,8 @@ public:
 	static bool s_devIgnoreHost;
 	float DevRestClearance( void ) { return BodyRestClearance(); }
 	bool DevAirborne( void ) const { return m_bAir && !FBitSet( pev->flags, FL_ONGROUND ); }	// P15cm.3b: in the air on a jump, a drop or a fall
+	int DevYieldCount( void ) const { return m_nBlockYields; }				// P15cm.6b: the body yields it did
+	int DevHopCount( void ) const { return m_nHops; }					// P15cm.6b: the straight hops toward its leader
 	int DevBlockedCount( void ) const { return m_nBlocked; }				// OnBodyInTheWay calls (a body that is not its leader blocked it)
 	int DevWaitCount( void ) const { return m_nWait; }					// the thinks it waited with no route
 	bool DevBlockWaiting( void ) const { return gpGlobals->time < m_blockWaitUntil; }

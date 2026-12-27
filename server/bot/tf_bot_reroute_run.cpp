@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules/tf_mode.h"
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_map.h"
+#include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot_roam_run.h"
 #include "nav/tf_nav_world.h"
@@ -234,7 +235,7 @@ void CTfBot::OnNoProgress( CBasePlayer *pl, bool again )
 			m_blacklist.Add( m_rrFail[i].from, m_rrFail[i].to, kRoundAvoid );
 			if( ClimbCareful() && tf_nav_climb::State( m_rrFail[i].from, m_rrFail[i].to ) == tf_nav_climb::PlanState::Valid )
 				continue;		// P15ci.5d (A4): a planned climb link's failures are learned (TFCLIMB try), not ledgered for the map
-			tf_nav_world::ReportNoProgress( tf_bot_nav::kMask, m_rrFail[i].from, m_rrFail[i].to, pl->entindex());
+			tf_nav_world::ReportNoProgress( tf_bot_nav::kMask, m_rrFail[i].from, m_rrFail[i].to, pl->entindex(), tf_bot_manager::RoundEpoch());
 		}
 		AddLinks( m_rrLadder, m_rrFail, m_rrNFail );
 	}

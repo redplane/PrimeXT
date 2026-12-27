@@ -1099,8 +1099,13 @@ CTfBot *tf_bot_manager::Find( int entIndex )
 	return entIndex >= 1 && entIndex < 33 ? g_bots[entIndex] : nullptr;
 }
 
+static int g_roundEpoch = 0;
+
+int tf_bot_manager::RoundEpoch( void ) { return g_roundEpoch; }
+
 void tf_bot_manager::RoundStartBegin( void )
 {
+	g_roundEpoch++;
 	g_inRoundStart = true;
 	for( int t = 0; t < 3; t++ )
 		g_spotCount[t] = 0;

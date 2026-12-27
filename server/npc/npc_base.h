@@ -224,6 +224,7 @@ protected:
 	// not saved
 	tf_nav::PathFollower m_navFollower;
 	tf_nav::EdgeBlacklist m_navBlacklist;
+	bool m_bRouteBusy = false;		// P15cm.6b: the last BuildRoute found no route only because this frame's search budget was spent (not "no route": ask again)
 	int m_bTfNavFreed = 0;			// not saved: the links were freed again once the body lay flat
 	float m_flTfAnimLog = 0.0f;		// the next TFNPC anim line (debug 3)
 	int m_iTfLoggedSched = 0;		// the last TFNPC sched line

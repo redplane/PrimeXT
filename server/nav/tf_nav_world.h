@@ -50,7 +50,7 @@ void ResetSearchBudget( void );		// tests: more than the per-frame number of sea
 // P15cg.1: reporter > 0 (a bot's player index): the failures of the map-wide block count distinct reporters, so the same bot twice never closes a link; 0 (NPCs) counts every report
 bool ReportStuck( tf_nav::AbilityMask m, int from, int to, int reporter = 0 );
 // P15cg.1: a bot made no progress on the link: two different bots close it for the ability set for the rest of the map (a TFNAV no-progress line, both builds). True when this report blocked it.
-bool ReportNoProgress( tf_nav::AbilityMask m, int from, int to, int reporter );
+bool ReportNoProgress( tf_nav::AbilityMask m, int from, int to, int reporter, int epoch = 0 );	// P15cm.6b: epoch = the round (the same bot in two rounds counts twice)
 // P14g: links blocked only by a breakable (scanned at level start, learned when an agent gets stuck, opened when the entity is gone)
 void ScanBreakables( void );
 const tf_nav::LinkBlockers &Blockers( void );

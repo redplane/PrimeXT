@@ -29,6 +29,9 @@ bool Sees( CBasePlayer *viewer, CBaseEntity *target );	// view cone (tf_bot_fov)
 bool HostageInLine( CBasePlayer *shooter, const Vector &aimDir, float dist );	// P15cm.6: a hostage body in the line of fire (a hostage round only); FriendInLine includes it, so every shot of every bot is held
 int HostageHoldFor( CBasePlayer *shooter, float now );
 #ifdef TF_DEV_TESTS
+int HostageRebelPasses( void );	// P15cm.6b: shots a Rebel bot took with a hostage in the line (test build)
+#endif
+#ifdef TF_DEV_TESTS
 int HostageHolds( void );							// P15cm.6: how many shots the line-of-fire rule held (the self-test stages)
 #endif			// the hostage (entity index) the last held shot of this shooter was held for (0 none): the log line
 bool FriendInLine( CBasePlayer *shooter, const Vector &aimDir, float dist );	// a teammate within the 16 u capsule along the aim

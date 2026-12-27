@@ -326,7 +326,7 @@ bool CTfBot::ThrowSafe( CBasePlayer *pl, GrenadeKind k, const Vector &landing, c
 			return false;
 		}
 	}
-	if( k == GrenadeKind::Frag && tf_mode::Active() && tf_mode::Active()->KeepsHostages())
+	if( k == GrenadeKind::Frag && tf_mode::Active() && tf_mode::Active()->KeepsHostages() && tf_bot::HoldsFireForHostage( pl->m_tfTeam == tf_teams::Team::Rebel ))
 	{
 		// P15cm.6 (H37): no frag where a hostage would stand in the blast
 		tf_bot::HostageView hv[tf_hostage_server::kMaxRecords];

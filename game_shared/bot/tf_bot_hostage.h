@@ -25,7 +25,7 @@ constexpr float kKeepTargetFactor = 1.3f;				// the hostage the bot walks to is 
 constexpr float kLeadLagHysteresis = 2.5f * kHostageUnitsPerMeter;	// a walking leader runs again only when the lag is below kLeadLag minus this
 constexpr float kLeadWaitLag = 14.0f * kHostageUnitsPerMeter;		// a follower this far behind: the leader goes back to it instead of on to the zone
 constexpr float kCallStand = 1.6f * kHostageUnitsPerMeter;		// a bot calls from within this (inside the 2 m close range: every characteristic follows, H17)
-constexpr int kMaxLeadFollowers = 2;						// a leader collects up to this many (three or four hostages in one doorway block each other: P15cm.3b waits for a body that is itself waiting)
+constexpr int kMaxLeadFollowers = 4;						// a leader collects up to this many: every hostage of a normal map in one trip (P15cm.6b: 2 before; the follow tie-break, tf_hostage_rules::YieldsTo, ended the doorway deadlock that cap worked around)
 constexpr float kCollectRange = 8.0f * kHostageUnitsPerMeter;		// a leader first calls the other callable hostages of the group within this, up to kMaxLeadFollowers followers (a player collects the group too)
 constexpr float kCallAimTime = 0.25f;					// seconds on target before the Use press
 constexpr float kCallRepeat = 0.6f;					// at most one Use press per this
@@ -75,6 +75,9 @@ bool LeaderWalking( float farthestFollowerLag, bool wasWalking );	// the same wi
 // the line of fire: a hostage whose body capsule (radius kHostageBodyRadius + extraRadius, from its feet to its head) comes within the shot's line from the muzzle to the target (the target's own end
 // included: a Rebel standing beside a hostage is not shot at) -> true: hold the shot. Returns the index of the first such hostage via `which` (-1 none).
 bool HostageInLineOfFire( const float muzzle[3], const float target[3], const float ( *hostageFeet )[3], const float *hostageHeights, int n, int *which = nullptr, float extraRadius = 0.0f );
+// P15cm.6b (H37, changed by the human 2026-12-27): only a Special Force bot holds a shot or a frag for a hostage (protecting them is its job); a Rebel bot keeps fighting
+// (it still never aims at a hostage on purpose, and still respects its real teammates in the line)
+inline bool HoldsFireForHostage( bool shooterIsRebel ) { return !shooterIsRebel; }
 float AimMargin( float distToTarget );		// the extra capsule radius for a shot of that length: kHostageAimMargin x distance, at most kHostageAimMarginMax
 // grenades: a hostage within `radius` of the landing point
 bool HostageNearBlast( const float landing[3], const float ( *hostageFeet )[3], int n, float radius );
