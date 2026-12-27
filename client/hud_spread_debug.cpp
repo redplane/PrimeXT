@@ -48,6 +48,7 @@ extern void TF_PlayerMarks_RegisterSelfTest( void );	// P15ch.1
 extern void TF_Spectate_RegisterSelfTest( void );	// P15ca.15
 extern void TF_MapVote_RegisterSelfTest( void );
 extern void TF_Chat_RegisterSelfTest( void );	// P15co.1
+extern void TF_BotChat_RegisterSelfTest( void );	// P15co.5
 extern void TF_TeamVote_RegisterSelfTest( void );	// P15cn.1
 extern void TF_WeaponAnim_RegisterSelfTest( void );
 extern void TF_ViewTilt_RegisterSelfTest( void );
@@ -91,6 +92,7 @@ int CHudSpreadDebug::Init( void )
 	TF_Spectate_RegisterSelfTest();	// P15ca.15
 	TF_MapVote_RegisterSelfTest();	// P15ca.17
 	TF_Chat_RegisterSelfTest();	// P15co.1
+	TF_BotChat_RegisterSelfTest();	// P15co.5
 	TF_TeamVote_RegisterSelfTest();	// P15cn.1
 	TF_WeaponAnim_RegisterSelfTest();	// P15p
 	TF_ViewTilt_RegisterSelfTest();	// P15r

@@ -40,6 +40,7 @@
 #include "tf_chat_server.h"	// P15co.1
 #include "physcallback.h"
 #include "tf_kill_mark_server.h"
+#include "bot/tf_bot_chat_server.h"
 #include <string>
 #include <vector>
 
@@ -520,6 +521,7 @@ void CHalfLifeMultiplay :: PlayerKilled( CBasePlayer *pVictim, entvars_t *pKille
 	}
 
 	tf_kill_mark_server::OnPlayerKilled( pVictim, pKiller, pInflictor );	// P15ca.6: the kill mark (the scores are updated)
+	tf_bot_chat_server::OnKilled( pVictim, peKiller );	// P15co.5: a bot killer or victim may react (a suicide and the world say nothing)
 }
 
 //=========================================================
@@ -957,6 +959,7 @@ void CHalfLifeMultiplay :: GoToIntermission( void )
 	g_fGameOver = TRUE;
 	m_iEndIntermissionButtonHit = FALSE;
 	tf_intermission_server::LogBegin();	// P15be.1
+	tf_bot_chat_server::OnMatchEnd();	// P15co.5: the bots say gg
 	// P15ca.17: the vote (game play, then map) replaces the mp_chattime wait; its result stage starts when the final killcam of P15ca.14 has ended
 	tf_map_vote_server::Begin( gpGlobals->time, tf_killcam_server::FinalHoldUntil());
 }
