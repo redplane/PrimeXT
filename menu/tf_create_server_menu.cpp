@@ -48,7 +48,7 @@ namespace cs = tf_create_server;
 
 namespace
 {
-const int kRowX = 290, kCtlX = 500, kCtlW = 500, kRowH = 40, kFirstY = 170, kPlayersW = 270;	// P15ck.8: two more rows (Weather, Time of day): 40 high; P15co.5: one more (Bot chat), from y 170, so 15 rows still end above 768 (the last at 730 + 36)
+const int kRowX = 290, kCtlX = 500, kCtlW = 500, kRowH = 37, kFirstY = 168, kPlayersW = 270;	// P15ck.8: two more rows (Weather, Time of day): 40 high from y 180; P15co.5: one more (Bot chat): 37 high from y 168, so 15 rows (Fill and its auto-kick box on) end above y 722 (mainui does not draw a text field whose top is within 40 px of the screen bottom: CMenuField::Draw)
 
 bool IEqual( const std::string &a, const std::string &b )
 {

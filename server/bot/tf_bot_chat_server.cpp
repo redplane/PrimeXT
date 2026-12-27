@@ -61,6 +61,9 @@ ReactionGate g_gate;
 int g_recent[(int)Event::Count][kRecentLines];	// the lines any bot picked last in each group (-1 = none): another bot does not repeat them at once
 std::string g_unknownLogged;
 float g_nextFrame = 0.0f;
+float g_roundAt = 0.0f;	// a round result waiting to be offered (0 = none): the round that ends the match is followed by the intermission in the same frame, and "gg" then replaces the result
+int g_roundWinner = 0;
+constexpr float kRoundResultDelay = 0.5f;
 // counters (tf_dev_bot_chat state)
 int g_sent[(int)Event::Count];
 int g_skipped[8];
@@ -333,6 +336,7 @@ void LevelStart( void )
 	g_gate.Reset();
 	for( auto &r : g_recent ) for( int &x : r ) x = -1;
 	g_nextFrame = 0.0f;
+	g_roundAt = 0.0f;
 	LoadFile();
 	const Setting s = CurrentSetting();
 	ALERT( at_console, "TFBOTCHAT setting=%s\n", SettingWord( s ));
@@ -379,9 +383,10 @@ void OnInfected( CBasePlayer *attacker, CBasePlayer *victim )
 	Offer( attacker->entindex(), Event::ZombieTaunt, f );
 }
 
-void OnRoundResult( int winnerTeam )
+namespace
 {
-	if( !g_pGameRules || !g_pGameRules->IsMultiplayer() || winnerTeam < 1 || winnerTeam > 2 ) return;
+void OfferRoundResult( int winnerTeam )
+{
 	int order[kSlots], n = 0;
 	for( int i = 1; i <= gpGlobals->maxClients && i < kSlots; i++ )
 		if( BotAt( i ))
@@ -398,10 +403,19 @@ void OnRoundResult( int winnerTeam )
 		Offer( order[i], (int)b->m_tfTeam == winnerTeam ? Event::RoundWon : Event::RoundLost, Fill());
 	}
 }
+}
+
+void OnRoundResult( int winnerTeam )
+{
+	if( !g_pGameRules || !g_pGameRules->IsMultiplayer() || winnerTeam < 1 || winnerTeam > 2 ) return;
+	g_roundAt = gpGlobals->time + kRoundResultDelay;	// offered from Frame, unless the match ends first
+	g_roundWinner = winnerTeam;
+}
 
 void OnMatchEnd( void )
 {
 	if( !g_pGameRules || !g_pGameRules->IsMultiplayer()) return;
+	g_roundAt = 0.0f;	// the last round's result is not said: "gg" takes its place
 	OfferAll( Event::MatchEnd );
 }
 
@@ -453,6 +467,11 @@ void Frame( void )
 			st.nextWait = now + kWaitingCheck;
 			Offer( i, Event::Waiting, Fill());
 		}
+	}
+	if( g_roundAt > 0.0f && now >= g_roundAt )
+	{
+		g_roundAt = 0.0f;
+		OfferRoundResult( g_roundWinner );
 	}
 	for( Sched &s : g_sched )
 		if( s.used && now >= s.at )
