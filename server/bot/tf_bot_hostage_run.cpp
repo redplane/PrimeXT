@@ -39,7 +39,8 @@ namespace
 {
 constexpr float kRad2Deg = 180.0f / 3.14159265f;
 constexpr float kAimToleranceDeg = 7.0f;		// the view is on the hostage when it is within this angle of its chest
-constexpr float kZoneStandDist = 40.0f;			// the leader walks on to within this of the zone's middle before he waits (a hostage behind him must be inside the box too)
+constexpr float kZoneSpotShare = 0.45f, kZoneSpotMax = 72.0f;	// the waiting spot of a leader: this share of the zone's half width from its middle, at most this many u, at an angle of his slot
+constexpr float kZoneStandDist = 28.0f;			// the leader walks on to within this of the zone's middle before he waits (a hostage behind him must be inside the box too)
 constexpr float kCallBackoff = 3.0f;			// after a call that did not hold (the hostage cowers in a gunfight) the next one waits this long
 constexpr float kZoneRetarget = 4.0f;
 constexpr float kZoneSwitchFactor = 0.8f;		// another zone replaces the current one only when its path is shorter than this share of the current zone's			// the lead zone is chosen again at most this often
@@ -532,7 +533,15 @@ void CTfBot::HostageLeadStep( CBasePlayer *pl, float dt )
 		m_leadZone = best;
 		m_zoneChosenAt = now;
 		if( best >= 0 )
+		{
 			tf_hostage_server::ZonePoint( best, m_leadPoint );
+			// each leader waits at his own spot of the zone (by his slot): two leaders on the same point blocked the followers of each other
+			const float half = tf_hostage_server::ZoneHalfWidth( best );
+			const float r = half * kZoneSpotShare < kZoneSpotMax ? half * kZoneSpotShare : kZoneSpotMax;
+			const float a = (float)( m_index * 47 % 360 ) / kRad2Deg;
+			if( r > 8.0f )
+				m_leadPoint = m_leadPoint + Vector( cosf( a ) * r, sinf( a ) * r, 0.0f );
+		}
 	}
 	if( m_leadZone < 0 )
 	{

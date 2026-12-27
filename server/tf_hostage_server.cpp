@@ -346,6 +346,15 @@ int Snapshot( tf_bot::HostageView *out, int cap, CBasePlayer *me )
 	return count;
 }
 
+float ZoneHalfWidth( int i )
+{
+	if( i < 0 || i >= g_zoneCount )
+		return 0.0f;
+	const tf_hostage_rules::Zone &z = g_zones[i];
+	const float w = z.maxs[0] - z.mins[0], d = z.maxs[1] - z.mins[1];
+	return 0.5f * ( w < d ? w : d );
+}
+
 bool ZonePoint( int i, Vector &out )
 {
 	if( !ZoneCentre( i, out ))

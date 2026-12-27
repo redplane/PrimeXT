@@ -53,7 +53,8 @@ int Snapshot( tf_bot::HostageView *out, int cap, CBasePlayer *me );
 int HostageEntitiesFrame( CBaseEntity **out, int max );		// the same list as HostageEntities, built once per game frame (the line-of-fire check of every bot reads it)
 bool HostageNear( const Vector &p, float radius );			// a living hostage within radius of p (the stuck report of a bot ignores a link a hostage body blocks)
 int NearestZone( const Vector &from, Vector &point );			// the rescue zone nearest to `from` (straight line to its box): its index (-1 none); point = its centre on the floor (a bot walks there to lead the hostages in)
-bool ZonePoint( int i, Vector &out );					// the floor point of zone i
+bool ZonePoint( int i, Vector &out );
+float ZoneHalfWidth( int i );						// half of the shorter horizontal side of zone i (0 when there is none)					// the floor point of zone i
 
 // P15cm.3: the gunfight log (H21): a shot, a bullet impact or an explosion, noted only while the round keeps hostages; one log for the map, cleared at every round start
 void NoteShot( const Vector &gunPos );		// tf_bullets: once per trigger pull, at the gun position
