@@ -166,6 +166,7 @@ if(BUILD_MENU)
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_chat.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_chat_bridge.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_chat_history.cpp"	# P15co.2
+		"${CMAKE_SOURCE_DIR}/game_shared/tf_chat_mute.cpp"	# P15co.3
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_teams.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_tdm_rules.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_round_rules.cpp"

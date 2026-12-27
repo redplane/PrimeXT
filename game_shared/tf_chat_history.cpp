@@ -34,18 +34,23 @@ void History::Clear()
 
 int History::Floating( float now, const Entry **out, int cap ) const
 {
+	static const tf_chat_mute::MuteSet none;
+	return Floating( now, none, out, cap );
+}
+
+int History::Floating( float now, const tf_chat_mute::MuteSet &m, const Entry **out, int cap ) const
+{
 	if( !out || cap <= 0 )
 		return 0;
 	const int limit = cap < tf_chat::kFloatLines ? cap : tf_chat::kFloatLines;
-	int first = Count();	// walk back from the newest while the lines are young
+	const Entry *found[tf_chat::kFloatLines];
 	int n = 0;
-	while( first > 0 && n < limit && now - m_lines[first - 1].at < tf_chat::kFloatSeconds )
-	{
-		first--;
-		n++;
-	}
+	// walk back from the newest while the lines are young; a muted line is skipped (it neither floats nor takes one of the six places)
+	for( int i = Count() - 1; i >= 0 && n < limit && now - m_lines[i].at < tf_chat::kFloatSeconds; i-- )
+		if( !Muted( m_lines[i], m ))
+			found[n++] = &m_lines[i];
 	for( int i = 0; i < n; i++ )
-		out[i] = &m_lines[first + i];
+		out[i] = found[n - 1 - i];
 	return n;
 }
 
@@ -56,13 +61,29 @@ bool Shows( const Entry &e, Filter f )
 	return e.line.kind == tf_chat::LineKind::Player && e.line.team;
 }
 
+bool Muted( const Entry &e, const tf_chat_mute::MuteSet &m )
+{
+	return m.Has( e.line.chatId );
+}
+
+bool Shows( const Entry &e, Filter f, const tf_chat_mute::MuteSet &m )
+{
+	return Shows( e, f ) && !Muted( e, m );
+}
+
 int View( const History &h, Filter f, const Entry **out, int cap )
+{
+	static const tf_chat_mute::MuteSet none;
+	return View( h, f, none, out, cap );
+}
+
+int View( const History &h, Filter f, const tf_chat_mute::MuteSet &m, const Entry **out, int cap )
 {
 	if( !out || cap <= 0 )
 		return 0;
 	int n = 0;
 	for( int i = 0; i < h.Count() && n < cap; i++ )
-		if( Shows( h.At( i ), f ))
+		if( Shows( h.At( i ), f, m ))
 			out[n++] = &h.At( i );
 	return n;
 }

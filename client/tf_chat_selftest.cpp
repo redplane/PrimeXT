@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_chat.h"
 #include "tf_chat_bridge.h"
 #include "tf_chat_history.h"
+#include "tf_chat_mute.h"
 #include <string.h>
 #include <stdio.h>
 #include <initializer_list>
@@ -410,6 +411,164 @@ void TestWrapRows()
 	Check( text == 412 && text + timeCol + bar + pad == list && TextColumnWidth( 10, 60, 12, 16 ) == 1, "wrap: the text column is the list minus the time column, the bar and the paddings (at least 1)" );
 }
 
+// ---- P15co.3: mute ----
+
+void TestMuteSet()
+{
+	using namespace tf_chat_mute;
+	MuteSet s;
+	Check( s.Add( 7 ) && s.Has( 7 ) && s.Count() == 1, "mute set: Add mutes an id" );
+	Check( !s.Add( 7 ) && s.Count() == 1, "mute set: muting a muted id again is refused (already muted)" );
+	Check( !s.Add( 0 ) && !s.Has( 0 ), "mute set: id 0 (nobody) is never muted" );
+	Check( s.Remove( 7 ) && !s.Has( 7 ) && s.Count() == 0, "mute set: Remove unmutes" );
+	Check( !s.Remove( 7 ), "mute set: unmuting an id that is not muted is refused" );
+	s.Add( 1 ); s.Add( 2 ); s.Add( 3 );
+	const unsigned connected[] = { 2, 3, 9, 10 };
+	Check( s.CountAmong( connected, 4 ) == 2 && s.CountAmong( nullptr, 4 ) == 0 && s.CountAmong( connected, 0 ) == 0, "mute set: CountAmong counts the muted ones among the connected players" );
+	s.Clear();
+	Check( s.Count() == 0 && !s.Has( 1 ), "mute set: Clear forgets every mute" );
+}
+
+void TestParseCommand()
+{
+	using namespace tf_chat_mute;
+	Parsed p = ParseCommand( "/mute Ox" );
+	Check( p.cmd == Command::Mute && p.name == "Ox", "parse: /mute Ox" );
+	p = ParseCommand( "/MUTE   ox  " );
+	Check( p.cmd == Command::Mute && p.name == "ox", "parse: the command word in any letter case, the name trimmed" );
+	p = ParseCommand( "/unmute Ox" );
+	Check( p.cmd == Command::Unmute && p.name == "Ox", "parse: /unmute Ox" );
+	p = ParseCommand( "/UnMute Big Name" );
+	Check( p.cmd == Command::Unmute && p.name == "Big Name", "parse: a name with a space is kept whole" );
+	Check( ParseCommand( "/mute" ).cmd == Command::Usage && ParseCommand( "/mute    " ).cmd == Command::Usage && ParseCommand( "/unmute" ).cmd == Command::Usage, "parse: /mute and /unmute with no name give the usage" );
+	p = ParseCommand( "/kick Ox" );
+	Check( p.cmd == Command::Unknown && p.word == "kick", "parse: another /word is unknown and keeps the word" );
+	Check( ParseCommand( "/" ).cmd == Command::Unknown && ParseCommand( "/" ).word.empty(), "parse: a lone slash is unknown" );
+	Check( ParseCommand( "hello" ).cmd == Command::None && ParseCommand( "" ).cmd == Command::None && ParseCommand( nullptr ).cmd == Command::None && ParseCommand( "a /mute Ox" ).cmd == Command::None, "parse: ordinary chat is not a command" );
+	Check( ParseCommand( "/mutex Ox" ).cmd == Command::Unknown, "parse: /mutex is not /mute" );
+}
+
+void TestResolve()
+{
+	using namespace tf_chat_mute;
+	const std::vector<Candidate> r = { { 1, 1, "Player" }, { 2, 20, "Ox" }, { 3, 30, "Oxford" }, { 4, 40, "Hawk" }, { 5, 50, "Obi" } };
+	int at = -2;
+	Check( Resolve( "ox", r, 1, at ) == Match::Found && at == 1, "resolve: an exact name wins over a longer name that contains it (Ox vs Oxford), letter case ignored" );
+	Check( Resolve( "oxf", r, 1, at ) == Match::Found && at == 2, "resolve: a unique name containing the query" );
+	Check( Resolve( "HAW", r, 1, at ) == Match::Found && at == 3, "resolve: a unique part, any letter case" );
+	Check( Resolve( "o", r, 1, at ) == Match::Ambiguous && at == -1, "resolve: several names contain the query -> ambiguous" );
+	Check( Resolve( "nobody", r, 1, at ) == Match::NotFound && at == -1, "resolve: no match -> not found" );
+	Check( Resolve( "player", r, 1, at ) == Match::Self && at == 0, "resolve: the muter's own name -> self" );
+	Check( Resolve( "play", r, 1, at ) == Match::Self, "resolve: a unique part of his own name is self too" );
+	Check( Resolve( "", r, 1, at ) == Match::Empty && Resolve( "   ", r, 1, at ) == Match::Empty && Resolve( nullptr, r, 1, at ) == Match::Empty, "resolve: an empty query is empty" );
+	const std::vector<Candidate> twins = { { 2, 20, "Ox" }, { 3, 30, "ox" } };
+	Check( Resolve( "ox", twins, 1, at ) == Match::Ambiguous, "resolve: two players with the same name -> ambiguous" );
+	const std::vector<Candidate> left = { { 1, 1, "Player" }, { 4, 40, "Hawk" } };
+	Check( Resolve( "Ox", left, 1, at ) == Match::NotFound, "resolve: a player who left is not in the roster, so not found" );
+	Check( MutedText( "Ox" ) == "You muted Ox. Their messages are hidden." && UnmutedText( "Ox" ) == "Ox is no longer muted." && NotFoundText( "Zed" ) == "No player named Zed."
+		&& AlreadyMutedText( "Ox" ) == "Ox is already muted." && NotMutedText( "Ox" ) == "Ox is not muted." && UnknownCommandText( "kick" ) == "Unknown command: /kick"
+		&& std::string( kUsageText ) == "Usage: /mute <name> or /unmute <name>" && std::string( kSelfText ) == "You cannot mute yourself." && AmbiguousText( "o" ).find( "More than one player matches o" ) == 0, "resolve: the grey-green note texts" );
+}
+
+void TestHiddenByMute()
+{
+	using namespace tf_chat_history;
+	History h;
+	Line a = MkLine( "Ox", "ox line", false, false, 1 );  a.chatId = 20;
+	Line b = MkLine( "Hawk", "hawk line", true, false, 1 ); b.chatId = 40;
+	Line note; note.kind = LineKind::Note; note.text = "note about nobody";
+	Line subj; subj.kind = LineKind::Note; subj.text = "Ox joined the Rebels."; subj.chatId = 20;
+	h.Add( a, "10:00", 1.0f ); h.Add( b, "10:00", 2.0f ); h.Add( note, "10:00", 3.0f ); h.Add( subj, "10:00", 4.0f );
+	tf_chat_mute::MuteSet m;
+	const Entry *v[8];
+	Check( View( h, Filter::All, m, v, 8 ) == 4, "mute view: nothing muted shows every line" );
+	m.Add( 20 );
+	int n = View( h, Filter::All, m, v, 8 );
+	Check( n == 2 && v[0]->line.text == "hawk line" && v[1]->line.text == "note about nobody", "mute view: a muted sender's lines and the notes about him are hidden, a note about nobody is kept" );
+	Check( View( h, Filter::TeamOnly, m, v, 8 ) == 1 && !Shows( h.At( 0 ), Filter::All, m ) && Shows( h.At( 1 ), Filter::All, m ), "mute view: the filter and the mute combine" );
+	m.Remove( 20 );
+	n = View( h, Filter::All, m, v, 8 );
+	Check( n == 4 && v[0]->line.text == "ox line" && v[3]->line.text == "Ox joined the Rebels.", "mute view: unmuting brings the kept lines back in order" );
+	// a reconnected player has a new chat id: shown, while his old lines (old id) stay hidden
+	m.Add( 20 );
+	Line c = MkLine( "Ox", "ox again", false, false, 1 ); c.chatId = 21;
+	h.Add( c, "10:01", 5.0f );
+	n = View( h, Filter::All, m, v, 8 );
+	Check( n == 3 && v[2]->line.text == "ox again", "mute view: a reconnected player (new chat id) is shown, his old lines stay hidden" );
+	// floating lines: a muted line neither floats nor takes one of the six places
+	History f;
+	for( int i = 0; i < 8; i++ )
+	{
+		Line l = MkLine( i % 2 ? "Ox" : "Hawk", ( "f" + std::to_string( i )).c_str(), false, false, 1 );
+		l.chatId = i % 2 ? 20 : 40;
+		f.Add( l, "10:00", (float)i );
+	}
+	tf_chat_mute::MuteSet fm;
+	fm.Add( 20 );
+	n = f.Floating( 8.0f, fm, v, 6 );
+	Check( n == 4 && v[0]->line.text == "f0" && v[3]->line.text == "f6", "mute floating: the muted lines are skipped, the others stay in order" );
+	Check( f.Floating( 8.0f, v, 6 ) == 6, "mute floating: the unmuted call is unchanged (six lines)" );
+	Check( f.Floating( 100.0f, fm, v, 6 ) == 0 && f.Floating( 8.0f, fm, nullptr, 6 ) == 0, "mute floating: old lines and a null output give none" );
+}
+
+void TestRosterBridge()
+{
+	using namespace tf_chat_bridge;
+	std::vector<RosterRow> rows;
+	rows.push_back( { 1, 1, false, 1, 3, false, "Player" } );
+	rows.push_back( { 2, 0x80000007u, true, 1, 1, true, "India" } );
+	rows.push_back( { 3, 3, false, 2, 2, false, "Ha\twk\n" } );
+	rows.push_back( { 4, 4, false, 0, 0, false, "Neutral" } );
+	std::vector<RosterRow> back;
+	const std::string text = EncodeRoster( rows );
+	Check( DecodeRoster( text.c_str(), back ) == 4 && back.size() == 4, "roster bridge: four rows round-trip" );
+	Check( back[0].slot == 1 && back[0].relation == 3 && !back[0].bot && back[1].bot && back[1].muted && back[1].chatId == 0x80000007u && back[1].teamId == 1 && back[2].relation == 2 && back[2].teamId == 2, "roster bridge: every field survives" );
+	Check( back[2].name == "Ha wk ", "roster bridge: a tab or newline in a name comes back as a space" );
+	std::vector<RosterRow> mixed;
+	const char *bad = "1\t1\t0\t1\t3\t0\tOK\n"
+		"nonsense\n"
+		"2\t2\t5\t1\t0\t0\tbad flags\n"
+		"3\t3\t0\t7\t0\t0\tbad team\n"
+		"4\t4\t0\t1\t9\t0\tbad relation\n"
+		"5\t5\t0\t1\t0\t0\t\n"
+		"6\t6\t1\t2\t2\t1\tFine\n";
+	Check( DecodeRoster( bad, mixed ) == 2 && mixed[0].name == "OK" && mixed[1].name == "Fine" && mixed[1].muted, "roster bridge: malformed rows are skipped, the others decode" );
+	std::vector<RosterRow> none;
+	Check( EncodeRoster( none ).empty() && DecodeRoster( "", none ) == 0 && DecodeRoster( nullptr, none ) == 0, "roster bridge: no rows is an empty text" );
+}
+
+void TestRosterWire()
+{
+	RosterMsg m;
+	m.op = RosterOp::Full; m.session = 0xDEADBEEFu; m.yourSlot = 3; m.yourChatId = 0x80001234u;
+	unsigned char buf[kRosterMaxBytes + 8];
+	int n = EncodeRoster( m, buf, (int)sizeof( buf ));
+	RosterMsg o;
+	Check( n == 11 && DecodeRoster( buf, n, o ) && o.op == RosterOp::Full && o.session == 0xDEADBEEFu && o.yourSlot == 3 && o.yourChatId == 0x80001234u && o.entries.empty(), "roster wire: op 0 (the identity) round-trips" );
+	RosterMsg p;
+	p.op = RosterOp::Put;
+	for( int i = 0; i < kRosterChunk; i++ )
+		p.entries.push_back( { i + 1, 100u + i, i % 3 == 0 } );
+	n = EncodeRoster( p, buf, (int)sizeof( buf ));
+	bool same = n == kRosterMaxBytes && DecodeRoster( buf, n, o ) && o.op == RosterOp::Put && (int)o.entries.size() == kRosterChunk;
+	for( int i = 0; i < kRosterChunk && same; i++ )
+		same = o.entries[i].slot == i + 1 && o.entries[i].chatId == 100u + i && o.entries[i].bot == ( i % 3 == 0 );
+	Check( same, "roster wire: op 1 with a full chunk round-trips and fits a user message" );
+	Check( kRosterMaxBytes < 192, "roster wire: the largest message is under the 192-byte user message limit" );
+	RosterMsg r;
+	r.op = RosterOp::Remove;
+	r.entries.push_back( { 5, 77u, false } );
+	n = EncodeRoster( r, buf, (int)sizeof( buf ));
+	Check( n == 17 && DecodeRoster( buf, n, o ) && o.op == RosterOp::Remove && o.entries.size() == 1 && o.entries[0].slot == 5 && o.entries[0].chatId == 77u, "roster wire: op 2 (remove) round-trips" );
+	p.entries.push_back( { 30, 1u, false } );
+	Check( EncodeRoster( p, buf, (int)sizeof( buf )) == 0, "roster wire: more than a chunk is refused" );
+	Check( EncodeRoster( r, buf, 10 ) == 0 && EncodeRoster( r, nullptr, 100 ) == 0, "roster wire: a small buffer or a null buffer is refused" );
+	n = EncodeRoster( r, buf, (int)sizeof( buf ));
+	Check( !DecodeRoster( buf, n - 1, o ) && !DecodeRoster( buf, 5, o ) && !DecodeRoster( nullptr, 20, o ), "roster wire: a truncated buffer is refused" );
+	buf[0] = 9;
+	Check( !DecodeRoster( buf, n, o ), "roster wire: an unknown op is refused" );
+}
+
 void TestChatSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -429,6 +588,12 @@ void TestChatSelfTest_f( void )
 	TestHistoryBridge();
 	TestScrollView();
 	TestWrapRows();
+	TestMuteSet();
+	TestParseCommand();
+	TestResolve();
+	TestHiddenByMute();
+	TestRosterBridge();
+	TestRosterWire();
 	gEngfuncs.Con_Printf( "TFCHATTEST tf_chat_selftest: passed=%d failed=%d\n", g_passed, g_failed );
 }
 }

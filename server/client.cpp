@@ -159,6 +159,7 @@ void ClientDisconnect( edict_t *pEdict )
 	tf_player_marks_server::OnDisconnect( ENTINDEX( pEdict ));	// P15ch.1
 	tf_name_tags_server::OnDisconnect( ENTINDEX( pEdict ));	// P15ca.20: his tag leaves every list at once
 	tf_map_vote_server::OnDisconnect( pEdict && pEdict->pvPrivateData ? GetClassPtr((CBasePlayer *)&pEdict->v ) : nullptr );	// P15ca.17: his vote goes (before the game-over return below)
+	{ CBaseEntity *pCh = CBaseEntity::Instance( pEdict ); if( pCh && pCh->IsPlayer()) tf_chat_server::OnDisconnect( (CBasePlayer *)pCh ); }	// P15co.3: the chat roster
 	if (g_fGameOver)
 		return;
 
@@ -267,6 +268,7 @@ void ClientPutInServer( edict_t *pEntity )
 	tf_player_marks_server::OnPutInServer( ENTINDEX( pEntity ));	// P15ch.1
 	tf_name_tags_server::OnPutInServer( ENTINDEX( pEntity ));	// P15ca.20: a full TFTags send
 	pPlayer->m_tfChatFlood.Reset();	// P15co.1
+	tf_chat_server::OnPutInServer( pPlayer );	// P15co.3: the chat roster: everybody else learns his chat id
 }
 
 //// HOST_SAY

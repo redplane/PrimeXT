@@ -20,6 +20,8 @@ void RegisterCommands( void );	// GameDLLInit: tf_say <text> (the dedicated cons
 void Say( CBasePlayer *pl, tf_chat::Channel c, const char *rawText, const char *why );	// a human's line ("client" for say / say_team)
 void BotSay( CBasePlayer *bot, tf_chat::Channel c, const char *text );	// a bot's line: BOT tag, no flood gate (the bot chat gates ration it)
 void Note( const tf_chat::Audience &a, const char *text, int subjectSlot = 0 );	// a server note to the humans the audience picks
-void SendIdentity( CBasePlayer *pl );	// TFChatRoster op 0: the session, the receiver's own slot and chat id (ClientPutInServer)
+void SendIdentity( CBasePlayer *pl );	// TFChatRoster op 0: the session, the receiver's own slot and chat id, then every connected player as op 1 (InitHUD: every map load)
+void OnPutInServer( CBasePlayer *pl );	// P15co.3: a player (human or bot) entered the game: TFChatRoster op 1 to every other human
+void OnDisconnect( CBasePlayer *pl );	// P15co.3: a player left: TFChatRoster op 2 to every other human
 unsigned ChatIdOf( CBasePlayer *pl );	// a human: the engine user id; a bot: tf_chat::BotChatId( name ); 0 = none
 }
