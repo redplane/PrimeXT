@@ -2502,6 +2502,188 @@ static void Cmd_Route_f( void )
 	}
 }
 
+// P15cm.7d (H51): tf_dev_hostage_review: the hostage routes of the map, room by room (the evidence of the review of cs_italy's waypoints). TFREVIEW lines: the graph's links by kind and how many fail the hull probe,
+// every rescue zone (box, floor, the goal nodes of each stage), and for every living hostage the route to the rescue spot of each stage with every link (kind, flat length, height difference, narrow, probe)
+static const char *StyleName( tf_nav::MoveStyle s )
+{
+	switch( s )
+	{
+	case tf_nav::MoveStyle::Walk: return "walk";
+	case tf_nav::MoveStyle::Run: return "run";
+	case tf_nav::MoveStyle::Crouch: return "crouch";
+	case tf_nav::MoveStyle::Jump: return "jump";
+	case tf_nav::MoveStyle::Ladder: return "ladder";
+	case tf_nav::MoveStyle::Swim: return "swim";
+	case tf_nav::MoveStyle::Drop: return "drop";
+	case tf_nav::MoveStyle::CrouchJump: return "crouchjump";
+	default: return "?";
+	}
+}
+
+static void Cmd_Review_f( void )
+{
+	if( !tf_nav_world::Loaded())
+	{
+		ALERT( at_console, "TFREVIEW no navigation\n" );
+		return;
+	}
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	const tf_nav::ILinkCost *lc = tf_hostage_server::HostageLinkCost();
+	const tf_nav::IReachProbe &probe = tf_nav_world::HullProbe( nullptr );
+	if( CMD_ARGC() >= 2 && !strcmp( CMD_ARGV( 1 ), "probe" ))
+	{
+		// tf_dev_hostage_review probe: every hostage-allowed walk, run or crouch link whose straight hull probe fails (the walk of a hostage slides along a wall, but it cannot walk through one)
+		for( int i = 0; i < g.Count(); i++ )
+		{
+			const tf_nav::Node &a = g.At( i );
+			for( int s = 0; s < a.linkCount; s++ )
+			{
+				if( !lc->Allowed( i, s ) || !g.LinkAllowed( i, s, tf_hostage_rules::kAbilityHostage ))
+					continue;
+				const tf_nav::MoveStyle sty = tf_nav::StyleFor( g, i, s, tf_hostage_rules::kAbilityHostage );
+				if( sty != tf_nav::MoveStyle::Walk && sty != tf_nav::MoveStyle::Run && sty != tf_nav::MoveStyle::Crouch )
+					continue;
+				const tf_nav::Node &b = g.At( a.links[s].to );
+				tf_nav::Vec3 to = b.floor;
+				to.z += 1.0f;
+				if( probe.Direct( a.floor, to ))
+					continue;
+				const float dx = b.floor.x - a.floor.x, dy = b.floor.y - a.floor.y;
+				ALERT( at_console, "TFREVIEW probe-fail %d->%d %s flat=%.0f dz=%.0f from=(%.0f %.0f %.0f) to=(%.0f %.0f %.0f)\n", i, (int)a.links[s].to, StyleName( sty ), sqrtf( dx * dx + dy * dy ), b.floor.z - a.floor.z, a.floor.x, a.floor.y, a.floor.z, b.floor.x, b.floor.y, b.floor.z );
+			}
+		}
+		return;
+	}
+	if( CMD_ARGC() >= 2 && !strcmp( CMD_ARGV( 1 ), "nodes" ))
+	{
+		// tf_dev_hostage_review nodes <minZ> <maxZ>: every node with its floor z in that range and all its links (the player view of the link, whether a hostage may take it)
+		const float lo = CMD_ARGC() > 2 ? (float)atof( CMD_ARGV( 2 )) : -1e9f, hi = CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : 1e9f;
+		for( int i = 0; i < g.Count(); i++ )
+		{
+			const tf_nav::Node &a = g.At( i );
+			if( a.floor.z < lo || a.floor.z > hi )
+				continue;
+			ALERT( at_console, "TFREVIEW node %d floor=(%.0f %.0f %.0f) flags=0x%x comp=%d links=%d\n", i, a.floor.x, a.floor.y, a.floor.z, (unsigned)a.flags, tf_hostage_server::HostageComponent( i, gpGlobals->time ), (int)a.linkCount );
+			for( int s = 0; s < a.linkCount; s++ )
+			{
+				const tf_nav::Node &b = g.At( a.links[s].to );
+				const tf_nav::MoveStyle sty = tf_nav::StyleFor( g, i, s, tf_nav::kAbilityPlayerLike );
+				const float dx = b.floor.x - a.floor.x, dy = b.floor.y - a.floor.y;
+				ALERT( at_console, "TFREVIEW   %d->%d style=%s flags=0x%x derived=%d flat=%.0f dz=%.0f hostage=%s to=(%.0f %.0f %.0f) comp=%d\n", i, (int)a.links[s].to, StyleName( sty ), (unsigned)a.links[s].flags, (int)a.links[s].derived, sqrtf( dx * dx + dy * dy ), b.floor.z - a.floor.z,
+					lc->Allowed( i, s ) && g.LinkAllowed( i, s, tf_hostage_rules::kAbilityHostage ) ? "yes" : "NO", b.floor.x, b.floor.y, b.floor.z, tf_hostage_server::HostageComponent( a.links[s].to, gpGlobals->time ));
+			}
+		}
+		return;
+	}
+	int dropLinks = 0, dropClosed = 0;
+	int links = 0, allowed = 0, failProbe = 0, narrow = 0, kind[8] = {}, failKind[8] = {}, rescueNodes = 0;
+	for( int i = 0; i < g.Count(); i++ )
+	{
+		const tf_nav::Node &a = g.At( i );
+		rescueNodes += ( a.flags & tf_nav::kNodeRescue ) ? 1 : 0;
+		for( int s = 0; s < a.linkCount; s++ )
+		{
+			links++;
+			if( a.links[s].derived & tf_nav::kLinkDerivedDrop )
+			{
+				dropLinks++;
+				if( g.LinkAllowed( i, s, tf_hostage_rules::kAbilityHostage ) && !lc->Allowed( i, s ))
+					dropClosed++;
+			}
+			if( !lc->Allowed( i, s ) || !g.LinkAllowed( i, s, tf_hostage_rules::kAbilityHostage ))
+				continue;
+			allowed++;
+			const tf_nav::MoveStyle st = tf_nav::StyleFor( g, i, s, tf_hostage_rules::kAbilityHostage );
+			const int k = (int)st < 8 ? (int)st : 7;
+			kind[k]++;
+			tf_nav::Vec3 to = g.At( a.links[s].to ).floor;
+			to.z += 1.0f;
+			if( st == tf_nav::MoveStyle::Walk || st == tf_nav::MoveStyle::Run || st == tf_nav::MoveStyle::Crouch )
+				if( !probe.Direct( a.floor, to ))
+				{
+					failProbe++;
+					failKind[k]++;
+				}
+			if( tf_hostage_server::LinkNarrow( i, a.links[s].to ))
+				narrow++;
+		}
+	}
+	ALERT( at_console, "TFREVIEW graph nodes=%d links=%d hostage-allowed=%d walk=%d run=%d crouch=%d jump=%d drop=%d narrow=%d walk-links-failing-the-probe=%d (walk %d run %d crouch %d) rescue-flagged-nodes=%d drop-links=%d closed-for-hostages=%d no-hostage-relaxed=%d\n", g.Count(), links, allowed,
+		kind[0], kind[1], kind[2], kind[3], kind[6], narrow, failProbe, failKind[0], failKind[1], failKind[2], rescueNodes, dropLinks, dropClosed, tf_hostage_server::NoHostageRelaxed() ? 1 : 0 );
+	const int nz = tf_hostage_server::ZoneCount();
+	static unsigned char flags[tf_nav::kMaxNodes];
+	static int zoneOf[tf_nav::kMaxNodes];
+	for( int z = 0; z < nz; z++ )
+	{
+		Vector c, p;
+		tf_hostage_server::ZoneCentre( z, c );
+		tf_hostage_server::ZonePoint( z, p );
+		int stageN[tf_hostage_server::kStageCount];
+		for( int st = 0; st < tf_hostage_server::kStageCount; st++ )
+			stageN[st] = tf_hostage_server::MarkZoneGoals( flags, zoneOf, tf_nav::kMaxNodes, -1, st, gpGlobals->time );
+		ALERT( at_console, "TFREVIEW zone=%d centre=(%.0f %.0f %.0f) floor-under=(%.0f %.0f %.0f) half-width=%.0f goals deep=%d inside=%d approach=%d inside-any=%d\n", z, c.x, c.y, c.z, p.x, p.y, p.z, tf_hostage_server::ZoneHalfWidth( z ), stageN[0], stageN[1], stageN[2], stageN[3] );
+		tf_hostage_server::MarkZoneGoals( flags, zoneOf, tf_nav::kMaxNodes, -1, tf_hostage_server::kStageApproach, gpGlobals->time );
+		for( int i = 0; i < g.Count(); i++ )
+			if( flags[i] && zoneOf[i] == z )
+				ALERT( at_console, "TFREVIEW zone=%d approach-node=%d floor=(%.0f %.0f %.0f) flat=%.0f dz=%.0f comp=%d flags=0x%x\n", z, i, g.At( i ).floor.x, g.At( i ).floor.y, g.At( i ).floor.z, ( Vector( g.At( i ).floor.x, g.At( i ).floor.y, 0 ) - Vector( p.x, p.y, 0 )).Length(), p.z - g.At( i ).floor.z, tf_hostage_server::HostageComponent( i, gpGlobals->time ), (unsigned)g.At( i ).flags );
+		int cand[16];
+		const int n = g.NearestCandidates( tf_nav_world::FromVector( p ), tf_hostage_rules::kAbilityHostage, 700.0f, cand, 16 );
+		for( int k = 0; k < n; k++ )
+		{
+			const tf_nav::Node &nd = g.At( cand[k] );
+			tf_nav::Vec3 to = tf_nav_world::FromVector( p );
+			to.z += 1.0f;
+			ALERT( at_console, "TFREVIEW zone=%d near-node=%d floor=(%.0f %.0f %.0f) flat=%.0f dz=%.0f comp=%d direct-to-middle=%d flags=0x%x\n", z, cand[k], nd.floor.x, nd.floor.y, nd.floor.z, ( Vector( nd.floor.x, nd.floor.y, 0 ) - Vector( p.x, p.y, 0 )).Length(), p.z - nd.floor.z,
+				tf_hostage_server::HostageComponent( cand[k], gpGlobals->time ), probe.Direct( nd.floor, to ) ? 1 : 0, (unsigned)nd.flags );
+		}
+	}
+	CBaseEntity *ents[tf_hostage_server::kMaxRecords];
+	const int nh = tf_hostage_server::HostageEntities( ents, tf_hostage_server::kMaxRecords );
+	for( int i = 0; i < nh; i++ )
+	{
+		CNpcHostage *h = dynamic_cast<CNpcHostage *>( ents[i] );
+		if( !h )
+			continue;
+		const int from = tf_nav_world::NearestReachableNode( h->FeetPos(), tf_hostage_rules::kAbilityHostage, h->edict());
+		ALERT( at_console, "TFREVIEW hostage ent=%d at=(%.0f %.0f %.0f) node=%d comp=%d\n", h->entindex(), h->FeetPos().x, h->FeetPos().y, h->FeetPos().z, from, tf_hostage_server::HostageComponent( from, gpGlobals->time ));
+		if( from < 0 )
+			continue;
+		for( int st = 0; st < tf_hostage_server::kStageCount; st++ )
+		{
+			if( tf_hostage_server::MarkZoneGoals( flags, zoneOf, tf_nav::kMaxNodes, st < tf_hostage_server::kStageInsideAny ? from : -1, st, gpGlobals->time ) <= 0 )
+				continue;
+			tf_nav_world::ResetSearchBudget();
+			tf_nav::Path *p = new tf_nav::Path();
+			const tf_nav::SearchResult r = tf_nav_world::FindPathToAny( from, flags, tf_hostage_rules::kAbilityHostage, nullptr, gpGlobals->time, *p, lc, tf_nav_danger::kNoDanger );
+			ALERT( at_console, "TFREVIEW hostage ent=%d stage=%d result=%s nodes=%d cost=%.0f goal=%d zone=%d\n", h->entindex(), st, tf_nav::SearchResultName( r ), p->count, p->cost, p->count > 0 ? p->nodes[p->count - 1] : -1, p->count > 0 ? zoneOf[p->nodes[p->count - 1]] : -1 );
+			if( r == tf_nav::SearchResult::Found )
+			{
+				for( int j = 0; j + 1 < p->count; j++ )
+				{
+					const tf_nav::Node &a = g.At( p->nodes[j] );
+					const tf_nav::Node &b = g.At( p->nodes[j + 1] );
+					for( int s = 0; s < a.linkCount; s++ )
+						if( a.links[s].to == p->nodes[j + 1] )
+						{
+							const tf_nav::MoveStyle sty = tf_nav::StyleFor( g, p->nodes[j], s, tf_hostage_rules::kAbilityHostage );
+							tf_nav::Vec3 to = b.floor;
+							to.z += 1.0f;
+							const float dx = b.floor.x - a.floor.x, dy = b.floor.y - a.floor.y;
+							const bool bad = ( sty == tf_nav::MoveStyle::Walk || sty == tf_nav::MoveStyle::Run || sty == tf_nav::MoveStyle::Crouch ) && !probe.Direct( a.floor, to );
+							ALERT( at_console, "TFREVIEW   link %d->%d %s flat=%.0f dz=%.0f narrow=%d probe=%s from=(%.0f %.0f %.0f) to=(%.0f %.0f %.0f)\n", p->nodes[j], p->nodes[j + 1], StyleName( sty ), sqrtf( dx * dx + dy * dy ), b.floor.z - a.floor.z,
+								tf_hostage_server::LinkNarrow( p->nodes[j], p->nodes[j + 1] ) ? 1 : 0, bad ? "FAIL" : "ok", a.floor.x, a.floor.y, a.floor.z, b.floor.x, b.floor.y, b.floor.z );
+							break;
+						}
+				}
+			}
+			delete p;
+			if( r == tf_nav::SearchResult::Found )
+				break;
+		}
+	}
+	ALERT( at_console, "TFREVIEW done\n" );
+}
+
 static void Cmd_Cam_f( void )
 {
 	if( CMD_ARGC() < 2 || !strcmp( CMD_ARGV( 1 ), "off" ))
@@ -2566,6 +2748,7 @@ void RegisterCommands( void )
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_memory", Cmd_Memory_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_memory_clear", Cmd_MemoryClear_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_route", Cmd_Route_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_review", Cmd_Review_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_links", Cmd_Links_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_cam", Cmd_Cam_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_gunfight", Cmd_Gunfight_f );

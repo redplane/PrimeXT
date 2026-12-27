@@ -162,6 +162,24 @@ static bool WalkStraight( Agent &a, const Vector &target, float interval )
 	return moved;
 }
 
+// P15cm.7d (H51): is there a ledge one step ahead of the NPC along `dir`: no floor within 19 u of its feet 20 u on (or none at all)? A line trace down from 19 u above the feet there
+static bool LedgeAhead( CNpcBase *n, const Vector &dir )
+{
+	const Vector f = n->FeetPos() + dir * 20.0f;
+	TraceResult tr;
+	UTIL_TraceLine( f + Vector( 0, 0, 19.0f ), f - Vector( 0, 0, 19.0f ), ignore_monsters, ignore_glass, n->edict(), &tr );
+	return !tr.fStartSolid && tr.flFraction >= 1.0f;
+}
+
+// P15cm.7d (H51): the hull of the NPC ahead along `dir` (16 u) is blocked by the world or a body
+static bool HullBlockedAhead( CNpcBase *n, const Vector &dir )
+{
+	const Vector o = n->GetAbsOrigin();
+	TraceResult tr;
+	TRACE_MONSTER_HULL( n->edict(), o + Vector( 0, 0, 1 ), o + dir * 16.0f + Vector( 0, 0, 1 ), dont_ignore_monsters, n->edict(), &tr );
+	return tr.fStartSolid || tr.fAllSolid || tr.flFraction < 1.0f;
+}
+
 bool ExecuteStyle( Agent &a, const Steer &s, float interval )
 {
 	CNpcBase *n = a.npc;
@@ -238,28 +256,40 @@ bool ExecuteStyle( Agent &a, const Steer &s, float interval )
 	if( s.style == MoveStyle::Drop && a.walkToLedge )
 	{
 		// a waypoint of a drop link lies up to a room away from the edge: launched from there the NPC landed on the same floor, three launches later the link was reported stuck (learned for the map).
-		// It walks on toward the target; where the step is refused (the ledge) or the target is close, it steps off
+		// It walks on toward the target while the floor goes on under it; where the step is refused it hops a step of 18 to 46 u; it steps off only at a ledge (P15cm.7d: cs_italy, a terrace parapet 50 u
+		// wide with its top 16 u above the floor, the drop's node 46 u beyond its first edge: the hostage that hopped onto it counted as "close to the target", launched at once, flew a frame and landed on
+		// the parapet again, three times)
 		Vector flat = target - n->FeetPos();
 		flat.z = 0.0f;
-		if( flat.Length() > kDropNear )
+		const float flatLen = flat.Length();
+		if( flatLen > 1.0f )
 		{
-			if( WalkStraight( a, target, interval ))
-				return true;
-			// refused: a ledge (no floor ahead: it steps off below) or a wall. A step of 18 to 46 u in the way (the face is world at the feet, clear 40 u up) is hopped onto
-			const float len = flat.Length();
-			const Vector dir( flat.x / len, flat.y / len, 0.0f );
-			const Vector o = n->GetAbsOrigin();
-			TraceResult low, high;
-			TRACE_MONSTER_HULL( n->edict(), o + Vector( 0, 0, 1 ), o + dir * kStepProbe + Vector( 0, 0, 1 ), ignore_monsters, n->edict(), &low );
-			TRACE_MONSTER_HULL( n->edict(), o + Vector( 0, 0, kStepHop ), o + dir * kStepProbe + Vector( 0, 0, kStepHop ), ignore_monsters, n->edict(), &high );
-			if( low.flFraction < 1.0f && !low.fStartSolid && high.flFraction >= 1.0f && !high.fStartSolid && !high.fAllSolid )
+			const Vector dir( flat.x / flatLen, flat.y / flatLen, 0.0f );
+			if( !LedgeAhead( n, dir ))
 			{
-				Steer st = s;
-				st.style = MoveStyle::Jump;
-				st.jumpVelocity = tf_nav::MakeVec3( 0.0f, 0.0f, 0.0f );
-				st.target = tf_nav::MakeVec3( n->FeetPos().x + dir.x * 40.0f, n->FeetPos().y + dir.y * 40.0f, n->FeetPos().z + 30.0f );
-				Launch( a, st );
-				return true;
+				if( WalkStraight( a, target, interval ))
+					return true;
+				// refused: a step of 18 to 46 u in the way (the face is world at the feet, clear 40 u up) is hopped onto
+				const Vector o = n->GetAbsOrigin();
+				TraceResult low, high;
+				TRACE_MONSTER_HULL( n->edict(), o + Vector( 0, 0, 1 ), o + dir * kStepProbe + Vector( 0, 0, 1 ), ignore_monsters, n->edict(), &low );
+				TRACE_MONSTER_HULL( n->edict(), o + Vector( 0, 0, kStepHop ), o + dir * kStepProbe + Vector( 0, 0, kStepHop ), ignore_monsters, n->edict(), &high );
+				if( low.flFraction < 1.0f && !low.fStartSolid && high.flFraction >= 1.0f && !high.fStartSolid && !high.fAllSolid )
+				{
+					Steer st = s;
+					st.style = MoveStyle::Jump;
+					st.jumpVelocity = tf_nav::MakeVec3( 0.0f, 0.0f, 0.0f );
+					st.target = tf_nav::MakeVec3( n->FeetPos().x + dir.x * 40.0f, n->FeetPos().y + dir.y * 40.0f, n->FeetPos().z + 30.0f );
+					Launch( a, st );
+					return true;
+				}
+				if( HullBlockedAhead( n, dir ))
+				{
+					// a wall or a body, not a ledge: no launch into it. It slides along it (the stock walk tries 25, 50 and 80 degrees to either side: a railing with a gap, a body that steps aside); the
+					// next think asks again whether there is a ledge ahead from where it stands then (the follower's stuck watch decides when nothing moves)
+					WalkToward( a, target, interval );
+					return true;
+				}
 			}
 		}
 	}

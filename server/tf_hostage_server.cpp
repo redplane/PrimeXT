@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_team.h"
 #include <math.h>
 #include <string.h>
+#include <vector>
 #include <stdio.h>
 
 extern int ED_SpawnEdict( edict_t *ent );
@@ -38,8 +39,11 @@ namespace tf_hostage_server
 {
 namespace
 {
-// H23, H42: no link into a waypoint node flagged kNodeNoHostage (the mesh has no such flag); the links a breakable blocks stay closed as for every NPC; only the links a person takes
-// (HostageMayTake: no crouch-jump, no boost jump, a jump up to 46 u up and 96 u across, a drop up to 210 u)
+bool g_relaxNoHostage = false;			// P15cm.7d: the mapper's kNodeNoHostage is not a wall on this map (see ReviewStranding)
+int g_compCount = -1;
+
+// H23, H42: no link into a waypoint node flagged kNodeNoHostage (the mesh has no such flag; P15cm.7d: unless the flags strand a hostage, see ReviewStranding); the links a breakable blocks stay closed as for every NPC;
+// only the links a person takes (HostageMayTake: no crouch-jump, no boost jump, a jump up to 46 u up and 96 u across, a drop up to 210 u); P15cm.7d: and not a link the hostages themselves have reported stuck (learned, 45 s)
 class HostageLinkCostImpl : public tf_nav::ILinkCost
 {
 public:
@@ -53,11 +57,18 @@ public:
 			if( g.Valid( l.to ))
 			{
 				const tf_nav::Node &b = g.At( l.to );
-				if( b.flags & tf_nav::kNodeNoHostage )
+				if(( b.flags & tf_nav::kNodeNoHostage ) && !g_relaxNoHostage )
 					return false;
 				const float dx = b.floor.x - a.floor.x, dy = b.floor.y - a.floor.y;
 				const tf_hostage_rules::LinkFacts f = { l.flags, l.derived, b.floor.z - a.floor.z, sqrtf( dx * dx + dy * dy ) };
 				if( !tf_hostage_rules::HostageMayTake( f ))
+					return false;
+				// P15cm.7d (H51): a link the hostages reported stuck (learned, 45 s) is closed here too, so the components and the goal marking see it and a room whose way out is closed counts as stranded;
+				// a plain walk link (no jump, no drop) that two bots found impassable (cs_italy 363 -> 21: both bots and hostages failed it, again and again) is closed for the hostages as well: a wall is a wall
+				if( tf_nav_world::LinkBlocked( tf_hostage_rules::kAbilityHostage, from, slot ))
+					return false;
+				const bool plain = !( l.flags & ( tf_nav::kLinkJump | tf_nav::kLinkDouble | tf_nav::kLinkCrouchJump )) && !( l.derived & tf_nav::kLinkDerivedDrop );
+				if( plain && tf_nav_world::LinkBlockedForAny( from, slot ))
 					return false;
 			}
 		}
@@ -133,6 +144,7 @@ void Clear( void )
 	g_lastKillerIndex = 0;
 	g_round = 0;
 	g_fight = tf_hostage_rules::FightLog();
+	Turns().Clear();
 }
 
 void BeginMap( void )
@@ -209,6 +221,7 @@ int ResetRound( void )
 	g_lastKillerIndex = 0;
 	g_haveLastKey = false;
 	g_fight = tf_hostage_rules::FightLog();	// the shots of the last round do not frighten the new one
+	Turns().Clear();
 	g_round++;
 	int created = 0;
 	for( int i = 0; i < g_recordCount; i++ )
@@ -234,6 +247,8 @@ int ResetRound( void )
 			created++;
 	}
 	ALERT( at_console, "TFHOSTAGE round=%d hostages=%d removed=%d created=%d\n", g_round, g_recordCount, removed, created );
+	if( g_round <= 1 || g_relaxNoHostage == false )
+		ReviewStranding();		// P15cm.7d (H51)
 	SendCounts( nullptr );	// P15cm.5: the new round's counts (alive = the records, 0 rescued, 0 dead)
 	return removed;
 }
@@ -297,14 +312,15 @@ int HostageComponent( int node, float now )
 {
 	static std::vector<int> comp;
 	static float at = -100.0f;
-	static int count = -1;
+	static int count = -1, gen = -1;
 	if( !tf_nav_world::Loaded())
 		return -1;
 	const tf_nav::Graph &g = tf_nav_world::Graph();
-	if( count != g.Count() || now - at > 5.0f || now < at )
+	if( count != g.Count() || now - at > 5.0f || now < at || gen != g_compCount )
 	{
 		g.Components( tf_hostage_rules::kAbilityHostage, &g_linkCost, comp );
 		count = g.Count();
+		gen = g_compCount;
 		at = now;
 	}
 	return node >= 0 && node < (int)comp.size() ? comp[node] : -1;
@@ -315,6 +331,12 @@ int HostageEntitiesFrame( CBaseEntity **out, int max )
 	if( g_listAt != gpGlobals->time )
 	{
 		g_listAt = gpGlobals->time;
+		static float reviewAt = -100.0f;
+		if( !g_relaxNoHostage && ( gpGlobals->time - reviewAt > 3.0f || gpGlobals->time < reviewAt ))
+		{
+			reviewAt = gpGlobals->time;
+			ReviewStranding();		// P15cm.7d (H51): a closed link can strand a hostage room in the middle of a round
+		}
 		CBaseEntity *ents[kMaxRecords];
 		g_listN = HostageEntities( ents, kMaxRecords );
 		for( int i = 0; i < g_listN; i++ )
@@ -412,7 +434,58 @@ float ZoneStopDepth( int zone )
 	return tf_hostage_rules::ZoneStopDepthFor( ZoneHalfWidth( zone ));
 }
 
-int MarkZoneGoals( unsigned char *goal, int *zoneOf, int cap, int fromNode, bool deep, float now )
+bool NoHostageRelaxed( void ) { return g_relaxNoHostage; }
+
+// P15cm.7d (H51): can every hostage of the map reach a rescue spot (any stage: deep, just inside, an approach node) in the graph a hostage walks? The mapper's kNodeNoHostage flags are respected as before
+// (H23); but when they strand a hostage (cs_italy: the flag sits on the door of the upstairs hostage room, so its only way out was a one-way spur ending in a drop that cannot be walked) they stop being a
+// wall for this map: the flag is then only an advice and the stairs are used. Evaluated at every round reset while the flags are still respected; once relaxed it stays so for the map. Returns the stranded count.
+int ReviewStranding( void )
+{
+	if( !tf_nav_world::Loaded() || g_zoneCount <= 0 || g_recordCount <= 0 )
+		return 0;
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	static unsigned char goal[tf_nav::kMaxNodes];
+	static int zoneOf[tf_nav::kMaxNodes];
+	int stranded = 0;
+	for( int pass = 0; pass < 2; pass++ )
+	{
+		stranded = 0;
+		int first = -1;
+		for( int i = 0; i < g_recordCount; i++ )
+		{
+			const int node = tf_nav_world::NearestReachableNode( g_records[i].origin, tf_hostage_rules::kAbilityHostage, nullptr );
+			bool ok = false;
+			for( int st = 0; st < kStageInsideAny && !ok && node >= 0; st++ )
+				ok = MarkZoneGoals( goal, zoneOf, tf_nav::kMaxNodes, node, st, gpGlobals->time ) > 0;
+			if( !ok )
+			{
+				stranded++;
+				if( first < 0 )
+					first = i;
+			}
+		}
+		if( stranded == 0 || g_relaxNoHostage || pass == 1 )
+		{
+			static bool logged = false;
+			if( stranded > 0 || pass == 1 || !logged )
+				ALERT( at_console, "TFHOSTAGE stranding map=%s hostages=%d stranded=%d no-hostage-flags=%s\n", STRING( gpGlobals->mapname ), g_recordCount, stranded, g_relaxNoHostage ? "relaxed" : "respected" );
+			logged = true;
+			break;
+		}
+		g_relaxNoHostage = true;		// the flags strand a hostage: they are advice on this map (a second pass says whether that helped)
+		g_compCount++;
+		ALERT( at_console, "TFHOSTAGE stranded hostage record=%d (%d of %d): the kNodeNoHostage flags are only advice on this map\n", first, stranded, g_recordCount );
+		(void)g;
+	}
+	return stranded;
+}
+
+Vector RescuePoint( const Vector &feet )
+{
+	return Vector( feet.x, feet.y, feet.z + 36.0f );
+}
+
+int MarkZoneGoals( unsigned char *goal, int *zoneOf, int cap, int fromNode, int stage, float now )
 {
 	int marked = 0;
 	if( !tf_nav_world::Loaded())
@@ -420,20 +493,43 @@ int MarkZoneGoals( unsigned char *goal, int *zoneOf, int cap, int fromNode, bool
 	const tf_nav::Graph &g = tf_nav_world::Graph();
 	const int n = g.Count() < cap ? g.Count() : cap;
 	const int fromComp = fromNode >= 0 ? HostageComponent( fromNode, now ) : -1;
+	// P15cm.7d (H51): the zones' middles on the floor, once per call (the approach stage)
+	Vector middle[kMaxZones];
+	bool haveMiddle[kMaxZones] = {};
+	if( stage == kStageApproach )
+		for( int z = 0; z < g_zoneCount && z < kMaxZones; z++ )
+			haveMiddle[z] = ZonePoint( z, middle[z] );
 	for( int i = 0; i < n; i++ )
 	{
 		goal[i] = 0;
 		zoneOf[i] = -1;
 		const tf_nav::Node &nd = g.At( i );
-		if( !g.NodeAllowed( i, tf_hostage_rules::kAbilityHostage ) || ( nd.flags & tf_nav::kNodeNoHostage ))
+		if( !g.NodeAllowed( i, tf_hostage_rules::kAbilityHostage ) || (( nd.flags & tf_nav::kNodeNoHostage ) && !g_relaxNoHostage ))
 			continue;
 		if( fromComp >= 0 && HostageComponent( i, now ) != fromComp )
 			continue;
 		const float pt[3] = { nd.floor.x, nd.floor.y, nd.floor.z };
 		for( int z = 0; z < g_zoneCount; z++ )
 		{
+			if( stage == kStageApproach )
+			{
+				if( z >= kMaxZones || !haveMiddle[z] )
+					continue;
+				const float dx = middle[z].x - nd.floor.x, dy = middle[z].y - nd.floor.y;
+				const float flat = sqrtf( dx * dx + dy * dy );
+				const float dz = middle[z].z - nd.floor.z;
+				if( !tf_hostage_rules::ApproachNodeOk( flat, dz, true ))
+					continue;		// too far or too high or low: no probe needed
+				const tf_nav::Vec3 to = tf_nav::MakeVec3( middle[z].x, middle[z].y, middle[z].z + 1.0f );
+				if( !tf_nav_world::HullProbe( nullptr ).Direct( nd.floor, to ))
+					continue;		// a wall in the way: this node does not reach the zone straight
+				goal[i] = 1;
+				zoneOf[i] = z;
+				marked++;
+				break;
+			}
 			const float d = tf_hostage_rules::InsideDepth( g_zones[z], pt );
-			if( d >= 0.0f && ( !deep || d >= ZoneStopDepth( z )))
+			if( d >= 0.0f && ( stage != kStageDeep || d >= ZoneStopDepth( z )))
 			{
 				goal[i] = 1;
 				zoneOf[i] = z;
@@ -444,6 +540,75 @@ int MarkZoneGoals( unsigned char *goal, int *zoneOf, int cap, int fromNode, bool
 	}
 	return marked;
 }
+
+namespace
+{
+tf_hostage_rules::LinkTurns g_turns;
+std::vector<short> g_width;		// per (node, link slot): the measured clear width across the link, -2 = not measured yet
+int g_widthGen = -1, g_widthCount = -1;
+
+// the clear width across a link: at six points along it, two world-only traces to the sides (64 u each at most); the least width is the narrowest place of the link (a door frame)
+float MeasureWidth( const tf_nav::Vec3 &a, const tf_nav::Vec3 &b )
+{
+	const float dx = b.x - a.x, dy = b.y - a.y;
+	const float len = sqrtf( dx * dx + dy * dy );
+	if( len < 8.0f )
+		return -1.0f;
+	const float px = -dy / len, py = dx / len;
+	float least = 1e9f;
+	int sampled = 0;
+	for( int k = 0; k <= 5; k++ )
+	{
+		const float t = (float)k / 5.0f;
+		const Vector p( a.x + dx * t, a.y + dy * t, a.z + ( b.z - a.z ) * t + 36.0f );
+		TraceResult tr;
+		UTIL_TraceLine( p, p + Vector( px, py, 0.0f ) * 64.0f, ignore_monsters, nullptr, &tr );
+		if( tr.fStartSolid || tr.fAllSolid )
+			continue;
+		const float left = 64.0f * tr.flFraction;
+		UTIL_TraceLine( p, p - Vector( px, py, 0.0f ) * 64.0f, ignore_monsters, nullptr, &tr );
+		if( tr.fStartSolid || tr.fAllSolid )
+			continue;
+		const float w = left + 64.0f * tr.flFraction;
+		sampled++;
+		if( w < least )
+			least = w;
+	}
+	return sampled > 0 ? least : -1.0f;
+}
+}
+
+bool LinkNarrow( int from, int to )
+{
+	if( !tf_nav_world::Loaded())
+		return false;
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	if( !g.Valid( from ) || !g.Valid( to ))
+		return false;
+	if( g_widthGen != tf_nav_world::Generation() || g_widthCount != g.Count())
+	{
+		g_width.assign( (size_t)g.Count() * tf_nav::kMaxLinks, (short)-2 );
+		g_widthGen = tf_nav_world::Generation();
+		g_widthCount = g.Count();
+	}
+	const tf_nav::Node &a = g.At( from ), &b = g.At( to );
+	for( int s = 0; s < a.linkCount; s++ )
+	{
+		if( a.links[s].to != to )
+			continue;
+		short &w = g_width[(size_t)from * tf_nav::kMaxLinks + s];
+		if( w == -2 )
+		{
+			const float m = MeasureWidth( a.floor, b.floor );
+			w = m < 0.0f ? (short)-1 : (short)m;
+		}
+		const tf_hostage_rules::NarrowFacts f = { a.links[s].flags, a.links[s].derived, ( ( a.flags | b.flags ) & tf_nav::kNodeCrouch ) != 0, b.floor.z - a.floor.z, (float)w };
+		return tf_hostage_rules::NarrowLink( f );
+	}
+	return false;
+}
+
+tf_hostage_rules::LinkTurns &Turns( void ) { return g_turns; }
 
 bool HostageNear( const Vector &p, float radius )
 {

@@ -102,6 +102,150 @@ void TestZoneDepth( void )
 	Check( InsideDepth( info, ic ) >= ZoneStopDepthFor( 64.0f ), "P15cm.7c: the middle of a small zone is always deep enough to stop in" );
 }
 
+// P15cm.7d (H51): a zone with no waypoint inside: the approach node and the leader's spot
+void TestApproachNode( void )
+{
+	const auto Near = []( float a, float b ) { return fabsf( a - b ) < 0.05f; };
+	Check( ApproachNodeOk( 100.0f, 0.0f, true ) && ApproachNodeOk( 0.0f, 0.0f, true ) && ApproachNodeOk( kApproachReach, 0.0f, true ), "P15cm.7d ApproachNodeOk: near the zone with a clear walk is a candidate (also at the reach itself and right under it)" );
+	Check( !ApproachNodeOk( kApproachReach + 1.0f, 0.0f, true ) && !ApproachNodeOk( 5000.0f, 0.0f, true ), "P15cm.7d ApproachNodeOk: farther than 10 m is not" );
+	Check( !ApproachNodeOk( 100.0f, 0.0f, false ), "P15cm.7d ApproachNodeOk: a wall in the way (no clear walk) is not, however near" );
+	Check( ApproachNodeOk( 100.0f, kApproachRise, true ) && ApproachNodeOk( 100.0f, -kApproachRise, true ) && !ApproachNodeOk( 100.0f, kApproachRise + 1.0f, true ) && !ApproachNodeOk( 100.0f, -kApproachRise - 1.0f, true ),
+		"P15cm.7d ApproachNodeOk: at most 64 u of height difference, up or down (another floor is not)" );
+	Check( !ApproachNodeOk( -1.0f, 0.0f, true ), "P15cm.7d ApproachNodeOk: a negative distance is no distance" );
+	Check( Near( kApproachReach, 393.7f ) && kApproachReach <= 512.0f, "P15cm.7d: the reach is 10 m, inside the 512 u of the nearest-node probe the followers use to find a node near the leader" );
+	// ApproachSpot: the middle of a 128 u box, the approach node to the west (toward = -x): the spot is east of the middle (away from the approach), 0.45 of the half width
+	const float mid[3] = { 1000.0f, 2000.0f, 64.0f };
+	float spot[3];
+	const float west[2] = { -300.0f, 0.0f };
+	ApproachSpot( mid, west, 64.0f, spot );
+	Check( Near( spot[0], 1000.0f + 28.8f ) && Near( spot[1], 2000.0f ) && Near( spot[2], 64.0f ), "P15cm.7d ApproachSpot: 0.45 of the half width from the middle, on the side away from the approach node" );
+	const float zero[2] = { 0.0f, 0.0f };
+	ApproachSpot( mid, zero, 64.0f, spot );
+	Check( Near( spot[0], 1000.0f ) && Near( spot[1], 2000.0f ), "P15cm.7d ApproachSpot: no direction (the node is on the middle): the middle itself" );
+	ApproachSpot( mid, west, 1000.0f, spot );
+	Check( Near( spot[0], 1000.0f + kApproachSpotMax ), "P15cm.7d ApproachSpot: a big zone: at most 72 u from the middle" );
+	ApproachSpot( mid, west, -4.0f, spot );
+	Check( Near( spot[0], 1000.0f ), "P15cm.7d ApproachSpot: no half width: the middle" );
+	// the followers stand 1.5 m (kFollowNear) behind him toward the approach: inside the 128 u box whatever the direction of the approach
+	const float zmn[3] = { 936.0f, 1936.0f, 0.0f }, zmx[3] = { 1064.0f, 2064.0f, 128.0f };
+	const Zone box = BrushZone( zmn, zmx );
+	bool allInside = true;
+	for( int k = 0; k < 16; k++ )
+	{
+		const float a = (float)k * 6.2831853f / 16.0f;
+		const float to[2] = { 300.0f * cosf( a ), 300.0f * sinf( a ) };
+		ApproachSpot( mid, to, 64.0f, spot );
+		const float fol[3] = { spot[0] + cosf( a ) * kFollowNear, spot[1] + sinf( a ) * kFollowNear, 64.0f };
+		allInside = allInside && Inside( box, spot ) && Inside( box, fol );
+	}
+	Check( allInside, "P15cm.7d ApproachSpot: in a 128 u box the leader's spot and the follower 1.5 m behind him are inside, for 16 directions of the approach" );
+}
+
+// P15cm.7d (H51): which links take one hostage at a time
+void TestNarrowLink( void )
+{
+	NarrowFacts f = { 0, 0, false, 0.0f, 128.0f };
+	Check( !NarrowLink( f ), "P15cm.7d NarrowLink: a flat, wide, plain walk link is not narrow" );
+	f.flags = kLinkFlagJump;
+	Check( NarrowLink( f ), "P15cm.7d NarrowLink: a jump link is" );
+	f.flags = kLinkFlagDouble;
+	Check( NarrowLink( f ), "P15cm.7d NarrowLink: a boost jump link is" );
+	f.flags = kLinkFlagCrouchJump;
+	Check( NarrowLink( f ), "P15cm.7d NarrowLink: a crouch-jump link is" );
+	f.flags = 0;
+	f.derived = kLinkDerivedDropBit;
+	Check( NarrowLink( f ), "P15cm.7d NarrowLink: a drop link is" );
+	f.derived = 0;
+	f.crouch = true;
+	Check( NarrowLink( f ), "P15cm.7d NarrowLink: a crouch link is" );
+	f.crouch = false;
+	f.rise = kNarrowRise;
+	Check( NarrowLink( f ), "P15cm.7d NarrowLink: a step of 18 u up is (a hop)" );
+	f.rise = -kNarrowRise;
+	Check( NarrowLink( f ), "P15cm.7d NarrowLink: a step of 18 u down is (a ledge)" );
+	f.rise = kNarrowRise - 0.5f;
+	Check( !NarrowLink( f ), "P15cm.7d NarrowLink: a smaller step is not" );
+	f.rise = 0.0f;
+	f.clearWidth = kNarrowWidth - 0.5f;
+	Check( NarrowLink( f ), "P15cm.7d NarrowLink: a clear width below 76 u (a door) is" );
+	f.clearWidth = kNarrowWidth;
+	Check( !NarrowLink( f ), "P15cm.7d NarrowLink: 76 u is wide enough for two" );
+	f.clearWidth = -1.0f;
+	Check( !NarrowLink( f ), "P15cm.7d NarrowLink: a width that was not measured counts as wide (only the link's own kind decides)" );
+}
+
+// P15cm.7d (H51): the ticket table: one hostage at a time, in the order they came, never a permanent wait
+void TestLinkTurns( void )
+{
+	LinkTurns t;
+	Check( t.Request( 1, 2, 10, 0.0f, 0.0f ) == Turn::Go && t.Holder( 1, 2, 0.0f ) == 10, "P15cm.7d LinkTurns: the first to ask holds the ticket" );
+	Check( t.Request( 1, 2, 10, 0.1f, 0.0f ) == Turn::Go, "P15cm.7d LinkTurns: the holder asking again keeps it" );
+	Check( t.Request( 1, 2, 11, 0.2f, 0.0f ) == Turn::Wait && t.Request( 1, 2, 12, 0.25f, 0.0f ) == Turn::Wait && t.Queued( 1, 2, 0.25f ) == 2, "P15cm.7d LinkTurns: the next two wait, both queued" );
+	Check( t.Request( 3, 4, 11, 0.3f, 0.0f ) == Turn::Go && t.Holder( 3, 4, 0.3f ) == 11, "P15cm.7d LinkTurns: another link has its own ticket (11 holds 3 -> 4 while he waits for 1 -> 2)" );
+	t.Release( 3, 4, 11 );
+	Check( t.Holder( 3, 4, 0.3f ) == 0, "P15cm.7d LinkTurns: a released ticket is free at once" );
+	t.Request( 1, 2, 10, 0.3f, 0.0f );
+	t.Release( 1, 2, 10 );
+	Check( t.Holder( 1, 2, 0.3f ) == 0, "P15cm.7d LinkTurns: the holder across gives it back" );
+	// the order: 12 asked after 11, so 11 goes first even when 12 asks first now
+	t.Request( 1, 2, 11, 0.35f, 0.1f );
+	Check( t.Request( 1, 2, 12, 0.36f, 0.1f ) == Turn::Wait || t.Holder( 1, 2, 0.36f ) == 11, "P15cm.7d LinkTurns: the queue is first come first served (12 does not jump 11)" );
+	t.Clear();
+	t.Request( 1, 2, 11, 1.0f, 0.0f );
+	t.Request( 1, 2, 12, 1.0f, 0.0f );
+	t.Release( 1, 2, 11 );
+	Check( t.Request( 1, 2, 12, 1.1f, 0.1f ) == Turn::Go && t.Holder( 1, 2, 1.1f ) == 12, "P15cm.7d LinkTurns: when the holder is across, the one waiting goes" );
+	// a holder that stops asking loses the ticket after kTurnGrace
+	t.Clear();
+	t.Request( 1, 2, 10, 0.0f, 0.0f );
+	Check( t.Request( 1, 2, 11, kTurnGrace - 0.05f, 0.0f ) == Turn::Wait, "P15cm.7d LinkTurns: inside the grace the holder still holds it" );
+	Check( t.Request( 1, 2, 11, kTurnGrace + 0.2f, 0.0f ) == Turn::Go && t.Holder( 1, 2, kTurnGrace + 0.2f ) == 11, "P15cm.7d LinkTurns: a holder that is not heard from for 0.75 s (dead, stuck, no longer following) loses it" );
+	// the holder asks every think and still loses it after kTurnHoldMax
+	t.Clear();
+	bool lost = false;
+	for( float now = 0.0f; now < kTurnHoldMax + 1.0f; now += 0.1f )
+	{
+		t.Request( 1, 2, 10, now, 0.0f );
+		if( t.Request( 1, 2, 11, now + 0.01f, 0.0f ) == Turn::Go )
+		{
+			lost = now >= kTurnHoldMax - 0.01f;
+			break;
+		}
+	}
+	Check( lost, "P15cm.7d LinkTurns: a holder that holds it for 6 s (stuck on the link) loses it" );
+	// a hostage that waited 8 s goes anyway
+	t.Clear();
+	t.Request( 1, 2, 10, 0.0f, 0.0f );
+	Check( t.Request( 1, 2, 11, 0.5f, 0.0f ) == Turn::Wait && t.Request( 1, 2, 11, 0.6f, kTurnWaitMax - 0.1f ) == Turn::Wait && t.Request( 1, 2, 11, 0.7f, kTurnWaitMax ) == Turn::Go, "P15cm.7d LinkTurns: waited 8 s: it goes" );
+	// a waiter that left the queue is dropped after the grace
+	t.Clear();
+	t.Request( 1, 2, 10, 0.0f, 0.0f );
+	t.Request( 1, 2, 11, 0.1f, 0.0f );
+	t.Request( 1, 2, 12, 0.1f, 0.0f );
+	t.Request( 1, 2, 10, 0.5f, 0.0f );
+	t.Request( 1, 2, 12, 0.5f, 0.0f );		// 11 stopped asking (he left)
+	t.Release( 1, 2, 10 );
+	Check( t.Request( 1, 2, 12, 1.0f, 0.5f ) == Turn::Go, "P15cm.7d LinkTurns: a waiter that stopped asking does not keep the others back" );
+	// bad input and a full table
+	LinkTurns u;
+	Check( u.Request( 1, 2, 0, 0.0f, 0.0f ) == Turn::Go && u.Request( 1, 2, -3, 0.0f, 0.0f ) == Turn::Go && u.Holder( 1, 2, 0.0f ) == 0, "P15cm.7d LinkTurns: no entity (0 or less): no rule, no ticket" );
+	for( int i = 0; i < kTurnLinks; i++ )
+		u.Request( 100 + i, 200 + i, 50 + i, 0.0f, 0.0f );
+	Check( u.Request( 900, 901, 99, 0.1f, 0.0f ) == Turn::Go, "P15cm.7d LinkTurns: every slot busy: the new link gets no rule (go) rather than a wrong wait" );
+	Check( u.Request( 900, 901, 99, 5.0f, 0.0f ) == Turn::Go && u.Holder( 900, 901, 5.0f ) == 99, "P15cm.7d LinkTurns: a lapsed slot is reused for the new link" );
+	// more waiters than the queue holds: the one that finds the link free goes
+	LinkTurns w;
+	w.Request( 1, 2, 10, 0.0f, 0.0f );
+	for( int i = 0; i < kTurnQueue; i++ )
+		w.Request( 1, 2, 20 + i, 0.1f, 0.0f );
+	Check( w.Request( 1, 2, 99, 0.2f, 0.0f ) == Turn::Wait, "P15cm.7d LinkTurns: the queue is full and the link is held: wait" );
+	w.Release( 1, 2, 10 );
+	Check( w.Request( 1, 2, 99, 0.3f, 0.0f ) == Turn::Go, "P15cm.7d LinkTurns: the queue is full and the link is free: go" );
+	w.Release( 7, 8, 1 );		// an unknown link: nothing happens
+	Check( w.Queued( 7, 8, 0.0f ) == 0 && w.Holder( 7, 8, 0.0f ) == 0, "P15cm.7d LinkTurns: an unknown link has no holder and no queue" );
+	Check( TurnName( Turn::Go )[0] == 'g' && TurnName( Turn::Wait )[0] == 'w' && TurnName( (Turn)9 )[0] == 0, "P15cm.7d TurnName: go, wait, nothing for a bad value" );
+}
+
 void TestHostageFilter( void )
 {
 	Check( IsHostageClass( "hostage_entity" ) && IsHostageClass( "FUNC_HOSTAGE_RESCUE" ) && IsHostageClass( "Info_Hostage_Rescue" ), "P15cm.1 IsHostageClass: the three classes, any case" );
@@ -876,6 +1020,26 @@ void TestHostageBan( void )
 	Check( (int)WC::Shield == 10, "hostage ban: the registry has 11 weapon classes (a new one must be decided in tf_hostage_ban.h)" );
 }
 
+// P15cm.7d (H51): the spectator text never overlaps the hostage counts, at any size, whatever the line height
+void TestSpectateTextTop( void )
+{
+	const int sizes[5][2] = { { 1600, 900 }, { 1920, 1080 }, { 1024, 768 }, { 1280, 720 }, { 640, 360 } };
+	for( int i = 0; i < 5; i++ )
+	{
+		const hud_panels::Metrics m = { sizes[i][0], sizes[i][1], 1.0f };
+		const hud_panels::HostageLayout H = hud_panels::LayoutHostage( m );
+		const int lineH = m.screenH >= 1000 ? 18 : ( m.screenH >= 700 ? 14 : 10 );
+		const int bottom = hud_panels::SpectateTextTop( m, lineH, true ) + lineH * 2 + 4;
+		char name[128];
+		snprintf( name, sizeof( name ), "P15cm.7d SpectateTextTop %dx%d: both lines end above the hostage frames", m.screenW, m.screenH );
+		Check( bottom <= H.frame[0].y, name );
+		snprintf( name, sizeof( name ), "P15cm.7d SpectateTextTop %dx%d: never lower than the usual place, and the usual place when no counts are shown", m.screenW, m.screenH );
+		Check( hud_panels::SpectateTextTop( m, lineH, true ) <= m.screenH - lineH * 5 && hud_panels::SpectateTextTop( m, lineH, false ) == m.screenH - lineH * 5, name );
+		snprintf( name, sizeof( name ), "P15cm.7d SpectateTextTop %dx%d: on the screen", m.screenW, m.screenH );
+		Check( hud_panels::SpectateTextTop( m, lineH, true ) >= 0, name );
+	}
+}
+
 void TestHostageLayout( void )
 {
 	const int sizes[3][2] = { { 1600, 900 }, { 1920, 1080 }, { 1024, 768 } };
@@ -911,6 +1075,9 @@ static void HostageSelfTest_f( void )
 	g_passed = g_failed = g_skipped = 0;
 	TestHostageZones();
 	TestZoneDepth();
+	TestApproachNode();
+	TestNarrowLink();
+	TestLinkTurns();
 	TestHostageFilter();
 	TestHostageKiller();
 	TestHostageTrait();
@@ -940,6 +1107,7 @@ static void HostageSelfTest_f( void )
 	TestHostageEndText();
 	TestShowsHostageCounts();
 	TestHostageLayout();
+	TestSpectateTextTop();
 	TestHostageBan();
 	gEngfuncs.Con_Printf( "tf_hostage_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );
 }

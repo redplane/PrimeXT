@@ -50,7 +50,17 @@ const tf_nav::ILinkCost *HostageLinkCost( void );
 int HostageComponent( int node, float now );
 // P15cm.7c (H50): the goal nodes of an escort: every node a hostage may stand on (its abilities, not kNodeNoHostage) that lies inside a rescue zone at least `ZoneStopDepthFor( half width )` deep (deep = false: just inside),
 // and, when fromNode >= 0 and has a component, in the same hostage component as fromNode (so a hostage can both reach it and leave it). goal[0..cap) gets 0 / 1, zoneOf[node] the zone; returns the number of goal nodes.
-int MarkZoneGoals( unsigned char *goal, int *zoneOf, int cap, int fromNode, bool deep, float now );
+// P15cm.7d (H51): `stage` picks which nodes: kStageDeep (deep inside), kStageInside (just inside), kStageApproach (a zone with no waypoint inside: the approach nodes of tf_hostage_rules::ApproachNodeOk with a clear
+// straight walk to the zone's middle), kStageInsideAny (just inside; the caller passes fromNode = -1 for any component)
+constexpr int kStageDeep = 0, kStageInside = 1, kStageApproach = 2, kStageInsideAny = 3, kStageCount = 4;
+int MarkZoneGoals( unsigned char *goal, int *zoneOf, int cap, int fromNode, int stage, float now );
+bool NoHostageRelaxed( void );		// P15cm.7d (H51): the kNodeNoHostage flags are advice on this map (ReviewStranding found a hostage they strand)
+int ReviewStranding( void );		// the hostages of the map that have no way to a rescue spot in the graph they walk; relaxes the flags when there are some (once per map); called at every round reset
+// the point a rescue test uses for a leader: the height of a hostage's origin on the floor (feet + 36); the zone box is 3D
+Vector RescuePoint( const Vector &feet );
+// P15cm.7d (H51): the crowd rule: a link that takes one hostage at a time (tf_hostage_rules::NarrowLink; the clear width across it is measured once with world traces) and the ticket table of the following hostages
+bool LinkNarrow( int from, int to );
+tf_hostage_rules::LinkTurns &Turns( void );
 float ZoneDepth( const Vector &p, int *zone = nullptr );	// the depth of p in the deepest zone it is inside (see tf_hostage_rules::InsideDepth), < 0 outside every zone
 float ZoneStopDepth( int zone );				// the depth a leader stops at in that zone (tf_hostage_rules::ZoneStopDepthFor of its half width)
 

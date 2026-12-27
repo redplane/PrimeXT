@@ -107,6 +107,8 @@ private:
 	void ServiceCues( float now );					// the voice cues: a rescue zone near, a grenade near
 	void StartFlee( const Vector &fightPos );
 	bool ServiceBodyYield( float now );				// P15cm.6b: stepping aside for a body that blocked it (the tie-break), then holding
+	bool WaitForTurn( float now );					// P15cm.7d (H51): true = it waits for its turn at a narrow link (one hostage at a time, the others a short distance back)
+	void EndTurn( void );						// P15cm.7d: its ticket (or its place in the queue) of the link is given back
 	bool StartBodyYield( CBaseEntity *from, float now, const char *why );
 	bool ResolveBlock( CBaseEntity *body, float now, float blockedFor );	// P15cm.6b: who steps aside (YieldsTo): this one, or the hostage that blocks it is asked to
 	bool HopToward( const Vector &lf, float now );			// P15cm.6b: no route to the leader: a straight walk of up to 160 u toward him (nothing in the way, floor under it)
@@ -159,6 +161,13 @@ private:
 	Vector m_bodyYieldGoal;
 	int m_nBlockYields = 0, m_nHops = 0;
 	float m_nextYieldLog = 0.0f;
+	// P15cm.7d (H51): the crowd rule at a narrow link (not saved): the link it holds or waits for, since when, whether it is on the link yet
+	enum class TurnState : unsigned char { None = 0, Waiting, Granted };
+	TurnState m_turnState = TurnState::None;
+	int m_turnFrom = -1, m_turnTo = -1, m_nTurnWaits = 0;
+	bool m_turnOnLink = false, m_turnAnnounced = false;
+	float m_turnSince = 0.0f, m_turnGrantedAt = 0.0f, m_turnGoalUntil = 0.0f;
+	Vector m_turnGoal;
 	Vector m_backGoal;
 	int m_bDying = 0;
 	// P15cm.3b (not saved: a load re-plans)

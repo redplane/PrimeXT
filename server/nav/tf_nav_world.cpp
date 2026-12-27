@@ -75,6 +75,16 @@ public:
 	bool forceDuck = false;		// P14r fix: the crouched hull whatever the agent's stance (a crouch-capable agent looking for the node next to a crouch-only spot)
 	bool Direct( const tf_nav::Vec3 &from, const tf_nav::Vec3 &to ) const override
 	{
+		// P15cm.7d (H51): a body narrower than the human hull (the hostage, 20 u wide against 32) is probed with its own hull. With the human hull a hostage that stood within 16 u of a wall (a walk along an alley
+		// wall, a push by a crowd, a landing) had a solid start for every node around: "no node reachable", a permanent no-route wait (cs_italy: from=-1 for a minute at one spot of an open alley)
+		if( agent && !forceDuck && !( agent->v.flags & FL_CLIENT ) && ( agent->v.maxs.x - agent->v.mins.x ) < 28.0f && ( agent->v.maxs.z - agent->v.mins.z ) > 50.0f )
+		{
+			const float h = -agent->v.mins.z + kStepHeight;
+			const Vector o( from.x, from.y, from.z + h ), e( to.x, to.y, to.z + h );
+			TraceResult tr;
+			TRACE_MONSTER_HULL( agent, o, e, ignore_monsters, agent, &tr );
+			return !tr.fAllSolid && !tr.fStartSolid && tr.flFraction >= 1.0f;
+		}
 		// the human hull is centred 36 u above the feet; lift it one step so stairs do not block the trace
 		// P14r: a crouched agent (a ducked player-model NPC: a 36 u high box) walks with the duck hull, centred 18 u above the feet
 		const bool ducked = forceDuck || ( agent && ( agent->v.maxs.z - agent->v.mins.z ) < 50.0f && ( agent->v.maxs.z - agent->v.mins.z ) > 20.0f );
