@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #include "npc/npc_base.h"
 #include "npc/tf_npc_player.h"
+#include "npc/tf_npc_move.h"
 #include "weapons/tf_player_anim.h"
 
 class CBaseNpcPlayer : public CNpcBase
@@ -59,6 +60,8 @@ protected:
 	void Launch( const tf_nav::Steer &s );			// a jump or a drop: the velocity, FL_ONGROUND cleared
 	void WalkToward( const Vector &target, float interval );	// a waypoint walk that slides along a wall
 	void AirSteer( const Vector &target );			// airborne: the horizontal velocity toward the target
+	tf_npc_move::Agent MoveAgent( void );				// P15cm.3b: what tf_npc_move needs of this type
+	static bool DuckThunk( CNpcBase *npc, bool duck );
 	void UpdateAutoDuck( void );					// tf_npc_player::AutoDuckStep toward the current route point (hull traces 32 u ahead)
 	void UpdateAutoDuckToward( const Vector &target );		// the same toward any point (the zombie closing in on its target)
 

@@ -49,6 +49,7 @@ Gameplay GameplayFor( tf_game_mode::Mode m )
 	case tf_game_mode::Mode::TeamDeathmatch: return Gameplay::TeamDeathmatch;
 	case tf_game_mode::Mode::FreeForAll: return Gameplay::FreeForAll;
 	case tf_game_mode::Mode::Elimination: return Gameplay::TeamRounds;
+	case tf_game_mode::Mode::HostageRescue: return Gameplay::TeamRounds;	// P15cm.1: no new key, the menu needs no change
 	case tf_game_mode::Mode::VipAssassination: return Gameplay::TeamRounds;	// P15ba.1
 	case tf_game_mode::Mode::Zombie: return Gameplay::TeamRounds;	// P15ci.1: an older menu lists the server as team rounds; sv_tf_zombie says Zombie
 	default: return Gameplay::Deathmatch;

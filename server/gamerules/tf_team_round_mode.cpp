@@ -186,7 +186,7 @@ void CTeamRoundModeBase::GoLive( void )
 	m_phase = Phase::Live;
 	g_roundFrozen = false;
 	m_liveStart = gpGlobals->time;
-	m_liveEnd = m_liveStart + tf_round_rules::ClampRoundTime( mp_roundtime_cvar.value ) * 60.0f;
+	m_liveEnd = m_liveStart + tf_round_rules::RoundMinutes( mp_roundtime_cvar.value, tf_game_mode::DefaultRoundMinutes( Kind())) * 60.0f;
 	ALERT( at_console, "TFROUND live round=%d clock=%.0f t=%.1f\n", m_round, m_liveEnd - m_liveStart, gpGlobals->time );
 	SendMission( nullptr, tf_mission_result::Result::None );	// P15h: the plugin's Round_Start: the image of the last round goes
 	SendRound( nullptr );

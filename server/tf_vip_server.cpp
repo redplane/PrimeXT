@@ -106,7 +106,10 @@ bool RefusesBanned( CBasePlayer *pl, int weaponId, const char *classname )
 	if( gpGlobals->time >= s_next || gpGlobals->time < s_next - 5.0f )
 	{
 		s_next = gpGlobals->time + 1.0f;
-		ALERT( at_console, "TFVIP ban refused player=%d weapon=%s via=pickup\n", pl->entindex(), classname ? classname : "" );
+		if( g_pGameRules->Mode()->Kind() == tf_game_mode::Mode::HostageRescue )	// P15cm.7b (H48)
+			ALERT( at_console, "TFLOADOUT hostage-ban refused player=%d weapon=%s via=pickup\n", pl->entindex(), classname ? classname : "" );
+		else
+			ALERT( at_console, "TFVIP ban refused player=%d weapon=%s via=pickup\n", pl->entindex(), classname ? classname : "" );
 	}
 	return true;
 }
@@ -125,9 +128,10 @@ int ApplyBan( CBasePlayer *pl, tf_loadout_choice::Loadout &l )
 			continue;
 		l.slot[s] = nullptr;
 		cleared++;
-		ALERT( at_console, "TFLOADOUT vip-ban player=%d slot=%s weapon=%s\n", pl->entindex(), tf_loadout_choice::SlotName( (tf_loadout_choice::Slot)s ), c->classname );
+		const bool hostage = g_pGameRules->Mode()->Kind() == tf_game_mode::Mode::HostageRescue;	// P15cm.7b (H48)
+		ALERT( at_console, "TFLOADOUT %s player=%d slot=%s weapon=%s\n", hostage ? "hostage-ban" : "vip-ban", pl->entindex(), tf_loadout_choice::SlotName( (tf_loadout_choice::Slot)s ), c->classname );
 		if( !( pl->pev->flags & FL_FAKECLIENT ))
-			ClientPrint( pl->pev, HUD_PRINTTALK, UTIL_VarArgs( "Not allowed on as_ maps: %s\n", c->displayName ));
+			ClientPrint( pl->pev, HUD_PRINTTALK, UTIL_VarArgs( hostage ? "Rebels may not carry this in a hostage round: %s\n" : "Not allowed on as_ maps: %s\n", c->displayName ));
 	}
 	return cleared;
 }

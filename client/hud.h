@@ -278,6 +278,7 @@ public:
 	int VidInit( void );
 	int Draw( float flTime );
 	int MsgFunc_DeathMsg( const char *pszName, int iSize, void *pbuf );
+	void AddHostageKill( int killer );	// P15cm.5 (H28): the kill-feed row "<killer> -> a hostage" (the skull icon), the lifetime of a kill row
 
 private:
 	int m_HUD_d_skull;  // sprite index of skull icon
@@ -425,6 +426,17 @@ public:
 	int Draw( float flTime );
 	int MsgFunc_TFRound( const char *pszName, int iSize, void *pbuf );
 	int MsgFunc_TFMapReset( const char *pszName, int iSize, void *pbuf );	// P15j
+};
+
+// Tactical Force P15cm.5: the hostage counts of a hostage rescue round (hud_hostage.cpp): the TFHostage message (kind 0 the counts, kind 1 a hostage killed by a player)
+class CHudHostage: public CHudBase
+{
+public:
+	int Init( void );
+	int VidInit( void );
+	int Draw( float flTime );
+	int MsgFunc_TFHostage( const char *pszName, int iSize, void *pbuf );
+	int m_alive = 0, m_rescued = 0, m_dead = 0;	// the last counts the server sent (0 / 0 / 0 until then)
 };
 
 // Tactical Force P15ch.1: the player marks under the top-centre team score display (hud_player_marks.cpp)
@@ -729,6 +741,7 @@ public:
 	CHudProgressBar	m_ProgressBar;	// P15e
 	CHudRoundClock	m_RoundClock;	// P15f
 	CHudPlayerMarks	m_PlayerMarks;	// P15ch.1
+	CHudHostage	m_Hostage;	// P15cm.5
 	CHudSpectate	m_Spectate;	// P15ca.15
 	CHudBombNotify	m_BombNotify;	// P15g
 	CHudMissionResult	m_MissionResult;	// P15h

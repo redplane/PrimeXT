@@ -88,6 +88,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_intermission_view.cpp"
 	"tf_intermission_selftest.cpp"
 	"tf_vip_selftest.cpp"
+	"tf_hostage_selftest.cpp"
 	"tf_version_selftest.cpp"
 	"tf_player_body_selftest.cpp"
 	"tf_locked_rules_selftest.cpp"
@@ -113,6 +114,7 @@ list(APPEND CLDLL_SOURCES
 	"hud_chat.cpp"
 	"tf_chat_selftest.cpp"
 	"tf_map_vote_selftest.cpp"
+	"tf_team_vote_selftest.cpp"
 	"tf_bomb_selftest.cpp"
 	"hud_progress_bar.cpp"
 	"minimap_markers.cpp"
@@ -125,6 +127,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_scaled_text.cpp"	# P15ci.6
 	"tf_name_tags_selftest.cpp"
 	"hud_player_marks.cpp"	# P15ch.1
+	"hud_hostage.cpp"	# P15cm.5
 	"tf_player_marks_selftest.cpp"
 	"input.cpp"
 	"input_xash3d.cpp"
@@ -177,6 +180,8 @@ list(APPEND CLDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_zombie_assets.cpp"	# a missing zombie model is an error
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_viewmodel_opacity.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_vip_rules.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_rules.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_memory.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_create_server.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_map_capacity.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_dropdown_rule.cpp"
@@ -189,6 +194,7 @@ list(APPEND CLDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_chat.cpp"	# P15co.1
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_chat_bridge.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_chat_history.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_team_vote.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_version.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_choice.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_armour.cpp"

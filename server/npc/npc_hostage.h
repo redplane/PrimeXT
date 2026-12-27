@@ -1,0 +1,210 @@
+/*
+npc_hostage.h - Tactical Force P15cm.1 / P15cm.2 / P15cm.3: CNpcHostage, the hostage of a hostage rescue round (classname hostage_entity)
+P15cm.1 is the shell: the model, 100 HP, damage from every kind (no team check), the death (the shared NPC corpse that settles on the floor), the rescue (a hostage that follows a
+leader and enters a rescue zone is removed and counts for the round) and the put-back at every round start (tf_hostage_server).
+P15cm.2 gives it the Counter-Strike behaviour: its characteristic (coward / neutral / brave, hidden), the voice, the yield to Special Force (turn, wave, a line), the fear of Rebels and of
+a gun pointed at it, the blinded pose after a flashbang, the pain and death lines.
+P15cm.3 gives it the Use call (15 m with a line of sight, the characteristic rolls, the 2 m rule, the 5 s lock), the gunfight reactions (a coward flees to cover and cowers, a following neutral
+pauses), following the leader on the navigation (waypoints win, kNodeNoHostage nodes avoided), the doorway step-aside and the rescue with the leader's +1 frag. It never moves on its own.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+
+#include "npc/npc_base.h"
+#include "tf_hostage_rules.h"
+#include "tf_hostage_memory.h"
+
+class CNpcHostage : public CNpcBase
+{
+	DECLARE_CLASS( CNpcHostage, CNpcBase );
+public:
+	void Spawn( void ) override;
+	void Precache( void ) override;
+	void KeyValue( KeyValueData *pkvd ) override;			// "trait" (coward / neutral / brave / random); "skin", "body" and "model" are the engine's own fields
+	int Classify( void ) override { return CLASS_NONE; }		// nothing fights it by class
+	int IRelationship( CBaseEntity *pTarget ) override { return R_NO; }	// it fights nobody
+	BOOL TF_MonsterAllowed( void ) override { return TRUE; }	// a hostage is part of the map, whatever the tf_npc setting says
+	void SetYawSpeed( void ) override { pev->yaw_speed = 120; }
+	Schedule_t *GetSchedule( void ) override;			// stands still while alive
+	void Killed( entvars_t *pevAttacker, int iGib ) override;	// every damage kills it the same; then the mode learns it
+	void MonsterThink( void ) override;				// the rescue check every 0.1 s while it follows a leader; then the pose (found by sequence name)
+	int TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType ) override;	// P15cm.2 (H12, H13): every kind, every attacker; the pain line; a concussion blinds
+	int ObjectCaps( void ) override;				// FCAP_IMPULSE_USE
+	void Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value ) override;	// P15cm.3: the short Use search (H15) reaches it: Call( player, false )
+	int TF_OcclusionClass( void ) override;				// P15cm.3 (H24): following or paused: culled like a player (CullClass::Npc); otherwise always sent
+	void MoveExecute( CBaseEntity *pTargetEnt, const Vector &vecDir, float flInterval ) override;	// the walk and run speed of tf_speed whatever the model's own ground speed
+	BOOL BuildRoute( const Vector &vecGoal, int iMoveFlag, CBaseEntity *pTarget ) override;	// a goal whose nearest waypoint is flagged kNodeNoHostage moves to the nearest allowed one
+	Schedule_t *GetScheduleOfType( int Type ) override;		// a failed route (SCHED_FAIL while it was told to move) is noted: FollowStep then waits when the leader is far
+
+	// P15cm.3: the call (H15 to H19). fromCrosshair = the 15 m crosshair trace found it; false = the short Use search did
+	static CNpcHostage *UnderCrosshair( CBasePlayer *pl );		// the living hostage the player's crosshair hits within kCallRange, else null
+	void Call( CBasePlayer *pl, bool fromCrosshair );		// builds the CallFacts, decides, applies the result and logs one TFHOSTAGE call line
+	void StopFollowing( const char *why );				// "called-off", "leader-dead", "leader-left", "leader-team", "gunfight", "rescued", "round"
+	bool Following( void ) const { return m_bFollowing != 0; }
+	float NoRouteFor( float now ) const { return m_noRouteSince >= 0.0f ? now - m_noRouteSince : 0.0f; }	// P15cm.6b: how long it has had no route to its leader
+	float LeaderDist( void );					// P15cm.6b: its feet to its leader's feet (0 with no leader)
+	bool RequestYield( CBaseEntity *from );				// P15cm.6b: a hostage that blocks this one asks it to step aside (the tie-break: tf_hostage_rules::YieldsTo)
+	bool WasFollowing( void ) const { return m_bWasFollowing != 0; }	// P15cm.4 (H33): it died while it followed a leader (set in Killed, before the follow state is cleared)
+	// P15cm.4 (H32): the Special Force players it refuses this round (rolled at the round start by tf_hostage_server::RoundStartRolls)
+	void ClearRefused( void ) { m_nRefused = 0; m_backUntil = m_nextBack = 0.0f; }
+	void AddRefused( const tf_hostage_memory::PlayerKey &k ) { if( m_nRefused < tf_hostage_memory::kMaxKillers ) m_refused[m_nRefused++] = k; }
+	bool Refuses( const CBasePlayer *pl ) const;
+	int RefusedCount( void ) const { return m_nRefused; }
+	bool BackingAway( void ) const { return gpGlobals->time < m_backUntil; }
+	bool PausedByFight( void ) const { return m_bPaused != 0; }
+	bool Cowering( void ) const { return m_bCowering != 0; }
+	bool LockedFor( int callerIndex ) const { return callerIndex > 0 && callerIndex < 33 && gpGlobals->time < m_lockUntil[callerIndex]; }	// P15cm.6: the 5 s lock of a failed far call is running for this caller (a player sees the hostage ignore him)
+	bool CoverPending( void ) const { return m_coverPhase == 1; }
+	tf_hostage_rules::FollowMove CurrentMove( void ) const { return m_curMove; }
+	Vector CoverGoal( void ) const { return m_coverGoal; }
+	bool HasCoverGoal( void ) const { return m_bHasCover != 0; }
+
+	// P15cm.2: what it is doing (Following, Cowering and Paused: P15cm.3)
+	enum class State : unsigned char { Idle = 0, Yielding, Scared, Blinded, Following, Cowering, Paused };
+	State GetState( void ) const { return m_state; }
+	static const char *StateName( State s );
+	int StateOf( void ) const { return (int)m_state; }
+
+	void SetLeader( CBaseEntity *leader );				// a player called it (Follow), or a test sets it: it follows him
+	CBaseEntity *Leader( void ) { return m_hLeader; }
+	bool Rescued( void ) const { return m_bRescued != 0; }
+	bool Dying( void ) const { return m_bDying != 0; }		// Killed ran: dead for the round count at once (pev->deadflag follows in a later frame)
+	tf_hostage_rules::Trait TraitOf( void ) const { return m_trait; }
+
+	DECLARE_DATADESC();
+
+	// P15cm.3b (H42): a hostage ducks for a crouch link (the 36 u hull), jumps and drops like a person
+	bool SetDucked( bool duck );					// the hull 36 u high; standing again only when the standing hull fits (false = it did not)
+	bool Ducked( void ) const { return m_bDucked != 0; }
+	void Move( float flInterval ) override;				// the route window is filled from the follower first (as CBaseNpcPlayer::Move)
+
+protected:
+	const tf_nav::ILinkCost *PathLinkCost( void ) const override;	// H23, H42: tf_hostage_server::HostageLinkCost: no kNodeNoHostage node, no breakable link, only the links a person takes
+	tf_nav::AbilityMask DefaultAbilities( void ) const override { return tf_hostage_rules::kAbilityHostage; }	// H42: walk, run, crouch, jump, drop (never ladder or swim)
+	bool ExecuteStyle( const tf_nav::Steer &s, float interval ) override;	// H42: tf_npc_move::ExecuteStyle (the zombie NPC's jump, drop, crouch and sliding walk), no swim
+	void OnBodyInTheWay( CBaseEntity *body, const tf_nav::Steer &s ) override;
+	bool WideBodyScan( void ) const override { return true; }		// H43: a body beside a door frame blocks it too	// H43: a body that is not its leader: slide past, re-route (the link avoided 5 s) or wait
+	bool CanFight( void ) const override { return false; }
+	bool CanHitFromHere( void ) override { return false; }
+	Schedule_t *CombatSchedule( CBaseEntity *pEnemy ) override;	// never in combat: the idle stand
+	void TypeThink( float dt ) override;				// every think: SenseTick, then the state
+	float WantedSpeed( bool run ) const override;			// tf_speed: run kBaseMaxSpeed, walk kMinMaxSpeed
+
+private:
+	void Rescue( void );
+	void SenseTick( float now );					// every living player: distance, line of sight (eye to eye), held kind, off-axis angle; the announcements and the aim timers
+	void ApplyPose( float now );					// the sequence of the state, by name (re-asserted after the idle schedule)
+	void PlayRole( tf_hostage_rules::Seq role );			// LookupSequence by name over the alternatives, resolved once at spawn; a miss logs TFHOSTAGE seq-missing once
+	bool Say( tf_hostage_rules::Voice v, bool force = false );	// a random existing file of the group(s), CHAN_VOICE, gated by VoiceAllowed (force: the reply to a call); true = it played
+	// P15cm.3
+	void ServiceLeader( float now );				// the leader died, left or changed team: it stays where it is
+	void ServiceFight( float now );					// the gunfight window: a coward flees to cover, a following neutral pauses, then resumes after 3 s of quiet
+	void ServiceMove( float now );					// what to do about the leader: FollowStep, the doorway step-aside, the cover run
+	void ServiceCues( float now );					// the voice cues: a rescue zone near, a grenade near
+	void StartFlee( const Vector &fightPos );
+	bool ServiceBodyYield( float now );				// P15cm.6b: stepping aside for a body that blocked it (the tie-break), then holding
+	bool StartBodyYield( CBaseEntity *from, float now, const char *why );
+	bool ResolveBlock( CBaseEntity *body, float now, float blockedFor );	// P15cm.6b: who steps aside (YieldsTo): this one, or the hostage that blocks it is asked to
+	bool HopToward( const Vector &lf, float now );			// P15cm.6b: no route to the leader: a straight walk of up to 160 u toward him (nothing in the way, floor under it)
+	bool ServiceBackAway( float now );				// P15cm.4 (H32): a refused Special Force player within 5 m: it walks 3 m away from him along the navigation (not to cover), at most every 2 s, never while it follows
+	void StepCoverPick( float now );				// the cover spot: at most 4 path searches per think, over several thinks
+	void MoveTo( tf_hostage_rules::FollowMove mv, const Vector &goal );	// Stand: stop; Walk / Run: the route schedule to the goal (re-planned when it moved 1 m or every second)
+	bool FightNearNow( Vector &markPos, float window = tf_hostage_rules::kGunfightWindow ) const;
+	void StartFollowing( CBasePlayer *leader, bool takeover );
+	void FaceTowards( const Vector &p );
+	bool Blinded( void ) const { return gpGlobals->time < m_blindUntil; }
+	bool MovingNow( void ) const;					// a route is being walked
+	void ResolveSequences( void );
+	tf_npc_move::Agent MoveAgent( void );				// what tf_npc_move needs of a hostage
+	static bool DuckThunk( CNpcBase *npc, bool duck );
+	static void LaunchThunk( CNpcBase *npc, const tf_nav::Steer &s, bool hop );
+	void UpdateGaitRate( void );					// the playback rate of the walk or run sequence follows the speed of tf_speed (MoveExecute and ExecuteStyle)
+	void NoteLink( const tf_nav::Steer &s );			// one TFHOSTAGE link line per crouch, jump or drop link entered
+	bool SequenceGroupsPresent( const char *model );		// the engine loads <model>NN.mdl for a sequence group and stops the game when it is missing: refuse the model instead
+	void SetState( State s );
+	static void PrecacheVoices( void );
+	EHANDLE m_hYieldTo;
+	tf_hostage_rules::AimTimer m_aim[33];
+	float m_lastSeenSay[33] = {};
+	float m_lastVoice = -100.0f, m_blindUntil = 0.0f, m_yieldUntil = 0.0f, m_rebelScaredUntil = 0.0f, m_flinchUntil = 0.0f, m_nextSense = 0.0f;
+	bool m_aimScared = false, m_waveDone = true;
+	State m_state = State::Idle;
+	int m_seqIdx[(int)tf_hostage_rules::Seq::Count] = {};
+	int m_curRole = -1;
+	int m_voiceCount = 0;
+	char m_lastVoiceFile[64] = {};
+	EHANDLE m_hLeader;
+	int m_bFollowing = 0, m_bPaused = 0, m_bCowering = 0, m_bHasCover = 0;
+	float m_lockUntil[33] = {};					// per caller: the 5 s lock after a failed roll (H16)
+	float m_nextTrack = 0.0f, m_lastPathFail = -100.0f, m_lastFightSeen = -100.0f, m_nextReplan = 0.0f, m_nextSideStep = 0.0f, m_sideUntil = 0.0f, m_moveSince = 0.0f, m_nextGrenadeCheck = 0.0f, m_noPathLogged = -100.0f;
+	Vector m_fightPos, m_fleeFrom, m_coverGoal, m_moveGoal, m_sideGoal;
+	float m_calmedAt = -100.0f;					// a coward called out of his hiding place: the fight marks made before this time no longer scare him
+	tf_hostage_rules::FollowMove m_curMove = tf_hostage_rules::FollowMove::Stand, m_lastFollow = tf_hostage_rules::FollowMove::Stand;
+	int m_coverPhase = 0;						// 0 none, 1 searching, 2 running to the spot (or cowering where it stands)
+	float m_coverStart = 0.0f;
+	bool m_nearZoneSaid = false, m_grenadeSaid = false;
+	tf_hostage_rules::CoverCand m_cand[24];
+	int m_candNode[24] = {};
+	int m_candCount = 0, m_candCursor = 0, m_candEvaluated = 0;
+	int m_bRescued = 0;
+	int m_bWasFollowing = 0;
+	tf_hostage_memory::PlayerKey m_refused[tf_hostage_memory::kMaxKillers];
+	int m_nRefused = 0;
+	float m_backUntil = 0.0f, m_nextBack = 0.0f;
+	float m_noRouteSince = -1.0f, m_nextHop = 0.0f, m_bodyYieldUntil = 0.0f, m_bodyYieldStart = 0.0f;	// P15cm.6b (not saved)
+	Vector m_bodyYieldGoal;
+	int m_nBlockYields = 0, m_nHops = 0;
+	float m_nextYieldLog = 0.0f;
+	Vector m_backGoal;
+	int m_bDying = 0;
+	// P15cm.3b (not saved: a load re-plans)
+	int m_bDucked = 0, m_bAir = 0, m_bAirJump = 0, m_iLaunchNode = -1, m_iLaunches = 0, m_iLinkLogNode = -1, m_iBlockTo = -1;
+	int m_nBlocked = 0, m_nWait = 0;
+	float m_flMovingAt = 0.0f, m_flLastLaunch = 0.0f, m_blockStart = 0.0f, m_blockLast = -100.0f, m_blockWaitUntil = 0.0f;
+	char m_lastCall[16] = {};					// the result name of the last call (tests)
+	tf_hostage_rules::Trait m_trait = tf_hostage_rules::Trait::Neutral;
+	char m_traitText[12] = {};					// the mapper's "trait" key as written, kept for the round records
+	float m_flTfNextRescueCheck = 0.0f;
+	const char *m_szModelInUse = "";				// the model Precache chose (not saved: a map load runs Spawn again)
+#ifdef TF_DEV_TESTS
+public:
+	Vector DevFightPos( void ) const { return m_fleeFrom; }	// the fight position the cover was picked against
+	const tf_nav::ILinkCost *DevLinkCost( void ) const { return PathLinkCost(); }
+	const char *DevLastCall( void ) const { return m_lastCall; }
+	void DevResetCall( void )		// a clean slate between the steps of a test: no leader, no hiding, no lock, no yield
+	{
+		StopFollowing( "test" );
+		m_bFollowing = m_bPaused = m_bCowering = m_bHasCover = 0;
+		m_coverPhase = 0;
+		for( int i = 0; i < 33; i++ )
+			m_lockUntil[i] = 0.0f;
+		m_calmedAt = -100.0f;
+		m_lastCall[0] = 0;
+		m_yieldUntil = m_rebelScaredUntil = m_lastFightSeen = 0.0f;
+		m_lastPathFail = -100.0f;
+	}
+	float DevLockLeft( int callerIndex ) const { return callerIndex > 0 && callerIndex < 33 && m_lockUntil[callerIndex] > gpGlobals->time ? m_lockUntil[callerIndex] - gpGlobals->time : 0.0f; }
+	void DevSetTrait( tf_hostage_rules::Trait t ) { m_trait = t; }
+	void DevBlind( float seconds ) { m_blindUntil = gpGlobals->time + seconds; }
+	Vector DevBackGoal( void ) const { return m_backGoal; }
+	int DevVoiceCount( void ) const { return m_voiceCount; }
+	const char *DevLastVoice( void ) const { return m_lastVoiceFile; }
+	int DevSeqIndex( tf_hostage_rules::Seq r ) const { return m_seqIdx[(int)r]; }
+	int DevCurrentRole( void ) const { return m_curRole; }
+	float DevBlindLeft( void ) const { return m_blindUntil > gpGlobals->time ? m_blindUntil - gpGlobals->time : 0.0f; }
+	static void DevIgnoreHost( bool on ) { s_devIgnoreHost = on; }	// the evidence camera: a hostage does not notice the (non-bot) host while it is on
+	static bool s_devIgnoreHost;
+	float DevRestClearance( void ) { return BodyRestClearance(); }
+	bool DevAirborne( void ) const { return m_bAir && !FBitSet( pev->flags, FL_ONGROUND ); }	// P15cm.3b: in the air on a jump, a drop or a fall
+	int DevYieldCount( void ) const { return m_nBlockYields; }				// P15cm.6b: the body yields it did
+	int DevHopCount( void ) const { return m_nHops; }					// P15cm.6b: the straight hops toward its leader
+	int DevBlockedCount( void ) const { return m_nBlocked; }				// OnBodyInTheWay calls (a body that is not its leader blocked it)
+	int DevWaitCount( void ) const { return m_nWait; }					// the thinks it waited with no route
+	bool DevBlockWaiting( void ) const { return gpGlobals->time < m_blockWaitUntil; }
+	void DevForgetAnnounced( void ) { for( int i = 0; i < 33; i++ ) m_lastSeenSay[i] = -100.0f; m_lastVoice = -100.0f; }
+#endif
+};

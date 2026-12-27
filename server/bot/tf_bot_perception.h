@@ -26,6 +26,14 @@ void Update( CTfBot &bot, float now );				// the 10 Hz tick of one bot: Seen, Ra
 // P15y: the one friend/foe gate for a player target: another living player the game rules do not call a teammate (every other player in classic, free-for-all and for a bot with no team)
 bool IsHostile( CBasePlayer *bot, CBaseEntity *e );
 bool Sees( CBasePlayer *viewer, CBaseEntity *target );	// view cone (tf_bot_fov) + a clear trace to the head, chest or feet
+bool HostageInLine( CBasePlayer *shooter, const Vector &aimDir, float dist );	// P15cm.6: a hostage body in the line of fire (a hostage round only); FriendInLine includes it, so every shot of every bot is held
+int HostageHoldFor( CBasePlayer *shooter, float now );
+#ifdef TF_DEV_TESTS
+int HostageRebelPasses( void );	// P15cm.6b: shots a Rebel bot took with a hostage in the line (test build)
+#endif
+#ifdef TF_DEV_TESTS
+int HostageHolds( void );							// P15cm.6: how many shots the line-of-fire rule held (the self-test stages)
+#endif			// the hostage (entity index) the last held shot of this shooter was held for (0 none): the log line
 bool FriendInLine( CBasePlayer *shooter, const Vector &aimDir, float dist );	// a teammate within the 16 u capsule along the aim
 // phase D: the weapons lying within radius (straight line) that fit HUD slot `slot` and are not of class skipClass: boxes (dropped weapons with rounds) and armouries, nearest first
 struct WeaponSpot { int ent; Vector pos; char classname[32]; };

@@ -105,6 +105,21 @@ void TestResets()
 	Check( OnKill( t, Plain( 3.0f )) == Mark::Kill2, "kill mark: the kill after a team kill continues the streak" );
 }
 
+void TestNpcKillCounts()
+{
+	Check( !NpcKillCounts( "hostage_entity" ), "kill mark: a hostage kill (hostage_entity) counts for nothing" );
+	Check( NpcKillCounts( "npc_blackops" ) && NpcKillCounts( "npc_zombie" ) && NpcKillCounts( "monster_headcrab" ), "kill mark: every other monster kill still counts" );
+	Check( NpcKillCounts( "" ) && NpcKillCounts( nullptr ), "kill mark: an empty or missing class name counts (only the hostage is excluded)" );
+	Check( NpcKillCounts( "hostage_entity2" ) && NpcKillCounts( "Hostage_Entity" ), "kill mark: the exclusion is the exact class name" );
+	// the streak: three NPC kills with a hostage kill in between that the server skips: 1, 2, 3 (the hostage is never passed to OnKill)
+	PlayerState s;
+	Mark a = OnKill( s, Plain( 1.0f, 0 ));
+	if( NpcKillCounts( "hostage_entity" ))
+		OnKill( s, Plain( 2.0f, 0 ));
+	Mark b = OnKill( s, Plain( 3.0f, 0 ));
+	Check( a == Mark::Kill1 && b == Mark::Kill2, "kill mark: a hostage kill between two kills leaves the streak at kill_1, kill_2" );
+}
+
 void TestPrecedence()
 {
 	KillFacts all = Plain( 10.0f );
@@ -342,6 +357,7 @@ void TestKillMarkSelfTest_f( void )
 	g_passed = g_failed = 0;
 	TestStreak();
 	TestResets();
+	TestNpcKillCounts();
 	TestPrecedence();
 	TestRevenge();
 	TestNamesAndPaths();

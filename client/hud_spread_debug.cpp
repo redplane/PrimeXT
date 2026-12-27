@@ -31,6 +31,7 @@ extern void TF_Weather_RegisterSelfTest( void );	// P15ck.2
 extern void TF_ViewModelOpacity_RegisterSelfTest( void );	// P15cg.3
 extern void TF_Intermission_RegisterSelfTest( void );
 extern void TF_Vip_RegisterSelfTest( void );
+extern void TF_Hostage_RegisterSelfTest( void );	// P15cm.1
 extern void TF_Version_RegisterSelfTest( void );
 extern void TF_PlayerBody_RegisterSelfTest( void );
 extern void TF_Locked_RegisterSelfTest( void );
@@ -47,6 +48,7 @@ extern void TF_PlayerMarks_RegisterSelfTest( void );	// P15ch.1
 extern void TF_Spectate_RegisterSelfTest( void );	// P15ca.15
 extern void TF_MapVote_RegisterSelfTest( void );
 extern void TF_Chat_RegisterSelfTest( void );	// P15co.1
+extern void TF_TeamVote_RegisterSelfTest( void );	// P15cn.1
 extern void TF_WeaponAnim_RegisterSelfTest( void );
 extern void TF_ViewTilt_RegisterSelfTest( void );
 extern void TF_ViewModelStyle_RegisterSelfTest( void );
@@ -72,6 +74,7 @@ int CHudSpreadDebug::Init( void )
 	TF_ViewModelOpacity_RegisterSelfTest();	// P15cg.3
 	TF_Intermission_RegisterSelfTest();	// P15be.1
 	TF_Vip_RegisterSelfTest();	// P15ba.1
+	TF_Hostage_RegisterSelfTest();	// P15cm.1
 	TF_Version_RegisterSelfTest();	// P15ax.1
 	TF_PlayerBody_RegisterSelfTest();	// P15ci.7
 	TF_Locked_RegisterSelfTest();	// P15ax.3
@@ -88,6 +91,7 @@ int CHudSpreadDebug::Init( void )
 	TF_Spectate_RegisterSelfTest();	// P15ca.15
 	TF_MapVote_RegisterSelfTest();	// P15ca.17
 	TF_Chat_RegisterSelfTest();	// P15co.1
+	TF_TeamVote_RegisterSelfTest();	// P15cn.1
 	TF_WeaponAnim_RegisterSelfTest();	// P15p
 	TF_ViewTilt_RegisterSelfTest();	// P15r
 	TF_ViewModelStyle_RegisterSelfTest();	// P15bu.1

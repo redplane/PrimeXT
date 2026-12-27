@@ -21,19 +21,20 @@ constexpr float kAttackSplitChance = 0.35f;	// a Rebel team of kSplitMinBots wit
 constexpr float kAttackNearTie = 0.2f;		// the two best site weights within 20 % of each other
 constexpr int kSplitMinBots = 4;
 
-enum class TargetKind : unsigned char { Site = 0, Zone };
+enum class TargetKind : unsigned char { Site = 0, Zone, Hostages };	// P15cm.6: Hostages (the hostage groups of a hostage rescue map)
 // team 0 Rebel, 1 Special Force. An event is recorded under the team that did it: Rebel: plants, explosions, attackedNoPlant, vipKills; Special Force: defuses, escapes.
-struct TeamExp { float deaths, enemyDeaths, plants, defuses, explosions, attackedNoPlant, presence, escapes, vipKills; };
+struct TeamExp { float deaths, enemyDeaths, plants, defuses, explosions, attackedNoPlant, presence, escapes, vipKills, rescues; };	// P15cm.6: rescues (Special Force: the hostages rescued from a group)
 struct TargetExperience { int targets; TargetKind kind; TeamExp team[2][kMaxSites]; int rounds; };
 void ResetExperience( TargetExperience &e, int targets, TargetKind kind );
 void DecayExperience( TargetExperience &e );		// x kExpDecay on every counter (the presence is an average and is kept), rounds++
-enum class ExpEvent : unsigned char { Death = 0, Plant, Defuse, Explode, AttackedNoPlant, Escape, VipKill };
+enum class ExpEvent : unsigned char { Death = 0, Plant, Defuse, Explode, AttackedNoPlant, Escape, VipKill, Rescue };	// P15cm.6: Rescue (recorded under Special Force at the group the hostage came from)
 const char *ExpEventName( ExpEvent ev );
 // out-of-range team / target ignored; Death adds `deaths` to the team and `enemyDeaths` to the other team
 void AddEvent( TargetExperience &e, int team, int target, ExpEvent ev, float amount = 1.0f );
 void SetPresence( TargetExperience &e, const float *sfShare, int targets );	// the Special Force share near each site: a running average ( 0.5 old + 0.5 new )
 // higher = the team lost there: SF site 3 explosions + plants + 0.5 deaths - 2 defuses - 0.25 enemy deaths; Rebel site 2 attackedNoPlant + 0.5 deaths - plants
-// - 3 explosions - 0.25 enemy deaths; Rebel zone 3 escapes + 0.5 deaths - 2 vipKills; Special Force at a zone 0
+// - 3 explosions - 0.25 enemy deaths; Rebel zone 3 escapes + 0.5 deaths - 2 vipKills; Special Force at a zone 0;
+// P15cm.6 Rebel at a hostage group 3 rescues + 0.5 deaths - 0.25 enemy deaths (rescues = the Special Force count of that group); Special Force at a hostage group 0
 float LossScore( const TargetExperience &e, int team, int target );
 
 enum class SplitMode : unsigned char { None = 0, Stack, Split };

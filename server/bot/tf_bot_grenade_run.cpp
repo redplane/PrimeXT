@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules/tf_mode.h"
 #include "tf_vip_server.h"
 #include "tf_ghost_server.h"
+#include "tf_hostage_server.h"	// P15cm.6
 #include "tf_ghost_rules.h"
 #include "tf_loadout_server.h"
 #include "tf_flash_trace.h"
@@ -115,8 +116,9 @@ void CTfBot::GiveRoundGrenades( CBasePlayer *pl, const char *why )
 	if( !pl || !pl->IsAlive())
 		return;
 	const bool vip = g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->IsVip( pl );
-	const bool meleeOnly = tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::MeleeOnly;
 	const bool banned = tf_vip_server::Banned( pl, WEAPON_M61 );
+	// P15cm.7b (H48): a Rebel of a hostage round carries no grenade of any kind: both are banned, the bot is given none
+	const bool meleeOnly = tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::MeleeOnly || ( banned && tf_vip_server::Banned( pl, WEAPON_FLASHBANG ));
 	const int held[2] = { GrenadeCount( pl, GrenadeKind::Frag ), GrenadeCount( pl, GrenadeKind::Flash ) };
 	const int maxCarry[2] = { GrenadeCarryFor( true, DefOfKind( GrenadeKind::Frag ).maxCarry ), GrenadeCarryFor( true, DefOfKind( GrenadeKind::Flash ).maxCarry ) };	// P15bv.4: a bot carries 2
 	const bool ghostRebel = tf_ghost_server::IsGhostTeam( pl );	// P15cf.6 (D6.4): the knife and exactly 1 flashbang, no frag
@@ -321,6 +323,28 @@ bool CTfBot::ThrowSafe( CBasePlayer *pl, GrenadeKind k, const Vector &landing, c
 			{
 				s_logAt = gpGlobals->time;
 				ALERT( at_console, "TFBOTZ grenade-guard bot=%d kind=%s humans=%d inside=%d radius=%.0f\n", m_index, k == GrenadeKind::Frag ? "frag" : "flash", nh, inside, d.blastRadius );
+			}
+			return false;
+		}
+	}
+	if( k == GrenadeKind::Frag && tf_mode::Active() && tf_mode::Active()->KeepsHostages() && tf_bot::HoldsFireForHostage( pl->m_tfTeam == tf_teams::Team::Rebel ))
+	{
+		// P15cm.6 (H37): no frag where a hostage would stand in the blast
+		tf_bot::HostageView hv[tf_hostage_server::kMaxRecords];
+		const int nh = tf_hostage_server::Snapshot( hv, tf_hostage_server::kMaxRecords, nullptr );
+		float feet[tf_hostage_server::kMaxRecords][3];
+		for( int i = 0; i < nh; i++ )
+			for( int a = 0; a < 3; a++ )
+				feet[i][a] = hv[i].pos[a];
+		const float land[3] = { landing.x, landing.y, landing.z };
+		if( tf_bot::HostageNearBlast( land, feet, nh, d.blastRadius ))
+		{
+			why = "hostage-in-radius";
+			static float s_hostLogAt = -100.0f;
+			if( gpGlobals->time - s_hostLogAt >= 1.0f )
+			{
+				s_hostLogAt = gpGlobals->time;
+				ALERT( at_console, "TFBOTH holdfrag slot=%d radius=%.0f hostages=%d\n", m_index, d.blastRadius, nh );
 			}
 			return false;
 		}

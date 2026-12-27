@@ -64,6 +64,7 @@
 #include "tf_kill_mark_server.h"
 #include "nav/tf_nav_learn.h"	// P15cb.5
 #include "tf_spectate.h"	// P15ca.15
+#include "tf_hostage_server.h"	// P15cm.3: the 15 m call
 #include "tf_corpse_rules.h"	// P15bm.1
 #include "tf_gore.h"	// P15bp.1
 #include "tf_knockback.h"	// P15cd.3
@@ -1509,6 +1510,10 @@ void CBasePlayer::PlayerUse ( void )
 			}
 		}
 	}
+
+	// P15cm.3 (H15): a hostage under the crosshair within 15 m is called, in front of the normal 64 u search
+	if ( ( m_afButtonPressed & IN_USE ) && tf_hostage_server::CallFromCrosshair( this ) )
+		return;
 
 	CBaseEntity *pObject = NULL;
 	CBaseEntity *pClosest = NULL;

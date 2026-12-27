@@ -27,6 +27,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_goals.h"
 #include "bot/tf_bot_split.h"
 #include "bot/tf_bot_mission.h"
+#include "bot/tf_bot_hostage.h"
+#include "tf_hostage_server.h"
+#include "tf_ghost_server.h"
 #include "bot/tf_bot_dropped_bomb.h"
 #include "nav/tf_nav_world.h"
 #include "weapons/tf_speed.h"
@@ -56,6 +59,8 @@ struct Board
 	int alloc[tf_bot::kMaxSites] = {}, dealtCnt[tf_bot::kMaxSites] = {};
 	int attack[33];			// Rebel: the second site of the split group, -1 = the plan site
 	int guardZone[33];		// VIP round Rebel: the zone he guards, -1 hunts
+	int hostageGroup[33];		// P15cm.6: hostage round Rebel: the hostage group he holds, -1 hunts
+	float pendRescues[tf_bot::kMaxSites] = {};	// P15cm.6: the round's rescues per hostage group, added at the round end after the decay
 	int plantedSite = -1;
 	float pendDeaths[2][tf_bot::kMaxSites] = {};	// the round's deaths per team and target, added at the round end after the decay
 	// P15cf.1: the dropped C4
@@ -70,6 +75,11 @@ struct Board
 Board g;
 tf_bot::TargetExperience g_exp;
 bool g_expOn = false;
+// P15cm.6: the hostage groups of this round (the hostages' round-start positions): the centres, and which group each hostage entity belongs to
+float g_hostageCentre[tf_bot::kMaxSites][3];
+int g_hostageGroups = 0;
+struct HostageOf { int ent, group; } g_hostageOf[tf_hostage_server::kMaxRecords];
+int g_nHostageOf = 0;
 char g_skipWhy[16] = "";
 int g_recent[2] = { -1, -1 };		// the last two sites a bomb was planted at (this map), newest first
 
@@ -85,12 +95,18 @@ void ResetBoard( int round )
 		g.camp[i] = -1;
 		g.attack[i] = -1;
 		g.guardZone[i] = -1;
+		g.hostageGroup[i] = -1;
 	}
+	g_hostageGroups = 0;
+	g_nHostageOf = 0;
 }
 
 const char *TargetName( int t )
 {
 	static const char *const z[] = { "Z0", "Z1", "Z2", "Z3" };
+	static const char *const hg[] = { "H0", "H1", "H2", "H3" };
+	if( g_exp.kind == tf_bot::TargetKind::Hostages )
+		return t >= 0 && t < 4 ? hg[t] : "?";
 	if( g_exp.kind == tf_bot::TargetKind::Site )
 		return tf_bot_map::SiteName( t );
 	return t >= 0 && t < 4 ? z[t] : "?";
@@ -103,7 +119,7 @@ void EnsureExp( int targets, tf_bot::TargetKind kind )
 		return;
 	tf_bot::ResetExperience( g_exp, targets, kind );
 	g_expOn = true;
-	ALERT( at_console, "TFBOT exp-init map=%s kind=%s targets=%d\n", STRING( gpGlobals->mapname ), kind == tf_bot::TargetKind::Site ? "site" : "zone", targets );
+	ALERT( at_console, "TFBOT exp-init map=%s kind=%s targets=%d\n", STRING( gpGlobals->mapname ), kind == tf_bot::TargetKind::Site ? "site" : ( kind == tf_bot::TargetKind::Hostages ? "hostages" : "zone" ), targets );
 }
 
 void LogSkipped( const char *why )
@@ -122,7 +138,9 @@ void ExpText( int team, char *out, int max )
 	for( int t = 0; t < g_exp.targets && len < max - 80; t++ )
 	{
 		const tf_bot::TeamExp &r = g_exp.team[0][t], &sf = g_exp.team[1][t];
-		if( g_exp.kind == tf_bot::TargetKind::Zone )
+		if( g_exp.kind == tf_bot::TargetKind::Hostages )
+			len += snprintf( out + len, max - len, "%s%s:loss=%.1f,d=%.1f,resc=%.1f", t ? ";" : "", TargetName( t ), tf_bot::LossScore( g_exp, team, t ), g_exp.team[team][t].deaths, sf.rescues );
+		else if( g_exp.kind == tf_bot::TargetKind::Zone )
 			len += snprintf( out + len, max - len, "%s%s:loss=%.1f,d=%.1f,esc=%.1f,vk=%.1f", t ? ";" : "", TargetName( t ), tf_bot::LossScore( g_exp, team, t ), g_exp.team[team][t].deaths, sf.escapes, r.vipKills );
 		else
 			len += snprintf( out + len, max - len, "%s%s:loss=%.1f,d=%.1f,pl=%.1f,df=%.1f,ex=%.1f,np=%.1f,pr=%.2f", t ? ";" : "", TargetName( t ), tf_bot::LossScore( g_exp, team, t ),
@@ -194,6 +212,25 @@ bool tf_bot_team::IsDefuser( int idx ) { return idx > 0 && idx < 33 && g.defuser
 float tf_bot_team::TravelToBomb( int idx ) { return idx > 0 && idx < 33 ? g.travel[idx] : 0.0f; }
 int tf_bot_team::DefendSite( int idx ) { return idx > 0 && idx < 33 && g.defend[idx] != -2 ? g.defend[idx] : -1; }
 int tf_bot_team::GuardZone( int idx ) { return idx > 0 && idx < 33 ? g.guardZone[idx] : -1; }
+int tf_bot_team::HostageGuardGroup( int idx ) { return idx > 0 && idx < 33 ? g.hostageGroup[idx] : -1; }
+int tf_bot_team::HostageGroupCount( void ) { return g_hostageGroups; }
+bool tf_bot_team::HostageGroupCentre( int group, Vector &out )
+{
+	if( group < 0 || group >= g_hostageGroups )
+		return false;
+	out = Vector( g_hostageCentre[group][0], g_hostageCentre[group][1], g_hostageCentre[group][2] );
+	return true;
+}
+void tf_bot_team::OnHostageRescued( int hostageEntIndex )
+{
+	for( int i = 0; i < g_nHostageOf; i++ )
+		if( g_hostageOf[i].ent == hostageEntIndex )
+		{
+			if( g_hostageOf[i].group >= 0 && g_hostageOf[i].group < tf_bot::kMaxSites )
+				g.pendRescues[g_hostageOf[i].group] += 1.0f;
+			return;
+		}
+}
 const tf_bot::TargetExperience &tf_bot_team::Experience( void ) { return g_exp; }
 int tf_bot_team::PlanSiteFor( int idx, bool carriesC4 )
 {
@@ -238,7 +275,9 @@ void tf_bot_team::Reset( void )
 	g_recent[0] = g_recent[1] = -1;
 	g = Board();
 	for( int i = 0; i < 33; i++ )
-		g.attack[i] = g.guardZone[i] = -1;
+		g.attack[i] = g.guardZone[i] = g.hostageGroup[i] = -1;
+	g_hostageGroups = 0;
+	g_nHostageOf = 0;
 	g_expOn = false;
 	g_skipWhy[0] = 0;
 	memset( &g_exp, 0, sizeof( g_exp ));
@@ -320,11 +359,84 @@ void VipUpdate( const tf_bot::MissionFacts &f )
 }
 }
 
+namespace
+{
+// P15cm.6 (H37): a hostage round: the Rebel bots are dealt to the hostage groups like the Special Force site defence (DecideDefence over the groups, reachable = a path from a Rebel);
+// about 70 % of them hold a group, the rest hunt as before. A ghost Rebel (a Ghost match) keeps his own brain.
+void HostageUpdate( const tf_bot::MissionFacts &f )
+{
+	if( f.round != g.round )
+		ResetBoard( f.round );
+	if( f.phase != tf_bot::Phase::Live || g.rebelDecided || gpGlobals->time < g.next )
+		return;
+	g.next = gpGlobals->time + 0.5f;
+	tf_bot::HostageView views[tf_hostage_server::kMaxRecords];
+	const int nh = tf_hostage_server::Snapshot( views, tf_hostage_server::kMaxRecords, nullptr );
+	if( nh == 0 )
+		return;
+	int groupOf[tf_hostage_server::kMaxRecords];
+	float centres[tf_bot::kMaxHostageGroups][3];
+	const int groups = tf_bot::GroupHostages( views, nh, groupOf, centres, tf_bot::kMaxHostageGroups );
+	g_hostageGroups = groups;
+	for( int k = 0; k < groups; k++ )
+		for( int a = 0; a < 3; a++ )
+			g_hostageCentre[k][a] = centres[k][a];
+	int perGroup[tf_bot::kMaxSites] = {};
+	for( int i = 0; i < nh; i++ )
+		perGroup[groupOf[i]]++;
+	g_nHostageOf = nh;
+	for( int i = 0; i < nh; i++ )
+		g_hostageOf[i] = { views[i].ent, groupOf[i] };
+	EnsureExp( groups, tf_bot::TargetKind::Hostages );
+	CBasePlayer *rebels[33];
+	int nr = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		if( CBasePlayer *p = BotPlayer( i, tf_teams::Team::Rebel ))
+			if( !tf_ghost_server::IsGhost( p ))
+				rebels[nr++] = p;
+	g.rebelDecided = true;
+	if( nr == 0 )
+		return;
+	bool reach[tf_bot::kMaxSites] = {};
+	for( int k = 0; k < groups; k++ )
+	{
+		const Vector c( centres[k][0], centres[k][1], centres[k][2] );
+		reach[k] = !tf_bot_nav::Available() || PathDist( rebels[0]->pev->origin, tf_nav_world::NearestReachableNode( c, tf_bot_nav::kMask, nullptr )) >= 0.0f;
+	}
+	const int guards = tf_bot::HostageGuardCount( nr );
+	tf_bot::DefenceIn in = { &g_exp, 0, groups, reach, guards };
+	const tf_bot::DefenceOut out = tf_bot::DecideDefence( in );
+	int left[tf_bot::kMaxSites];
+	memcpy( left, out.count, sizeof( left ));
+	int given = 0;
+	for( int i = 0; i < nr && given < guards; i++ )
+		for( int k = 0; k < groups; k++ )
+			if( left[k] > 0 )
+			{
+				left[k]--;
+				g.hostageGroup[rebels[i]->entindex()] = k;
+				given++;
+				ALERT( at_console, "TFBOTH guard slot=%d group=%d hostages-in-group=%d\n", rebels[i]->entindex(), k, perGroup[k]);
+				break;
+			}
+	char al[96], ex[400];
+	AllocText( out.count, groups, al, sizeof( al ));
+	ExpText( 0, ex, sizeof( ex ));
+	ALERT( at_console, "TFBOT split map=%s round=%d team=rebel kind=hostages mode=%s alloc=%s guards=%d hunters=%d groups=%d hostages=%d exp=%s rounds=%d\n", STRING( gpGlobals->mapname ), f.round,
+		tf_bot::SplitModeName( out.mode ), al, given, nr - given, groups, nh, ex, g_exp.rounds );
+}
+}
+
 void tf_bot_team::Update( void )
 {
 	tf_bot::MissionFacts f = { false, tf_bot::Phase::NoMission, 0, 0.0f, 0, 0.0f };
 	if( g_pGameRules && g_pGameRules->Mode())
 		g_pGameRules->Mode()->GetMissionFacts( f );
+	if( f.hostageRound )
+	{
+		HostageUpdate( f );
+		return;
+	}
 	if( f.vipRound )
 	{
 		VipUpdate( f );
@@ -752,7 +864,7 @@ int NearestTarget( const Vector &p )
 	float bd = tf_bot::kTargetRegion;
 	for( int t = 0; t < g_exp.targets; t++ )
 	{
-		const Vector c = g_exp.kind == tf_bot::TargetKind::Site ? tf_bot_map::Centre( t ) : tf_bot_map::VipZoneCentreOf( t );
+		const Vector c = g_exp.kind == tf_bot::TargetKind::Site ? tf_bot_map::Centre( t ) : ( g_exp.kind == tf_bot::TargetKind::Hostages ? Vector( g_hostageCentre[t][0], g_hostageCentre[t][1], g_hostageCentre[t][2] ) : tf_bot_map::VipZoneCentreOf( t ));
 		const float d = ( c - p ).Length();
 		if( d < bd ) { bd = d; best = t; }
 	}
@@ -831,6 +943,17 @@ void tf_bot_team::OnRoundEnd( const tf_round_rules::Decision &d )
 			note( "attackedNoPlant", target );
 		}
 	}
+	else if( g_exp.kind == tf_bot::TargetKind::Hostages )
+	{
+		// P15cm.6: the hostages rescued this round count for the group they came from (recorded under Special Force)
+		for( int t = 0; t < g_exp.targets; t++ )
+			if( g.pendRescues[t] > 0.0f )
+			{
+				tf_bot::AddEvent( g_exp, 1, t, ExpEvent::Rescue, g.pendRescues[t] );
+				note( "rescue", t );
+				target = t;
+			}
+	}
 	else if( f.vipEnt > 0 )
 	{
 		CBasePlayer *vip = (CBasePlayer *)UTIL_PlayerByIndex( f.vipEnt );
@@ -849,6 +972,7 @@ void tf_bot_team::OnRoundEnd( const tf_round_rules::Decision &d )
 		}
 	}
 	memset( g.pendDeaths, 0, sizeof( g.pendDeaths ));
+	memset( g.pendRescues, 0, sizeof( g.pendRescues ));
 	ALERT( at_console, "TFBOT exp-update map=%s round=%d winner=%s reason=%s target=%s events=%s rounds=%d\n", STRING( gpGlobals->mapname ), f.round, tf_round_rules::WinnerName( d.winner ),
 		tf_round_rules::WhyName( d.why ), target >= 0 ? TargetName( target ) : "-", ev[0] ? ev : "-", g_exp.rounds );
 }

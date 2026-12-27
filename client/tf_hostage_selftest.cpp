@@ -1,0 +1,927 @@
+/*
+tf_hostage_selftest.cpp - tf_hostage_selftest console command (Tactical Force P15cm.1)
+Compiled only when TF_DEV_TESTS is defined (never in release builds). Prints PASS / FAIL per case and a summary line.
+Exercises game_shared/tf_hostage_rules.h (zones, the map filter, the killer's team, the characteristic and its model), tf_round_rules::DecideHostage (every row), the hostage rescue
+mode resolution (tf_game_mode) and the Create Server / handshake / score panel / spectate mappings of mode 7.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#ifdef TF_DEV_TESTS
+
+#include "hud.h"
+#include "utils.h"
+#include "studio.h"
+#include "filesystem_utils.h"
+#include "tf_hostage_rules.h"
+#include "tf_hostage_ban.h"
+#include "weapons/tf_weapon_registry.h"
+#include "tf_hostage_memory.h"
+#include "tf_loadout_choice.h"
+#include "tf_round_rules.h"
+#include "tf_game_mode.h"
+#include "tf_create_server.h"
+#include "tf_handshake.h"
+#include "tf_score_panel.h"
+#include "tf_spectate_rules.h"
+#include "tf_name_tags.h"
+#include "hud_panels.h"
+#include <string.h>
+#include <stdio.h>
+#include <vector>
+
+namespace {
+
+int g_passed, g_failed, g_skipped;
+
+void Check( bool ok, const char *name )
+{
+	if( ok ) { g_passed++; gEngfuncs.Con_Printf( "PASS %s\n", name ); }
+	else { g_failed++; gEngfuncs.Con_Printf( "FAIL %s\n", name ); }
+}
+
+using namespace tf_hostage_rules;
+
+void TestHostageZones( void )
+{
+	const float mn[3] = { 0, 0, 0 }, mx[3] = { 100, 200, 50 };
+	const Zone b = BrushZone( mn, mx );
+	const float in[3] = { 50, 100, 25 }, edge[3] = { 100, 200, 50 }, out[3] = { 100.1f, 100, 25 }, below[3] = { 50, 100, -0.1f };
+	Check( b.kind == ZoneKind::Brush && Inside( b, in ) && Inside( b, edge ) && !Inside( b, out ) && !Inside( b, below ), "P15cm.1 BrushZone: inside, on the edge (inside), outside, below" );
+
+	const float o[3] = { 1000, -500, 64 };
+	const Zone p = PointZone( o );
+	const float p1[3] = { 1063.9f, -500, 64 }, p2[3] = { 1064.1f, -500, 64 }, p3[3] = { 1000, -500, 127.9f }, p4[3] = { 1000, -500, 128.1f }, p5[3] = { 936.1f, -563.9f, 0.1f };
+	Check( p.kind == ZoneKind::Point && Inside( p, p1 ) && !Inside( p, p2 ) && Inside( p, p3 ) && !Inside( p, p4 ) && Inside( p, p5 ), "P15cm.1 PointZone: a 128 u box (63.9 in, 64.1 out, the height, a corner)" );
+
+	const float s[3] = { 0, 0, 0 };
+	const Zone sp = SpawnZone( s );
+	const float s1[3] = { 157.4f, 0, 0 }, s2[3] = { 157.6f, 0, 0 }, s3[3] = { 0, 0, 71.9f }, s4[3] = { 0, 0, 72.1f }, s5[3] = { 120, 120, 0 };
+	Check( sp.kind == ZoneKind::SpawnFallback && Inside( sp, s1 ) && !Inside( sp, s2 ) && Inside( sp, s3 ) && !Inside( sp, s4 ), "P15cm.1 SpawnZone: 4 m radius (157.4 in, 157.6 out) and the height band" );
+	Check( !Inside( sp, s5 ), "P15cm.1 SpawnZone: a round zone: the box corner (120, 120) is 169.7 u away, outside" );
+
+	Zone out6[8];
+	const Zone given[2] = { b, p };
+	const float spawns[3][3] = { { 0, 0, 0 }, { 500, 0, 0 }, { 0, 500, 0 } };
+	int n = BuildZones( given, 2, spawns, 3, out6, 8 );
+	Check( n == 2 && out6[0].kind == ZoneKind::Brush && out6[1].kind == ZoneKind::Point, "P15cm.1 BuildZones: brush and point zones given -> exactly those, no fallback" );
+	n = BuildZones( nullptr, 0, spawns, 3, out6, 8 );
+	Check( n == 3 && out6[0].kind == ZoneKind::SpawnFallback && out6[2].kind == ZoneKind::SpawnFallback, "P15cm.1 BuildZones: none given and 3 spawns -> 3 fallbacks (H29)" );
+	Check( BuildZones( nullptr, 0, spawns, 0, out6, 8 ) == 0 && BuildZones( nullptr, 0, nullptr, 3, out6, 8 ) == 0, "P15cm.1 BuildZones: none given and no spawn -> 0" );
+	Check( BuildZones( nullptr, 0, spawns, 3, out6, 2 ) == 2 && BuildZones( given, 2, spawns, 3, out6, 1 ) == 1 && BuildZones( given, 2, spawns, 3, nullptr, 8 ) == 0 && BuildZones( given, 2, spawns, 3, out6, 0 ) == 0,
+		"P15cm.1 BuildZones: the cap is respected, no output buffer -> 0" );
+	n = BuildZones( nullptr, 0, spawns, 3, out6, 8 );
+	const float near2[3] = { 500, 100, 10 }, none[3] = { 5000, 5000, 5000 };
+	Check( InsideAny( out6, n, near2 ) && !InsideAny( out6, n, none ) && !InsideAny( nullptr, 3, near2 ) && !InsideAny( out6, 0, near2 ), "P15cm.1 InsideAny: any zone, none, null, zero count" );
+}
+
+void TestHostageFilter( void )
+{
+	Check( IsHostageClass( "hostage_entity" ) && IsHostageClass( "FUNC_HOSTAGE_RESCUE" ) && IsHostageClass( "Info_Hostage_Rescue" ), "P15cm.1 IsHostageClass: the three classes, any case" );
+	Check( !IsHostageClass( "hostage_entityx" ) && !IsHostageClass( "hostage" ) && !IsHostageClass( "" ) && !IsHostageClass( nullptr ) && !IsHostageClass( "monster_scientist" ), "P15cm.1 IsHostageClass: a longer name, empty, nullptr, a scientist are not" );
+	Check( ShouldRemove( "hostage_entity", "cs_office", false ) && ShouldRemove( "func_hostage_rescue", "de_x", false ) && ShouldRemove( "info_hostage_rescue", nullptr, false ), "P15cm.1 ShouldRemove: a hostage class outside hostage rescue is refused" );
+	Check( !ShouldRemove( "hostage_entity", "cs_office", true ) && !ShouldRemove( "func_hostage_rescue", "cs_office", true ) && !ShouldRemove( "weapon_ak47", "cs_office", false ) && !ShouldRemove( nullptr, "x", false ),
+		"P15cm.1 ShouldRemove: kept in hostage rescue; other classes are not its business" );
+	Check( IsScientistOnCsMap( "monster_scientist", "cs_office" ) && IsScientistOnCsMap( "MONSTER_SCIENTIST", "CS_Italy" ) && !IsScientistOnCsMap( "monster_scientist", "de_dust2" ) && !IsScientistOnCsMap( "monster_scientist", nullptr )
+		&& !IsScientistOnCsMap( "monster_barney", "cs_office" ) && !IsScientistOnCsMap( nullptr, "cs_office" ), "P15cm.1 IsScientistOnCsMap: only a scientist on a cs_ map" );
+	Check( ReplaceScientist( "monster_scientist", "cs_office", true ) && !ReplaceScientist( "monster_scientist", "cs_office", false ) && !ReplaceScientist( "monster_scientist", "de_x", true ),
+		"P15cm.1 ReplaceScientist: only a cs_ scientist in hostage rescue becomes a hostage (H4); elsewhere the HL filter removes it" );
+}
+
+void TestHostageKiller( void )
+{
+	using tf_round_rules::HostageKiller;
+	Check( KillerOf( 1 ) == HostageKiller::Rebel && KillerOf( 2 ) == HostageKiller::SpecialForce && KillerOf( 0 ) == HostageKiller::None && KillerOf( 3 ) == HostageKiller::None && KillerOf( -1 ) == HostageKiller::None,
+		"P15cm.1 KillerOf: Rebel, Special Force; unassigned, spectator, -1 are the world" );
+}
+
+void TestHostageTrait( void )
+{
+	Trait t = Trait::Neutral;
+	Check( TraitFromName( "coward", t ) && t == Trait::Coward && TraitFromName( "BRAVE", t ) && t == Trait::Brave && TraitFromName( "Neutral", t ) && t == Trait::Neutral, "P15cm.1 TraitFromName: the three names, any case" );
+	t = Trait::Brave;
+	Check( !TraitFromName( "random", t ) && !TraitFromName( "", t ) && !TraitFromName( nullptr, t ) && !TraitFromName( "cowardly", t ) && t == Trait::Brave, "P15cm.1 TraitFromName: random, empty, nullptr, a longer word -> false, out untouched" );
+	Check( !strcmp( TraitName( Trait::Coward ), "coward" ) && !strcmp( TraitName( Trait::Neutral ), "neutral" ) && !strcmp( TraitName( Trait::Brave ), "brave" ) && TraitName( Trait::Count )[0] == 0, "P15cm.1 TraitName: exact strings, out of range empty" );
+	bool same = true;
+	for( int i = 0; i < (int)Trait::Count; i++ )
+		same = same && ModelFor( (Trait)i ) != nullptr && !strcmp( ModelFor( (Trait)i ), kFallbackModel );
+	Check( same && ModelFor( Trait::Count ) != nullptr, "P15cm.1 ModelFor (H14, human 2026-12-26): one mapping function, every characteristic shares the hostage model today, never null" );
+}
+
+void TestDecideHostage( void )
+{
+	using namespace tf_round_rules;
+	auto is = []( const Decision &d, Winner w, Why y ) { return d.winner == w && d.why == y; };
+	const Counts alive = { 3, 3, 0, 3, 3, 0 };	// rebels, rebelsAlive, rebelsDead, sf, sfAlive, sfDead
+	const Counts none = {};
+	const HostageKiller N = HostageKiller::None, R = HostageKiller::Rebel, S = HostageKiller::SpecialForce;
+	const HostageCounts four = { 4, 4, 0, 0, N };	// total, alive, rescued, dead, last killer
+
+	Check( is( DecideHostage( none, four, true, true ), Winner::None, Why::None ), "P15cm.1 DecideHostage: nobody on a team -> no decision (also with the clock out)" );
+	const Counts onlySf = { 0, 0, 0, 2, 2, 0 };
+	Check( is( DecideHostage( onlySf, four, false, false ), Winner::None, Why::None ) && is( DecideHostage( onlySf, four, true, false ), Winner::None, Why::None ), "P15cm.1 DecideHostage: the one-team rule off and a team with no player -> no decision" );
+	Check( is( DecideHostage( onlySf, four, true, true ), Winner::Rebel, Why::HostagesNotRescued ), "P15cm.1 DecideHostage: the one-team rule on, the clock out with hostages alive -> Rebel / hostages-not-rescued" );
+
+	// total 0: a map with no hostage is an elimination round (H1)
+	const HostageCounts noHostage = { 0, 0, 0, 0, N };
+	const Counts rebelsDead = { 3, 0, 3, 3, 3, 0 }, sfDead = { 3, 3, 0, 3, 0, 3 };
+	Check( is( DecideHostage( rebelsDead, noHostage, false, true ), Winner::SpecialForce, Why::RebelsEliminated ) && is( DecideHostage( sfDead, noHostage, false, true ), Winner::Rebel, Why::SfEliminated )
+		&& is( DecideHostage( alive, noHostage, true, true ), Winner::Draw, Why::TimeUp ) && is( DecideHostage( alive, noHostage, false, true ), Winner::None, Why::None ), "P15cm.1 DecideHostage: no hostage on the map -> the elimination answers (H1)" );
+
+	// (a) every hostage dead: the last killer's team loses
+	const HostageCounts deadR = { 4, 0, 0, 4, R }, deadS = { 4, 0, 0, 4, S }, deadW = { 4, 0, 0, 4, N };
+	Check( is( DecideHostage( alive, deadR, false, true ), Winner::SpecialForce, Why::LastHostageKilled ), "P15cm.1 DecideHostage (a): the last hostage killed by a Rebel -> Special Force wins (the Rebels lose)" );
+	Check( is( DecideHostage( alive, deadS, false, true ), Winner::Rebel, Why::LastHostageKilled ), "P15cm.1 DecideHostage (a): the last hostage killed by Special Force -> Rebels win" );
+	Check( is( DecideHostage( alive, deadW, false, true ), Winner::Draw, Why::HostagesDead ), "P15cm.1 DecideHostage (a): the last hostage killed by the world -> draw / hostages-dead" );
+	Check( is( DecideHostage( rebelsDead, deadR, false, true ), Winner::SpecialForce, Why::LastHostageKilled ) && is( DecideHostage( sfDead, deadR, false, true ), Winner::SpecialForce, Why::LastHostageKilled ),
+		"P15cm.1 DecideHostage: (a) is decided before (c) and (d): the hostage rule wins in the same frame" );
+	Check( is( DecideHostage( alive, deadR, true, true ), Winner::SpecialForce, Why::LastHostageKilled ), "P15cm.1 DecideHostage: (a) with the clock out in the same frame is still (a)" );
+	const HostageCounts mixed = { 4, 0, 2, 2, R };	// 2 rescued, 2 dead: every hostage is decided, not every one is dead
+	Check( is( DecideHostage( alive, mixed, false, true ), Winner::SpecialForce, Why::HostagesRescued ), "P15cm.1 DecideHostage (b): 2 rescued and 2 dead (the last killed by a Rebel) -> Special Force / hostages-rescued, not (a)" );
+
+	// (b) every living hostage rescued, at least one rescued
+	const HostageCounts rescuedAll = { 4, 0, 4, 0, N }, rescuedSome = { 4, 0, 1, 3, S };
+	Check( is( DecideHostage( alive, rescuedAll, false, true ), Winner::SpecialForce, Why::HostagesRescued ) && is( DecideHostage( alive, rescuedSome, false, true ), Winner::SpecialForce, Why::HostagesRescued ),
+		"P15cm.1 DecideHostage (b): every hostage rescued, or one rescued and the others dead -> Special Force / hostages-rescued while the Rebels live" );
+	Check( is( DecideHostage( rebelsDead, rescuedAll, false, true ), Winner::SpecialForce, Why::HostagesRescued ) && is( DecideHostage( sfDead, rescuedAll, false, true ), Winner::SpecialForce, Why::HostagesRescued ),
+		"P15cm.1 DecideHostage (b): the rescue is decided before (c) and (d), also when Special Force is wiped out in the same frame" );
+	const HostageCounts oneAlive = { 4, 1, 3, 0, N };
+	Check( is( DecideHostage( alive, oneAlive, false, true ), Winner::None, Why::None ), "P15cm.1 DecideHostage (b): a hostage still alive -> the round goes on" );
+
+	// (c), (d): the elimination rows while hostages live
+	Check( is( DecideHostage( rebelsDead, four, false, true ), Winner::SpecialForce, Why::RebelsEliminated ), "P15cm.1 DecideHostage (c): every Rebel dead, hostages alive -> Special Force / rebels-eliminated" );
+	Check( is( DecideHostage( sfDead, four, false, true ), Winner::Rebel, Why::SfEliminated ), "P15cm.1 DecideHostage (d): every Special Force dead, hostages alive -> Rebel / sf-eliminated" );
+	const Counts allDead = { 3, 0, 3, 3, 0, 3 };
+	Check( is( DecideHostage( allDead, four, false, true ), Winner::Draw, Why::AllDead ), "P15cm.1 DecideHostage: both teams dead, hostages alive -> draw / all-dead" );
+
+	// (e) the clock: any living hostage not rescued at time 0 means the Rebels win, whatever share was rescued (human 2026-12-26)
+	Check( is( DecideHostage( alive, four, true, true ), Winner::Rebel, Why::HostagesNotRescued ) && is( DecideHostage( alive, four, false, true ), Winner::None, Why::None ), "P15cm.1 DecideHostage (e): the clock out with 4 hostages alive -> Rebel / hostages-not-rescued; before the clock nothing" );
+	Check( is( DecideHostage( alive, oneAlive, true, true ), Winner::Rebel, Why::HostagesNotRescued ), "P15cm.1 DecideHostage (e): 3 of 4 rescued and one alive at time 0 -> still Rebel (no majority rule)" );
+	// the clock out with no hostage alive and not all decided cannot happen: with nobody alive, every hostage was rescued (b) or killed (a), and those end the round before the clock matters. Never a draw.
+	bool neverDraw = true;
+	for( int rescued = 0; rescued <= 4; rescued++ )
+		for( int k = 0; k < 3; k++ )
+		{
+			const HostageCounts h = { 4, 0, rescued, 4 - rescued, k == 0 ? N : ( k == 1 ? R : S ) };
+			const Decision d = DecideHostage( alive, h, true, true );
+			neverDraw = neverDraw && ( ( d.winner == Winner::Draw ) == ( rescued == 0 && k == 0 ));	// only the world killing every hostage (a) is a draw
+		}
+	Check( neverDraw, "P15cm.1 DecideHostage: the clock out with no hostage alive is decided by (a) or (b), never a time-up draw (only the world killing every hostage draws)" );
+	Check( is( DecideHostage( alive, { 4, 0, 2, 2, N }, true, true ), Winner::SpecialForce, Why::HostagesRescued ) && is( DecideHostage( alive, { 4, 0, 0, 4, S }, true, true ), Winner::Rebel, Why::LastHostageKilled ),
+		"P15cm.1 DecideHostage: 2 rescued and 2 dead at time 0 -> Special Force (b); all dead by Special Force at time 0 -> Rebel (a)" );
+
+	Check( !strcmp( WhyName( Why::HostagesRescued ), "hostages-rescued" ) && !strcmp( WhyName( Why::HostagesNotRescued ), "hostages-not-rescued" ) && !strcmp( WhyName( Why::LastHostageKilled ), "last-hostage-killed" )
+		&& !strcmp( WhyName( Why::HostagesDead ), "hostages-dead" ) && WhyName( (Why)40 )[0] == 0, "P15cm.1 WhyName: the four hostage reasons, past the end is empty" );
+	// the older deciders never return a hostage reason
+	bool never = true;
+	for( int a = 0; a < 4; a++ )
+		for( int b = 0; b < 4; b++ )
+			for( int k = 0; k < 2; k++ )
+			{
+				const Counts c = { 2, a % 3, 2 - a % 3, 2, b % 3, 2 - b % 3 };
+				const BombState bs = { false, false, false };
+				const Decision d[2] = { DecideElimination( c, k != 0, true ), Decide( c, bs, k != 0, true ) };
+				for( const Decision &x : d )
+					never = never && x.why != Why::HostagesRescued && x.why != Why::HostagesNotRescued && x.why != Why::LastHostageKilled && x.why != Why::HostagesDead;
+			}
+	Check( never, "P15cm.1 the elimination and bomb deciders never return a hostage reason" );
+}
+
+void TestHostageMode( void )
+{
+	using namespace tf_game_mode;
+	Mode m = Mode::Classic;
+	bool known = false;
+	bool ok = FromSetting( "hostage", m, known ) && known && m == Mode::HostageRescue;
+	m = Mode::Classic; known = false;
+	ok = ok && FromSetting( " HR ", m, known ) && known && m == Mode::HostageRescue;
+	m = Mode::Classic; known = false;
+	ok = ok && FromSetting( "Rescue", m, known ) && known && m == Mode::HostageRescue;
+	Check( ok, "P15cm.1 FromSetting: hostage, HR, Rescue -> HostageRescue (known, spaces and case ignored)" );
+	Missing missing = Missing::Escape;
+	Check( FromMapName( "cs_office", missing ) == Mode::HostageRescue && missing == Missing::None && FromMapName( "CS_Italy", missing ) == Mode::HostageRescue, "P15cm.1 FromMapName: cs_ -> HostageRescue, nothing missing" );
+	Resolution r = Resolve( "", "cs_x", true );
+	Check( r.mode == Mode::HostageRescue && r.source == Source::Prefix && r.missing == Missing::None && !r.spDowngraded && !r.ghost, "P15cm.1 Resolve: undefined on cs_x -> HostageRescue / prefix" );
+	r = Resolve( "auto", "cs_x", true );
+	Check( r.mode == Mode::HostageRescue && r.source == Source::Prefix, "P15cm.1 Resolve: auto on cs_x -> HostageRescue / prefix" );
+	r = Resolve( "hostage", "de_x", true );
+	Check( r.mode == Mode::HostageRescue && r.source == Source::Setting, "P15cm.1 Resolve: tf_mode hostage on de_x -> HostageRescue / setting (H1)" );
+	r = Resolve( "rescue", "fy_x", true );
+	Check( r.mode == Mode::HostageRescue && r.source == Source::Setting, "P15cm.1 Resolve: tf_mode rescue on fy_x -> HostageRescue / setting" );
+	r = Resolve( "ghost", "cs_x", true );
+	Check( r.mode == Mode::HostageRescue && r.ghost && !r.ghostRefused, "P15cm.1 Resolve: Ghost on cs_x -> HostageRescue with the Rebels as ghosts (H2)" );
+	r = Resolve( "", "cs_x", false );
+	Check( r.mode == Mode::Classic && r.spDowngraded && r.requested == Mode::HostageRescue, "P15cm.1 Resolve: single-player cs_x -> Classic, downgraded, requested HostageRescue (H3)" );
+	r = Resolve( "hostage", "de_x", false );
+	Check( r.mode == Mode::Classic && r.spDowngraded && r.requested == Mode::HostageRescue, "P15cm.1 Resolve: single-player tf_mode hostage -> Classic, downgraded" );
+	r = Resolve( "tdm", "cs_x", true );
+	Check( r.mode == Mode::TeamDeathmatch, "P15cm.1 Resolve: Team Deathmatch on cs_x stays Team Deathmatch (the hostages are removed there)" );
+	r = Resolve( "zombie", "cs_x", true, true );
+	Check( r.mode == Mode::Zombie, "P15cm.1 Resolve: Zombie on cs_x stays Zombie" );
+	Check( !strcmp( Name( Mode::HostageRescue ), "hostage-rescue" ) && (int)Mode::HostageRescue == 7, "P15cm.1 Name: hostage-rescue, wire value 7" );
+	Check( HasTeams( Mode::HostageRescue ) && PlaysTeamRounds( Mode::HostageRescue ) && KeepsHostages( Mode::HostageRescue ) && !KeepsBombSites( Mode::HostageRescue ), "P15cm.1 HasTeams, PlaysTeamRounds, KeepsHostages of HostageRescue" );
+	bool others = !KeepsHostages( Mode::Classic ) && !KeepsHostages( Mode::BombDefuse ) && !KeepsHostages( Mode::TeamDeathmatch ) && !KeepsHostages( Mode::FreeForAll ) && !KeepsHostages( Mode::Elimination )
+		&& !KeepsHostages( Mode::VipAssassination ) && !KeepsHostages( Mode::Zombie ) && !KeepsHostages( (Mode)9 );
+	Check( others, "P15cm.1 KeepsHostages: no other mode" );
+
+	Check( tf_create_server::DefaultPlayFor( "cs_office" ) == tf_create_server::DefaultPlay::TeamRounds, "P15cm.1 DefaultPlayFor: cs_ is still listed as team rounds (H2)" );
+	Check( tf_handshake::GameplayFor( Mode::HostageRescue ) == tf_handshake::Gameplay::TeamRounds, "P15cm.1 GameplayFor: HostageRescue -> team rounds, no new handshake key" );
+	Check( tf_score_panel::PanelFor( 7, 1, true, false ) == tf_score_panel::Panel::Teams && tf_score_panel::PanelFor( 7, 2, true, false ) == tf_score_panel::Panel::Teams && tf_score_panel::PanelFor( 7, 0, true, false ) == tf_score_panel::Panel::None
+		&& tf_score_panel::PanelFor( 7, 2, false, false ) == tf_score_panel::Panel::None && tf_score_panel::MiddleNumber( 7, 9 ) == 9, "P15cm.1 PanelFor mode 7: the team frames as the other team rounds, nothing in single-player; the best-of number shows" );
+	Check( tf_spectate_rules::Applies( Mode::HostageRescue ), "P15cm.1 spectate Applies: HostageRescue" );
+	Check( tf_name_tags::HudAllows( true, false, false, false, false, 0.0f, 7, 8 ) && !tf_name_tags::HudAllows( true, false, false, false, false, 0.0f, 8, 8 ), "P15cm.1 name tags: shown in mode 7 (a team mode), an unknown mode 8 still off" );
+}
+// ---- P15cm.2: the hostage NPC ----
+
+void TestHostageTraits( void )
+{
+	Trait t = Trait::Neutral;
+	bool random = true;
+	Check( TraitFromKey( "coward", t, random ) && !random && t == Trait::Coward && TraitFromKey( "BRAVE", t, random ) && !random && t == Trait::Brave && TraitFromKey( "Neutral", t, random ) && !random && t == Trait::Neutral,
+		"P15cm.2 TraitFromKey: the three names, any case, not random" );
+	t = Trait::Brave;
+	Check( TraitFromKey( "random", t, random ) && random && TraitFromKey( "", t, random ) && random && TraitFromKey( nullptr, t, random ) && random && t == Trait::Brave, "P15cm.2 TraitFromKey: random, empty, nullptr -> random (out untouched)" );
+	Check( !TraitFromKey( "hero", t, random ) && !random && t == Trait::Brave, "P15cm.2 TraitFromKey: an unknown word -> false, out untouched" );
+	Check( DrawTrait( 0.0f ) == Trait::Coward && DrawTrait( 0.333f ) == Trait::Coward && DrawTrait( 0.334f ) == Trait::Neutral && DrawTrait( 0.666f ) == Trait::Neutral && DrawTrait( 0.667f ) == Trait::Brave
+		&& DrawTrait( 0.9999f ) == Trait::Brave && DrawTrait( -1.0f ) == Trait::Coward && DrawTrait( 2.0f ) == Trait::Brave, "P15cm.2 DrawTrait: the thirds at 0, 0.333, 0.334, 0.666, 0.667, 0.9999 and out of range" );
+	int n[3] = {};
+	for( int i = 0; i < 30000; i++ )
+		n[(int)DrawTrait( ( i + 0.5f ) / 30000.0f )]++;
+	Check( n[0] == 10000 && n[1] == 10000 && n[2] == 10000, "P15cm.2 DrawTrait: 30 000 evenly spaced rolls give exactly one third each (H14)" );
+}
+
+void TestHostageSees( void )
+{
+	Check( SeesFor( 500.0f, true, true, false, 100.0f, -100.0f ), "P15cm.2 SeesFor: alive, in line of sight, 500 u, never announced -> sees" );
+	Check( !SeesFor( 500.0f, true, false, false, 100.0f, -100.0f ), "P15cm.2 SeesFor: a dead player is not seen" );
+	Check( !SeesFor( 500.0f, true, true, true, 100.0f, -100.0f ), "P15cm.2 SeesFor: a ghost is never seen (H9)" );
+	Check( !SeesFor( 500.0f, false, true, false, 100.0f, -100.0f ), "P15cm.2 SeesFor: no line of sight, not seen" );
+	Check( SeesFor( 984.2f, true, true, false, 100.0f, -100.0f ) && !SeesFor( 984.3f, true, true, false, 100.0f, -100.0f ), "P15cm.2 SeesFor: 25 m = 984.25 u (984.2 in, 984.3 out)" );
+	Check( !SeesFor( 500.0f, true, true, false, 100.0f, 90.1f ) && SeesFor( 500.0f, true, true, false, 100.0f, 90.0f ) && SeesFor( 500.0f, true, true, false, 100.0f, 80.0f ), "P15cm.2 SeesFor: once per player per 10 s (9.9 s no, 10.0 s yes)" );
+}
+
+void TestHostageAim( void )
+{
+	const HeldKind all[] = { HeldKind::None, HeldKind::Gun, HeldKind::Melee, HeldKind::Grenade, HeldKind::Shield, HeldKind::Other };
+	bool onlyGun = true;
+	for( HeldKind k : all )
+		onlyGun = onlyGun && ( AimCounts( k, true, 300.0f, 2.0f, true ) == ( k == HeldKind::Gun ));
+	Check( onlyGun, "P15cm.2 AimCounts: only a gun counts (none, knife, grenade, shield, C4 / tools do not)" );
+	Check( AimCounts( HeldKind::Gun, true, 590.5f, 0.0f, true ) && !AimCounts( HeldKind::Gun, true, 590.6f, 0.0f, true ), "P15cm.2 AimCounts: 15 m = 590.55 u (590.5 in, 590.6 out)" );
+	Check( AimCounts( HeldKind::Gun, true, 300.0f, 10.0f, true ) && !AimCounts( HeldKind::Gun, true, 300.0f, 10.1f, true ), "P15cm.2 AimCounts: the cone is 10 degrees (10.0 in, 10.1 out)" );
+	Check( !AimCounts( HeldKind::Gun, true, 300.0f, 1.0f, false ) && !AimCounts( HeldKind::Gun, false, 300.0f, 1.0f, true ), "P15cm.2 AimCounts: no line of sight, or a dead player, does not count" );
+
+	AimTimer t;
+	Check( !StepAim( t, true, 10.0f ) && !StepAim( t, true, 10.29f ), "P15cm.2 StepAim: not scared before 0.3 s of aim" );
+	Check( StepAim( t, true, 10.3f ), "P15cm.2 StepAim: scared at 0.3 s" );
+	Check( StepAim( t, false, 11.29f ), "P15cm.2 StepAim: still scared 0.99 s after the last aimed tick" );
+	Check( !StepAim( t, false, 11.31f ), "P15cm.2 StepAim: calm 1.01 s after the last aimed tick" );
+	AimTimer u;
+	StepAim( u, true, 20.0f );
+	StepAim( u, true, 20.2f );
+	StepAim( u, false, 20.25f );	// a break before 0.3 s resets the hold
+	Check( u.since < 0.0f && !StepAim( u, true, 20.3f ) && !StepAim( u, true, 20.55f ) && StepAim( u, true, 20.6f ), "P15cm.2 StepAim: a break in the aim resets the 0.3 s hold" );
+}
+
+void TestHostageVoice( void )
+{
+	bool groups = true, files = true;
+	for( int v = 0; v < (int)Voice::Count; v++ )
+	{
+		groups = groups && VoiceGroupCount( (Voice)v ) > 0;
+		for( int a = 0; a < VoiceGroupCount( (Voice)v ); a++ )
+			groups = groups && VoiceGroup( (Voice)v, a ) != nullptr && VoiceFileCount( VoiceGroup( (Voice)v, a )) > 0;
+		groups = groups && VoiceGroup( (Voice)v, VoiceGroupCount( (Voice)v )) == nullptr;
+	}
+	Check( groups && VoiceGroupCount( Voice::SeenBySf ) == 2 && !strcmp( VoiceGroup( Voice::SeenBySf, 0 ), "hwavect" ) && !strcmp( VoiceGroup( Voice::SeenBySf, 1 ), "hseenbyct" ) && !strcmp( VoiceGroup( Voice::SeenByRebel, 0 ), "hseenbyt" )
+		&& !strcmp( VoiceGroup( Voice::Pain, 0 ), "hpain" ) && !strcmp( VoiceGroup( Voice::Death, 0 ), "hdie" ) && !strcmp( VoiceGroup( Voice::Flashed, 0 ), "hflash" ) && VoiceGroupCount( Voice::Count ) == 0,
+		"P15cm.2 Voice: every voice has a group with files; SeenBySf draws from hwavect and hseenbyct; the names of the CS RED folders" );
+	for( int g = 0; g < VoiceGroupTotal(); g++ )
+	{
+		const char *group = VoiceGroupAt( g );
+		for( int i = 0; i < VoiceFileCount( group ); i++ )
+		{
+			const char *f = VoiceFile( group, i );
+			const size_t len = f ? strlen( f ) : 0;
+			files = files && f && !strncmp( f, "hostage/", 8 ) && len > 12 && !strcmp( f + len - 4, ".wav" ) && !strstr( f, "ztmp" ) && !strncmp( f + 8, group, strlen( group ));
+		}
+		files = files && VoiceFile( group, VoiceFileCount( group )) == nullptr && VoiceFile( group, -1 ) == nullptr;
+	}
+	Check( files && VoiceGroupTotal() == 12 && VoiceGroupAt( 12 ) == nullptr && VoiceFileCount( "nope" ) == 0 && VoiceFile( nullptr, 0 ) == nullptr && VoiceFileCount( "hwavect" ) == 6 && !strcmp( VoiceFile( "hwavect", 5 ), "hostage/hwavect/overhere2.wav" ),
+		"P15cm.2 VoiceFile: paths below sound/ start with hostage/<group>/ and end .wav, no .ztmp, out of range and unknown group give nothing" );
+	Check( !VoiceAllowed( 12.9f, 10.0f, false ) && VoiceAllowed( 13.0f, 10.0f, false ) && VoiceAllowed( 10.5f, 10.0f, true ) && VoiceAllowed( 100.0f, -100.0f, false ), "P15cm.2 VoiceAllowed: one line every 3 s (2.9 no, 3.0 yes); a death line is always allowed" );
+}
+
+void TestHostageSequences( void )
+{
+	bool names = true, unique = true;
+	for( int r = 0; r < (int)Seq::Count; r++ )
+	{
+		names = names && SeqName( (Seq)r, 0 ) != nullptr && SeqRoleName( (Seq)r )[0] != 0;
+		int count = 0;
+		while( SeqName( (Seq)r, count ))
+			count++;
+		for( int a = 0; a < count; a++ )
+			for( int b = a + 1; b < count; b++ )
+				unique = unique && strcmp( SeqName( (Seq)r, a ), SeqName( (Seq)r, b )) != 0;
+		names = names && SeqName( (Seq)r, -1 ) == nullptr;
+	}
+	Check( names && unique && SeqName( Seq::Count, 0 ) == nullptr && SeqRoleName( Seq::Count )[0] == 0, "P15cm.2 SeqName: every role has names, none repeated, out of range gives nothing" );
+	Check( !strcmp( SeqName( Seq::Idle, 0 ), "idle1" ) && !strcmp( SeqName( Seq::Wave, 0 ), "wave" ) && !strcmp( SeqName( Seq::Scared, 0 ), "fear1" ) && !strcmp( SeqName( Seq::Blinded, 0 ), "eye_wipe" ) && !strcmp( SeqName( Seq::Cower, 0 ), "cowering_in_corner" )
+		&& !strcmp( SeqName( Seq::WalkScared, 1 ), "walk" ) && !strcmp( SeqName( Seq::Run, 1 ), "run1" ), "P15cm.2 SeqName: the design's first names" );
+
+	// TestHostageModelComplete: the installed model has a name for every role, and the sequence-group files its sequences use
+	std::vector<uint8_t> mdl;
+	if( !fs::LoadFileToBuffer( kFallbackModel, mdl ) || mdl.size() < sizeof( studiohdr_t ))
+	{
+		g_skipped++;
+		gEngfuncs.Con_Printf( "SKIP P15cm.2 TestHostageModelComplete: %s is not installed (model not installed)\n", kFallbackModel );
+		return;
+	}
+	const studiohdr_t *hdr = (const studiohdr_t *)mdl.data();
+	const bool readable = hdr->ident == IDSTUDIOHEADER && hdr->seqindex > 0 && (size_t)hdr->seqindex + sizeof( mstudioseqdesc_t ) * hdr->numseq <= mdl.size();
+	Check( readable, "P15cm.2 TestHostageModelComplete: the installed hostage model is a readable studio model" );
+	if( !readable )
+		return;
+	const mstudioseqdesc_t *seq = (const mstudioseqdesc_t *)( mdl.data() + hdr->seqindex );
+	bool complete = true;
+	char missing[96] = "";
+	for( int r = 0; r < (int)Seq::Count; r++ )
+	{
+		bool found = false;
+		for( int a = 0; const char *name = SeqName( (Seq)r, a ); a++ )
+			for( int i = 0; i < hdr->numseq && !found; i++ )
+				found = !strcmp( seq[i].label, name );
+		if( !found )
+		{
+			complete = false;
+			strncat( missing, SeqRoleName( (Seq)r ), sizeof( missing ) - strlen( missing ) - 2 );
+			strcat( missing, " " );
+		}
+	}
+	Check( complete, "P15cm.2 TestHostageModelComplete: every Seq role has a name present in the model's sequence list" );
+	if( !complete )
+		gEngfuncs.Con_Printf( "  missing roles: %s\n", missing );
+
+	// the sequence groups: the engine builds <model dir>/<name>NN.mdl and stops the game when it is missing
+	bool groupsHere = true;
+	int needed = 0;
+	for( int i = 0; i < hdr->numseq; i++ )
+	{
+		const int g = seq[i].seqgroup;
+		if( g <= 0 || g >= hdr->numseqgroups )
+			continue;
+		needed |= 1 << g;
+	}
+	char stem[96];
+	strncpy( stem, kFallbackModel, sizeof( stem ) - 1 );
+	stem[sizeof( stem ) - 1] = 0;
+	*strrchr( stem, '.' ) = 0;
+	for( int g = 1; g < hdr->numseqgroups && g < 16; g++ )
+	{
+		if( !( needed & ( 1 << g )))
+			continue;
+		char path[128];
+		snprintf( path, sizeof( path ), "%s%i%i.mdl", stem, g / 10, g % 10 );
+		std::vector<uint8_t> grp;
+		const bool here = fs::LoadFileToBuffer( path, grp ) && grp.size() > 8 && !memcmp( grp.data(), "IDSQ", 4 );
+		groupsHere = groupsHere && here;
+		if( !here )
+			gEngfuncs.Con_Printf( "  sequence group file %s is missing\n", path );
+	}
+	Check( groupsHere && hdr->numseqgroups == 9, "P15cm.2 TestHostageModelComplete: every sequence-group file (hostage01..08.mdl, IDSQ) sits next to the model" );
+}
+
+// ---- P15cm.3: the call, the gunfight, the cover spot and following ----
+CallFacts Facts( Trait t, float dist, float roll )
+{
+	CallFacts f;
+	f.callerSf = true;
+	f.callerIsLeader = false;
+	f.dist = dist;
+	f.lineOfSight = true;
+	f.trait = t;
+	f.obeyChance = ObeyChance( t, 0 );
+	f.roll = roll;
+	return f;
+}
+
+void TestDecideCall( void )
+{
+	const float m = kInchesPerMeter;
+	CallFacts f = Facts( Trait::Brave, 1.0f * m, 0.0f );
+	f.callerSf = false;
+	Check( DecideCall( f ) == CallResult::ScaredOnly, "P15cm.3 DecideCall: a Rebel at 1 m -> ScaredOnly (H19)" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
+	f.callerIsLeader = true;
+	Check( DecideCall( f ) == CallResult::StopFollow, "P15cm.3 DecideCall: the leader -> StopFollow (H18)" );
+	f.dist = 100.0f * m;
+	f.lineOfSight = false;
+	Check( DecideCall( f ) == CallResult::StopFollow, "P15cm.3 DecideCall: the leader's Use stops it even out of reach (the leader row comes first)" );
+	Check( DecideCall( Facts( Trait::Brave, 590.6f, 0.0f )) == CallResult::OutOfReach, "P15cm.3 DecideCall: 590.6 u -> OutOfReach (15 m)" );
+	Check( DecideCall( Facts( Trait::Brave, 590.5f, 0.0f )) == CallResult::Follow, "P15cm.3 DecideCall: 590.5 u in reach: a brave rolls 0.0 -> Follow" );
+	f = Facts( Trait::Brave, 590.5f, 0.0f );
+	f.lineOfSight = false;
+	Check( DecideCall( f ) == CallResult::OutOfReach, "P15cm.3 DecideCall: no line of sight -> OutOfReach" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
+	f.refusesCaller = true;
+	Check( DecideCall( f ) == CallResult::Refused, "P15cm.3 DecideCall: it refuses the caller at 1 m -> Refused (H32), before the 2 m rule" );
+	f = Facts( Trait::Coward, 78.7f, 0.99f );
+	Check( DecideCall( f ) == CallResult::Follow, "P15cm.3 DecideCall: a coward at 78.7 u (2 m) -> Follow, no roll (H17)" );
+	f = Facts( Trait::Coward, 78.8f, 0.0f );
+	Check( DecideCall( f ) == CallResult::Yield, "P15cm.3 DecideCall: a coward at 78.8 u -> Yield" );
+	f = Facts( Trait::Coward, 1.0f * m, 0.99f );
+	f.cowering = true;
+	f.gunfightNear = true;
+	Check( DecideCall( f ) == CallResult::Follow, "P15cm.3 DecideCall: a cowering coward at 1 m with a gunfight -> Follow (H22)" );
+	f = Facts( Trait::Neutral, 5.0f * m, 0.0f );
+	f.cowering = true;
+	Check( DecideCall( f ) == CallResult::Yield, "P15cm.3 DecideCall: cowering at 5 m -> Yield" );
+	f = Facts( Trait::Brave, 5.0f * m, 0.0f );
+	f.lockedForCaller = true;
+	Check( DecideCall( f ) == CallResult::Locked, "P15cm.3 DecideCall: a locked brave at 5 m -> Locked (H16)" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.99f );
+	f.lockedForCaller = true;
+	Check( DecideCall( f ) == CallResult::Follow, "P15cm.3 DecideCall: the 2 m rule beats the lock" );
+	f = Facts( Trait::Neutral, 5.0f * m, 0.0f );
+	f.gunfightNear = true;
+	Check( DecideCall( f ) == CallResult::GunfightRefused, "P15cm.3 DecideCall: a neutral with a gunfight near -> GunfightRefused (H21)" );
+	f = Facts( Trait::Brave, 5.0f * m, 0.79f );
+	f.gunfightNear = true;
+	Check( DecideCall( f ) == CallResult::Follow, "P15cm.3 DecideCall: a brave ignores the gunfight and rolls (0.79 -> Follow)" );
+	Check( DecideCall( Facts( Trait::Brave, 5.0f * m, 0.80f )) == CallResult::RollFailed, "P15cm.3 DecideCall: brave 0.80 -> RollFailed" );
+	Check( DecideCall( Facts( Trait::Neutral, 5.0f * m, 0.49f )) == CallResult::Follow, "P15cm.3 DecideCall: neutral 0.49 -> Follow" );
+	Check( DecideCall( Facts( Trait::Neutral, 5.0f * m, 0.50f )) == CallResult::RollFailed, "P15cm.3 DecideCall: neutral 0.50 -> RollFailed" );
+	Check( DecideCall( Facts( Trait::Coward, 5.0f * m, 0.0f )) == CallResult::Yield, "P15cm.3 DecideCall: a coward at 5 m never rolls: Yield" );
+	f = Facts( Trait::Neutral, 5.0f * m, 0.0f );
+	f.refusesCaller = true;
+	f.callerSf = false;
+	Check( DecideCall( f ) == CallResult::ScaredOnly, "P15cm.3 DecideCall: the order of the rows: a Rebel first" );
+
+	bool names = true;
+	for( int r = 0; r < (int)CallResult::Count; r++ )
+		names = names && CallResultName( (CallResult)r )[0] != 0;
+	Check( names && !strcmp( CallResultName( CallResult::Follow ), "follow" ) && !strcmp( CallResultName( CallResult::StopFollow ), "stop" ) && !strcmp( CallResultName( CallResult::GunfightRefused ), "gunfight" )
+		&& !strcmp( CallResultName( CallResult::RollFailed ), "roll-failed" ) && !strcmp( CallResultName( CallResult::OutOfReach ), "out-of-reach" ), "P15cm.3 CallResultName: every result has a name" );
+	Check( CallResultName( CallResult::Count )[0] == 0 && CallResultName( (CallResult)200 )[0] == 0, "P15cm.3 CallResultName: out of range is empty" );
+}
+
+void TestObeyChance( void )
+{
+	Check( ObeyChance( Trait::Coward, 0 ) == 0.0f && ObeyChance( Trait::Neutral, 0 ) == 50.0f && ObeyChance( Trait::Brave, 0 ) == 80.0f, "P15cm.3 ObeyChance: coward 0, neutral 50, brave 80" );
+	Check( ObeyChance( Trait::Count, 0 ) == 0.0f, "P15cm.3 ObeyChance: out of range 0" );
+}
+
+// ---- P15cm.4: the memory of the hostages ----
+void TestHostageKeys( void )
+{
+	using namespace tf_hostage_memory;
+	Check( !IsRealAuthId( nullptr ) && !IsRealAuthId( "" ), "P15cm.4 IsRealAuthId: null and empty are not real" );
+	bool fakes = true;
+	static const char *const fake[] = { "BOT", "STEAM_ID_LAN", "VALVE_ID_LAN", "UNKNOWN", "HLTV", "STEAM_ID_PENDING", "ID_BOT", "ID_LOOPBACK", "ID_LAN", "ID_" };
+	for( const char *f : fake )
+		fakes = fakes && !IsRealAuthId( f );
+	Check( fakes, "P15cm.4 IsRealAuthId: BOT, STEAM_ID_LAN, VALVE_ID_LAN, UNKNOWN, HLTV, STEAM_ID_PENDING and the engine's ID_BOT / ID_LOOPBACK / ID_LAN / ID_ are not real" );
+	Check( !IsRealAuthId( "bot" ) && !IsRealAuthId( "Steam_Id_Lan" ) && !IsRealAuthId( "hltv" ), "P15cm.4 IsRealAuthId: letter case ignored" );
+	Check( IsRealAuthId( "STEAM_0:1:123" ) && IsRealAuthId( "ID_5f3a9c" ), "P15cm.4 IsRealAuthId: STEAM_0:1:123 and ID_5f3a9c are real" );
+	const PlayerKey lan = MakeKey( "Ann", "STEAM_ID_LAN" ), real = MakeKey( "Ann", "STEAM_0:1:123" );
+	Check( !strcmp( lan.name, "Ann" ) && lan.id[0] == 0 && !strcmp( real.id, "STEAM_0:1:123" ), "P15cm.4 MakeKey: a LAN id is blanked, a real id kept" );
+	const PlayerKey a = MakeKey( "Ann", "STEAM_0:1:123" ), b = MakeKey( "Bob", "STEAM_0:1:123" ), c = MakeKey( "Ann", "STEAM_0:1:999" ), d = MakeKey( "Ann", "" ), e = MakeKey( "Bob", "BOT" );
+	Check( SameKey( a, b ), "P15cm.4 SameKey: both ids present and equal -> the same player (the name may differ)" );
+	Check( !SameKey( a, c ), "P15cm.4 SameKey: both ids present and different -> not the same, even with the same name" );
+	Check( SameKey( a, d ) && SameKey( d, a ) && !SameKey( b, d ), "P15cm.4 SameKey: one id absent -> by name" );
+	Check( SameKey( d, MakeKey( "Ann", nullptr )) && !SameKey( d, e ), "P15cm.4 SameKey: both ids absent -> by name" );
+	Check( !SameKey( MakeKey( "", "" ), MakeKey( "", "" )), "P15cm.4 SameKey: an empty name never matches" );
+	char longName[64];
+	memset( longName, 'x', 40 );
+	longName[40] = 0;
+	const PlayerKey lk = MakeKey( longName, "" );
+	Check( strlen( lk.name ) == 31 && SameKey( lk, MakeKey( longName, "" )), "P15cm.4 MakeKey: a long name is cut to 31 characters and still matches itself" );
+	Check( MakeKey( nullptr, nullptr ).name[0] == 0, "P15cm.4 MakeKey: a null name is empty" );
+}
+
+void TestHostageMemory( void )
+{
+	using namespace tf_hostage_memory;
+	MapMemory m;
+	Clear( m );
+	Check( m.nSfKillers == 0 && m.followingDeaths == 0 && !m.penaltyPending, "P15cm.4 Clear: nothing remembered" );
+	const PlayerKey ann = MakeKey( "Ann", "STEAM_0:1:1" ), bob = MakeKey( "Bob", "" ), cat = MakeKey( "Cat", "" );
+	NoteHostageDeath( m, &ann, true, false );
+	Check( m.nSfKillers == 1 && IsSfKiller( m, ann ) && m.followingDeaths == 0, "P15cm.4 NoteHostageDeath: a Special Force killer is added" );
+	NoteHostageDeath( m, &ann, true, false );
+	Check( m.nSfKillers == 1, "P15cm.4 NoteHostageDeath: the same killer twice is added once (H32, no stacking)" );
+	NoteHostageDeath( m, &bob, false, false );
+	Check( m.nSfKillers == 1 && !IsSfKiller( m, bob ), "P15cm.4 NoteHostageDeath: a Rebel killer is not added" );
+	NoteHostageDeath( m, nullptr, false, true );
+	Check( m.nSfKillers == 1 && m.followingDeaths == 1, "P15cm.4 NoteHostageDeath: the world, following: only the following death counts" );
+	NoteHostageDeath( m, nullptr, true, false );
+	Check( m.nSfKillers == 1 && m.followingDeaths == 1, "P15cm.4 NoteHostageDeath: no killer key with killerIsSf adds nobody" );
+	NoteHostageDeath( m, &cat, true, true );
+	Check( m.nSfKillers == 2 && m.followingDeaths == 2 && IsSfKiller( m, cat ), "P15cm.4 NoteHostageDeath: an SF killer of a following hostage: both counted" );
+	Check( IsSfKiller( m, MakeKey( "Ann2", "STEAM_0:1:1" )) && !IsSfKiller( m, MakeKey( "Ann", "STEAM_0:1:2" )), "P15cm.4 IsSfKiller: by id when both have one (a renamed player is still remembered)" );
+	MapMemory full;
+	Clear( full );
+	for( int i = 0; i < kMaxKillers + 5; i++ )
+	{
+		char nm[16];
+		snprintf( nm, sizeof( nm ), "P%d", i );
+		const PlayerKey k = MakeKey( nm, "" );
+		NoteHostageDeath( full, &k, true, false );
+	}
+	Check( full.nSfKillers == kMaxKillers, "P15cm.4 NoteHostageDeath: the table holds kMaxKillers and ignores the rest" );
+	NoteLastHostageKiller( m, &bob );
+	Check( m.penaltyPending && IsPenalised( m, bob ) && !IsPenalised( m, ann ), "P15cm.4 NoteLastHostageKiller: the killer is penalised, nobody else" );
+	NoteLastHostageKiller( m, nullptr );
+	Check( !m.penaltyPending && !IsPenalised( m, bob ), "P15cm.4 NoteLastHostageKiller: nullptr (the world) -> no pending penalty" );
+	m.penaltyPending = false;
+	Check( !IsPenalised( m, bob ), "P15cm.4 IsPenalised: not pending -> nobody" );
+	Clear( m );
+	Check( m.nSfKillers == 0 && m.followingDeaths == 0 && !IsSfKiller( m, ann ), "P15cm.4 Clear: a map change forgets everything" );
+}
+
+void TestObeyDrop( void )
+{
+	using tf_hostage_rules::Trait;
+	static const float neutral[7] = { 50, 40, 30, 20, 10, 10, 10 }, brave[7] = { 80, 70, 60, 50, 40, 30, 30 };
+	bool n = true, b = true, c = true;
+	for( int d = 0; d < 7; d++ )
+	{
+		n = n && tf_hostage_memory::ObeyChance( Trait::Neutral, d ) == neutral[d] && tf_hostage_rules::ObeyChance( Trait::Neutral, d ) == neutral[d];
+		b = b && tf_hostage_memory::ObeyChance( Trait::Brave, d ) == brave[d] && tf_hostage_rules::ObeyChance( Trait::Brave, d ) == brave[d];
+		c = c && tf_hostage_memory::ObeyChance( Trait::Coward, d ) == 0.0f;
+	}
+	Check( n, "P15cm.4 ObeyChance: neutral 50 40 30 20 10 10 10 for 0..6 deaths (floor 10)" );
+	Check( b, "P15cm.4 ObeyChance: brave 80 70 60 50 40 30 30 for 0..6 deaths (floor 30)" );
+	Check( c, "P15cm.4 ObeyChance: a coward stays 0" );
+	Check( tf_hostage_memory::ObeyChance( Trait::Neutral, -1 ) == 50.0f && tf_hostage_memory::ObeyChance( Trait::Brave, -3 ) == 80.0f, "P15cm.4 ObeyChance: a negative count counts as 0" );
+	Check( tf_hostage_memory::ObeyChance( Trait::Count, 2 ) == 0.0f && tf_hostage_memory::ObeyChance( Trait::Brave, 1000 ) == 30.0f, "P15cm.4 ObeyChance: an unknown trait 0; a huge count stays at the floor" );
+}
+
+void TestRolls( void )
+{
+	using namespace tf_hostage_memory;
+	Check( RollRefuses( 0.0f ) && RollRefuses( 0.49f ) && !RollRefuses( 0.50f ) && !RollRefuses( 0.99f ), "P15cm.4 RollRefuses: 0.49 refuses, 0.50 does not (50 %)" );
+	Check( RollPenalty( 0.0f ) && RollPenalty( 0.79f ) && !RollPenalty( 0.80f ) && !RollPenalty( 0.99f ), "P15cm.4 RollPenalty: 0.79 applies, 0.80 does not (80 %)" );
+}
+
+void TestPenaltyLoadout( void )
+{
+	using namespace tf_loadout_choice;
+	const Choice *ak = FindByClassname( "weapon_ak47" ), *usp = FindByClassname( "weapon_hkusp" ), *knife = FindByClassname( "weapon_knife" ), *m61 = FindByClassname( "weapon_m61" );
+	Loadout l = {};
+	l.slot[(int)Slot::Primary] = ak;
+	l.slot[(int)Slot::Secondary] = usp;
+	l.slot[(int)Slot::Melee] = knife;
+	l.slot[(int)Slot::Explosive] = m61;
+	l.count[(int)Slot::Primary] = l.count[(int)Slot::Secondary] = l.count[(int)Slot::Melee] = 1;
+	l.count[(int)Slot::Explosive] = 2;
+	tf_hostage_memory::PenaltyLoadout( l );
+	Check( !l.slot[(int)Slot::Primary] && !l.slot[(int)Slot::Explosive] && !l.slot[(int)Slot::Flash] && l.count[(int)Slot::Explosive] == 0, "P15cm.4 PenaltyLoadout: the primary and the grenades are cleared" );
+	Check( l.slot[(int)Slot::Secondary] == usp && l.slot[(int)Slot::Melee] == knife, "P15cm.4 PenaltyLoadout: the secondary and the melee weapon are kept" );
+	Loadout n = {};
+	n.slot[(int)Slot::Primary] = ak;
+	tf_hostage_memory::PenaltyLoadout( n );
+	Check( n.slot[(int)Slot::Secondary] && !strcmp( n.slot[(int)Slot::Secondary]->classname, "weapon_hkusp" ) && n.count[(int)Slot::Secondary] == 1, "P15cm.4 PenaltyLoadout: no secondary -> the HK USP" );
+	Check( n.slot[(int)Slot::Melee] == knife && n.count[(int)Slot::Melee] == 1, "P15cm.4 PenaltyLoadout: no melee weapon -> the knife" );
+	Parsed p = {};
+	p.loadout = n;
+	Check( Validate( p ).kind == ValidityKind::Valid && LoadoutCost( n ) <= kBudget, "P15cm.4 PenaltyLoadout: the result is a valid loadout inside the budget" );
+	Check( !strcmp( tf_hostage_memory::kPenaltySecondary, "weapon_hkusp" ) && FindByClassname( tf_hostage_memory::kPenaltySecondary ), "P15cm.4 kPenaltySecondary is a catalogue row" );
+}
+
+void TestGunfightLog( void )
+{
+	FightLog log;
+	const float at[3] = { 0, 0, 0 };
+	Check( GunfightNear( log, at, 10.0f ) == -1, "P15cm.3 GunfightNear: an empty log -> -1" );
+	const float in[3] = { 393.6f, 0, 0 }, out[3] = { 393.8f, 0, 0 };
+	AddFight( log, in, 10.0f, FightEvent::Shot );
+	Check( GunfightNear( log, at, 10.5f ) == 0, "P15cm.3 GunfightNear: a mark at 393.6 u is in (10 m)" );
+	FightLog l2;
+	AddFight( l2, out, 10.0f, FightEvent::Shot );
+	Check( GunfightNear( l2, at, 10.5f ) == -1, "P15cm.3 GunfightNear: a mark at 393.8 u is out" );
+	Check( GunfightNear( log, at, 12.99f ) == 0 && GunfightNear( log, at, 13.01f ) == -1, "P15cm.3 GunfightNear: 2.99 s old is in, 3.01 s old is out" );
+	Check( GunfightNear( log, at, 9.0f ) == -1, "P15cm.3 GunfightNear: a mark from the future is ignored" );
+	const float p1[3] = { 300, 0, 0 }, p2[3] = { 100, 0, 0 };
+	FightLog l3;
+	AddFight( l3, p1, 10.0f, FightEvent::Impact );
+	AddFight( l3, p2, 10.0f, FightEvent::Explosion );
+	Check( GunfightNear( l3, at, 10.5f ) == 1, "P15cm.3 GunfightNear: the nearest of two marks (index 1)" );
+	FightLog ring;
+	for( int i = 0; i < kFightMarks + 5; i++ )
+	{
+		const float p[3] = { 1000.0f, 0, 0 };
+		AddFight( ring, p, 1.0f, FightEvent::Shot );
+	}
+	const float near0[3] = { 5, 0, 0 };
+	AddFight( ring, near0, 1.0f, FightEvent::Shot );
+	Check( ring.count == kFightMarks && ring.next == 6 && GunfightNear( ring, at, 1.5f ) == 5, "P15cm.3 FightLog: the ring keeps 64 marks and overwrites the oldest" );
+	Check( GunfightNear( log, at, 10.5f, 100.0f, 3.0f ) == -1 && GunfightNear( log, at, 10.5f, 400.0f, 0.4f ) == -1 && GunfightNear( log, at, 10.5f, 400.0f, 0.6f ) == 0, "P15cm.3 GunfightNear: the radius and window arguments" );
+	Check( GunfightNear( log, at, 10.0f, 400.0f, 0.0f ) == 0, "P15cm.3 GunfightNear: a window of 0 takes the marks of this very instant" );
+}
+
+void TestReactToFight( void )
+{
+	Check( ReactToFight( Trait::Coward, true ) == FightReaction::FleeToCover && ReactToFight( Trait::Coward, false ) == FightReaction::FleeToCover, "P15cm.3 ReactToFight: a coward flees, following or not (H22)" );
+	Check( ReactToFight( Trait::Neutral, true ) == FightReaction::Pause && ReactToFight( Trait::Neutral, false ) == FightReaction::None, "P15cm.3 ReactToFight: a neutral pauses only while following (H21)" );
+	Check( ReactToFight( Trait::Brave, true ) == FightReaction::None && ReactToFight( Trait::Brave, false ) == FightReaction::None, "P15cm.3 ReactToFight: a brave ignores it" );
+}
+
+void TestPickCover( void )
+{
+	Check( PickCover( nullptr, 0 ) == -1, "P15cm.3 PickCover: no candidates -> -1" );
+	CoverCand a[4] = { { 100, false, true }, { 100, true, false }, { 600, true, true }, { 900, true, true } };
+	Check( PickCover( a, 4 ) == -1, "P15cm.3 PickCover: none reachable and hidden within 15 m -> -1 (a hidden one at 600 u > 590.5 u is refused)" );
+	a[2].pathLen = 590.5f;
+	Check( PickCover( a, 4 ) == 2, "P15cm.3 PickCover: a hidden reachable one at 590.5 u is taken" );
+	a[3].pathLen = 200.0f;
+	Check( PickCover( a, 4 ) == 3, "P15cm.3 PickCover: the shortest hidden reachable path wins" );
+	a[2].pathLen = 200.0f;
+	Check( PickCover( a, 4 ) == 2, "P15cm.3 PickCover: ties go to the first" );
+	Check( PickCover( a, 2 ) == -1, "P15cm.3 PickCover: n limits the list" );
+}
+
+void TestFollowStep( void )
+{
+	Check( FollowStep( 59.0f, true ) == FollowMove::Stand && FollowStep( 59.0f, true, FollowMove::Walk ) == FollowMove::Stand, "P15cm.3 FollowStep: 59.0 u (1.5 m) stands, even after a walk" );
+	Check( FollowStep( 59.2f, true ) == FollowMove::Stand, "P15cm.3 FollowStep: 59.2 u from standing: still standing (the band up to 3 m)" );
+	Check( FollowStep( 59.2f, true, FollowMove::Walk ) == FollowMove::Walk && FollowStep( 59.2f, true, FollowMove::Run ) == FollowMove::Walk, "P15cm.3 FollowStep: 59.2 u after moving: keeps walking until 1.5 m" );
+	Check( FollowStep( 118.1f, true ) == FollowMove::Stand && FollowStep( 118.2f, true ) == FollowMove::Walk, "P15cm.3 FollowStep: 118.1 u (3 m) stands, 118.2 u walks" );
+	Check( FollowStep( 196.8f, true ) == FollowMove::Walk && FollowStep( 197.0f, true ) == FollowMove::Run, "P15cm.3 FollowStep: walks up to 196.9 u (5 m), runs beyond" );
+	Check( FollowStep( 984.2f, false ) == FollowMove::Wait && FollowStep( 984.4f, false ) == FollowMove::Wait, "P15cm.3b FollowStep: no path: waits at any distance (it was: runs to 25 m)" );
+	Check( FollowStep( 78.7f, false ) == FollowMove::Wait && FollowStep( 1181.1f, false ) == FollowMove::Wait && FollowStep( 78.7f, false, FollowMove::Walk ) == FollowMove::Wait, "P15cm.3b FollowStep: no path at 2 m and at 30 m: Wait, even after a walk" );
+	Check( FollowStep( 984.4f, true ) == FollowMove::Run && FollowStep( 3000.0f, true ) == FollowMove::Run, "P15cm.3 FollowStep: Wait only without a path" );
+	Check( FollowStep( 10.0f, false ) == FollowMove::Stand && FollowStep( 2000.0f, false ) == FollowMove::Wait, "P15cm.3 FollowStep: near it stands even with no path" );
+	Check( !strcmp( FollowMoveName( FollowMove::Stand ), "stand" ) && !strcmp( FollowMoveName( FollowMove::Walk ), "walk" ) && !strcmp( FollowMoveName( FollowMove::Run ), "run" ) && !strcmp( FollowMoveName( FollowMove::Wait ), "wait" )
+		&& FollowMoveName( (FollowMove)9 )[0] == 0, "P15cm.3 FollowMoveName" );
+	Check( BlocksLeader( 39.3f, 40.1f ) && !BlocksLeader( 39.5f, 40.1f ) && !BlocksLeader( 39.0f, 40.0f ) && !BlocksLeader( 20.0f, -50.0f ), "P15cm.3 BlocksLeader: within 1 m and above 40 u/s toward it" );
+}
+
+// P15cm.3b: a walker keeps walking until the leader is 1 m beyond the running range (found by the evidence run: a hostage hovering at 5 m switched every think)
+void TestFollowHysteresis( void )
+{
+	Check( FollowStep( 220.0f, true, FollowMove::Walk ) == FollowMove::Walk && FollowStep( 236.2f, true, FollowMove::Walk ) == FollowMove::Walk, "P15cm.3b FollowStep: a walker keeps walking up to 236.2 u (6 m)" );
+	Check( FollowStep( 236.4f, true, FollowMove::Walk ) == FollowMove::Run && FollowStep( 220.0f, true, FollowMove::Run ) == FollowMove::Run && FollowStep( 220.0f, true ) == FollowMove::Run, "P15cm.3b FollowStep: beyond 6 m it runs; a runner and a starter run at 220 u" );
+	Check( FollowStep( 196.8f, true, FollowMove::Run ) == FollowMove::Walk && FollowStep( 120.0f, true, FollowMove::Run ) == FollowMove::Walk, "P15cm.3b FollowStep: a runner walks again within 5 m" );
+}
+
+// P15cm.3b (H42): the links a hostage takes
+void TestHostageLinks( void )
+{
+	const unsigned short J = kLinkFlagJump, D = kLinkFlagDouble, C = kLinkFlagCrouchJump;
+	auto may = []( unsigned short f, unsigned char der, float rise, float gap ) { const LinkFacts l = { f, der, rise, gap }; return HostageMayTake( l ); };
+	Check( may( 0, 0, 0.0f, 50.0f ) && may( 0, 0, 14.0f, 300.0f ) && may( 0, 0, -400.0f, 10.0f ), "P15cm.3b HostageMayTake: a plain (walk or crouch) link is the graph's business: true" );
+	Check( !may( D, 0, 0.0f, 10.0f ) && !may( D | J, 0, 0.0f, 10.0f ), "P15cm.3b HostageMayTake: a boost (double) jump link: false, even a short one" );
+	Check( !may( J | C, 0, 10.0f, 50.0f ) && !may( C, 0, 10.0f, 50.0f ), "P15cm.3b HostageMayTake: a crouch-jump link: false" );
+	Check( may( J, 0, 46.0f, 50.0f ) && !may( J, 0, 46.1f, 50.0f ), "P15cm.3b HostageMayTake: a jump up 46.0 u: true, 46.1 u: false" );
+	Check( may( J, 0, 20.0f, 96.0f ) && !may( J, 0, 20.0f, 96.1f ), "P15cm.3b HostageMayTake: a jump 96.0 u across: true, 96.1 u: false" );
+	Check( !may( J, 0, 46.1f, 96.1f ) && may( J, 0, 0.0f, 0.0f ), "P15cm.3b HostageMayTake: both limits broken: false; a jump in place: true" );
+	Check( may( J, 0, -100.0f, 96.0f ) && !may( J, 0, -100.0f, 96.1f ), "P15cm.3b HostageMayTake: a jump down is bounded by the gap, not the rise" );
+	Check( may( J, 0, -210.0f, 50.0f ) && !may( J, 0, -210.1f, 50.0f ), "P15cm.3b HostageMayTake: a jump that falls more than 210 u: false" );
+	Check( may( 0, kLinkDerivedDropBit, -210.0f, 300.0f ) && !may( 0, kLinkDerivedDropBit, -210.1f, 300.0f ), "P15cm.3b HostageMayTake: a drop of 210.0 u: true, 210.1 u: false" );
+	Check( may( 0, kLinkDerivedDropBit, -60.0f, 400.0f ) && may( 0, kLinkDerivedDropBit, 5.0f, 10.0f ), "P15cm.3b HostageMayTake: a drop has no gap limit; a drop link that does not fall: true" );
+	Check( !may( J, kLinkDerivedDropBit, 50.0f, 10.0f ) && may( J, kLinkDerivedDropBit, -150.0f, 60.0f ), "P15cm.3b HostageMayTake: a jump that is also a drop answers to both limits" );
+	Check(( kAbilityHostage & 1u ) && ( kAbilityHostage & 2u ) && ( kAbilityHostage & 4u ) && ( kAbilityHostage & 8u ) && ( kAbilityHostage & 64u ) && !( kAbilityHostage & 16u ) && !( kAbilityHostage & 32u ),
+		"P15cm.3b kAbilityHostage: walk, run, crouch, jump, drop; not swim and not ladder" );
+}
+
+// P15cm.3b (H43): a body that blocks the hostage
+void TestHostageBlocked( void )
+{
+	Check( OnBlocked( true, false, 0.0f, false, 0.0f, 0.0f ) == BlockedAction::SideStep && OnBlocked( true, true, 9.0f, true, 1.0f, 100.0f ) == BlockedAction::SideStep, "P15cm.3b OnBlocked: its own leader: SideStep, whatever else holds" );
+	Check( OnBlocked( false, true, 9.0f, true, 1.0f, 100.0f ) == BlockedAction::Slide, "P15cm.3b OnBlocked: the slide past moved it: Slide, even after a long block" );
+	Check( OnBlocked( false, false, 1.49f, true, 1.0f, 100.0f ) == BlockedAction::Slide && OnBlocked( false, false, 0.0f, false, 0.0f, 0.0f ) == BlockedAction::Slide, "P15cm.3b OnBlocked: blocked 1.49 s: still Slide" );
+	Check( OnBlocked( false, false, 1.5f, true, 200.0f, 100.0f ) == BlockedAction::Reroute, "P15cm.3b OnBlocked: blocked 1.5 s, a re-route at exactly 2.0x the remaining route: Reroute" );
+	Check( OnBlocked( false, false, 1.5f, true, 200.1f, 100.0f ) == BlockedAction::Wait, "P15cm.3b OnBlocked: a re-route at 2.001x: Wait" );
+	Check( OnBlocked( false, false, 5.0f, false, 10.0f, 100.0f ) == BlockedAction::Wait, "P15cm.3b OnBlocked: no other way: Wait for him to move" );
+	Check( !strcmp( BlockedActionName( BlockedAction::Slide ), "slide" ) && !strcmp( BlockedActionName( BlockedAction::Reroute ), "reroute" ) && !strcmp( BlockedActionName( BlockedAction::Wait ), "wait" )
+		&& !strcmp( BlockedActionName( BlockedAction::SideStep ), "sidestep" ) && BlockedActionName( BlockedAction::Count )[0] == 0 && BlockedActionName( (BlockedAction)99 )[0] == 0, "P15cm.3b BlockedActionName: every action and out of range" );
+	Check( kBlockedReplan == 1.5f && kBlockedAvoid == 5.0f && kBlockedDetour == 2.0f, "P15cm.3b the blocked constants: 1.5 s, 5 s, 2 x" );
+	Check( !strcmp( SeqName( Seq::Jump, 0 ), "ickyjump_sci" ) && !strcmp( SeqName( Seq::Jump, 1 ), "run" ) && !strcmp( SeqName( Seq::Fall, 0 ), "fallingloop" ) && !strcmp( SeqName( Seq::Fall, 1 ), "fall" )
+		&& !strcmp( SeqName( Seq::Fall, 2 ), "run" ) && SeqName( Seq::Fall, 3 ) == nullptr && !strcmp( SeqRoleName( Seq::Jump ), "jump" ) && !strcmp( SeqRoleName( Seq::Fall ), "fall" ), "P15cm.3b SeqName: the Jump and Fall roles" );
+}
+
+// P15cm.6b: the tie-break of two bodies that block each other, and the no-route hop
+void TestHostageYield( void )
+{
+	const float M = kInchesPerMeter;
+	auto F = []( bool hostage, bool following, float dist, int idx ) { BodyFacts b = { hostage, following, dist, idx }; return b; };
+	Check( YieldsTo( F( true, true, 0.0f, 1 ), F( false, false, 0.0f, 2 )) && YieldsTo( F( true, false, 5.0f, 9 ), F( false, true, 0.0f, 1 )), "P15cm.6b YieldsTo: a player, bot or NPC in the way: the hostage always yields" );
+	Check( !YieldsTo( F( true, true, 9.0f * M, 5 ), F( true, false, 0.0f, 3 )) && YieldsTo( F( true, false, 0.0f, 3 ), F( true, true, 9.0f * M, 5 )), "P15cm.6b YieldsTo: a hostage that follows beats one that stands, whatever the index and distance" );
+	Check( YieldsTo( F( true, true, 6.0f * M, 3 ), F( true, true, 4.0f * M, 7 )) && !YieldsTo( F( true, true, 4.0f * M, 7 ), F( true, true, 6.0f * M, 3 )), "P15cm.6b YieldsTo: two followers: the one farther from its leader yields, whatever the index" );
+	Check( !YieldsTo( F( true, true, 5.0f * M, 3 ), F( true, true, 4.0f * M + 0.5f, 7 )) && YieldsTo( F( true, true, 5.0f * M, 7 ), F( true, true, 4.0f * M + 0.5f, 3 )), "P15cm.6b YieldsTo: two followers within 1 m of each other: the higher index yields" );
+	Check( YieldsTo( F( true, false, 0.0f, 9 ), F( true, false, 0.0f, 4 )) && !YieldsTo( F( true, false, 0.0f, 4 ), F( true, false, 0.0f, 9 )), "P15cm.6b YieldsTo: two that stand: the higher index yields" );
+	for( int a = 1; a <= 6; a++ )
+		for( int b = 1; b <= 6; b++ )
+			for( int fa = 0; fa < 2; fa++ )
+				for( int fb = 0; fb < 2; fb++ )
+				{
+					if( a == b )
+						continue;
+					const BodyFacts x = F( true, fa != 0, a * 1.3f * M, a ), y = F( true, fb != 0, b * 1.3f * M, b );
+					if( YieldsTo( x, y ) == YieldsTo( y, x ))
+						Check( false, "P15cm.6b YieldsTo: exactly one of two hostages yields (never both, never neither)" );
+				}
+	Check( true, "P15cm.6b YieldsTo: exactly one of two hostages yields, over 120 pairs" );
+	Check( kYieldAfter == 2.0f && kYieldDist == 96.0f && kYieldHold == 3.0f && kYieldLeaderMargin == M, "P15cm.6b the yield constants: 2 s, 96 u, 3 s, 1 m" );
+	Check( !NoRouteHop( 2.4f, 10.0f * M ) && NoRouteHop( 2.5f, 10.0f * M ) && NoRouteHop( 60.0f, 2.0f * M ), "P15cm.6b NoRouteHop: not before 2.5 s without a route, then yes" );
+	Check( !NoRouteHop( 9.0f, kFollowNear ) && NoRouteHop( 9.0f, kFollowNear + 1.0f ) && !NoRouteHop( 0.0f, 100.0f * M ), "P15cm.6b NoRouteHop: never within 1.5 m of the leader, never with a route" );
+	Check( kNoRouteGrace == 2.5f && kHopDist == 160.0f && kHopGap == 1.0f && kHopRise == 60.0f && kNoRouteCallBack == 5.0f, "P15cm.6b the hop constants: 2.5 s, 160 u, 1 s, 60 u, 5 s" );
+}
+
+// P15cm.5: the TFHostage message
+void TestHostageMsg( void )
+{
+	unsigned char b[4] = { 9, 9, 9, 9 };
+	int kind = -1, killer = -1;
+	HudCounts c = { -1, -1, -1 };
+	HudCounts in = { 4, 0, 0 };
+	Check( EncodeCounts( in, b ) == 4 && b[0] == 0 && b[1] == 4 && b[2] == 0 && b[3] == 0, "P15cm.5 EncodeCounts 4/0/0: kind 0, three bytes, size 4" );
+	Check( DecodeHostageMsg( b, 4, kind, c, killer ) && kind == 0 && c.alive == 4 && c.rescued == 0 && c.dead == 0, "P15cm.5 DecodeHostageMsg: the round trip 4/0/0" );
+	in = { 255, 255, 255 };
+	EncodeCounts( in, b );
+	Check( DecodeHostageMsg( b, 4, kind, c, killer ) && c.alive == 255 && c.rescued == 255 && c.dead == 255, "P15cm.5 the round trip 255/255/255" );
+	in = { 300, 1000, 256 };
+	EncodeCounts( in, b );
+	Check( b[1] == 255 && b[2] == 255 && b[3] == 255, "P15cm.5 EncodeCounts: 300, 1000 and 256 clamp to 255" );
+	in = { -1, -50, 2 };
+	EncodeCounts( in, b );
+	Check( b[1] == 0 && b[2] == 0 && b[3] == 2, "P15cm.5 EncodeCounts: negative values clamp to 0" );
+	in = { 2, 1, 1 };
+	EncodeCounts( in, b );
+	Check( DecodeHostageMsg( b, 4, kind, c, killer ) && c.alive == 2 && c.rescued == 1 && c.dead == 1, "P15cm.5 the round trip 2/1/1" );
+	Check( EncodeKilled( 5, b ) == 2 && b[0] == 1 && b[1] == 5, "P15cm.5 EncodeKilled 5: kind 1, the index, size 2" );
+	kind = -1; killer = -1;
+	Check( DecodeHostageMsg( b, 2, kind, c, killer ) && kind == 1 && killer == 5, "P15cm.5 DecodeHostageMsg: kind 1 gives the killer" );
+	EncodeKilled( 0, b );
+	Check( b[1] == 1, "P15cm.5 EncodeKilled 0 clamps to 1" );
+	EncodeKilled( 99, b );
+	Check( b[1] == 32, "P15cm.5 EncodeKilled 99 clamps to 32" );
+	b[0] = 1; b[1] = 7;
+	Check( DecodeHostageMsg( b, 4, kind, c, killer ) && kind == 1 && killer == 7, "P15cm.5 a kind 1 message longer than 2 bytes still decodes" );
+	b[0] = 0; b[1] = 1; b[2] = 2; b[3] = 3;
+	Check( !DecodeHostageMsg( b, 3, kind, c, killer ) && !DecodeHostageMsg( b, 1, kind, c, killer ) && !DecodeHostageMsg( b, 0, kind, c, killer ) && !DecodeHostageMsg( b, -4, kind, c, killer ),
+		"P15cm.5 DecodeHostageMsg: a counts message shorter than 4 bytes, 1 byte, 0 bytes and a negative size: false" );
+	b[0] = 1;
+	Check( !DecodeHostageMsg( b, 1, kind, c, killer ), "P15cm.5 DecodeHostageMsg: a kill message of 1 byte: false" );
+	b[0] = 2;
+	Check( !DecodeHostageMsg( b, 4, kind, c, killer ) && !DecodeHostageMsg( b, 2, kind, c, killer ), "P15cm.5 DecodeHostageMsg: an unknown kind 2: false" );
+	b[0] = 255;
+	Check( !DecodeHostageMsg( b, 4, kind, c, killer ), "P15cm.5 DecodeHostageMsg: an unknown kind 255: false" );
+	Check( !DecodeHostageMsg( nullptr, 4, kind, c, killer ), "P15cm.5 DecodeHostageMsg: nullptr: false" );
+	kind = 77; c = { 8, 8, 8 }; killer = 66;
+	b[0] = 5;
+	DecodeHostageMsg( b, 4, kind, c, killer );
+	Check( kind == 77 && c.alive == 8 && killer == 66, "P15cm.5 DecodeHostageMsg: a failed decode leaves the outputs untouched" );
+	Check( kMsgMaxSize == 4 && kMsgCounts == 0 && kMsgKilled == 1, "P15cm.5 the message constants" );
+}
+
+// P15cm.5: the round-end texts
+void TestHostageEndText( void )
+{
+	using tf_round_rules::Why;
+	Check( !strcmp( RoundEndText( Why::HostagesRescued ), "All hostages have been rescued" ), "P15cm.5 RoundEndText HostagesRescued" );
+	Check( !strcmp( RoundEndText( Why::HostagesNotRescued ), "The hostages have not been rescued" ), "P15cm.5 RoundEndText HostagesNotRescued" );
+	Check( !strcmp( RoundEndText( Why::LastHostageKilled ), "%s killed the last hostage" ), "P15cm.5 RoundEndText LastHostageKilled" );
+	Check( !strcmp( RoundEndText( Why::HostagesDead ), "Every hostage is dead" ), "P15cm.5 RoundEndText HostagesDead" );
+	bool others = true;
+	for( int w = (int)Why::None; w <= (int)Why::ZombiesEliminated; w++ )
+		others = others && RoundEndText( (Why)w ) == nullptr;
+	Check( others, "P15cm.5 RoundEndText: nullptr for every reason None .. ZombiesEliminated" );
+	Check( RoundEndText( (Why)( (int)Why::HostagesDead + 1 )) == nullptr && RoundEndText( (Why)200 ) == nullptr, "P15cm.5 RoundEndText: nullptr past the end" );
+	const char *t = RoundEndText( Why::LastHostageKilled );
+	int percents = 0, others2 = 0;
+	for( const char *p = t; *p; p++ )
+		if( *p == '%' )
+		{
+			if( p[1] == 's' ) percents++;
+			else others2++;
+		}
+	Check( percents == 1 && others2 == 0, "P15cm.5 the LastHostageKilled text holds exactly one %s" );
+	int plain = 0;
+	for( Why w : { Why::HostagesRescued, Why::HostagesNotRescued, Why::HostagesDead } )
+		plain += strchr( RoundEndText( w ), '%' ) == nullptr ? 1 : 0;
+	Check( plain == 3, "P15cm.5 the other three texts hold no format character" );
+	Check( !strcmp( kKillFeedVictim, "a hostage" ), "P15cm.5 the kill-feed victim is \"a hostage\"" );
+}
+
+// P15cm.5: when the counts are drawn
+void TestShowsHostageCounts( void )
+{
+	using tf_round_rules::Phase;
+	Check( ShowsHostageCounts( 7, (int)Phase::Freeze ) && ShowsHostageCounts( 7, (int)Phase::Live ) && ShowsHostageCounts( 7, (int)Phase::Ended ), "P15cm.5 ShowsHostageCounts: mode 7 in Freeze, Live and Ended" );
+	Check( !ShowsHostageCounts( 7, (int)Phase::Idle ) && !ShowsHostageCounts( 7, -1 ) && !ShowsHostageCounts( 7, 4 ), "P15cm.5 ShowsHostageCounts: mode 7 Idle, -1 and past the end: false" );
+	bool other = false;
+	for( int m = 0; m <= 6; m++ )
+		for( int p = 0; p <= 3; p++ )
+			other = other || ShowsHostageCounts( m, p );
+	Check( !other && !ShowsHostageCounts( 8, 2 ) && !ShowsHostageCounts( -1, 2 ), "P15cm.5 ShowsHostageCounts: modes 0..6, 8 and -1 never" );
+}
+
+// P15cm.5: the three frames above the bottom clock
+// P15cm.7b (H48): a Rebel of a hostage round carries only secondaries, shotguns, sub machine guns, the knife and the shield
+void TestHostageBan( void )
+{
+	namespace hb = tf_hostage_ban;
+	using WC = tf_weapon_registry::WeaponClass;
+	Check( hb::RebelMayCarry( WC::Pistol ) && hb::RebelMayCarry( WC::Shotgun ) && hb::RebelMayCarry( WC::SubmachineGun ) && hb::RebelMayCarry( WC::Melee ) && hb::RebelMayCarry( WC::Shield ), "hostage ban: pistols, shotguns, sub machine guns, melee and the shield are allowed" );
+	Check( hb::RebelBanned( WC::Rifle ) && hb::RebelBanned( WC::MarksmanRifle ) && hb::RebelBanned( WC::SniperRifle ) && hb::RebelBanned( WC::Grenade ), "hostage ban: rifles, marksman rifles, sniper rifles and every grenade are banned" );
+	Check( hb::RebelMayCarry( WC::Equipment ) && hb::RebelMayCarry( WC::Tool ), "hostage ban: the C4 and the dev tool are not guns (allowed)" );
+	// every registry weapon: the verdict is by its class, and the named weapons of the design fall as the human said
+	int checked = 0, wrong = 0;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		const bool banned = hb::RebelBanned( e.weaponClass );
+		const bool wantBanned = e.weaponClass == WC::Rifle || e.weaponClass == WC::MarksmanRifle || e.weaponClass == WC::SniperRifle || e.weaponClass == WC::Grenade;
+		checked++;
+		if( banned != wantBanned )
+			wrong++;
+		const char *n = e.classname;
+		const bool banNamed = !strcmp( n, "weapon_ak47" ) || !strcmp( n, "weapon_m4a1" ) || !strcmp( n, "weapon_awp" ) || !strcmp( n, "weapon_aug" ) || !strcmp( n, "weapon_m61" ) || !strcmp( n, "weapon_flashbang" ) || !strcmp( n, "weapon_famasg2" );
+		const bool allowNamed = !strcmp( n, "weapon_hkusp" ) || !strcmp( n, "weapon_m3" ) || !strcmp( n, "weapon_xm1014" ) || !strcmp( n, "weapon_mp5navy" ) || !strcmp( n, "weapon_p90" ) || !strcmp( n, "weapon_knife" ) || !strcmp( n, "weapon_ballisticshield" ) || !strcmp( n, "weapon_serbu" ) || !strcmp( n, "weapon_deagle" );
+		if(( banNamed && !banned ) || ( allowNamed && banned ))
+			wrong++;
+	}
+	Check( checked == tf_weapon_registry::Count() && checked > 30 && wrong == 0, "hostage ban: every registry weapon follows its class (AK-47, M4A1, AWP, AUG, FAMAS, M61 and the flashbang banned; USP, Deagle, M3, XM1014, MP5, P90, Serbu, knife and shield allowed)" );
+	// a weapon of a class nobody listed is banned (the allow-list): the class count is pinned so a new class has to be decided here
+	Check( (int)WC::Shield == 10, "hostage ban: the registry has 11 weapon classes (a new one must be decided in tf_hostage_ban.h)" );
+}
+
+void TestHostageLayout( void )
+{
+	const int sizes[3][2] = { { 1600, 900 }, { 1920, 1080 }, { 1024, 768 } };
+	for( int i = 0; i < 3; i++ )
+	{
+		const hud_panels::Metrics m = { sizes[i][0], sizes[i][1], 1.0f };
+		const hud_panels::HostageLayout H = hud_panels::LayoutHostage( m );
+		const hud_panels::ClockLayout C = hud_panels::LayoutClock( m );
+		char name[96];
+		bool inside = true, ordered = true, aboveClock = true, centred = true, same = true;
+		for( int k = 0; k < 3; k++ )
+		{
+			inside = inside && H.frame[k].x >= 0 && H.frame[k].x + H.frame[k].w <= m.screenW && H.frame[k].y >= 0;
+			inside = inside && H.label[k].x >= H.frame[k].x && H.label[k].x + H.label[k].w <= H.frame[k].x + H.frame[k].w && H.field[k].x + H.field[k].w <= H.frame[k].x + H.frame[k].w;
+			inside = inside && H.field[k].y >= H.frame[k].y && H.field[k].y + H.field[k].h <= H.frame[k].y + H.frame[k].h;
+			same = same && H.frame[k].w == H.frame[0].w && H.frame[k].h == H.frame[0].h && H.frame[k].y == H.frame[0].y;
+			aboveClock = aboveClock && H.frame[k].y + H.frame[k].h < C.box.y;
+			if( k > 0 )
+				ordered = ordered && H.frame[k].x >= H.frame[k - 1].x + H.frame[k - 1].w;
+		}
+		const int left = H.frame[0].x, right = m.screenW - ( H.frame[2].x + H.frame[2].w );
+		centred = left - right >= -1 && left - right <= 1;
+		snprintf( name, sizeof( name ), "P15cm.5 LayoutHostage %dx%d: inside the screen and the frames", m.screenW, m.screenH );
+		Check( inside, name );
+		snprintf( name, sizeof( name ), "P15cm.5 LayoutHostage %dx%d: three equal frames, left to right, centred, above the clock", m.screenW, m.screenH );
+		Check( same && ordered && centred && aboveClock, name );
+	}
+}
+}
+
+static void HostageSelfTest_f( void )
+{
+	g_passed = g_failed = g_skipped = 0;
+	TestHostageZones();
+	TestHostageFilter();
+	TestHostageKiller();
+	TestHostageTrait();
+	TestDecideHostage();
+	TestHostageMode();
+	TestHostageTraits();
+	TestHostageSees();
+	TestHostageAim();
+	TestHostageVoice();
+	TestHostageSequences();
+	TestDecideCall();
+	TestObeyChance();
+	TestHostageKeys();
+	TestHostageMemory();
+	TestObeyDrop();
+	TestRolls();
+	TestPenaltyLoadout();
+	TestGunfightLog();
+	TestReactToFight();
+	TestPickCover();
+	TestFollowStep();
+	TestFollowHysteresis();
+	TestHostageLinks();
+	TestHostageBlocked();
+	TestHostageYield();
+	TestHostageMsg();
+	TestHostageEndText();
+	TestShowsHostageCounts();
+	TestHostageLayout();
+	TestHostageBan();
+	gEngfuncs.Con_Printf( "tf_hostage_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );
+}
+
+void TF_Hostage_RegisterSelfTest( void )
+{
+	gEngfuncs.pfnAddCommand( "tf_hostage_selftest", HostageSelfTest_f );
+}
+
+#endif // TF_DEV_TESTS

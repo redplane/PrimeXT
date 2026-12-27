@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_team_round_mode.h"
 #include "tf_tdm_mode.h"
 #include "tf_vip_mode.h"
+#include "tf_hostage_mode.h"
 #include "tf_ffa_mode.h"
 #include "tf_zombie_mode.h"
 #include "tf_match_mode.h"
@@ -66,7 +67,7 @@ public:
 };
 
 // P15f round settings (design 4; the CS names, the TFM values)
-cvar_t mp_roundtime_cvar = { "mp_roundtime", "2.5", FCVAR_SERVER };		// minutes, clamped 1..9
+cvar_t mp_roundtime_cvar = { "mp_roundtime", "0", FCVAR_SERVER };		// minutes, clamped 1..9; 0 = the mode's own default (P15cm.7: hostage rescue 5, Zombie 3, else 2.5)
 cvar_t mp_freezetime_cvar = { "mp_freezetime", "0", FCVAR_SERVER };		// seconds, clamped 0..60
 cvar_t tf_rounds_target_cvar = { "tf_rounds_target", "9", FCVAR_SERVER };	// P15ax.3: the bomb-defuse match is a best of N rounds: 5, 7, 9, 11 or 13 (anything else: 9); latched when the match starts. mp_maxrounds is retired
 cvar_t mp_round_restart_delay_cvar = { "mp_round_restart_delay", "5", FCVAR_SERVER };	// seconds, clamped 1..15
@@ -339,6 +340,8 @@ ITfGameMode *Create( tf_game_mode::Mode m )
 		return new CBombDefuseMode;
 	if( m == tf_game_mode::Mode::Elimination )
 		return new CEliminationMode;	// P15az.7
+	if( m == tf_game_mode::Mode::HostageRescue )
+		return tf_hostage_mode::Create();	// P15cm.1
 	if( m == tf_game_mode::Mode::VipAssassination )
 		return tf_vip_mode::Create();	// P15ba.1
 	if( m == tf_game_mode::Mode::TeamDeathmatch )
@@ -642,6 +645,7 @@ void RegisterCvars( void )
 	tf_tdm_mode::RegisterCvars();	// P15s
 	tf_ffa_mode::RegisterCvars();	// P15y
 	tf_vip_mode::RegisterCvars();	// P15ba.1
+	tf_hostage_mode::RegisterCvars();	// P15cm.1
 #ifdef TF_DEV_TESTS
 	g_engfuncs.pfnAddServerCommand( "tf_dev_round_restart", Cmd_RoundRestart_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_breakables", Cmd_Breakables_f );

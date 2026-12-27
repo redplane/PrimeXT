@@ -2,7 +2,7 @@
 tf_map_vote.h - Tactical Force P15ca.17: the pure rules of the end-of-match vote (game play, then map)
 Compiled into the server DLL (the stages and the tally), the client DLL (the message, the cvar bridge, the self-test) and the menu DLL (the cvar text). No engine calls.
 
-The timeline after a match end: the result (4 s), stage 1 "Game play" (10 s), stage 2 "Map" (12 s), the winning map shown (3 s), then the level changes. A stage closes
+The timeline after a match end: the result (4 s), stage 1 "Game play" (10 s), stage 2 "Map" (12 s), P15cn.1 stage "Team" (10 s, only when the next map is played with teams), P15ck.9 stage "Weather" (10 s, unless the host's weather is Off), the winning choices shown (3 s), then the level changes. A stage closes
 1 s after every human has voted; the stages after it move up by the same time. Map names handed to these functions are base names ("de_dust2", no folder, no ".bsp").
 
 This program is free software: you can redistribute it and/or modify
@@ -13,6 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 #pragma once
 
 #include "tf_create_server.h"
+#include "tf_team_vote.h"
 #include <string>
 #include <vector>
 
@@ -24,22 +25,28 @@ constexpr int kMaxOptions = kMaxMapOptions;	// the most options of the Play, Map
 constexpr int kMaxWeatherTimes = 5, kMaxWeatherKinds = 6;	// P15ck.9: Random, Original, Dawn, Dusk, Night; Random, Clear, Rain, Snow, Fog, Thunderstorm
 constexpr int kMaxWeatherOptions = kMaxWeatherTimes + kMaxWeatherKinds;	// the most options of the Weather stage (the two rows in one list)
 constexpr float kWeatherSeconds = 10.0f;	// P15ck.9
+constexpr float kTeamSeconds = 10.0f;	// P15cn.1
 constexpr int kMaxNameChars = 23;	// a map name longer than this is not offered (the message holds at most 192 bytes: 6 names, the context and the counts fit)
-// P15ck.9: Weather = 6 is appended so the old wire values stay; it runs between Map and Show, so NEVER compare stages with < or >: use Order()
-enum class Stage : unsigned char { None = 0, Result, Play, Map, Show, Finished, Weather };
-const char *StageName( Stage s );	// "none", "result", "play", "map", "show", "finished", "weather"; "" out of range
-bool KnownStage( int value );	// a wire value the enum has (0..6)
-int Order( Stage s );	// chronological: None 0, Result, Play, Map, Weather, Show, Finished 6
+// P15ck.9: Weather = 6 and P15cn.1: Team = 7 are appended so the old wire values stay; they run between Map and Show, so NEVER compare stages with < or >: use Order()
+enum class Stage : unsigned char { None = 0, Result, Play, Map, Show, Finished, Weather, Team };
+const char *StageName( Stage s );	// "none", "result", "play", "map", "show", "finished", "weather", "team"; "" out of range
+bool KnownStage( int value );	// a wire value the enum has (0..7)
+int Order( Stage s );	// chronological: None 0, Result, Play, Map, Team, Weather, Show, Finished 7
+bool IsVoteStage( Stage s );	// P15cn.1: the stages with tiles to click: Play, Map, Team, Weather
+bool IsScreenStage( Stage s );	// the stages the vote screen is open for: IsVoteStage or Show
 int MaxOptionsFor( Stage s );	// kMaxWeatherOptions for Weather, else kMaxOptions
 
-// result: [begin, begin + kResultSeconds); play: up to playEnd; map: up to mapEnd; weather: up to weatherEnd (= mapEnd when there is no weather stage); show: up to showEnd
-struct Timeline { float begin, playEnd, mapEnd, weatherEnd, showEnd; };
+// result: [begin, begin + kResultSeconds); play: up to playEnd; map: up to mapEnd; team: up to teamEnd (= mapEnd when there is no team window); weather: up to weatherEnd (= teamEnd when there is no weather stage); show: up to showEnd
+struct Timeline { float begin, playEnd, mapEnd, teamEnd, weatherEnd, showEnd; };
 // the vote starts at max( now, holdUntil ) (holdUntil = the end of the final killcam, 0 = none)
 Timeline MakeTimeline( float now, float holdUntil );	// no weather stage (as before P15ck.9)
-Timeline MakeTimeline( float now, float holdUntil, bool weatherStage );	// the weather stage (kWeatherSeconds) between the map and the show
+Timeline MakeTimeline( float now, float holdUntil, bool weatherStage );	// the weather stage (kWeatherSeconds) between the map and the show (no team window)
+Timeline MakeTimeline( float now, float holdUntil, bool weatherStage, bool teamStage );	// P15cn.1: the team stage (kTeamSeconds) between the map and the weather stage
 Stage StageAt( const Timeline &t, float now );	// None before begin, Finished from showEnd on
 float ResultEnd( const Timeline &t );	// begin + kResultSeconds
-// closes the stage `s` (Play, Map or Weather) at newEnd when that is earlier than its end; the later stages keep their length and move up with it. Other stages: nothing
+// P15cn.1: the stage `s` (Team or Weather) does not run: its window becomes empty at its start and every later end moves up by its length. Other stages and an empty window: nothing
+void SkipStage( Timeline &t, Stage s );
+// closes the stage `s` (Play, Map, Team or Weather) at newEnd when that is earlier than its end; the later stages keep their length and move up with it. Other stages: nothing
 void CloseStage( Timeline &t, Stage s, float newEnd );
 float EarlyClose( float end, float now, int humans, int voted );	// min( end, now + kEarlyCloseSeconds ) when humans > 0 and voted >= humans, else end
 
@@ -74,6 +81,14 @@ const char *WeatherWhyName( WeatherWhy w );	// "votes", "tie-random", "none-rand
 struct WeatherTally { tf_weather_choice::HostTime time; tf_weather_choice::HostKind kind; bool timeVoted, kindVoted; WeatherWhy whyTime, whyKind; };
 // timeVotes[i] / kindVotes[i] = the option index (0-based in that row) of voter i, -1 = none; rolls in [0, 1)
 WeatherTally TallyWeather( const WeatherChoices &c, const int *timeVotes, const int *kindVotes, int voters, float rollTime, float rollKind );
+
+// ---- P15cn.1: the Team stage (after the map): Rebel, Special Force, Random ----
+// the context of the Team stage: "<map>|<game play name>" (the screen says "Your team on <map> (<game play>)")
+std::string TeamContext( const std::string &map, tf_create_server::GamePlay play );
+bool ParseTeamContext( const std::string &ctx, std::string &map, std::string &playName );	// false unless exactly one '|' (the outputs are cleared)
+// the Show stage may carry the team decided for the player: "<context>^<team label>" (tf_team_vote::IsTeamLabel); an empty or null label leaves the context alone
+std::string WithYourTeam( const std::string &ctx, const char *teamLabel );
+std::string SplitYourTeam( const std::string &ctx, std::string &teamLabel );	// the context without the suffix; teamLabel "" when there is no known label after the last '^'
 
 // ---- the user message TFVote ----
 // byte stage (0x80 set: the strings follow), byte secondsLeft x 4 (0..255), byte myVote (0 none, 1..N; the Weather stage packs two picks, PackWeatherVote), byte winner (0 none, 1..N), byte N, N x byte count,

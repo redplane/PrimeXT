@@ -50,6 +50,7 @@ BOOL CNpcBase::BuildRoute( const Vector &vecGoal, int iMoveFlag, CBaseEntity *pT
 	if( !tf_nav_world::Loaded())
 		return BaseClass::BuildRoute( vecGoal, iMoveFlag, pTarget );
 
+	m_bRouteBusy = false;
 	const int from = tf_nav_world::NearestReachableNode( FeetPos(), m_ability, edict() );
 	const int to = tf_nav_world::NearestReachableNode( vecGoal, m_ability, edict() );
 	if( from < 0 || to < 0 )
@@ -75,6 +76,7 @@ BOOL CNpcBase::BuildRoute( const Vector &vecGoal, int iMoveFlag, CBaseEntity *pT
 	}
 	else if( tf_npc_spawner::DebugLevel() >= 1 )
 		ALERT( at_console, "TFNPC path idx=%d from=%d to=%d result=%s\n", entindex(), from, to, SearchResultName( r ));
+	m_bRouteBusy = r == SearchResult::Busy;
 	delete path;
 	return ok;	// Busy (budget) or no path: false, the schedule fails and re-asks
 }
@@ -104,8 +106,31 @@ CBaseEntity *CNpcBase::BodyInTheWay( const Vector &toward )
 		return nullptr;
 	CBaseEntity *e = CBaseEntity::Instance( tr.pHit );
 	if( !e || e == this || !( e->pev->flags & ( FL_MONSTER | FL_CLIENT )))	// alive, dying or dead: a body is crowding (it moves, falls flat or goes), never a wall
-		return nullptr;
+		return WideBodyScan() ? BodyAhead( centre, dir ) : nullptr;		// P15cm.3b: the trace met a door frame first: a body beside it still blocks the way
 	return e;
+}
+
+// P15cm.3b: the nearest living monster or player within 56 u ahead of the NPC (more than 60 degrees off the way on does not count)
+CBaseEntity *CNpcBase::BodyAhead( const Vector &centre, const Vector &dir )
+{
+	CBaseEntity *best = nullptr, *e = nullptr;
+	float bestDist = 1e9f;
+	while(( e = UTIL_FindEntityInSphere( e, centre, 56.0f )) != nullptr )
+	{
+		if( e == this || !( e->pev->flags & ( FL_MONSTER | FL_CLIENT )) || !e->IsAlive())
+			continue;
+		Vector to = e->pev->origin - centre;
+		to.z = 0.0f;
+		const float d = to.Length();
+		if( d < 1.0f || ( to.x * dir.x + to.y * dir.y ) / d < 0.5f )
+			continue;
+		if( d < bestDist )
+		{
+			bestDist = d;
+			best = e;
+		}
+	}
+	return best;
 }
 
 void CNpcBase::HandleStuck( const Steer &steer )
@@ -115,6 +140,7 @@ void CNpcBase::HandleStuck( const Steer &steer )
 	{
 		if( tf_npc_spawner::DebugLevel() >= 1 )
 			ALERT( at_console, "TFNPC crowd idx=%d link %d -> %d: %s %d in the way, not learned\n", entindex(), steer.blockedFrom, steer.blockedTo, STRING( body->pev->classname ), body->entindex());
+		OnBodyInTheWay( body, steer );		// P15cm.3b: the type's own answer (the hostage: slide, re-route or wait); the re-plan below follows as before
 	}
 	else if( steer.blockedFrom >= 0 && steer.blockedTo >= 0 )
 	{
@@ -239,7 +265,7 @@ void CNpcBase::MakeBreakContext( tf_npc_break_server::Context &c ) const
 // walking distance); tf_npc_break::Decide chooses (Q2, Q3, Q9). The roll is kept per (breakable, goal) for 30 s.
 SearchResult CNpcBase::PlanPath( int from, int to, Path &out )
 {
-	SearchResult rc = tf_nav_world::FindPath( from, to, m_ability, &m_navBlacklist, gpGlobals->time, out, nullptr, tf_nav_danger::kNoDanger );		// P15cb.9: NPCs ignore the learned danger
+	SearchResult rc = tf_nav_world::FindPath( from, to, m_ability, &m_navBlacklist, gpGlobals->time, out, PathLinkCost(), tf_nav_danger::kNoDanger );		// P15cb.9: NPCs ignore the learned danger
 	if( rc == SearchResult::Busy || !tf_npc_spawner::BreakEnabled() || tf_nav_world::Blockers().Count() == 0 )
 		return rc;
 	tf_npc_break_server::Context ctx;

@@ -129,7 +129,7 @@ void TestGameMode( void )
 	bool known = false;
 	Mode m;
 	Check( IsZombieSetting( "zombie" ) && IsZombieSetting( " ZOMBIE " ) && IsZombieSetting( "Zombie\t" ) && !IsZombieSetting( "zombies" ) && !IsZombieSetting( "" ) && !IsZombieSetting( nullptr ) && !IsZombieSetting( "ghost" ), "IsZombieSetting: the word zombie, spaces and case ignored" );
-	Check( (int)Mode::Zombie == 6 && !strcmp( Name( Mode::Zombie ), "zombie" ) && !strcmp( Name( (Mode)7 ), "" ), "Mode::Zombie is wire value 6, named zombie" );
+	Check( (int)Mode::Zombie == 6 && !strcmp( Name( Mode::Zombie ), "zombie" ) && !strcmp( Name( (Mode)9 ), "" ), "Mode::Zombie is wire value 6, named zombie" );
 	Resolution r = Resolve( "zombie", "de_dust2_cz", true );
 	Check( r.mode == Mode::Zombie && r.source == Source::Setting && !r.spDowngraded && !r.zombieRefused && !r.ghost && r.missing == Missing::None, "Resolve( zombie, de_ map, mp ) -> Zombie" );
 	Check( Resolve( " Zombie ", "AS_oilrig", true ).mode == Mode::Zombie && Resolve( "zombie", "cs_office", true ).mode == Mode::Zombie && Resolve( "zombie", "zm_x", true ).mode == Mode::Zombie, "Resolve: as_ cs_ zm_ maps and a spaced, cased setting fit" );
@@ -159,8 +159,8 @@ void TestCreateServer( void )
 		"DefaultRoundSeconds: Zombie 3:00, every other play 2:30" );
 	cs::GameForm f = { "room", cs::GamePlay::Zombie, "de_dust2_cz", 9, 8, "", "3:00", 0, 10, false, 1 };
 	cs::GamePlan p;
-	Check( cs::PlanGame( f, true, p ) == cs::StartCheck::Ok && p.settings[0].name == "tf_mode" && p.settings[0].value == "zombie" && p.roundSeconds == 180 && p.settings[1].name == "tf_rounds_target" && p.settings[2].name == "mp_roundtime" && p.settings[2].value == "3",
-		"PlanGame( Zombie ) sends tf_mode zombie, the rounds target and a 3 minute round" );
+	Check( cs::PlanGame( f, true, p ) == cs::StartCheck::Ok && p.settings[0].name == "tf_mode" && p.settings[0].value == "zombie" && p.roundSeconds == 180 && p.settings[1].name == "tf_rounds_target" && p.settings[2].name == "mp_roundtime" && p.settings[2].value == "0",
+		"PlanGame( Zombie ) sends tf_mode zombie, the rounds target and the mode default round (0 = 3 minutes, P15cm.7)" );
 	f.roundTime = "2:00";
 	Check( cs::PlanGame( f, true, p ) == cs::StartCheck::Ok && p.roundSeconds == 120 && p.settings[2].value == "2", "PlanGame( Zombie ): a typed time wins" );
 	f.roundTime = "9:99";

@@ -1,0 +1,654 @@
+/*
+tf_hostage_server.cpp - Tactical Force P15cm.1: the hostages of a hostage rescue round (see tf_hostage_server.h)
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+#include "player.h"
+#include "npc/npc_hostage.h"
+#include "tf_hostage_server.h"
+#include "tf_hostage_rules.h"
+#include "tf_loadout_server.h"
+#include "tf_teams.h"
+#include "user_messages.h"
+#include "gamerules.h"
+#include "gamerules/tf_mode.h"
+#include "bot/tf_bot_team.h"
+#include <math.h>
+#include <string.h>
+#include <stdio.h>
+
+extern int ED_SpawnEdict( edict_t *ent );
+extern void DispatchKeyValue( edict_t *pentKeyvalue, KeyValueData *pkvd );
+
+static_assert( tf_hostage_rules::kAbilityHostage == ( tf_nav::kAbilityWalk | tf_nav::kAbilityRun | tf_nav::kAbilityCrouchMove | tf_nav::kAbilityJump | tf_nav::kAbilityDrop ), "kAbilityHostage mirrors tf_nav::Ability" );
+static_assert( tf_hostage_rules::kLinkFlagJump == tf_nav::kLinkJump && tf_hostage_rules::kLinkFlagDouble == tf_nav::kLinkDouble && tf_hostage_rules::kLinkFlagCrouchJump == tf_nav::kLinkCrouchJump
+	&& tf_hostage_rules::kLinkDerivedDropBit == tf_nav::kLinkDerivedDrop, "the link bits of tf_hostage_rules mirror tf_nav" );
+
+namespace tf_hostage_server
+{
+namespace
+{
+// H23, H42: no link into a waypoint node flagged kNodeNoHostage (the mesh has no such flag); the links a breakable blocks stay closed as for every NPC; only the links a person takes
+// (HostageMayTake: no crouch-jump, no boost jump, a jump up to 46 u up and 96 u across, a drop up to 210 u)
+class HostageLinkCostImpl : public tf_nav::ILinkCost
+{
+public:
+	bool Allowed( int from, int slot ) const override
+	{
+		const tf_nav::Graph &g = tf_nav_world::Graph();
+		if( g.Valid( from ) && slot >= 0 && slot < g.At( from ).linkCount )
+		{
+			const tf_nav::Node &a = g.At( from );
+			const tf_nav::Link &l = a.links[slot];
+			if( g.Valid( l.to ))
+			{
+				const tf_nav::Node &b = g.At( l.to );
+				if( b.flags & tf_nav::kNodeNoHostage )
+					return false;
+				const float dx = b.floor.x - a.floor.x, dy = b.floor.y - a.floor.y;
+				const tf_hostage_rules::LinkFacts f = { l.flags, l.derived, b.floor.z - a.floor.z, sqrtf( dx * dx + dy * dy ) };
+				if( !tf_hostage_rules::HostageMayTake( f ))
+					return false;
+			}
+		}
+		tf_nav::Blocker b;
+		return !tf_nav_world::Blockers().Get( from, slot, b );
+	}
+	float ExtraCost( int, int ) const override { return 0.0f; }
+};
+HostageLinkCostImpl g_linkCost;
+
+constexpr int kMaxZones = 64;
+Record g_records[kMaxRecords];
+int g_recordCount = 0;
+tf_hostage_rules::Zone g_zones[kMaxZones];
+int g_zoneCount = 0, g_funcZones = 0, g_infoZones = 0, g_fallbackZones = 0;
+int g_rescued = 0;
+tf_round_rules::HostageKiller g_lastKiller = tf_round_rules::HostageKiller::None;
+int g_lastKillerIndex = 0;
+int g_round = 0;
+tf_hostage_rules::FightLog g_fight;	// P15cm.3
+tf_hostage_memory::MapMemory g_memory;	// P15cm.4: for the whole map
+tf_hostage_memory::PlayerKey g_lastKey;	// the key of the last player who killed a hostage this round (latched at the kill, so a killer who left is still known)
+bool g_haveLastKey = false;
+int g_penaltyLines = 0;
+int g_listIdx[kMaxRecords], g_listSerial[kMaxRecords];	// P15cm.6: HostageEntitiesFrame: edict numbers and serials, never entity pointers (a hostage rescued or killed later in the frame is freed at once by the engine)
+float g_listAt = -1.0f;
+int g_listN = 0;
+float g_forcedMemRoll = -1.0f;
+#ifdef TF_DEV_TESTS
+float g_forcedRoll = -1.0f;
+int g_sentAlive = -1, g_sentRescued = 0, g_sentDead = 0, g_sentKiller = 0;	// P15cm.5
+#endif
+
+bool LiveHostage( CBaseEntity *e )
+{
+	if( !e || !e->edict() || e->edict()->free || ( e->pev->flags & FL_KILLME ) || e->pev->deadflag != DEAD_NO || e->pev->health <= 0 )
+		return false;
+	const CNpcHostage *h = dynamic_cast<CNpcHostage *>( e );
+	return !h || ( !h->Dying() && !h->Rescued());	// a hostage that is dying counts as dead in the frame it is killed
+}
+
+const char *TeamName( tf_round_rules::HostageKiller k )
+{
+	switch( k )
+	{
+	case tf_round_rules::HostageKiller::Rebel: return "rebel";
+	case tf_round_rules::HostageKiller::SpecialForce: return "sf";
+	default: return "none";
+	}
+}
+
+void Kv( edict_t *ent, const char *cls, const char *key, const char *value )
+{
+	KeyValueData kvd;
+	kvd.szClassName = (char *)cls;
+	kvd.szKeyName = (char *)key;
+	kvd.szValue = (char *)value;
+	kvd.fHandled = false;
+	DispatchKeyValue( ent, &kvd );
+}
+}
+
+void Clear( void )
+{
+	ALERT( at_console, "TFHOSTAGE memory clear killers=%d followingDeaths=%d penaltyPending=%d\n", g_memory.nSfKillers, g_memory.followingDeaths, g_memory.penaltyPending ? 1 : 0 );
+	tf_hostage_memory::Clear( g_memory );
+	g_haveLastKey = false;
+	g_recordCount = 0;
+	g_listAt = -1.0f;
+	g_zoneCount = g_funcZones = g_infoZones = g_fallbackZones = 0;
+	g_rescued = 0;
+	g_lastKiller = tf_round_rules::HostageKiller::None;
+	g_lastKillerIndex = 0;
+	g_round = 0;
+	g_fight = tf_hostage_rules::FightLog();
+}
+
+void BeginMap( void )
+{
+	tf_hostage_rules::Zone found[kMaxZones];
+	int n = 0;
+	g_funcZones = g_infoZones = g_fallbackZones = 0;
+	CBaseEntity *e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, "func_hostage_rescue" )) != nullptr && n < kMaxZones )
+	{
+		const float mn[3] = { e->pev->absmin.x, e->pev->absmin.y, e->pev->absmin.z }, mx[3] = { e->pev->absmax.x, e->pev->absmax.y, e->pev->absmax.z };
+		found[n++] = tf_hostage_rules::BrushZone( mn, mx );
+		g_funcZones++;
+	}
+	e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, "info_hostage_rescue" )) != nullptr && n < kMaxZones )
+	{
+		const float o[3] = { e->pev->origin.x, e->pev->origin.y, e->pev->origin.z };
+		found[n++] = tf_hostage_rules::PointZone( o );
+		g_infoZones++;
+	}
+	float spawns[kMaxZones][3];
+	int nSpawns = 0;
+	e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, tf_teams::SpawnClass( tf_teams::Team::SpecialForce ))) != nullptr && nSpawns < kMaxZones )
+	{
+		spawns[nSpawns][0] = e->pev->origin.x;
+		spawns[nSpawns][1] = e->pev->origin.y;
+		spawns[nSpawns][2] = e->pev->origin.z;
+		nSpawns++;
+	}
+	g_zoneCount = tf_hostage_rules::BuildZones( found, n, spawns, nSpawns, g_zones, kMaxZones );
+	g_fallbackZones = n > 0 ? 0 : g_zoneCount;
+	ALERT( at_console, "TFHOSTAGE zones func=%d info=%d fallback=%d map=%s\n", g_funcZones, g_infoZones, g_fallbackZones, STRING( gpGlobals->mapname ));
+	if( g_zoneCount == 0 )
+		ALERT( at_console, "TFHOSTAGE map has no rescue zone and no Special Force spawn: no hostage can be rescued\n" );
+	ALERT( at_console, "TFHOSTAGE map hostages=%d\n", g_recordCount );
+}
+
+void NoteMapHostage( const Record &r )
+{
+	if( g_recordCount >= kMaxRecords )
+	{
+		ALERT( at_console, "TFHOSTAGE record table full (%d): a hostage of the map is not restored at the round start\n", kMaxRecords );
+		return;
+	}
+	g_records[g_recordCount++] = r;
+}
+
+int RecordCount( void ) { return g_recordCount; }
+int RescuedCount( void ) { return g_rescued; }
+#ifdef TF_DEV_TESTS
+namespace { int g_botRescues = 0; }
+int BotRescues( void ) { return g_botRescues; }
+#endif
+
+int ResetRound( void )
+{
+	// every hostage of the last round goes at once (living, dead or the corpse of one), then every record is created again as at the map load
+	CBaseEntity *e = nullptr;
+	int removed = 0;
+	while(( e = UTIL_FindEntityByClassname( e, tf_hostage_rules::kClassname )) != nullptr )
+	{
+		if( e->pev->flags & FL_KILLME )
+			continue;
+		e->pev->solid = SOLID_NOT;
+		e->pev->effects |= EF_NODRAW;
+		UTIL_Remove( e );
+		removed++;
+	}
+	g_rescued = 0;
+	g_listAt = -1.0f;
+	g_lastKiller = tf_round_rules::HostageKiller::None;
+	g_lastKillerIndex = 0;
+	g_haveLastKey = false;
+	g_fight = tf_hostage_rules::FightLog();	// the shots of the last round do not frighten the new one
+	g_round++;
+	int created = 0;
+	for( int i = 0; i < g_recordCount; i++ )
+	{
+		const Record &r = g_records[i];
+		CBaseEntity *h = CreateEntityByName( tf_hostage_rules::kClassname );
+		if( !h )
+			continue;
+		char buf[96];
+		snprintf( buf, sizeof( buf ), "%g %g %g", r.origin.x, r.origin.y, r.origin.z );
+		Kv( h->edict(), tf_hostage_rules::kClassname, "origin", buf );
+		snprintf( buf, sizeof( buf ), "%g %g %g", r.angles.x, r.angles.y, r.angles.z );
+		Kv( h->edict(), tf_hostage_rules::kClassname, "angles", buf );
+		snprintf( buf, sizeof( buf ), "%d", r.skin );
+		Kv( h->edict(), tf_hostage_rules::kClassname, "skin", buf );
+		snprintf( buf, sizeof( buf ), "%d", r.body );
+		Kv( h->edict(), tf_hostage_rules::kClassname, "body", buf );
+		if( r.model[0] )
+			Kv( h->edict(), tf_hostage_rules::kClassname, "model", r.model );
+		if( r.trait[0] )
+			Kv( h->edict(), tf_hostage_rules::kClassname, "trait", r.trait );
+		if( ED_SpawnEdict( h->edict()) && !( h->pev->flags & FL_KILLME ))
+			created++;
+	}
+	ALERT( at_console, "TFHOSTAGE round=%d hostages=%d removed=%d created=%d\n", g_round, g_recordCount, removed, created );
+	SendCounts( nullptr );	// P15cm.5: the new round's counts (alive = the records, 0 rescued, 0 dead)
+	return removed;
+}
+
+tf_round_rules::HostageCounts Counts( void )
+{
+	tf_round_rules::HostageCounts c = { g_recordCount, 0, g_rescued, 0, g_lastKiller };
+	CBaseEntity *e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, tf_hostage_rules::kClassname )) != nullptr )
+		if( LiveHostage( e ))
+			c.alive++;
+	c.dead = c.total - c.alive - c.rescued;	// a hostage lost any other way (removed, out of the world) counts as dead
+	if( c.dead < 0 )
+		c.dead = 0;
+	return c;
+}
+
+// P15cm.5: the TFHostage message (see tf_hostage_rules::EncodeCounts); the characteristic is never sent (H14)
+void SendCounts( CBasePlayer *to )
+{
+	if( !gmsgTFHostage )
+		return;
+	const tf_round_rules::HostageCounts c = Counts();
+	const tf_hostage_rules::HudCounts hc = { c.alive, c.rescued, c.dead };
+	unsigned char buf[4];
+	const int n = tf_hostage_rules::EncodeCounts( hc, buf );
+	MESSAGE_BEGIN( to ? MSG_ONE : MSG_ALL, gmsgTFHostage, NULL, to ? to->edict() : NULL );
+		for( int i = 0; i < n; i++ )
+			WRITE_BYTE( buf[i] );
+	MESSAGE_END();
+#ifdef TF_DEV_TESTS
+	if( !to )
+	{
+		g_sentAlive = c.alive;
+		g_sentRescued = c.rescued;
+		g_sentDead = c.dead;
+	}
+#endif
+	ALERT( at_aiconsole, "TFHOSTAGE sent counts alive=%d rescued=%d dead=%d to=%d\n", c.alive, c.rescued, c.dead, to ? to->entindex() : 0 );
+}
+
+void SendKilled( int killerIndex )
+{
+	if( !gmsgTFHostage )
+		return;
+	unsigned char buf[4];
+	const int n = tf_hostage_rules::EncodeKilled( killerIndex, buf );
+	MESSAGE_BEGIN( MSG_ALL, gmsgTFHostage );
+		for( int i = 0; i < n; i++ )
+			WRITE_BYTE( buf[i] );
+	MESSAGE_END();
+#ifdef TF_DEV_TESTS
+	g_sentKiller = killerIndex;
+#endif
+	ALERT( at_aiconsole, "TFHOSTAGE sent killed killer=%d\n", killerIndex );
+}
+
+const tf_nav::ILinkCost *HostageLinkCost( void ) { return &g_linkCost; }
+
+int HostageEntitiesFrame( CBaseEntity **out, int max )
+{
+	if( g_listAt != gpGlobals->time )
+	{
+		g_listAt = gpGlobals->time;
+		CBaseEntity *ents[kMaxRecords];
+		g_listN = HostageEntities( ents, kMaxRecords );
+		for( int i = 0; i < g_listN; i++ )
+		{
+			g_listIdx[i] = ents[i]->entindex();
+			g_listSerial[i] = ents[i]->edict()->serialnumber;
+		}
+	}
+	int n = 0;
+	for( int i = 0; i < g_listN && n < max; i++ )
+	{
+		// resolved again at every call: an entity freed since the list was built (a rescue, a kill, the round reset) is skipped
+		edict_t *e = INDEXENT( g_listIdx[i] );
+		if( FNullEnt( e ) || e->free || e->serialnumber != g_listSerial[i] || !e->pvPrivateData )
+			continue;
+		CBaseEntity *b = CBaseEntity::Instance( e );
+		if( !b || ( b->pev->flags & FL_KILLME ))
+			continue;
+		out[n++] = b;
+	}
+	return n;
+}
+
+int Snapshot( tf_bot::HostageView *out, int cap, CBasePlayer *me )
+{
+	CBaseEntity *ents[kMaxRecords];
+	const int n = HostageEntitiesFrame( ents, kMaxRecords );
+	int count = 0;
+	for( int i = 0; i < n && count < cap; i++ )
+	{
+		CNpcHostage *h = dynamic_cast<CNpcHostage *>( ents[i] );
+		if( !h || h->Dying() || h->Rescued() || ents[i]->pev->deadflag != DEAD_NO )
+			continue;	// the list is from the start of the frame: one killed or rescued since is no longer a hostage to a bot
+		tf_bot::HostageView v = {};
+		v.ent = ents[i]->entindex();
+		v.pos[0] = ents[i]->pev->origin.x;
+		v.pos[1] = ents[i]->pev->origin.y;
+		v.pos[2] = ents[i]->pev->origin.z + ents[i]->pev->mins.z;
+		v.height = ents[i]->pev->maxs.z - ents[i]->pev->mins.z;
+		v.alive = true;
+		v.rescued = false;
+		v.following = h->Following();
+		CBaseEntity *l = h->Leader();
+		v.leader = v.following && l ? l->entindex() : 0;
+		v.cowering = h->Cowering();
+		v.lockedForMe = me && h->LockedFor( me->entindex());
+		v.pathToMe = -1.0f;
+		out[count++] = v;
+	}
+	return count;
+}
+
+float ZoneHalfWidth( int i )
+{
+	if( i < 0 || i >= g_zoneCount )
+		return 0.0f;
+	const tf_hostage_rules::Zone &z = g_zones[i];
+	const float w = z.maxs[0] - z.mins[0], d = z.maxs[1] - z.mins[1];
+	return 0.5f * ( w < d ? w : d );
+}
+
+bool ZonePoint( int i, Vector &out )
+{
+	if( !ZoneCentre( i, out ))
+		return false;
+	// the floor under the middle of the box (a brush zone is a tall box)
+	TraceResult tr;
+	UTIL_TraceLine( out, out - Vector( 0, 0, 512.0f ), ignore_monsters, nullptr, &tr );
+	if( tr.flFraction < 1.0f && !tr.fAllSolid )
+		out = tr.vecEndPos;
+	return true;
+}
+
+bool HostageNear( const Vector &p, float radius )
+{
+	CBaseEntity *ents[kMaxRecords];
+	const int n = HostageEntitiesFrame( ents, kMaxRecords );
+	for( int i = 0; i < n; i++ )
+		if(( ents[i]->pev->origin - p ).Length() <= radius )
+			return true;
+	return false;
+}
+
+int NearestZone( const Vector &from, Vector &point )
+{
+	int best = -1;
+	float bestD = 1e30f;
+	for( int i = 0; i < g_zoneCount; i++ )
+	{
+		const tf_hostage_rules::Zone &z = g_zones[i];
+		const float pt[3] = { from.x, from.y, from.z };
+		float sum = 0.0f;
+		for( int a = 0; a < 3; a++ )
+		{
+			const float d = pt[a] < z.mins[a] ? z.mins[a] - pt[a] : ( pt[a] > z.maxs[a] ? pt[a] - z.maxs[a] : 0.0f );
+			sum += d * d;
+		}
+		if( sum < bestD )
+		{
+			bestD = sum;
+			best = i;
+		}
+	}
+	if( best >= 0 )
+		ZonePoint( best, point );
+	return best;
+}
+
+int HostageEntities( CBaseEntity **out, int max )
+{
+	int n = 0;
+	CBaseEntity *e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, tf_hostage_rules::kClassname )) != nullptr && n < max )
+		if( LiveHostage( e ))
+			out[n++] = e;
+	return n;
+}
+
+void OnKilled( CBaseEntity *hostage, CBaseEntity *attacker )
+{
+	int team = 0, idx = 0;
+	if( attacker && attacker->IsPlayer())
+	{
+		team = (int)( (CBasePlayer *)attacker )->m_tfTeam;
+		idx = attacker->entindex();
+	}
+	g_lastKiller = tf_hostage_rules::KillerOf( team );	// the world, a left player or a non-player attacker: none
+	g_lastKillerIndex = g_lastKiller == tf_round_rules::HostageKiller::None ? 0 : idx;
+	// P15cm.4: the memory. A player attacker (the grenade's thrower and the C4's planter arrive as the attacker): his key; the world: none
+	CBasePlayer *killer = attacker && attacker->IsPlayer() ? (CBasePlayer *)attacker : nullptr;
+	const CNpcHostage *h = dynamic_cast<CNpcHostage *>( hostage );
+	const bool wasFollowing = h && h->WasFollowing();
+	const bool killerSf = killer && killer->m_tfTeam == tf_teams::Team::SpecialForce;
+	tf_hostage_memory::PlayerKey key = {};
+	if( killer )
+		key = KeyOf( killer );
+	g_haveLastKey = killer && g_lastKiller != tf_round_rules::HostageKiller::None;
+	if( g_haveLastKey )
+		g_lastKey = key;
+	tf_hostage_memory::NoteHostageDeath( g_memory, killer ? &key : nullptr, killerSf, wasFollowing );
+	if( killer )
+		killer->AddPoints( -1, TRUE );	// H28: a hostage kill costs 1 frag (the score message goes with it)
+	ALERT( at_console, "TFHOSTAGE memory killer=%s sf=%d following=%d followingDeaths=%d killers=%d frag=%d\n", killer ? key.name : "world", killerSf ? 1 : 0, wasFollowing ? 1 : 0, g_memory.followingDeaths,
+		g_memory.nSfKillers, killer ? -1 : 0 );
+	const tf_round_rules::HostageCounts c = Counts();
+	ALERT( at_console, "TFHOSTAGE killed ent=%d attacker=%d team=%s alive=%d rescued=%d dead=%d\n", hostage ? hostage->entindex() : 0, g_lastKillerIndex, TeamName( g_lastKiller ), c.alive, c.rescued, c.dead );
+	SendCounts( nullptr );	// P15cm.5
+	if( killer )
+		SendKilled( killer->entindex());	// P15cm.5 (H28): the kill-feed row, to everybody
+}
+
+void OnRescued( CBaseEntity *hostage, CBasePlayer *leader )
+{
+	g_rescued++;
+	tf_bot_team::OnHostageRescued( hostage ? hostage->entindex() : 0 );	// P15cm.6: the bots' experience of the hostage group it came from
+	const tf_round_rules::HostageCounts c = Counts();
+	ALERT( at_console, "TFHOSTAGE rescued ent=%d leader=%d alive=%d rescued=%d dead=%d\n", hostage ? hostage->entindex() : 0, leader ? leader->entindex() : 0, c.alive, c.rescued, c.dead );
+#ifdef TF_DEV_TESTS
+	if( leader && FBitSet( leader->pev->flags, FL_FAKECLIENT ))
+		g_botRescues++;
+#endif
+	if( leader && FBitSet( leader->pev->flags, FL_FAKECLIENT ))
+		ALERT( at_console, "TFBOTH rescued slot=%d ent=%d alive=%d rescued=%d dead=%d\n", leader->entindex(), hostage ? hostage->entindex() : 0, c.alive, c.rescued, c.dead );	// P15cm.6: a bot led it in
+	SendCounts( nullptr );	// P15cm.5
+}
+
+bool InRescueZone( const Vector &p )
+{
+	const float pt[3] = { p.x, p.y, p.z };
+	return tf_hostage_rules::InsideAny( g_zones, g_zoneCount, pt );
+}
+
+namespace
+{
+bool Keeps( void ) { return g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->KeepsHostages(); }
+void Note( const Vector &p, tf_hostage_rules::FightEvent kind )
+{
+	if( !Keeps())
+		return;
+	const float pos[3] = { p.x, p.y, p.z };
+	tf_hostage_rules::AddFight( g_fight, pos, gpGlobals->time, kind );
+}
+}
+
+void NoteShot( const Vector &gunPos ) { Note( gunPos, tf_hostage_rules::FightEvent::Shot ); }
+void NoteImpact( const Vector &hitPos ) { Note( hitPos, tf_hostage_rules::FightEvent::Impact ); }
+void NoteExplosion( const Vector &pos ) { Note( pos, tf_hostage_rules::FightEvent::Explosion ); }
+
+int FightNear( const Vector &at, Vector &markPos, float window )
+{
+	const float a[3] = { at.x, at.y, at.z };
+	const int i = tf_hostage_rules::GunfightNear( g_fight, a, gpGlobals->time, tf_hostage_rules::kGunfightRadius, window < 0.0f ? tf_hostage_rules::kGunfightWindow : window );
+	if( i >= 0 )
+		markPos = Vector( g_fight.marks[i].pos[0], g_fight.marks[i].pos[1], g_fight.marks[i].pos[2] );
+	return i;
+}
+
+float ZoneDistance( const Vector &p )
+{
+	float best = 1e9f;
+	for( int i = 0; i < g_zoneCount; i++ )
+	{
+		const tf_hostage_rules::Zone &z = g_zones[i];
+		const float pt[3] = { p.x, p.y, p.z };
+		float sum = 0.0f;
+		for( int a = 0; a < 3; a++ )
+		{
+			const float d = pt[a] < z.mins[a] ? z.mins[a] - pt[a] : ( pt[a] > z.maxs[a] ? pt[a] - z.maxs[a] : 0.0f );
+			sum += d * d;
+		}
+		const float dist = sqrtf( sum );
+		if( dist < best )
+			best = dist;
+	}
+	return best;
+}
+
+bool CallFromCrosshair( CBasePlayer *pl )
+{
+	if( !pl || !pl->IsAlive())
+		return false;
+	CNpcHostage *h = CNpcHostage::UnderCrosshair( pl );
+	if( !h )
+		return false;
+	h->Call( pl, true );
+	return true;
+}
+
+tf_hostage_memory::PlayerKey KeyOf( CBasePlayer *pl )
+{
+	return tf_hostage_memory::MakeKey( pl ? STRING( pl->pev->netname ) : "", pl ? GETPLAYERAUTHID( pl->edict()) : "" );
+}
+
+const tf_hostage_memory::MapMemory &Memory( void ) { return g_memory; }
+int FollowingDeaths( void ) { return g_memory.followingDeaths; }
+
+void OnRoundEnded( tf_round_rules::Why why )
+{
+	if( why != tf_round_rules::Why::LastHostageKilled )
+		return;
+	tf_hostage_memory::NoteLastHostageKiller( g_memory, g_haveLastKey ? &g_lastKey : nullptr );
+	ALERT( at_console, "TFHOSTAGE memory last-hostage-killer=%s penalty-pending=%d\n", g_haveLastKey ? g_lastKey.name : "none", g_memory.penaltyPending ? 1 : 0 );
+}
+
+namespace
+{
+float MemoryRoll( void )
+{
+#ifdef TF_DEV_TESTS
+	if( g_forcedMemRoll >= 0.0f )
+		return g_forcedMemRoll;
+#endif
+	return RANDOM_FLOAT( 0.0f, 0.99999f );
+}
+}
+
+void ApplyPenalty( void )
+{
+	if( !g_memory.penaltyPending )
+		return;
+	g_memory.penaltyPending = false;	// next round only
+	bool found = false;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !p || !p->IsPlayer() || p->m_tfTeam == tf_teams::Team::Unassigned || !tf_hostage_memory::SameKey( g_memory.penalised, KeyOf( p )))
+			continue;
+		found = true;
+		const float roll = MemoryRoll();
+		const bool applied = tf_hostage_memory::RollPenalty( roll );
+		char kept[256] = "";
+		const int removed = applied && p->IsAlive() ? tf_loadout_server::ApplyHostagePenalty( p, kept, sizeof( kept )) : 0;
+		g_penaltyLines++;
+		ALERT( at_console, "TFLOADOUT hostage-penalty player=%d name=%s bot=%d team=%d roll=%.2f applied=%d removed=%d kept=%s\n", i, STRING( p->pev->netname ), ( p->pev->flags & FL_FAKECLIENT ) ? 1 : 0, (int)p->m_tfTeam,
+			roll, applied ? 1 : 0, removed, applied ? kept : "all" );
+	}
+	if( !found )
+		ALERT( at_console, "TFLOADOUT hostage-penalty player=%s not in the game: nothing to do\n", g_memory.penalised.name );
+}
+
+void RoundStartRolls( void )
+{
+	CBaseEntity *ents[kMaxRecords];
+	const int n = HostageEntities( ents, kMaxRecords );
+	int refusals = 0;
+	for( int i = 0; i < n; i++ )
+	{
+		CNpcHostage *h = dynamic_cast<CNpcHostage *>( ents[i] );
+		if( !h )
+			continue;
+		h->ClearRefused();
+		for( int k = 0; k < g_memory.nSfKillers; k++ )
+		{
+			const float roll = MemoryRoll();
+			if( !tf_hostage_memory::RollRefuses( roll ))
+				continue;
+			h->AddRefused( g_memory.sfKillers[k] );
+			refusals++;
+			ALERT( at_console, "TFHOSTAGE refuse ent=%d killer=%s roll=%.2f trait=%s\n", ents[i]->entindex(), g_memory.sfKillers[k].name, roll, tf_hostage_rules::TraitName( h->TraitOf()));
+		}
+	}
+	ALERT( at_console, "TFHOSTAGE round-rolls round=%d hostages=%d killers=%d refusals=%d followingDeaths=%d obey(neutral)=%.0f obey(brave)=%.0f\n", g_round, n, g_memory.nSfKillers, refusals, g_memory.followingDeaths,
+		tf_hostage_memory::ObeyChance( tf_hostage_rules::Trait::Neutral, g_memory.followingDeaths ), tf_hostage_memory::ObeyChance( tf_hostage_rules::Trait::Brave, g_memory.followingDeaths ));
+}
+
+void OnRoundBegun( void )
+{
+	ApplyPenalty();
+	RoundStartRolls();
+}
+
+#ifdef TF_DEV_TESTS
+void SetForcedMemoryRoll( float roll ) { g_forcedMemRoll = roll; }
+int PenaltyLines( void ) { return g_penaltyLines; }
+void DevNoteLastKiller( CBasePlayer *pl )
+{
+	if( pl )
+	{
+		const tf_hostage_memory::PlayerKey k = KeyOf( pl );
+		tf_hostage_memory::NoteLastHostageKiller( g_memory, &k );
+	}
+	else
+		tf_hostage_memory::NoteLastHostageKiller( g_memory, nullptr );
+}
+void PrintMemory( void )
+{
+	ALERT( at_console, "TFHOSTAGE memory killers=%d followingDeaths=%d penaltyPending=%d penalised=%s\n", g_memory.nSfKillers, g_memory.followingDeaths, g_memory.penaltyPending ? 1 : 0,
+		g_memory.penaltyPending ? g_memory.penalised.name : "none" );
+	for( int i = 0; i < g_memory.nSfKillers; i++ )
+		ALERT( at_console, "TFHOSTAGE memory killer[%d]=%s id=%s\n", i, g_memory.sfKillers[i].name, g_memory.sfKillers[i].id[0] ? g_memory.sfKillers[i].id : "(none)" );
+}
+void ClearMemory( void ) { tf_hostage_memory::Clear( g_memory ); g_haveLastKey = false; }
+void SetForcedRoll( float roll ) { g_forcedRoll = roll; }
+bool DevLastSent( int &alive, int &rescued, int &dead, int &killer )
+{
+	alive = g_sentAlive;
+	rescued = g_sentRescued;
+	dead = g_sentDead;
+	killer = g_sentKiller;
+	return g_sentAlive >= 0;
+}
+float ForcedRoll( void ) { return g_forcedRoll; }
+int FightMarkCount( void ) { return g_fight.count; }
+#endif
+
+int LastKillerIndex( void ) { return g_lastKillerIndex; }
+const char *LastKillerName( void ) { return g_haveLastKey && g_lastKey.name[0] ? g_lastKey.name : "someone"; }
+int ZoneCount( void ) { return g_zoneCount; }
+
+bool ZoneCentre( int i, Vector &out )
+{
+	if( i < 0 || i >= g_zoneCount )
+		return false;
+	const tf_hostage_rules::Zone &z = g_zones[i];
+	out = Vector( ( z.mins[0] + z.maxs[0] ) * 0.5f, ( z.mins[1] + z.maxs[1] ) * 0.5f, ( z.mins[2] + z.maxs[2] ) * 0.5f );
+	return true;
+}
+}

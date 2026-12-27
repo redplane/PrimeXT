@@ -20,6 +20,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_create_server.h"
 #include "tf_weather_server.h"
 #include "tf_weather_choice.h"
+#include "tf_team_vote.h"
+#include "tf_game_mode.h"
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -44,7 +46,7 @@ constexpr float kSendGap = 0.25f, kRefreshGap = 1.0f;
 struct State
 {
 	bool running = false;
-	Timeline tl = { 0, 0, 0, 0, 0 };
+	Timeline tl = { 0, 0, 0, 0, 0, 0 };
 	Stage stage = Stage::None;	// the last stage entered (compare with Order(), never < or >)
 	std::vector<std::string> installed;
 	std::vector<GamePlay> plays;
@@ -59,7 +61,7 @@ struct State
 	bool gone[kMaxVoters + 1];	// disconnected during the vote
 	float lastSend = 0.0f;
 	bool dirty = false;
-	bool early[3] = { false, false, false };	// the stage (play, map, weather) closed because every human had voted
+	bool early[4] = { false, false, false, false };	// the stage (play, map, team, weather: EarlyIndex) closed because every human had voted
 	std::string result[2];	// the winners by stage (play, map) for tf_test_mapvote check
 	std::string resultWhy[2];
 	// P15ck.9: the Weather stage (after the map; not run when the host's weather is Off)
@@ -68,6 +70,14 @@ struct State
 	WeatherChoices wc;		// the offered rows for the winning game play and map
 	std::string weatherVote;	// the handoff for the next map: "<time word> <kind word>" ("" = no weather stage ran)
 	std::string weatherWhy[2];	// the why of the time row and the kind row, for tf_test_mapvote check weather
+	// P15cn.1: the Team stage (after the map; only when the next map is played with teams)
+	bool teamRan = false;		// the stage was opened (not skipped)
+	bool teamFinished = false;	// FinishTeam has run
+	bool teamGhost = false;		// the next match is a Ghost match (the Rebel tile reads "Ghosts (Rebel)")
+	unsigned voteSeq = 0;		// counts up per accepted Team pick
+	unsigned teamOrder[kMaxVoters + 1];	// by entity index: the order number of the player's last Team pick, 0 = none
+	tf_game_mode::Resolution nextRes = { tf_game_mode::Mode::Classic, tf_game_mode::Source::Default, tf_game_mode::Missing::None, false, tf_game_mode::Mode::Classic };	// the next match's mode (for P15cn.2)
+	std::vector<tf_team_vote::Voter> teamVoters;	// the connected humans' final picks, set when the stage closes (for P15cn.2)
 };
 State g;
 #ifdef TF_DEV_TESTS
@@ -78,28 +88,43 @@ float g_devLastNow = 0.0f;
 void ClearVotes( void )
 {
 	for( int i = 0; i <= kMaxVoters; i++ )
+	{
 		g.votes[i] = g.kindVotes[i] = -1;
+		g.teamOrder[i] = 0;
+	}
 }
 
-bool VoteStage( Stage s ) { return s == Stage::Play || s == Stage::Map || s == Stage::Weather || s == Stage::Show; }	// the stages the players see
+int EarlyIndex( Stage s )
+{
+	switch( s )
+	{
+	case Stage::Play: return 0;
+	case Stage::Map: return 1;
+	case Stage::Team: return 2;
+	default: return 3;	// Weather
+	}
+}
+
 float StageEnd( Stage s )
 {
 	switch( s )
 	{
 	case Stage::Play: return g.tl.playEnd;
 	case Stage::Map: return g.tl.mapEnd;
+	case Stage::Team: return g.tl.teamEnd;
 	case Stage::Weather: return g.tl.weatherEnd;
 	default: return g.tl.showEnd;
 	}
 }
-Stage NextStage( Stage s )	// chronological (Weather = 6 sits between Map and Show)
+Stage NextStage( Stage s )	// chronological (Team = 7 and Weather = 6 sit between Map and Show)
 {
 	switch( s )
 	{
 	case Stage::None: return Stage::Result;
 	case Stage::Result: return Stage::Play;
 	case Stage::Play: return Stage::Map;
-	case Stage::Map: return Stage::Weather;
+	case Stage::Map: return Stage::Team;
+	case Stage::Team: return Stage::Weather;
 	case Stage::Weather: return Stage::Show;
 	default: return Stage::Finished;
 	}
@@ -176,6 +201,21 @@ std::vector<std::string> PlayNames( void )
 	return n;
 }
 
+#ifdef TF_DEV_TESTS
+std::string g_devYourTeam;	// tf_test_mapvote your_team <label>: the Show screen's "Your team" line before P15cn.2 decides a team
+#endif
+
+// the team label decided for the player at entity index idx ("" = none: the Show screen has no team line). P15cn.2 makes it return the decided team
+std::string YourTeamLabel( int idx )
+{
+	(void)idx;
+#ifdef TF_DEV_TESTS
+	return g_devYourTeam;
+#else
+	return "";
+#endif
+}
+
 void SendTo( CBasePlayer *pl, Stage s, float now, bool strings )
 {
 	if( !pl || IsBot( pl ))
@@ -185,6 +225,7 @@ void SendTo( CBasePlayer *pl, Stage s, float now, bool strings )
 	float end = g.tl.showEnd;
 	if( s == Stage::Play ) end = g.tl.playEnd;
 	else if( s == Stage::Map ) end = g.tl.mapEnd;
+	else if( s == Stage::Team ) end = g.tl.teamEnd;
 	else if( s == Stage::Weather ) end = g.tl.weatherEnd;
 	const int idx = ENTINDEX( pl->edict());
 	int mine = ( idx >= 1 && idx <= kMaxVoters && g.votes[idx] >= 0 ) ? g.votes[idx] + 1 : 0;
@@ -192,7 +233,10 @@ void SendTo( CBasePlayer *pl, Stage s, float now, bool strings )
 		mine = ( idx >= 1 && idx <= kMaxVoters ) ? PackWeatherVote( g.votes[idx] >= 0 ? g.votes[idx] + 1 : 0, g.kindVotes[idx] >= 0 ? g.kindVotes[idx] + 1 : 0 ) : 0;
 	unsigned char buf[192];
 	const int n = (int)g.options.size();
-	const int len = Encode( s, end - now, mine, g.winner >= 0 ? g.winner + 1 : 0, counts, n, strings ? &g.context : nullptr, strings ? &g.options : nullptr, buf, (int)sizeof( buf ));
+	std::string context = g.context;
+	if( s == Stage::Show )	// P15cn.1: the team decided for this player (nothing before P15cn.2 decides one)
+		context = WithYourTeam( g.context, YourTeamLabel( idx ).c_str());
+	const int len = Encode( s, end - now, mine, g.winner >= 0 ? g.winner + 1 : 0, counts, n, strings ? &context : nullptr, strings ? &g.options : nullptr, buf, (int)sizeof( buf ));
 	if( len < 0 )
 	{
 		ALERT( at_console, "TFVOTE error send stage=%s why=encode\n", StageName( s ));
@@ -282,11 +326,60 @@ void EnterMap( float now )
 	Broadcast( Stage::Map, now, true );
 }
 
-// the map stage is over (the Weather stage or the Show stage follows): the winning map
+// the map stage is over (the Team, Weather or Show stage follows): the winning map
 void FinishMap( void )
 {
 	Close( 1, Stage::Map, g.early[1] ? "all-voted" : "time" );
 	g.winnerMap = g.winner >= 0 && g.winner < (int)g.options.size() ? g.options[g.winner] : "";
+}
+
+// P15cn.1: the fourth stage: Rebel, Special Force or Random, only when the next map is played with teams. The map stage has just closed; the walk always passes here
+void EnterTeam( float now )
+{
+	FinishMap();
+	// the mode of the next match: the winning game play's setting (the current setting when the play did not change: a classic match that votes Default stays classic)
+	const char *setting = g.winnerPlay != g.current ? tf_create_server::ModeSetting( tf_create_server::ModeFor( g.winnerPlay )) : tf_mode::Setting();
+	g.nextRes = tf_game_mode::Resolve( setting, g.winnerMap.c_str(), true, true );
+	g.teamGhost = g.nextRes.ghost;
+	if( !tf_team_vote::StageApplies( g.nextRes ))
+	{
+		SkipStage( g.tl, Stage::Team );
+		ALERT( at_console, "TFVOTE stage=team skipped why=no-teams mode=%s\n", tf_game_mode::Name( g.nextRes.mode ));
+		return;
+	}
+	g.teamRan = true;
+	g.options.clear();
+	for( int p = 1; p <= tf_team_vote::kOptions; p++ )
+		g.options.push_back( tf_team_vote::OptionLabel( (tf_team_vote::Pick)p, g.teamGhost ));
+	g.context = TeamContext( g.winnerMap, g.winnerPlay );
+	g.winner = -1;
+	ClearVotes();
+	ALERT( at_console, "TFVOTE stage=team map=%s play=%s mode=%s options=%s seconds=%.0f\n", g.winnerMap.c_str(), tf_create_server::GamePlayName( g.winnerPlay ), tf_game_mode::Name( g.nextRes.mode ), Names( g.options ).c_str(), g.tl.teamEnd - now );
+	Broadcast( Stage::Team, now, true );
+}
+
+// the Team stage is over (the Weather or the Show stage follows): log each connected human's final pick, keep them for the placement
+void FinishTeam( void )
+{
+	if( !g.teamRan || g.teamFinished )
+		return;
+	g.teamFinished = true;
+	ALERT( at_console, "TFVOTE close stage=team why=%s\n", g.early[EarlyIndex( Stage::Team )] ? "all-voted" : "time" );
+	g.teamVoters.clear();
+	int counts[tf_team_vote::kOptions] = {};
+	for( int i = 1; i <= gpGlobals->maxClients && i <= kMaxVoters; i++ )
+	{
+		if( !IsHuman( i ))
+			continue;
+		tf_team_vote::Voter v = { i, GETPLAYERUSERID( INDEXENT( i )), tf_team_vote::PickFromOption( g.votes[i] + 1 ), g.teamOrder[i] };
+		if( g.votes[i] < 0 || g.votes[i] >= tf_team_vote::kOptions )
+			v.pick = tf_team_vote::Pick::None, v.order = 0;
+		else
+			counts[g.votes[i]]++;
+		g.teamVoters.push_back( v );
+		ALERT( at_console, "TFVOTE team player=%d userid=%d pick=%s order=%u\n", v.slot, v.userId, tf_team_vote::PickLogName( v.pick ), v.order );
+	}
+	ALERT( at_console, "TFVOTE result stage=team counts=%d,%d,%d\n", counts[0], counts[1], counts[2] );
 }
 
 std::vector<std::string> WeatherLabels( void )
@@ -302,7 +395,7 @@ std::vector<std::string> WeatherLabels( void )
 // P15ck.9: the third stage: Time of day and Weather, each with Random, for the winning game play and the winning map
 void EnterWeather( float now )
 {
-	FinishMap();
+	FinishTeam();
 	const tf_weather_choice::Bans bans = tf_weather_server::BansFor( g.winnerMap.c_str());
 	g.wc = WeatherOptions( g.winnerPlay, bans );
 	g.options = WeatherLabels();
@@ -343,7 +436,7 @@ void FinishWeather( void )
 	g.weatherVote = vote;
 	g.weatherWhy[0] = WeatherWhyName( r.whyTime );
 	g.weatherWhy[1] = WeatherWhyName( r.whyKind );
-	ALERT( at_console, "TFVOTE close stage=weather why=%s\n", g.early[2] ? "all-voted" : "time" );
+	ALERT( at_console, "TFVOTE close stage=weather why=%s\n", g.early[EarlyIndex( Stage::Weather )] ? "all-voted" : "time" );
 	ALERT( at_console, "TFVOTE weather row=time time=%s kind=%s why=%s counts=%s\n", tf_weather_choice::SettingWord( r.time ), tf_weather_choice::SettingWord( r.kind ), WeatherWhyName( r.whyTime ), tc.c_str());
 	ALERT( at_console, "TFVOTE weather row=kind time=%s kind=%s why=%s counts=%s\n", tf_weather_choice::SettingWord( r.time ), tf_weather_choice::SettingWord( r.kind ), WeatherWhyName( r.whyKind ), kc.c_str());
 	// the Show stage shows the map and the weather together
@@ -356,10 +449,19 @@ void FinishWeather( void )
 
 void EnterShow( float now )
 {
+	FinishTeam();	// no-op when the Weather stage already closed it, or when the Team stage did not run
 	if( g.weatherStage )
 		FinishWeather();
 	else
-		FinishMap();
+	{
+		// the winning choices: the map alone (the Team stage, when it ran, and the map stage are closed)
+		g.options.clear();
+		if( !g.winnerMap.empty())
+			g.options.push_back( g.winnerMap );
+		g.context = tf_create_server::GamePlayName( g.winnerPlay );
+		g.winner = g.options.empty() ? -1 : 0;
+		ClearVotes();
+	}
 	ALERT( at_console, "TFVOTE stage=show options=%s seconds=%.0f\n", g.winnerMap.c_str(), g.tl.showEnd - now );
 	Broadcast( Stage::Show, now, true );
 }
@@ -413,7 +515,8 @@ bool Begin( float now, float holdUntil )
 	g.weatherStage = !tf_weather_server::HostWeatherOff();
 	if( !g.weatherStage )
 		ALERT( at_console, "TFVOTE stage=weather skipped why=off\n" );
-	g.tl = MakeTimeline( now, holdUntil, g.weatherStage );
+	// P15cn.1: the Team stage window is always built (the winning game play is not known yet); EnterTeam skips it when the next map has no teams
+	g.tl = MakeTimeline( now, holdUntil, g.weatherStage, true );
 	g.running = true;
 	g.stage = Stage::None;
 	ALERT( at_console, "TFVOTE begin humans=%d plays=%s maps=%d current=%s resultEnd=%.1f\n", humans, Names( PlayNames()).c_str(), (int)g.installed.size(),
@@ -426,19 +529,20 @@ FrameResult Frame( float now, Outcome &out )
 	if( !g.running )
 		return FrameResult::Finished;
 #ifdef TF_DEV_TESTS
-	// tf_test_mapvote freeze: the play and weather stages do not run down (a late joiner needs time to load); release lets it go on
-	if( g_devFreeze && ( g.stage == Stage::Play || g.stage == Stage::Weather ))
+	// tf_test_mapvote freeze: the play, team and weather stages do not run down (a late joiner needs time to load); release lets it go on
+	if( g_devFreeze && ( g.stage == Stage::Play || g.stage == Stage::Team || g.stage == Stage::Weather ))
 	{
 		const float d = now - g_devLastNow;
 		g.tl.playEnd += d;
 		g.tl.mapEnd += d;
+		g.tl.teamEnd += d;
 		g.tl.weatherEnd += d;
 		g.tl.showEnd += d;
 	}
 	g_devLastNow = now;
 #endif
 	// an early close: every human has voted
-	if( VoteStage( g.stage ) && g.stage != Stage::Show && now < StageEnd( g.stage ))
+	if( IsVoteStage( g.stage ) && now < StageEnd( g.stage ))
 	{
 		int voted = 0;
 		const int humans = CountHumans( &voted );
@@ -447,13 +551,15 @@ FrameResult Frame( float now, Outcome &out )
 		if( e < end )
 		{
 			CloseStage( g.tl, g.stage, e );
-			g.early[g.stage == Stage::Play ? 0 : ( g.stage == Stage::Map ? 1 : 2 )] = true;
+			g.early[EarlyIndex( g.stage )] = true;
 			Broadcast( g.stage, now, false );	// the new end
 		}
 	}
-	const Stage cur = StageAt( g.tl, now );
-	while( Order( g.stage ) < Order( cur ))
+	// the walk recomputes the stage on every step: EnterTeam may take the Team window out of the timeline
+	for( ;; )
 	{
+		if( Order( g.stage ) >= Order( StageAt( g.tl, now )))
+			break;
 		g.stage = NextStage( g.stage );
 		if( g.stage == Stage::Weather && !g.weatherStage )
 			continue;	// no weather stage on this timeline
@@ -461,12 +567,14 @@ FrameResult Frame( float now, Outcome &out )
 		{
 		case Stage::Play: EnterPlay( now ); break;
 		case Stage::Map: EnterMap( now ); break;
+		case Stage::Team: EnterTeam( now ); break;
 		case Stage::Weather: EnterWeather( now ); break;
 		case Stage::Show: EnterShow( now ); break;
 		default: break;
 		}
 	}
-	if( VoteStage( g.stage ) && ( ( g.dirty && now >= g.lastSend + kSendGap ) || now >= g.lastSend + kRefreshGap ))
+	const Stage cur = StageAt( g.tl, now );
+	if( IsScreenStage( g.stage ) && ( ( g.dirty && now >= g.lastSend + kSendGap ) || now >= g.lastSend + kRefreshGap ))
 		Broadcast( g.stage, now, false );
 	if( cur != Stage::Finished )
 		return FrameResult::Running;
@@ -483,7 +591,7 @@ FrameResult Frame( float now, Outcome &out )
 bool TryVote( CBasePlayer *pl, int option )
 {
 	const int idx = pl ? ENTINDEX( pl->edict()) : 0;
-	const bool open = g.running && ( g.stage == Stage::Play || g.stage == Stage::Map || g.stage == Stage::Weather ) && gpGlobals->time < StageEnd( g.stage );
+	const bool open = g.running && IsVoteStage( g.stage ) && gpGlobals->time < StageEnd( g.stage );
 	const char *why = nullptr;
 	if( !pl || IsBot( pl ))
 		why = "bot";
@@ -508,6 +616,12 @@ bool TryVote( CBasePlayer *pl, int option )
 	else
 		g.votes[idx] = option - 1;
 	g.dirty = true;
+	if( g.stage == Stage::Team )
+	{
+		g.teamOrder[idx] = ++g.voteSeq;	// the order of the last pick ("voted last", P15cn.2)
+		ALERT( at_console, "TFVOTE vote player=%d stage=%s option=%d order=%u\n", idx, StageName( g.stage ), option, g.teamOrder[idx] );
+		return true;
+	}
 	ALERT( at_console, "TFVOTE vote player=%d stage=%s option=%d\n", idx, StageName( g.stage ), option );
 	return true;
 }
@@ -527,7 +641,7 @@ void SendState( CBasePlayer *pl )
 	const int idx = ENTINDEX( pl->edict());
 	if( idx >= 1 && idx <= kMaxVoters )
 		g.gone[idx] = false;	// a new client in a slot that was left during the vote
-	if( !g.running || !VoteStage( g.stage ))
+	if( !g.running || !IsScreenStage( g.stage ))
 		return;
 	ALERT( at_console, "TFVOTE state player=%d stage=%s\n", idx, StageName( g.stage ));
 	SendTo( pl, g.stage, gpGlobals->time, true );
@@ -544,6 +658,7 @@ void OnDisconnect( CBasePlayer *pl )
 	if( g.votes[idx] >= 0 || g.kindVotes[idx] >= 0 )
 	{
 		g.votes[idx] = g.kindVotes[idx] = -1;
+		g.teamOrder[idx] = 0;
 		g.dirty = true;
 	}
 }
@@ -586,6 +701,36 @@ void Cmd_Test_f( void )
 		const bool ok = TryVote( (CBasePlayer *)UTIL_PlayerByIndex( 1 ), CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 0 );
 		Report( "vote", ok, "the host votes" );
 	}
+	else if( !strcmp( a, "vote_as" ))
+	{
+		// tf_test_mapvote vote_as <slot> <n>: any connected human votes (a listen server with a second client)
+		const int slot = CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 0;
+		const bool ok = TryVote( (CBasePlayer *)UTIL_PlayerByIndex( slot ), CMD_ARGC() > 3 ? atoi( CMD_ARGV( 3 )) : 0 );
+		Report( "vote_as", ok, UTIL_VarArgs( "player %d votes", slot ));
+	}
+	else if( !strcmp( a, "your_team" ))
+	{
+		// tf_test_mapvote your_team <label|none>: the team line of the Show screen (P15cn.2 will decide it; this only shows the screen)
+		g_devYourTeam = ( CMD_ARGC() > 2 && strcmp( CMD_ARGV( 2 ), "none" )) ? CMD_ARGV( 2 ) : "";
+		if( g_devYourTeam == "ghost" ) g_devYourTeam = "Ghosts (Rebel)";
+		if( g_devYourTeam == "sf" ) g_devYourTeam = "Special Force";
+		ALERT( at_console, "TFMAPVOTETEST your_team=\"%s\"\n", g_devYourTeam.c_str());
+	}
+	else if( !strcmp( a, "check" ) && CMD_ARGC() > 4 && !strcmp( CMD_ARGV( 2 ), "team" ))
+	{
+		// tf_test_mapvote check team <slot> <none|rebel|sf|random>: the pick recorded when the Team stage closed
+		const int slot = atoi( CMD_ARGV( 3 ));
+		const char *want = CMD_ARGV( 4 );
+		const char *got = "absent";
+		unsigned order = 0;
+		for( const tf_team_vote::Voter &v : g.teamVoters )
+			if( v.slot == slot )
+			{
+				got = tf_team_vote::PickLogName( v.pick );
+				order = v.order;
+			}
+		Report( "team", !strcmp( got, want ), UTIL_VarArgs( "slot=%d expected=%s got=%s order=%u ran=%d", slot, want, got, order, g.teamRan ? 1 : 0 ));
+	}
 	else if( !strcmp( a, "check" ) && CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "weather" ))
 	{
 		// tf_test_mapvote check weather <time word> <kind word>: the one-shot value the last vote handed to the next map ("" = no weather stage ran: pass "none none")
@@ -607,10 +752,11 @@ void Cmd_Test_f( void )
 	}
 	else if( !strcmp( a, "timeline" ))
 	{
-		// the stage order with and without the weather stage, walked the way Frame walks it
-		for( int w = 0; w < 2; w++ )
+		// the stage order with and without the weather and the team stage, walked the way Frame walks it (a stage with no window is skipped)
+		for( int w = 0; w < 4; w++ )
 		{
-			const Timeline t = MakeTimeline( 100.0f, 0.0f, w != 0 );
+			const bool weather = ( w & 1 ) != 0, team = w >= 2;
+			const Timeline t = MakeTimeline( 100.0f, 0.0f, weather, team );
 			std::string seq;
 			Stage s = Stage::None;
 			for( float now = 99.0f; now < 160.0f; now += 0.5f )
@@ -619,13 +765,16 @@ void Cmd_Test_f( void )
 				while( Order( s ) < Order( cur ))
 				{
 					s = NextStage( s );
-					if( s == Stage::Weather && !w )
+					if( s == Stage::Team && !team )
+						continue;
+					if( s == Stage::Weather && !weather )
 						continue;
 					seq += std::string( seq.empty() ? "" : ">" ) + StageName( s );
 				}
 			}
-			const char *want = w ? "result>play>map>weather>show>finished" : "result>play>map>show>finished";
-			Report( "timeline", seq == want && fabsf( t.showEnd - ( w ? 139.0f : 129.0f )) < 0.01f, UTIL_VarArgs( "weather=%d order=%s showEnd=%.1f", w, seq.c_str(), t.showEnd ));
+			static const char *wants[4] = { "result>play>map>show>finished", "result>play>map>weather>show>finished", "result>play>map>team>show>finished", "result>play>map>team>weather>show>finished" };
+			static const float ends[4] = { 129.0f, 139.0f, 139.0f, 149.0f };
+			Report( "timeline", seq == wants[w] && fabsf( t.showEnd - ends[w] ) < 0.01f, UTIL_VarArgs( "weather=%d team=%d order=%s showEnd=%.1f", weather ? 1 : 0, team ? 1 : 0, seq.c_str(), t.showEnd ));
 		}
 	}
 	else if( !strcmp( a, "check" ))
@@ -648,10 +797,13 @@ void Cmd_Test_f( void )
 	}
 	else if( !strcmp( a, "status" ))
 	{
-		ALERT( at_console, "TFMAPVOTETEST status running=%d stage=%s options=%s play=%s map=%s weather=\"%s\"\n", g.running ? 1 : 0, StageName( g.stage ), Names( g.options ).c_str(), g.result[0].c_str(), g.result[1].c_str(), g.weatherVote.c_str());
+		std::string picks;
+		for( const tf_team_vote::Voter &v : g.teamVoters )
+			picks += ( picks.empty() ? "" : "," ) + std::to_string( v.slot ) + ":" + tf_team_vote::PickLogName( v.pick ) + "#" + std::to_string( v.order );
+		ALERT( at_console, "TFMAPVOTETEST status running=%d stage=%s options=%s play=%s map=%s weather=\"%s\" team=%d picks=%s\n", g.running ? 1 : 0, StageName( g.stage ), Names( g.options ).c_str(), g.result[0].c_str(), g.result[1].c_str(), g.weatherVote.c_str(), g.teamRan ? 1 : 0, picks.c_str());
 	}
 	else
-		ALERT( at_console, "tf_test_mapvote <start|vote n|check play|map winner|ties|status>\n" );
+		ALERT( at_console, "tf_test_mapvote <start|on_connect s|freeze|release|vote n|vote_as slot n|your_team label|check play|map winner|check team slot pick|check weather t k|options p m|timeline|ties|status>\n" );
 	ALERT( at_console, "TFMAPVOTETEST summary passed=%d failed=%d\n", g_pass, g_fail );
 }
 

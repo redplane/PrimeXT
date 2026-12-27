@@ -1,0 +1,1575 @@
+/*
+npc_hostage.cpp - Tactical Force P15cm.1 / P15cm.2 / P15cm.3: CNpcHostage, the hostage of a hostage rescue round (see npc_hostage.h)
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#include "npc/npc_hostage.h"
+#include "npc/tf_npc_spawner.h"
+#include "tf_hostage_server.h"
+#include "gamerules.h"
+#include "gamerules/tf_mode.h"
+#include "weapons/tf_map_filter.h"
+#include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_grenade.h"
+#include "weapons/tf_speed.h"
+#include "tf_ghost_server.h"
+#include "tf_player_grenade.h"
+#include "weapons/tf_occlusion.h"
+#include "tf_damage_bits.h"
+#include "tf_damage_kind.h"
+#include "tf_teams.h"
+#include "player.h"
+#include "weapons.h"
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <math.h>
+
+BEGIN_DATADESC( CNpcHostage )
+	DEFINE_FIELD( m_hLeader, FIELD_EHANDLE ),
+	DEFINE_FIELD( m_bRescued, FIELD_INTEGER ),
+	DEFINE_FIELD( m_bDying, FIELD_INTEGER ),
+END_DATADESC()
+
+LINK_ENTITY_TO_CLASS( hostage_entity, CNpcHostage );
+
+#ifdef TF_DEV_TESTS
+bool CNpcHostage::s_devIgnoreHost = false;
+#endif
+
+// P15cm.3: the two route schedules of a hostage that moves (follow the leader, run to cover): plan the route to m_vecMoveGoal, walk or run it, wait for the end
+static Task_t tlHostageWalk[] = { { TASK_TF_BUILD_PATH, 0 }, { TASK_WALK_PATH, 0 }, { TASK_WAIT_FOR_MOVEMENT, 0 } };
+static Task_t tlHostageRun[] = { { TASK_TF_BUILD_PATH, 0 }, { TASK_RUN_PATH, 0 }, { TASK_WAIT_FOR_MOVEMENT, 0 } };
+static Schedule_t slHostageWalk[] = { { tlHostageWalk, ARRAYSIZE( tlHostageWalk ), 0, 0, "HostageWalk" } };
+static Schedule_t slHostageRun[] = { { tlHostageRun, ARRAYSIZE( tlHostageRun ), 0, 0, "HostageRun" } };
+
+namespace
+{
+const Vector kHostageMins( -10.0f, -10.0f, 0.0f ), kHostageMaxs( 10.0f, 10.0f, 62.0f );	// the Counter-Strike hostage hull, the origin at the feet
+const Vector kHostageDuckMaxs( 10.0f, 10.0f, 36.0f );		// P15cm.3b: ducked for a crouch link: 36 u high (the engine picks the 36 u clipping hull below 54 u, as for a crouched player)
+constexpr float kYieldTime = 3.0f, kRebelScare = 2.0f, kFlinchTime = 0.6f, kSenseGap = 0.1f;
+constexpr float kReplanGap = 10.0f, kReplanMove = 5.0f * 39.37f, kCoverArrive = 24.0f, kCoverGiveUp = 12.0f, kCoverPickBudget = 2.0f, kPathFailMemory = 1.0f;	// P15cm.3b (H42): no route: it waits and plans again every second
+constexpr int kCoverCandidates = 24, kCoverSearchesPerThink = 4, kCoverEvaluateMax = 8;
+constexpr float kRad2Deg = 180.0f / 3.14159265f;
+
+// which voice files exist on disk (a missing file is silence, never an error): checked before PRECACHE_SOUND, once per map load
+constexpr int kMaxGroups = 16, kMaxFiles = 16;
+bool g_voiceHave[kMaxGroups][kMaxFiles];
+bool g_voiceChecked = false;
+unsigned g_missingSeqLogged = 0;	// one bit per Seq role: the log line of a role the model lacks is printed once
+
+int GroupIndex( const char *group )
+{
+	for( int i = 0; i < tf_hostage_rules::VoiceGroupTotal(); i++ )
+		if( !strcmp( tf_hostage_rules::VoiceGroupAt( i ), group ))
+			return i;
+	return -1;
+}
+
+// the kind of thing a player holds (H11): from the weapon registry class of the active item
+tf_hostage_rules::HeldKind HeldKindOf( CBasePlayer *pl )
+{
+	using tf_hostage_rules::HeldKind;
+	CBasePlayerItem *it = pl->m_pActiveItem;
+	if( !it )
+		return HeldKind::None;
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( it->iWeaponID());
+	if( !e )
+		return HeldKind::Other;
+	switch( e->weaponClass )
+	{
+	case tf_weapon_registry::WeaponClass::Pistol:
+	case tf_weapon_registry::WeaponClass::Shotgun:
+	case tf_weapon_registry::WeaponClass::Rifle:
+	case tf_weapon_registry::WeaponClass::MarksmanRifle:
+	case tf_weapon_registry::WeaponClass::SniperRifle:
+	case tf_weapon_registry::WeaponClass::SubmachineGun:
+		return HeldKind::Gun;
+	case tf_weapon_registry::WeaponClass::Melee: return HeldKind::Melee;
+	case tf_weapon_registry::WeaponClass::Grenade: return HeldKind::Grenade;
+	case tf_weapon_registry::WeaponClass::Shield: return HeldKind::Shield;
+	default: return HeldKind::Other;	// the C4 and the tools
+	}
+}
+
+float FlashEffectTime( void )
+{
+	float t = 0.0f;
+	for( int i = 0; i < tf_grenade::Count(); i++ )
+		if( tf_grenade::At( i ).blastKind == tf_grenade::BlastKind::Flash && tf_grenade::At( i ).effectTime > t )
+			t = tf_grenade::At( i ).effectTime;
+	return t;
+}
+}
+
+const char *CNpcHostage::StateName( State s )
+{
+	switch( s )
+	{
+	case State::Idle: return "idle";
+	case State::Yielding: return "yielding";
+	case State::Scared: return "scared";
+	case State::Blinded: return "blinded";
+	case State::Following: return "following";
+	case State::Cowering: return "cowering";
+	case State::Paused: return "paused";
+	default: return "";
+	}
+}
+
+void CNpcHostage::SetState( State s )
+{
+	if( s == m_state )
+		return;
+	ALERT( at_aiconsole, "TFHOSTAGE state ent=%d %s->%s trait=%s\n", entindex(), StateName( m_state ), StateName( s ), tf_hostage_rules::TraitName( m_trait ));
+	m_state = s;
+}
+
+// the engine loads the animation file of a sequence group from <model dir>/<model name>NN.mdl and stops the game when it is missing
+bool CNpcHostage::SequenceGroupsPresent( const char *model )
+{
+	const studiohdr_t *hdr = (const studiohdr_t *)GET_MODEL_PTR( ENT( pev ));
+	if( !hdr || hdr->numseqgroups <= 1 )
+		return true;
+	char stem[96];
+	strncpy( stem, model, sizeof( stem ) - 1 );
+	stem[sizeof( stem ) - 1] = 0;
+	char *dot = strrchr( stem, '.' );
+	if( dot )
+		*dot = 0;
+	bool ok = true;
+	for( int g = 1; g < hdr->numseqgroups; g++ )
+	{
+		char path[128];
+		snprintf( path, sizeof( path ), "%s%i%i.mdl", stem, g / 10, g % 10 );
+		if( !tf_npc_spawner::ModelPresent( path ))
+		{
+			ALERT( at_console, "TFHOSTAGE sequence group file %s is missing (scripts\\import-dev-assets.bat): the hostage is removed\n", path );
+			ok = false;
+		}
+	}
+	return ok;
+}
+
+void CNpcHostage::ResolveSequences( void )
+{
+	using tf_hostage_rules::Seq;
+	for( int r = 0; r < (int)Seq::Count; r++ )
+	{
+		m_seqIdx[r] = -1;
+		for( int a = 0; const char *name = tf_hostage_rules::SeqName( (Seq)r, a ); a++ )
+			if(( m_seqIdx[r] = LookupSequence( name )) >= 0 )
+				break;
+		if( m_seqIdx[r] < 0 && !( g_missingSeqLogged & ( 1u << r )))
+		{
+			g_missingSeqLogged |= 1u << r;
+			ALERT( at_console, "TFHOSTAGE seq-missing role=%s model=%s (the idle is used)\n", tf_hostage_rules::SeqRoleName( (Seq)r ), m_szModelInUse );
+		}
+	}
+}
+
+void CNpcHostage::PrecacheVoices( void )
+{
+	if( !g_voiceChecked || tf_map_filter::LoadingMapEntities())
+	{
+		memset( g_voiceHave, 0, sizeof( g_voiceHave ));
+		int have = 0, total = 0;
+		for( int g = 0; g < tf_hostage_rules::VoiceGroupTotal() && g < kMaxGroups; g++ )
+		{
+			const char *group = tf_hostage_rules::VoiceGroupAt( g );
+			for( int i = 0; i < tf_hostage_rules::VoiceFileCount( group ) && i < kMaxFiles; i++ )
+			{
+				char path[160];
+				snprintf( path, sizeof( path ), "sound/%s", tf_hostage_rules::VoiceFile( group, i ));
+				g_voiceHave[g][i] = tf_npc_spawner::ModelPresent( path );
+				total++;
+				have += g_voiceHave[g][i] ? 1 : 0;
+			}
+		}
+		g_voiceChecked = true;
+		ALERT( at_console, "TFHOSTAGE voices installed=%d of %d%s\n", have, total, have == 0 ? " (scripts\\import-dev-assets.bat installs them; the hostages are silent)" : "" );
+	}
+	for( int g = 0; g < tf_hostage_rules::VoiceGroupTotal() && g < kMaxGroups; g++ )
+	{
+		const char *group = tf_hostage_rules::VoiceGroupAt( g );
+		for( int i = 0; i < tf_hostage_rules::VoiceFileCount( group ) && i < kMaxFiles; i++ )
+			if( g_voiceHave[g][i] )
+				PRECACHE_SOUND( (char *)tf_hostage_rules::VoiceFile( group, i ));
+	}
+}
+
+bool CNpcHostage::Say( tf_hostage_rules::Voice v, bool force )
+{
+	const float now = gpGlobals->time;
+	if( !force && !tf_hostage_rules::VoiceAllowed( now, m_lastVoice, v == tf_hostage_rules::Voice::Death ))
+		return false;
+	const char *files[kMaxGroups * kMaxFiles];
+	int n = 0;
+	for( int a = 0; a < tf_hostage_rules::VoiceGroupCount( v ); a++ )
+	{
+		const char *group = tf_hostage_rules::VoiceGroup( v, a );
+		const int g = group ? GroupIndex( group ) : -1;
+		for( int i = 0; g >= 0 && g < kMaxGroups && i < tf_hostage_rules::VoiceFileCount( group ) && i < kMaxFiles; i++ )
+			if( g_voiceHave[g][i] && n < kMaxGroups * kMaxFiles )
+				files[n++] = tf_hostage_rules::VoiceFile( group, i );
+	}
+	m_lastVoice = now;	// the gap counts a line that has no file too: the hostage "speaks" and is silent
+	if( n == 0 )
+		return false;
+	const char *file = files[RANDOM_LONG( 0, n - 1 )];
+	EMIT_SOUND_DYN( edict(), CHAN_VOICE, file, 1.0f, ATTN_NORM, 0, PITCH_NORM );
+	m_voiceCount++;
+	strncpy( m_lastVoiceFile, file, sizeof( m_lastVoiceFile ) - 1 );
+	ALERT( at_aiconsole, "TFHOSTAGE say ent=%d voice=%s file=%s\n", entindex(), tf_hostage_rules::VoiceGroup( v, 0 ), file );
+	return true;
+}
+
+void CNpcHostage::KeyValue( KeyValueData *pkvd )
+{
+	if( FStrEq( pkvd->szKeyName, "trait" ))
+	{
+		strncpy( m_traitText, pkvd->szValue, sizeof( m_traitText ) - 1 );
+		m_traitText[sizeof( m_traitText ) - 1] = 0;
+		pkvd->fHandled = TRUE;
+	}
+	else
+		BaseClass::KeyValue( pkvd );
+}
+
+void CNpcHostage::Precache( void )
+{
+	// the model of the hostage: the mapper's "model" key when the file exists, else the one of its characteristic (tf_hostage_rules::ModelFor)
+	const char *want = pev->model ? STRING( pev->model ) : "";
+	const char *model = ( want[0] && tf_npc_spawner::ModelPresent( want )) ? want : tf_hostage_rules::ModelFor( m_trait );
+	PRECACHE_MODEL( (char *)model );
+	PRECACHE_SOUND( "common/npc_step1.wav" );
+	PRECACHE_SOUND( "common/bodydrop1.wav" );
+	PRECACHE_SOUND( "common/bodydrop2.wav" );
+	PrecacheVoices();
+	m_szModelInUse = model;
+}
+
+void CNpcHostage::Spawn( void )
+{
+	// what a round start needs to put this hostage back (the mapper's keys, taken before SET_MODEL rewrites pev->model)
+	tf_hostage_server::Record rec = {};
+	rec.origin = pev->origin;
+	rec.angles = pev->angles;
+	rec.skin = pev->skin;
+	rec.body = pev->body;
+	if( pev->model )
+	{
+		strncpy( rec.model, STRING( pev->model ), sizeof( rec.model ) - 1 );
+		if( rec.model[0] == '*' )
+			rec.model[0] = 0;	// a brush model is never a hostage model
+	}
+	strncpy( rec.trait, m_traitText, sizeof( rec.trait ) - 1 );
+
+	// H14: the characteristic stays hidden from players; a mapper's "trait" names it, anything else (random, none) is drawn at every round start
+	bool randomTrait = false;
+	if( !tf_hostage_rules::TraitFromKey( m_traitText, m_trait, randomTrait ))
+	{
+		ALERT( at_console, "TFHOSTAGE trait key '%s' is not coward, neutral, brave or random: drawn instead\n", m_traitText );
+		randomTrait = true;
+	}
+	if( randomTrait )
+		m_trait = tf_hostage_rules::DrawTrait( RANDOM_FLOAT( 0.0f, 0.99999f ));
+
+	if( rec.model[0] && !tf_npc_spawner::ModelPresent( rec.model ))
+		rec.model[0] = 0;
+	pev->model = rec.model[0] ? MAKE_STRING( rec.model ) : 0;
+	Precache();
+	if( !tf_npc_spawner::ModelPresent( m_szModelInUse ))
+	{
+		ALERT( at_console, "TFHOSTAGE model %s is not installed (scripts\\import-dev-assets.bat): the hostage is removed\n", m_szModelInUse );
+		pev->flags |= FL_KILLME;
+		return;
+	}
+	pev->model = 0;
+	SET_MODEL( ENT( pev ), m_szModelInUse );
+	if( !SequenceGroupsPresent( m_szModelInUse ))
+	{
+		pev->flags |= FL_KILLME;
+		return;
+	}
+	ResolveSequences();
+	UTIL_SetSize( pev, kHostageMins, kHostageMaxs );
+	for( int i = 0; i < 33; i++ )
+		m_lastSeenSay[i] = -100.0f;
+	m_lastVoice = -100.0f;
+
+	pev->solid = SOLID_SLIDEBOX;
+	pev->movetype = MOVETYPE_STEP;
+	m_bloodColor = BLOOD_COLOR_RED;
+	pev->max_health = tf_hostage_rules::kHealth;
+	pev->health = pev->max_health;
+	pev->view_ofs = Vector( 0, 0, 56 );
+	m_flFieldOfView = 0.5f;
+	m_MonsterState = MONSTERSTATE_NONE;
+	m_iTfTeam = TF_NPC_NO_TEAM;
+	m_iTfMission = 0;
+	m_ability = DefaultAbilities();		// P15cm.3b (H42): walk, run, crouch, jump, drop (the base default left it at walk | run)
+	m_flTfLastContact = gpGlobals->time;
+	if( !AnchorWasSet())
+		SetAnchor( GetAbsOrigin());
+	if( pev->body < 0 )	// a monster_scientist replaced by a hostage keeps its body key: -1 is a random one of the four scientists
+		pev->body = !strcmp( m_szModelInUse, tf_hostage_rules::kScientistModel ) ? RANDOM_LONG( 1, 4 ) : 0;
+	SetBodygroup( 0, pev->body );	// the mapper's body (hostage.mdl: the sub-model) and skin stay as set
+	MonsterInit();
+
+	if( !( pev->flags & FL_KILLME ) && tf_map_filter::LoadingMapEntities())
+	{
+		tf_hostage_server::NoteMapHostage( rec );
+	}
+	if( !( pev->flags & FL_KILLME ))
+		ALERT( at_aiconsole, "TFHOSTAGE spawn ent=%d origin=(%.0f %.0f %.0f) model=%s trait=%s\n", entindex(), pev->origin.x, pev->origin.y, pev->origin.z, m_szModelInUse, tf_hostage_rules::TraitName( m_trait ));
+}
+
+Schedule_t *CNpcHostage::CombatSchedule( CBaseEntity *pEnemy )
+{
+	return GetScheduleOfType( SCHED_IDLE_STAND );
+}
+
+void CNpcHostage::SetLeader( CBaseEntity *leader )
+{
+	m_hLeader = leader;
+	m_bFollowing = leader ? 1 : 0;
+	m_bPaused = 0;
+	m_bCowering = 0;
+	m_coverPhase = 0;
+}
+
+void CNpcHostage::Killed( entvars_t *pevAttacker, int iGib )
+{
+	const bool first = !HasMemory( bits_MEMORY_KILLED );
+	if( first )
+		m_bWasFollowing = m_bFollowing;	// P15cm.4 (H33): the memory counts a death among the followers
+	m_bDying = 1;
+	if( first )
+		Say( tf_hostage_rules::Voice::Death );	// H7: a death line is always allowed
+	BaseClass::Killed( pevAttacker, iGib );
+	if( !first || m_bRescued )
+		return;
+	m_hLeader = nullptr;
+	m_bFollowing = m_bPaused = m_bCowering = 0;
+	CBaseEntity *attacker = FNullEnt( pevAttacker ) ? nullptr : CBaseEntity::Instance( pevAttacker );
+	if( g_pGameRules && g_pGameRules->Mode())
+		g_pGameRules->Mode()->OnHostageKilled( this, attacker );
+}
+
+void CNpcHostage::Rescue( void )
+{
+	if( m_bRescued || pev->deadflag != DEAD_NO )
+		return;
+	m_bRescued = 1;
+	CBaseEntity *leader = m_hLeader;
+	CBasePlayer *player = leader && leader->IsPlayer() ? (CBasePlayer *)leader : nullptr;
+	m_hLeader = nullptr;
+	m_bFollowing = m_bPaused = 0;
+	if( player )
+		player->AddPoints( 1, TRUE );	// H28: +1 frag for the leader (the score message goes with it)
+	Say( tf_hostage_rules::Voice::Rescued, true );
+	ALERT( at_console, "TFHOSTAGE rescue ent=%d leader=%d trait=%s frag=%d\n", entindex(), player ? player->entindex() : 0, tf_hostage_rules::TraitName( m_trait ), player ? 1 : 0 );
+	pev->solid = SOLID_NOT;
+	pev->takedamage = DAMAGE_NO;
+	pev->effects |= EF_NODRAW;
+	UTIL_Remove( this );	// FL_KILLME at once: the round count no longer sees it as alive
+	if( g_pGameRules && g_pGameRules->Mode())
+		g_pGameRules->Mode()->OnHostageRescued( this, player );
+}
+
+void CNpcHostage::MonsterThink( void )
+{
+	BaseClass::MonsterThink();
+	if( pev->deadflag != DEAD_NO || ( pev->flags & FL_KILLME ) || m_bRescued )
+		return;
+	ApplyPose( gpGlobals->time );	// after the base think: the idle schedule may have picked its own sequence
+	if( MovingNow())
+		m_flMovingAt = gpGlobals->time;
+	else if( m_bDucked && gpGlobals->time - m_flMovingAt > 0.5f )
+		SetDucked( false );		// not moving any more: it stands up when the standing hull fits (in a vent it stays ducked)
+	if( !m_bFollowing )
+		return;	// H28: only a hostage that follows a leader (following or paused) is rescued by a zone
+	if( gpGlobals->time < m_flTfNextRescueCheck )
+		return;
+	m_flTfNextRescueCheck = gpGlobals->time + 0.1f;
+	if( tf_hostage_server::InRescueZone( GetAbsOrigin()) || tf_hostage_server::InRescueZone(( pev->absmin + pev->absmax ) * 0.5f ))
+		Rescue();
+}
+
+int CNpcHostage::ObjectCaps( void )
+{
+	return BaseClass::ObjectCaps() | FCAP_IMPULSE_USE;	// the Use call (P15cm.3)
+}
+
+int CNpcHostage::TF_OcclusionClass( void )
+{
+	return ( m_bFollowing && !( pev->flags & FL_KILLME )) ? (int)tf_occlusion::CullClass::Npc : 0;	// H24: a following (or paused) hostage is culled like a player; a hostage standing still is always sent
+}
+
+void CNpcHostage::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
+{
+	if( pActivator && pActivator->IsPlayer())
+		Call( (CBasePlayer *)pActivator, false );	// the short Use search (H15): it counts as a line of sight when nothing is between
+}
+
+float CNpcHostage::WantedSpeed( bool run ) const
+{
+	if( m_bDucked )
+		return tf_speed::kMinCrouchSpeed;		// P15cm.3b: a crouched man's speed (the leader's crouch speed: it keeps up)
+	return run ? tf_speed::kBaseMaxSpeed : tf_speed::kMinMaxSpeed;	// a hostage moves at a man's run / walk (H23)
+}
+
+//=========================================================
+// P15cm.2: what the hostage notices and does
+//=========================================================
+void CNpcHostage::TypeThink( float dt )
+{
+	if( pev->deadflag != DEAD_NO || ( pev->flags & FL_KILLME ) || m_bRescued )
+		return;
+	const float now = gpGlobals->time;
+	if( now >= m_nextSense )
+	{
+		m_nextSense = now + kSenseGap;
+		SenseTick( now );
+	}
+	ServiceLeader( now );
+	ServiceFight( now );
+	State s = State::Idle;
+	if( now < m_blindUntil )
+		s = State::Blinded;
+	else if( m_bCowering )
+		s = State::Cowering;
+	else if( m_bFollowing && m_bPaused )
+		s = State::Paused;
+	else if( m_bFollowing )
+		s = State::Following;
+	else if( m_aimScared || now < m_rebelScaredUntil )
+		s = State::Scared;
+	else if( now < m_yieldUntil )
+		s = State::Yielding;
+	SetState( s );
+	ServiceMove( now );
+	ServiceCues( now );
+}
+
+void CNpcHostage::SenseTick( float now )
+{
+	using namespace tf_hostage_rules;
+	const Vector myEye = pev->origin + pev->view_ofs;
+	const Vector myCentre = ( pev->absmin + pev->absmax ) * 0.5f;
+	const float maxCheck = kSeeRange > kAimRange ? kSeeRange : kAimRange;
+	bool scaredByAim = false;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		bool skip = !pl || !pl->IsPlayer() || !pl->IsAlive() || ( pl->m_afPhysicsFlags & PFLAG_OBSERVER ) || pl->m_tfTeam == tf_teams::Team::Unassigned;
+#ifdef TF_DEV_TESTS
+		skip = skip || ( s_devIgnoreHost && !( pl->pev->flags & FL_FAKECLIENT ));
+#endif
+		if( skip )
+		{
+			m_aim[i] = AimTimer();
+			continue;
+		}
+		const Vector plEye = pl->pev->origin + pl->pev->view_ofs;
+		const float dist = ( plEye - myEye ).Length();
+		bool los = false;
+		if( dist <= maxCheck )
+		{
+			TraceResult tr;
+			UTIL_TraceLine( myEye, plEye, ignore_monsters, ignore_glass, edict(), &tr );
+			los = tr.flFraction >= 1.0f || tr.pHit == pl->edict();
+		}
+		// H11: the angle between where he looks and the line from his eye to the hostage's body
+		float offAxis = 180.0f;
+		if( los )
+		{
+			UTIL_MakeVectors( pl->pev->v_angle );
+			const Vector toMe = ( myCentre - plEye ).Normalize();
+			float c = DotProduct( gpGlobals->v_forward, toMe );
+			c = c > 1.0f ? 1.0f : ( c < -1.0f ? -1.0f : c );
+			offAxis = acosf( c ) * kRad2Deg;
+		}
+		const bool aimed = AimCounts( HeldKindOf( pl ), true, dist, offAxis, los );
+		if( StepAim( m_aim[i], aimed, now ))
+			scaredByAim = true;
+
+		if( m_bFollowing || m_bCowering )
+			continue;	// it follows or hides: no wave for a member it sees
+		const bool ghost = tf_ghost_server::IsGhost( pl );
+		if( !SeesFor( dist, los, true, ghost, now, m_lastSeenSay[i] ))
+			continue;
+		if( !VoiceAllowed( now, m_lastVoice, false ))
+			continue;	// try again at the next tick: the announcement waits for the voice gap
+		if( pl->m_tfTeam == tf_teams::Team::SpecialForce )
+		{
+			m_lastSeenSay[i] = now;
+			m_hYieldTo = pl;
+			m_yieldUntil = now + kYieldTime;
+			m_waveDone = false;
+			Say( Voice::SeenBySf );
+			ALERT( at_aiconsole, "TFHOSTAGE sees ent=%d player=%d team=sf dist=%.1fm\n", entindex(), i, dist / kInchesPerMeter );
+		}
+		else if( pl->m_tfTeam == tf_teams::Team::Rebel )
+		{
+			m_lastSeenSay[i] = now;
+			m_rebelScaredUntil = now + kRebelScare;
+			Say( Voice::SeenByRebel );
+			ALERT( at_aiconsole, "TFHOSTAGE sees ent=%d player=%d team=rebel dist=%.1fm\n", entindex(), i, dist / kInchesPerMeter );
+		}
+	}
+	if( scaredByAim != m_aimScared )
+		ALERT( at_aiconsole, "TFHOSTAGE aim ent=%d scared=%d\n", entindex(), scaredByAim ? 1 : 0 );
+	m_aimScared = scaredByAim;
+}
+
+void CNpcHostage::PlayRole( tf_hostage_rules::Seq role )
+{
+	int idx = m_seqIdx[(int)role];
+	if( idx < 0 )
+		idx = m_seqIdx[(int)tf_hostage_rules::Seq::Idle];	// a role the model lacks: the next named alternative was tried at spawn, now the idle
+	m_curRole = (int)role;
+	if( idx < 0 )
+		return;
+	pev->sequence = idx;
+	pev->frame = 0;
+	ResetSequenceInfo();
+}
+
+void CNpcHostage::ApplyPose( float now )
+{
+	using tf_hostage_rules::Seq;
+	Seq want = Seq::Idle;
+	bool restarts = true;	// a sequence that does not loop starts again when it ends (the fear, the blinded rubbing of the eyes)
+	if( m_state == State::Blinded )
+		want = Seq::Blinded;
+	else if( now < m_flinchUntil )
+	{
+		want = Seq::Flinch;
+		restarts = false;
+	}
+	else if( m_bAir && !FBitSet( pev->flags, FL_ONGROUND ) && pev->waterlevel < 2 )
+		want = ( m_bAirJump && pev->velocity.z > 0.0f ) ? Seq::Jump : Seq::Fall;	// P15cm.3b: a jump up, then the fall; a drop is the fall
+	else if( m_bDucked )
+		want = Seq::CrouchIdle;		// P15cm.3b: the model has no crouch walk: it keeps its crouch idle while it moves ducked
+	else if( MovingNow())
+		want = m_movementActivity == ACT_RUN ? Seq::Run : Seq::Walk;
+	else if( m_state == State::Cowering )
+		want = Seq::Cower;
+	else if( m_state == State::Paused )
+		want = Seq::CrouchIdle;
+	else if( m_state == State::Scared )
+		want = Seq::Scared;
+	else if( m_state == State::Yielding && !m_waveDone )
+	{
+		want = Seq::Wave;
+		restarts = false;
+		if( m_curRole == (int)Seq::Wave && m_fSequenceFinished )
+		{
+			m_waveDone = true;	// once: then the idle until the yield ends
+			want = Seq::Idle;
+			restarts = true;
+		}
+	}
+	const int idx = m_seqIdx[(int)want] >= 0 ? m_seqIdx[(int)want] : m_seqIdx[(int)Seq::Idle];
+	if( m_curRole != (int)want || pev->sequence != idx || ( restarts && m_fSequenceFinished ))
+		PlayRole( want );
+
+	// H8: while it yields it turns to the member it saw (it never moves)
+	if( m_state == State::Yielding )
+	{
+		CBaseEntity *to = m_hYieldTo;
+		if( to )
+		{
+			const Vector d = to->pev->origin - pev->origin;
+			pev->ideal_yaw = UTIL_VecToYaw( d );
+			ChangeYaw( (int)pev->yaw_speed );
+		}
+	}
+}
+
+int CNpcHostage::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType )
+{
+	using tf_hostage_rules::Voice;
+	if( pev->deadflag != DEAD_NO )
+		return BaseClass::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
+	// H12: every kind of damage, from anyone, loses health from 100 (no armour; no team check). H13: the voice and the flashbang's blinded pose.
+	const tf_damage_kind::Kind kind = tf_damage_kind::FromBits( bitsDamageType, TF_DamageMasks());
+	const float before = pev->health;
+	const int took = BaseClass::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
+	const int attackerIdx = FNullEnt( pevAttacker ) ? 0 : ENTINDEX( ENT( pevAttacker ));
+	ALERT( at_aiconsole, "TFHOSTAGE damage ent=%d kind=%s attacker=%d dmg=%.1f hp=%.0f->%.0f\n", entindex(), tf_damage_kind::Name( kind ), attackerIdx, flDamage, before, pev->health );
+	if( attackerIdx > 0 && attackerIdx < 33 && !FNullEnt( pevAttacker ) && FBitSet( pevAttacker->flags, FL_FAKECLIENT ))
+		ALERT( at_console, "TFBOTH hostage-hurt ent=%d attacker=%d kind=%s dmg=%.1f hp=%.0f->%.0f inflictor=%s\n", entindex(), attackerIdx, tf_damage_kind::Name( kind ), flDamage, before, pev->health,
+			FNullEnt( pevInflictor ) ? "none" : STRING( pevInflictor->classname ));	// P15cm.6: a bot hurt a hostage (the evidence counts them)
+	if( pev->deadflag != DEAD_NO || m_bDying || pev->health <= 0.0f )
+		return took;	// Killed ran: the death line
+	if( kind == tf_damage_kind::Kind::Concussion )
+	{
+		const float t = FlashEffectTime();
+		m_blindUntil = gpGlobals->time + t;
+		Say( Voice::Flashed );
+		ALERT( at_aiconsole, "TFHOSTAGE blinded ent=%d for=%.1fs\n", entindex(), t );
+	}
+	else
+	{
+		m_flinchUntil = gpGlobals->time + kFlinchTime;
+		Say( Voice::Pain );
+	}
+	return took;
+}
+
+//=========================================================
+// P15cm.3: calling, the gunfight, following, the rescue
+//=========================================================
+const tf_nav::ILinkCost *CNpcHostage::PathLinkCost( void ) const
+{
+	return tf_hostage_server::HostageLinkCost();
+}
+
+bool CNpcHostage::MovingNow( void ) const
+{
+	return m_curMove != tf_hostage_rules::FollowMove::Stand && m_curMove != tf_hostage_rules::FollowMove::Wait && m_movementGoal != MOVEGOAL_NONE
+		&& ( m_movementActivity == ACT_WALK || m_movementActivity == ACT_RUN );
+}
+
+BOOL CNpcHostage::BuildRoute( const Vector &vecGoal, int iMoveFlag, CBaseEntity *pTarget )
+{
+	if( !tf_nav_world::Loaded())
+		return BaseClass::BuildRoute( vecGoal, iMoveFlag, pTarget );
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	const int to = tf_nav_world::NearestReachableNode( vecGoal, m_ability, edict());
+	if( to >= 0 && ( g.At( to ).flags & tf_nav::kNodeNoHostage ))
+	{
+		// the search never enters such a node (PathLinkCost): the goal becomes the nearest waypoint a hostage may use
+		int cand[32];
+		const int n = g.NearestCandidates( tf_nav_world::FromVector( vecGoal ), m_ability, 1200.0f, cand, 32 );
+		for( int i = 0; i < n; i++ )
+			if( !( g.At( cand[i] ).flags & tf_nav::kNodeNoHostage ))
+				return BaseClass::BuildRoute( tf_nav_world::ToVector( g.At( cand[i] ).floor ), iMoveFlag, pTarget );
+		return FALSE;
+	}
+	return BaseClass::BuildRoute( vecGoal, iMoveFlag, pTarget );
+}
+
+Schedule_t *CNpcHostage::GetScheduleOfType( int Type )
+{
+	if( Type == SCHED_FAIL && m_curMove != tf_hostage_rules::FollowMove::Stand && !m_bRouteBusy )		// P15cm.6b: a spent search budget is not "no route": it asks again at once
+		m_lastPathFail = gpGlobals->time;	// no route to the goal: FollowStep waits (P15cm.3b: at any distance)
+	return BaseClass::GetScheduleOfType( Type );
+}
+
+void CNpcHostage::MoveExecute( CBaseEntity *pTargetEnt, const Vector &vecDir, float flInterval )
+{
+	UpdateGaitRate();
+	BaseClass::MoveExecute( pTargetEnt, vecDir, flInterval );
+}
+
+void CNpcHostage::UpdateGaitRate( void )
+{
+	if( m_movementActivity == ACT_WALK || m_movementActivity == ACT_RUN )
+	{
+		// the speed of a man (tf_speed) whatever the walk and run sequences move by themselves: the playback rate follows the speed
+		const float want = WantedSpeed( m_movementActivity == ACT_RUN );
+		if( m_flGroundSpeed > 1.0f )
+		{
+			const float rate = want / m_flGroundSpeed;
+			pev->framerate = rate < 0.2f ? 0.2f : ( rate > 4.0f ? 4.0f : rate );
+		}
+		else
+		{
+			m_flGroundSpeed = want;
+			pev->framerate = 1.0f;
+		}
+	}
+}
+
+//=========================================================
+// P15cm.3b: crouch, drop and jump links (the zombie NPC's execution, tf_npc_move), the hull, the body in the way
+//=========================================================
+bool CNpcHostage::DuckThunk( CNpcBase *npc, bool duck )
+{
+	return static_cast<CNpcHostage *>( npc )->SetDucked( duck );
+}
+
+void CNpcHostage::LaunchThunk( CNpcBase *npc, const tf_nav::Steer &s, bool hop )
+{
+	CNpcHostage *h = static_cast<CNpcHostage *>( npc );
+	h->m_bAirJump = ( s.style == tf_nav::MoveStyle::Jump || s.style == tf_nav::MoveStyle::CrouchJump ) ? 1 : 0;
+	if( hop )
+		ALERT( at_console, "TFHOSTAGE hop ent=%d to=%d: a step above the walk, jumped onto\n", h->entindex(), s.node );
+}
+
+tf_npc_move::Agent CNpcHostage::MoveAgent( void )
+{
+	tf_npc_move::Agent a;
+	a.npc = this;
+	a.runSpeed = tf_speed::kBaseMaxSpeed;
+	a.walkSpeed = tf_speed::kMinMaxSpeed;
+	a.swimSpeed = 0.0f;		// H42: a hostage never swims
+	a.stanceSpeed = WantedSpeed( m_movementActivity == ACT_RUN );
+	a.ducked = &m_bDucked;
+	a.setDucked = &CNpcHostage::DuckThunk;
+	a.air = &m_bAir;
+	a.launchNode = &m_iLaunchNode;
+	a.launches = &m_iLaunches;
+	a.lastLaunch = &m_flLastLaunch;
+	a.onLaunch = &CNpcHostage::LaunchThunk;
+	return a;
+}
+
+bool CNpcHostage::SetDucked( bool duck )
+{
+	if( duck == ( m_bDucked != 0 ))
+		return true;
+	if( duck )
+	{
+		UTIL_SetSize( pev, kHostageMins, kHostageDuckMaxs );
+		pev->view_ofs = Vector( 0, 0, 28 );
+		m_bDucked = 1;
+	}
+	else
+	{
+		UTIL_SetSize( pev, kHostageMins, kHostageMaxs );
+		TraceResult tr;
+		TRACE_MONSTER_HULL( edict(), pev->origin, pev->origin, dont_ignore_monsters, edict(), &tr );
+		if( tr.fStartSolid || tr.fAllSolid )
+		{
+			UTIL_SetSize( pev, kHostageMins, kHostageDuckMaxs );		// the standing hull does not fit here
+			return false;
+		}
+		pev->view_ofs = Vector( 0, 0, 56 );
+		m_bDucked = 0;
+	}
+	ALERT( at_aiconsole, "TFHOSTAGE crouch ent=%d %s origin=(%.0f %.0f %.0f)\n", entindex(), duck ? "on" : "off", pev->origin.x, pev->origin.y, pev->origin.z );
+	return true;
+}
+
+void CNpcHostage::Move( float flInterval )
+{
+	// the monster route runs ahead of the follower (it advances 32 u before a waypoint): with jump and drop links the walk goes to the node the follower targets
+	if( m_iRouteIndex > 0 && m_navFollower.Active() && m_movementGoal == MOVEGOAL_LOCATION )
+		FillRouteFromFollower( bits_MF_TO_LOCATION );
+	BaseClass::Move( flInterval );
+}
+
+void CNpcHostage::NoteLink( const tf_nav::Steer &s )
+{
+	using tf_nav::MoveStyle;
+	if( s.style != MoveStyle::Crouch && s.style != MoveStyle::Jump && s.style != MoveStyle::CrouchJump && s.style != MoveStyle::Drop )
+	{
+		m_iLinkLogNode = -1;
+		return;
+	}
+	if( s.node == m_iLinkLogNode )
+		return;
+	m_iLinkLogNode = s.node;
+	const char *name = s.style == MoveStyle::Crouch ? "crouch" : ( s.style == MoveStyle::Drop ? "drop" : ( s.style == MoveStyle::Jump ? "jump" : "crouchjump" ));
+	ALERT( at_console, "TFHOSTAGE link ent=%d style=%s from=%d to=%d\n", entindex(), name, m_navFollower.PrevNode(), s.node );
+}
+
+bool CNpcHostage::ExecuteStyle( const tf_nav::Steer &s, float interval )
+{
+	NoteLink( s );
+	UpdateGaitRate();
+	tf_npc_move::Agent a = MoveAgent();
+	return tf_npc_move::ExecuteStyle( a, s, interval );
+}
+
+// H43: HandleStuck found a monster or a player on the blocked link. Its own leader keeps the P15cm.3 side-step. Anyone else: it slides past (the 25 / 50 / 80 degree tries) when there is room;
+// blocked for 1.5 s it plans again with that link avoided for 5 s when the new route is at most twice the old one; else it waits a second, then tries again. Nothing is learned map-wide.
+void CNpcHostage::OnBodyInTheWay( CBaseEntity *body, const tf_nav::Steer &s )
+{
+	using namespace tf_hostage_rules;
+	if( !body || !body->IsAlive() || s.blockedTo < 0 )
+		return;
+	const float now = gpGlobals->time;
+	if( now - m_blockLast > 2.5f || s.blockedTo != m_iBlockTo )
+		m_blockStart = now;
+	m_blockLast = now;
+	m_iBlockTo = s.blockedTo;
+	const float blockedFor = now - m_blockStart;
+	m_nBlocked++;
+	CBaseEntity *leader = m_hLeader;
+	const bool isLeader = leader && body == leader;
+	bool slid = false, found = false, avoided = false;
+	float newLen = 0.0f, oldLen = 0.0f;
+	if( !isLeader )
+	{
+		tf_npc_move::Agent a = MoveAgent();
+		slid = tf_npc_move::WalkToward( a, tf_nav_world::ToVector( tf_nav_world::Graph().At( s.blockedTo ).floor ), 0.25f );
+		if( !slid && blockedFor >= kBlockedReplan && s.blockedFrom >= 0 )
+		{
+			const int goal = m_navFollower.GoalNode();
+			const int from = tf_nav_world::NearestReachableNode( FeetPos(), m_ability, edict() );
+			if( from >= 0 && goal >= 0 )
+			{
+				tf_nav::Path *p1 = new tf_nav::Path(), *p2 = new tf_nav::Path();
+				const bool oldOk = PlanPath( from, goal, *p1 ) == tf_nav::SearchResult::Found && p1->count > 0;
+				m_navBlacklist.Add( s.blockedFrom, s.blockedTo, now + kBlockedAvoid );
+				avoided = true;
+				found = oldOk && PlanPath( from, goal, *p2 ) == tf_nav::SearchResult::Found && p2->count > 0;
+				oldLen = p1->cost;
+				newLen = p2->cost;
+				delete p1;
+				delete p2;
+			}
+		}
+	}
+	const BlockedAction act = OnBlocked( isLeader, slid, blockedFor, found, newLen, oldLen );
+	if( avoided && act != BlockedAction::Reroute )
+		m_navBlacklist.Remove( s.blockedFrom, s.blockedTo );	// nothing to avoid: it waits for the body to move
+	if( !isLeader && !slid && blockedFor >= kYieldAfter && act != BlockedAction::Reroute && ResolveBlock( body, now, blockedFor ))
+		return;
+	if( act == BlockedAction::Wait )
+		m_blockWaitUntil = now + 1.0f;
+	ALERT( at_console, "TFHOSTAGE blocked ent=%d by=%d action=%s for=%.1fs link=%d->%d route=%.0f->%.0f\n", entindex(), body->entindex(), BlockedActionName( act ), blockedFor, s.blockedFrom, s.blockedTo, oldLen, newLen );
+}
+
+// P15cm.6b: a free straight step of `dist` along `dir` (flat): nothing in the hull's way, a floor within 36 u under its end
+static bool FreeStep( CNpcHostage *h, const Vector &me, const Vector &dir, float dist, Vector &dest )
+{
+	dest = me + dir * dist;
+	TraceResult tr;
+	TRACE_MONSTER_HULL( h->edict(), me + Vector( 0, 0, 1 ), dest + Vector( 0, 0, 1 ), dont_ignore_monsters, h->edict(), &tr );
+	if( tr.flFraction < 1.0f )
+	{
+		// a stair or a ramp: the same walk one step (18 u) higher
+		TRACE_MONSTER_HULL( h->edict(), me + Vector( 0, 0, 19 ), dest + Vector( 0, 0, 19 ), dont_ignore_monsters, h->edict(), &tr );
+		if( tr.flFraction < 1.0f )
+			return false;
+	}
+	if( tr.fStartSolid || tr.fAllSolid )
+		return false;
+	TraceResult fl;
+	UTIL_TraceLine( dest + Vector( 0, 0, 24 ), dest - Vector( 0, 0, 56 ), ignore_monsters, ignore_glass, h->edict(), &fl );
+	return fl.flFraction < 1.0f && !fl.fStartSolid;
+}
+
+float CNpcHostage::LeaderDist( void )
+{
+	CBaseEntity *l = m_hLeader;
+	if( !l || !m_bFollowing )
+		return 0.0f;
+	return ( Vector( l->pev->origin.x, l->pev->origin.y, l->pev->absmin.z ) - GetAbsOrigin()).Length();
+}
+
+// P15cm.6b: the tie-break. Never two bodies waiting for each other: this one steps aside, or the hostage that blocks it is asked to (tf_hostage_rules::YieldsTo). true = one of them is moving aside
+bool CNpcHostage::ResolveBlock( CBaseEntity *body, float now, float blockedFor )
+{
+	CNpcHostage *other = dynamic_cast<CNpcHostage *>( body );
+	const tf_hostage_rules::BodyFacts me = { true, m_bFollowing != 0, LeaderDist(), entindex() };
+	const tf_hostage_rules::BodyFacts them = { other != nullptr, other && other->Following(), other ? other->LeaderDist() : 0.0f, body->entindex() };
+	if( tf_hostage_rules::YieldsTo( me, them ) && StartBodyYield( body, now, other ? "hostage" : "body" ))
+		return true;
+	if( other && other->RequestYield( this ))
+	{
+		ALERT( at_console, "TFHOSTAGE yield-asked ent=%d by=%d for=%.1fs\n", other->entindex(), entindex(), blockedFor );
+		m_blockWaitUntil = now + 1.0f;
+		return true;
+	}
+	if( other )
+	{
+		// the one in the way is boxed in (a doorway filled by two standing hostages): ask the hostage beside it, so that one of them gets room
+		CBaseEntity *e = nullptr;
+		while(( e = UTIL_FindEntityInSphere( e, body->pev->origin, 72.0f )) != nullptr )
+		{
+			CNpcHostage *nb = e != this && e != body ? dynamic_cast<CNpcHostage *>( e ) : nullptr;
+			if( nb && nb->IsAlive() && !nb->Following() && nb->RequestYield( this ))
+			{
+				ALERT( at_console, "TFHOSTAGE yield-asked ent=%d by=%d for=%.1fs (beside %d)\n", nb->entindex(), entindex(), blockedFor, body->entindex());
+				m_blockWaitUntil = now + 1.0f;
+				return true;
+			}
+		}
+	}
+	return other && !tf_hostage_rules::YieldsTo( me, them ) ? StartBodyYield( body, now, "other-no-room" ) : false;		// the other one has no room to step aside (a closet, a corner): this one does
+}
+
+// P15cm.6b: step aside from `from`: away from it first, then to the sides, then back toward it; the hold is kYieldHold, the walk at most 2 s of it
+bool CNpcHostage::StartBodyYield( CBaseEntity *from, float now, const char *why )
+{
+	if( m_bCowering || Blinded() || !from )
+		return false;
+	const Vector me = GetAbsOrigin();
+	Vector away( me.x - from->pev->origin.x, me.y - from->pev->origin.y, 0.0f );
+	const float len = away.Length();
+	away = len > 1.0f ? away * ( 1.0f / len ) : Vector( 1, 0, 0 );
+	static const float kTurn[7] = { 0.0f, 60.0f, -60.0f, 120.0f, -120.0f, 90.0f, -90.0f };
+	for( int k = 0; k < 7; k++ )
+	{
+		const float a = kTurn[k] * ( M_PI / 180.0f );
+		const Vector dir( away.x * cosf( a ) - away.y * sinf( a ), away.x * sinf( a ) + away.y * cosf( a ), 0.0f );
+		Vector dest;
+		if( !FreeStep( this, me, dir, tf_hostage_rules::kYieldDist, dest ))
+			continue;
+		m_bodyYieldGoal = dest;
+		m_bodyYieldStart = now;
+		m_bodyYieldUntil = now + tf_hostage_rules::kYieldHold;
+		m_blockLast = -100.0f;		// the block count starts again after the yield
+		m_nBlockYields++;
+		ALERT( at_console, "TFHOSTAGE yield ent=%d for=%d why=%s to=(%.0f %.0f %.0f) following=%d\n", entindex(), from->entindex(), why, dest.x, dest.y, dest.z, m_bFollowing ? 1 : 0 );
+		return true;
+	}
+	if( now >= m_nextYieldLog )
+	{
+		m_nextYieldLog = now + 5.0f;
+		ALERT( at_console, "TFHOSTAGE yield ent=%d for=%d why=%s no-room\n", entindex(), from->entindex(), why );
+	}
+	return false;
+}
+
+bool CNpcHostage::RequestYield( CBaseEntity *from )
+{
+	const float now = gpGlobals->time;
+	if( now < m_bodyYieldUntil )
+		return true;		// it is stepping aside already
+	return StartBodyYield( from, now, "asked" );
+}
+
+bool CNpcHostage::ServiceBodyYield( float now )
+{
+	if( now >= m_bodyYieldUntil )
+		return false;
+	if( m_bCowering || Blinded())
+	{
+		m_bodyYieldUntil = 0.0f;
+		return false;
+	}
+	Vector d = m_bodyYieldGoal - GetAbsOrigin();
+	d.z = 0.0f;
+	if( d.Length() > 24.0f && now < m_bodyYieldStart + 2.0f )
+		MoveTo( tf_hostage_rules::FollowMove::Walk, m_bodyYieldGoal );
+	else
+		MoveTo( tf_hostage_rules::FollowMove::Stand, GetAbsOrigin());
+	return true;
+}
+
+// P15cm.6b: no route to the leader: a hop of up to kHopDist straight toward him (then the same again next second while there is still none)
+bool CNpcHostage::HopToward( const Vector &lf, float now )
+{
+	const Vector me = GetAbsOrigin();
+	if( fabsf( lf.z - me.z ) > tf_hostage_rules::kHopRise )
+		return false;		// he is on another floor: a straight walk would go off a ledge
+	Vector to( lf.x - me.x, lf.y - me.y, 0.0f );
+	const float len = to.Length();
+	if( len < 1.0f )
+		return false;
+	to = to * ( 1.0f / len );
+	const float room = len - 40.0f;		// stops short of the leader's body (two hulls and a margin): a hull trace into him would never be free
+	const float hop = room < tf_hostage_rules::kHopDist ? room : tf_hostage_rules::kHopDist;
+	if( hop < 12.0f )
+		return false;
+	static const float kTurn[5] = { 0.0f, 30.0f, -30.0f, 60.0f, -60.0f };
+	for( int k = 0; k < 5; k++ )
+	{
+		const float a = kTurn[k] * ( M_PI / 180.0f );
+		const Vector dir( to.x * cosf( a ) - to.y * sinf( a ), to.x * sinf( a ) + to.y * cosf( a ), 0.0f );
+		Vector dest;
+		if( !FreeStep( this, me, dir, hop, dest ))
+			continue;
+		m_sideGoal = dest;
+		m_sideUntil = now + 1.5f;
+		m_nHops++;
+		ALERT( at_console, "TFHOSTAGE hop ent=%d leader=%d dist=%.1fm no-route-for=%.1fs to=(%.0f %.0f %.0f)\n", entindex(), m_hLeader ? m_hLeader->entindex() : 0, len / tf_hostage_rules::kInchesPerMeter, NoRouteFor( now ), dest.x, dest.y, dest.z );
+		return true;
+	}
+	return false;
+}
+
+void CNpcHostage::FaceTowards( const Vector &p )
+{
+	const Vector d = p - pev->origin;
+	if( d.x * d.x + d.y * d.y < 4.0f )
+		return;
+	pev->ideal_yaw = UTIL_VecToYaw( d );
+	ChangeYaw( (int)pev->yaw_speed );
+}
+
+CNpcHostage *CNpcHostage::UnderCrosshair( CBasePlayer *pl )
+{
+	if( !pl )
+		return nullptr;
+	UTIL_MakeVectors( pl->pev->v_angle );
+	const Vector eye = pl->EyePosition();
+	TraceResult tr;
+	UTIL_TraceLine( eye, eye + gpGlobals->v_forward * tf_hostage_rules::kCallRange, dont_ignore_monsters, pl->edict(), &tr );
+	if( FNullEnt( tr.pHit ))
+		return nullptr;
+	CBaseEntity *e = CBaseEntity::Instance( tr.pHit );
+	CNpcHostage *h = e ? dynamic_cast<CNpcHostage *>( e ) : nullptr;
+	return ( h && h->pev->deadflag == DEAD_NO && !( h->pev->flags & FL_KILLME ) && !h->m_bRescued && !h->m_bDying ) ? h : nullptr;
+}
+
+bool CNpcHostage::FightNearNow( Vector &markPos, float window ) const
+{
+	const Vector at = ( pev->absmin + pev->absmax ) * 0.5f;
+	return tf_hostage_server::FightNear( at, markPos, window ) >= 0;
+}
+
+void CNpcHostage::StartFollowing( CBasePlayer *leader, bool takeover )
+{
+	m_hLeader = leader;
+	m_bFollowing = 1;
+	m_bPaused = 0;
+	m_bCowering = 0;
+	m_coverPhase = 0;
+	m_bHasCover = 0;
+	m_lastFollow = tf_hostage_rules::FollowMove::Stand;
+	m_curMove = tf_hostage_rules::FollowMove::Stand;
+	m_calmedAt = gpGlobals->time;
+	ClearSchedule();
+	ALERT( at_console, "TFHOSTAGE follow ent=%d leader=%d trait=%s takeover=%d\n", entindex(), leader ? leader->entindex() : 0, tf_hostage_rules::TraitName( m_trait ), takeover ? 1 : 0 );
+}
+
+void CNpcHostage::StopFollowing( const char *why )
+{
+	if( !m_bFollowing )
+		return;
+	CBaseEntity *l = m_hLeader;
+	ALERT( at_console, "TFHOSTAGE unfollow ent=%d leader=%d why=%s\n", entindex(), l ? l->entindex() : 0, why );
+	m_bFollowing = m_bPaused = 0;
+	m_hLeader = nullptr;
+	m_lastFollow = tf_hostage_rules::FollowMove::Stand;
+	MoveTo( tf_hostage_rules::FollowMove::Stand, GetAbsOrigin());
+}
+
+void CNpcHostage::Call( CBasePlayer *pl, bool fromCrosshair )
+{
+	using namespace tf_hostage_rules;
+	if( !pl || pev->deadflag != DEAD_NO || ( pev->flags & FL_KILLME ) || m_bRescued || m_bDying )
+		return;
+	const float now = gpGlobals->time;
+	const int idx = pl->entindex();
+	const Vector eye = pl->EyePosition();
+	const Vector centre = ( pev->absmin + pev->absmax ) * 0.5f;
+	CallFacts f;
+	f.callerSf = pl->m_tfTeam == tf_teams::Team::SpecialForce;
+	CBaseEntity *curLeader = m_hLeader;
+	f.callerIsLeader = m_bFollowing && curLeader && curLeader == pl;
+	f.dist = ( centre - eye ).Length();
+	f.lineOfSight = fromCrosshair;
+	if( !fromCrosshair )
+	{
+		TraceResult tr;
+		UTIL_TraceLine( eye, centre, ignore_monsters, ignore_glass, pl->edict(), &tr );
+		f.lineOfSight = tr.flFraction >= 1.0f || tr.pHit == edict();
+	}
+	f.trait = m_trait;
+	f.obeyChance = ObeyChance( m_trait, tf_hostage_server::FollowingDeaths());	// P15cm.4 (H33): minus 10 points per hostage that died while following, this map
+	f.refusesCaller = Refuses( pl );	// P15cm.4 (H32): it rolled at the round start to refuse this player
+	f.lockedForCaller = idx > 0 && idx < 33 && now < m_lockUntil[idx];
+	Vector fightPos;
+	f.gunfightNear = FightNearNow( fightPos );
+	f.cowering = m_bCowering != 0;
+	f.roll = RANDOM_FLOAT( 0.0f, 0.99999f );
+#ifdef TF_DEV_TESTS
+	if( tf_hostage_server::ForcedRoll() >= 0.0f )
+		f.roll = tf_hostage_server::ForcedRoll();
+#endif
+	const CallResult res = DecideCall( f );
+	strncpy( m_lastCall, CallResultName( res ), sizeof( m_lastCall ) - 1 );
+	ALERT( at_console, "TFHOSTAGE call ent=%d caller=%d team=%s trait=%s dist=%.1fm los=%d via=%s roll=%.2f chance=%.0f locked=%d fight=%d cowering=%d following=%d refuses=%d deaths=%d result=%s\n", entindex(), idx,
+		f.callerSf ? "sf" : "rebel", TraitName( m_trait ), f.dist / kInchesPerMeter, f.lineOfSight ? 1 : 0, fromCrosshair ? "crosshair" : "use", f.roll, f.obeyChance, f.lockedForCaller ? 1 : 0,
+		f.gunfightNear ? 1 : 0, f.cowering ? 1 : 0, m_bFollowing ? 1 : 0, f.refusesCaller ? 1 : 0, tf_hostage_server::FollowingDeaths(), CallResultName( res ));
+	switch( res )
+	{
+	case CallResult::Follow:
+		StartFollowing( pl, m_bFollowing && curLeader && curLeader != pl );
+		Say( Voice::Obeyed, true );
+		break;
+	case CallResult::StopFollow:
+		StopFollowing( "called-off" );
+		Say( Voice::Refused, true );
+		break;
+	case CallResult::ScaredOnly:
+		m_rebelScaredUntil = now + kRebelScare;	// H19: only the scared pose
+		break;
+	case CallResult::RollFailed:
+		if( idx > 0 && idx < 33 )
+			m_lockUntil[idx] = now + kCallLock;	// H16
+		/* fall through */
+	case CallResult::Yield:
+	case CallResult::Refused:
+	case CallResult::GunfightRefused:
+		m_hYieldTo = pl;
+		m_yieldUntil = now + kYieldTime;
+		m_waveDone = false;	// the P15cm.2 yield: it turns to him and waves
+		Say( Voice::Refused, true );
+		break;
+	default:	// Locked, OutOfReach: nothing
+		break;
+	}
+}
+
+// H23: the leader died, left the game or is no longer on Special Force: it stays where it is
+void CNpcHostage::ServiceLeader( float now )
+{
+	if( !m_bFollowing )
+		return;
+	CBaseEntity *l = m_hLeader;
+	if( !l )
+	{
+		StopFollowing( "leader-left" );
+		return;
+	}
+	if( !l->IsAlive())
+	{
+		StopFollowing( "leader-dead" );
+		return;
+	}
+	if( l->IsPlayer() && ( (CBasePlayer *)l )->m_tfTeam != tf_teams::Team::SpecialForce )
+		StopFollowing( "leader-team" );
+}
+
+// H21, H22: the gunfight window
+void CNpcHostage::ServiceFight( float now )
+{
+	using namespace tf_hostage_rules;
+	Vector markPos;
+	const float win = fminf( kGunfightWindow, now - m_calmedAt );	// a coward called out of his hiding place ignores the marks made before the call
+	const bool fightNear = FightNearNow( markPos, win );
+	if( fightNear )
+	{
+		m_lastFightSeen = now;
+		m_fightPos = markPos;
+	}
+	if( !fightNear )
+	{
+		if( m_bPaused )
+		{
+			m_bPaused = 0;	// 3 s without a shot, an impact or a blast within 10 m: it follows again
+			ALERT( at_console, "TFHOSTAGE resume ent=%d (no shot, impact or blast within 10 m for 3 s)\n", entindex());
+		}
+		return;
+	}
+	switch( ReactToFight( m_trait, m_bFollowing != 0 ))
+	{
+	case FightReaction::FleeToCover:
+		if( !m_bCowering && !Blinded())
+			StartFlee( markPos );
+		break;
+	case FightReaction::Pause:
+		if( !m_bPaused && m_bFollowing )
+		{
+			m_bPaused = 1;
+			MoveTo( FollowMove::Stand, GetAbsOrigin());
+			ALERT( at_console, "TFHOSTAGE pause ent=%d fight=(%.0f %.0f %.0f)\n", entindex(), markPos.x, markPos.y, markPos.z );
+		}
+		break;
+	default:
+		break;
+	}
+}
+
+void CNpcHostage::StartFlee( const Vector &fightPos )
+{
+	using namespace tf_hostage_rules;
+	if( m_bFollowing )
+		StopFollowing( "gunfight" );
+	m_bCowering = 1;
+	m_bHasCover = 0;
+	m_fightPos = m_fleeFrom = fightPos;
+	m_coverStart = gpGlobals->time;
+	m_candCount = m_candCursor = m_candEvaluated = 0;
+	MoveTo( FollowMove::Stand, GetAbsOrigin());
+	Say( Voice::Flee );
+	m_coverPhase = 3;	// cowering where it stands unless a spot is found
+	if( tf_nav_world::Loaded())
+	{
+		// the candidates: waypoints within kCoverMaxDist in a straight line, hostage-allowed, out of sight of the fight, nearest first
+		const tf_nav::Graph &g = tf_nav_world::Graph();
+		const Vector feet = FeetPos();
+		int nodes[kCoverCandidates];
+		float dists[kCoverCandidates];
+		int n = 0;
+		const Vector eyeFight = fightPos + Vector( 0, 0, 48 );
+		for( int i = 0; i < g.Count(); i++ )
+		{
+			if( !g.NodeAllowed( i, m_ability ) || ( g.At( i ).flags & tf_nav::kNodeNoHostage ))
+				continue;
+			const Vector fl = tf_nav_world::ToVector( g.At( i ).floor );
+			const float d = ( fl - feet ).Length();
+			if( d > kCoverMaxDist )
+				continue;
+			TraceResult tr;
+			UTIL_TraceLine( eyeFight, fl + Vector( 0, 0, 36 ), ignore_monsters, ignore_glass, nullptr, &tr );
+			if( tr.flFraction >= 1.0f )
+				continue;	// the fight can see the spot
+			int at = n < kCoverCandidates ? n : kCoverCandidates - 1;
+			if( n >= kCoverCandidates && d >= dists[kCoverCandidates - 1] )
+				continue;
+			if( n < kCoverCandidates )
+				n++;
+			while( at > 0 && dists[at - 1] > d )
+			{
+				dists[at] = dists[at - 1];
+				nodes[at] = nodes[at - 1];
+				at--;
+			}
+			dists[at] = d;
+			nodes[at] = i;
+		}
+		m_candCount = n;
+		for( int i = 0; i < n; i++ )
+		{
+			m_candNode[i] = nodes[i];
+			m_cand[i] = { 0.0f, false, true };
+		}
+		if( n > 0 )
+			m_coverPhase = 1;
+	}
+	ALERT( at_console, "TFHOSTAGE flee ent=%d trait=%s fight=(%.0f %.0f %.0f) candidates=%d\n", entindex(), TraitName( m_trait ), fightPos.x, fightPos.y, fightPos.z, m_candCount );
+}
+
+// the path length of each hidden candidate (the NPC's own route search, hostage links), a few searches per think; then PickCover
+void CNpcHostage::StepCoverPick( float now )
+{
+	using namespace tf_hostage_rules;
+	const int from = tf_nav_world::NearestReachableNode( FeetPos(), m_ability, edict());
+	int searches = 0;
+	while( m_candCursor < m_candCount && m_candEvaluated < kCoverEvaluateMax && searches < kCoverSearchesPerThink && from >= 0 )
+	{
+		tf_nav::Path *path = new tf_nav::Path();
+		const tf_nav::SearchResult r = tf_nav_world::FindPath( from, m_candNode[m_candCursor], m_ability, &m_navBlacklist, now, *path, PathLinkCost(), tf_nav_danger::kNoDanger );
+		const bool busy = r == tf_nav::SearchResult::Busy;
+		if( !busy )
+		{
+			m_cand[m_candCursor].reachable = r == tf_nav::SearchResult::Found && path->count > 0;
+			m_cand[m_candCursor].pathLen = path->cost;
+			m_candCursor++;
+			m_candEvaluated++;
+		}
+		delete path;
+		if( busy )
+			break;	// the search budget of this frame is used: the next think goes on
+		searches++;
+	}
+	const bool done = from < 0 || m_candCursor >= m_candCount || m_candEvaluated >= kCoverEvaluateMax;
+	if( !done && now - m_coverStart < kCoverPickBudget )
+		return;
+	const int pick = done || m_candCursor > 0 ? PickCover( m_cand, m_candCursor ) : -1;
+	if( pick < 0 )
+	{
+		m_coverPhase = 3;
+		ALERT( at_console, "TFHOSTAGE cover ent=%d none (evaluated %d of %d): it cowers where it stands\n", entindex(), m_candCursor, m_candCount );
+		return;
+	}
+	m_coverGoal = tf_nav_world::ToVector( tf_nav_world::Graph().At( m_candNode[pick] ).floor );
+	m_bHasCover = 1;
+	m_coverPhase = 2;
+	m_coverStart = now;
+	ALERT( at_console, "TFHOSTAGE cover ent=%d node=%d goal=(%.0f %.0f %.0f) path=%.0f candidates=%d evaluated=%d\n", entindex(), m_candNode[pick], m_coverGoal.x, m_coverGoal.y, m_coverGoal.z,
+		m_cand[pick].pathLen, m_candCount, m_candCursor );
+}
+
+void CNpcHostage::MoveTo( tf_hostage_rules::FollowMove mv, const Vector &goal )
+{
+	using tf_hostage_rules::FollowMove;
+	const float now = gpGlobals->time;
+	if( mv == FollowMove::Stand || mv == FollowMove::Wait )
+	{
+		if( m_curMove != FollowMove::Stand )
+		{
+			m_curMove = FollowMove::Stand;
+			RouteClear();
+			m_navFollower.Clear();
+			ClearSchedule();
+		}
+		return;
+	}
+	// P15cm.3b: walking to running (or back) on the same route only changes the speed: planning again from the nearest waypoint every time it crossed 5 m made a hostage that hovered there walk back and forth
+	if( m_curMove != mv && ( m_curMove == FollowMove::Walk || m_curMove == FollowMove::Run ) && ( mv == FollowMove::Walk || mv == FollowMove::Run ) && m_movementGoal != MOVEGOAL_NONE
+		&& ( goal - m_moveGoal ).Length() <= kReplanMove && now < m_nextReplan )
+	{
+		m_curMove = mv;
+		m_movementActivity = mv == FollowMove::Run ? ACT_RUN : ACT_WALK;
+		return;
+	}
+	const bool changed = m_curMove != mv || ( goal - m_moveGoal ).Length() > kReplanMove || now >= m_nextReplan;
+	if( !changed )
+		return;
+	if( m_curMove == FollowMove::Stand )
+		m_moveSince = now;
+	m_curMove = mv;
+	m_moveGoal = goal;
+	m_vecMoveGoal = goal;
+	m_nextReplan = now + kReplanGap;
+	ClearSchedule();	// GetSchedule gives the walk or run schedule: BuildRoute to the goal, then the walk
+}
+
+Schedule_t *CNpcHostage::GetSchedule( void )
+{
+	if( pev->deadflag != DEAD_NO || m_MonsterState == MONSTERSTATE_DEAD || m_MonsterState == MONSTERSTATE_SCRIPT )
+		return BaseClass::GetSchedule();
+	if( m_curMove == tf_hostage_rules::FollowMove::Walk )
+		return &slHostageWalk[0];
+	if( m_curMove == tf_hostage_rules::FollowMove::Run )
+		return &slHostageRun[0];
+	return GetScheduleOfType( SCHED_IDLE_STAND );
+}
+
+void CNpcHostage::ServiceMove( float now )
+{
+	using namespace tf_hostage_rules;
+	if( Blinded())
+	{
+		MoveTo( FollowMove::Stand, GetAbsOrigin());
+		return;
+	}
+	if( m_bCowering )
+	{
+		if( m_coverPhase == 1 )
+		{
+			StepCoverPick( now );
+			return;
+		}
+		if( m_coverPhase == 2 )
+		{
+			Vector d = m_coverGoal - GetAbsOrigin();
+			d.z = 0.0f;
+			const bool arrived = d.Length() < kCoverArrive || ( m_curMove != FollowMove::Stand && now - m_moveSince > 1.5f && MovementIsComplete() && d.Length() < 120.0f ) || now - m_coverStart > kCoverGiveUp;
+			if( arrived )
+			{
+				m_coverPhase = 3;
+				MoveTo( FollowMove::Stand, GetAbsOrigin());
+				ALERT( at_console, "TFHOSTAGE cowering ent=%d at=(%.0f %.0f %.0f) after=%.1fs\n", entindex(), pev->origin.x, pev->origin.y, pev->origin.z, now - m_coverStart );
+			}
+			else
+				MoveTo( FollowMove::Run, m_coverGoal );
+			return;
+		}
+		MoveTo( FollowMove::Stand, GetAbsOrigin());
+		return;
+	}
+	if( ServiceBodyYield( now ))
+		return;
+	if( !m_bFollowing && ServiceBackAway( now ))
+		return;
+	if( !m_bFollowing || m_bPaused )
+	{
+		MoveTo( FollowMove::Stand, GetAbsOrigin());
+		return;
+	}
+	if( now < m_blockWaitUntil )
+	{
+		MoveTo( FollowMove::Stand, GetAbsOrigin());		// H43: a body that is not its leader blocks it and there is no better way: it waits a second, then tries again
+		return;
+	}
+	CBaseEntity *l = m_hLeader;
+	if( !l )
+		return;
+	const Vector lf( l->pev->origin.x, l->pev->origin.y, l->pev->absmin.z );
+	const Vector me = GetAbsOrigin();
+	const float dist = ( lf - me ).Length();
+	const bool hasPath = now - m_lastPathFail > kPathFailMemory;
+	if( hasPath || dist <= kFollowNear )
+		m_noRouteSince = -1.0f;
+	else if( m_noRouteSince < 0.0f )
+		m_noRouteSince = now;
+	FollowMove mv = FollowStep( dist, hasPath, m_lastFollow );
+	if( mv == FollowMove::Wait && NoRouteHop( NoRouteFor( now ), dist ) && now >= m_nextHop && now >= m_sideUntil )
+	{
+		// P15cm.6b: no route for 2.5 s: no permanent wait, it walks toward the leader in a straight hop it can take
+		m_nextHop = now + kHopGap;
+		if( !HopToward( lf, now ))
+		{
+			// no free straight hop: a body in the way (a hostage that stands in the doorway) gets the same tie-break as a body on its route
+			CBaseEntity *b = BodyInTheWay( lf );
+			if( b && b != (CBaseEntity *)l && NoRouteFor( now ) >= kYieldAfter )
+				ResolveBlock( b, now, NoRouteFor( now ));
+		}
+	}
+
+	// the doorway: the leader walks into it from within 1 m: it steps 32 u aside, to the free side, at most once a second
+	Vector flat( me.x - lf.x, me.y - lf.y, 0.0f );
+	const float flatLen = flat.Length();
+	if( flatLen > 1.0f && now >= m_sideUntil )
+	{
+		flat = flat * ( 1.0f / flatLen );
+		const Vector lv = l->pev->velocity;
+		const float toward = lv.x * flat.x + lv.y * flat.y;
+		if( BlocksLeader( flatLen, toward ) && now >= m_nextSideStep )
+		{
+			const Vector side( -flat.y, flat.x, 0.0f );
+			for( int k = 0; k < 2; k++ )
+			{
+				const Vector dest = me + side * ( k == 0 ? kSideStep : -kSideStep );
+				TraceResult tr;
+				TRACE_MONSTER_HULL( edict(), me + Vector( 0, 0, 1 ), dest + Vector( 0, 0, 1 ), dont_ignore_monsters, edict(), &tr );
+				if( tr.flFraction >= 1.0f && !tr.fStartSolid && !tr.fAllSolid )
+				{
+					m_sideGoal = dest;
+					m_sideUntil = now + 1.0f;
+					m_nextSideStep = now + kSideStepGap;
+					ALERT( at_console, "TFHOSTAGE sidestep ent=%d leader=%d to=(%.0f %.0f %.0f)\n", entindex(), l->entindex(), dest.x, dest.y, dest.z );
+					break;
+				}
+			}
+		}
+	}
+	if( now < m_sideUntil )
+	{
+		MoveTo( FollowMove::Walk, m_sideGoal );
+		return;
+	}
+	if( tf_npc_spawner::DebugLevel() >= 2 && now >= m_nextTrack )
+	{
+		m_nextTrack = now + 1.0f;
+		ALERT( at_console, "TFHOSTAGE track ent=%d at=(%.0f %.0f %.0f) leader=(%.0f %.0f %.0f) dist=%.1fm move=%s sched=%s routeIdx=%d complete=%d nav=%d goal=(%.0f %.0f %.0f) speed=%.0f\n", entindex(), me.x, me.y, me.z, lf.x, lf.y, lf.z,
+			dist / kInchesPerMeter, FollowMoveName( m_curMove ), m_pSchedule ? m_pSchedule->pName : "none", m_iRouteIndex, MovementIsComplete() ? 1 : 0, m_navFollower.Active() ? 1 : 0, m_moveGoal.x, m_moveGoal.y, m_moveGoal.z, m_flTfSpeed );
+		CBaseEntity *nb = nullptr;
+		while(( nb = UTIL_FindEntityInSphere( nb, me, 80.0f )) != nullptr )
+			if( nb != this && ( nb->pev->flags & ( FL_MONSTER | FL_CLIENT )))
+				ALERT( at_console, "TFHOSTAGE track ent=%d next to %s ent=%d dead=%d at=(%.0f %.0f %.0f) solid=%d\n", entindex(), STRING( nb->pev->classname ), nb->entindex(), nb->pev->deadflag, nb->pev->origin.x, nb->pev->origin.y, nb->pev->origin.z, (int)nb->pev->solid );
+	}
+	if( mv != m_lastFollow )
+		ALERT( at_aiconsole, "TFHOSTAGE follow-step ent=%d dist=%.1fm move=%s->%s path=%d\n", entindex(), dist / kInchesPerMeter, FollowMoveName( m_lastFollow ), FollowMoveName( mv ), hasPath ? 1 : 0 );
+	m_lastFollow = mv;
+	if( mv == FollowMove::Stand || mv == FollowMove::Wait )
+	{
+		MoveTo( FollowMove::Stand, me );
+		if( mv == FollowMove::Wait )
+			m_nWait++;
+		if( mv == FollowMove::Wait && now - m_noPathLogged > 10.0f )
+		{
+			m_noPathLogged = now;
+			// P15cm.6b: why there is no route (the nodes next to both ends and what the search says)
+			int from = -1, to = -1, ff = 0, tf = 0, res = -1;
+			if( tf_nav_world::Loaded())
+			{
+				from = tf_nav_world::NearestReachableNode( FeetPos(), m_ability, edict());
+				to = tf_nav_world::NearestReachableNode( lf, m_ability, edict());
+				ff = from >= 0 ? (int)tf_nav_world::Graph().At( from ).flags : 0;
+				tf = to >= 0 ? (int)tf_nav_world::Graph().At( to ).flags : 0;
+				if( from >= 0 && to >= 0 )
+				{
+					tf_nav::Path *pp = new tf_nav::Path();
+					res = (int)PlanPath( from, to, *pp );
+					delete pp;
+				}
+			}
+			ALERT( at_console, "TFHOSTAGE wait ent=%d leader=%d why=no-route dist=%.1fm dz=%.0f from=%d(0x%x) to=%d(0x%x) search=%d busy=%d\n", entindex(), l->entindex(), dist / kInchesPerMeter, lf.z - me.z, from, ff, to, tf, res, m_bRouteBusy ? 1 : 0 );
+		}
+		if( dist <= kFollowFar && dist > 24.0f )
+			FaceTowards( lf );
+		return;
+	}
+	MoveTo( mv, lf );
+}
+
+bool CNpcHostage::Refuses( const CBasePlayer *pl ) const
+{
+	if( !pl || m_nRefused <= 0 )
+		return false;
+	const tf_hostage_memory::PlayerKey k = tf_hostage_server::KeyOf( const_cast<CBasePlayer *>( pl ));
+	for( int i = 0; i < m_nRefused; i++ )
+		if( tf_hostage_memory::SameKey( m_refused[i], k ))
+			return true;
+	return false;
+}
+
+// H32: a refused Special Force player within 5 m: it backs away 3 m along the navigation, not to cover, at most once per 2 s, never while it follows someone
+bool CNpcHostage::ServiceBackAway( float now )
+{
+	using namespace tf_hostage_memory;
+	if( m_nRefused <= 0 )
+		return false;
+	const Vector me = GetAbsOrigin();
+	if( now < m_backUntil )
+	{
+		Vector d = m_backGoal - me;
+		d.z = 0.0f;
+		if( d.Length() > 24.0f )
+		{
+			MoveTo( tf_hostage_rules::FollowMove::Walk, m_backGoal );
+			return true;
+		}
+		m_backUntil = 0.0f;	// it got there
+		MoveTo( tf_hostage_rules::FollowMove::Stand, me );
+		return false;
+	}
+	if( now < m_nextBack || m_bCowering || Blinded())
+		return false;
+	CBasePlayer *from = nullptr;
+	float best = kRefuseBackAway;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !pl || !pl->IsPlayer() || !pl->IsAlive() || pl->m_tfTeam != tf_teams::Team::SpecialForce || !Refuses( pl ))
+			continue;
+		const float dist = ( pl->pev->origin - pev->origin ).Length();
+		if( dist <= best )
+		{
+			best = dist;
+			from = pl;
+		}
+	}
+	if( !from )
+		return false;
+	m_nextBack = now + kBackAwayGap;
+	Vector away = me - from->pev->origin;
+	away.z = 0.0f;
+	const float len = away.Length();
+	away = len > 1.0f ? away * ( 1.0f / len ) : Vector( 1, 0, 0 );
+	static const float kTurn[5] = { 0.0f, 45.0f, -45.0f, 90.0f, -90.0f };	// straight away first, then to the sides when a wall is there
+	Vector goal = me;
+	bool found = false;
+	for( int k = 0; k < 5 && !found; k++ )
+	{
+		const float a = kTurn[k] * ( M_PI / 180.0f );
+		const Vector dir( away.x * cosf( a ) - away.y * sinf( a ), away.x * sinf( a ) + away.y * cosf( a ), 0.0f );
+		const Vector dest = me + dir * kBackAwayDist;
+		TraceResult tr;
+		TRACE_MONSTER_HULL( edict(), me + Vector( 0, 0, 1 ), dest + Vector( 0, 0, 1 ), dont_ignore_monsters, edict(), &tr );
+		if( tr.flFraction >= 1.0f && !tr.fStartSolid && !tr.fAllSolid )
+		{
+			goal = dest;
+			found = true;
+		}
+	}
+	if( !found )
+		return false;
+	m_backGoal = goal;
+	m_backUntil = now + 3.0f;
+	Say( tf_hostage_rules::Voice::Flee );
+	ALERT( at_console, "TFHOSTAGE backaway ent=%d from=%d dist=%.1fm to=(%.0f %.0f %.0f)\n", entindex(), from->entindex(), best / tf_hostage_rules::kInchesPerMeter, goal.x, goal.y, goal.z );
+	MoveTo( tf_hostage_rules::FollowMove::Walk, goal );
+	return true;
+}
+
+// the voice cues: near a rescue zone (once), an armed grenade near (once per grenade seen)
+void CNpcHostage::ServiceCues( float now )
+{
+	using namespace tf_hostage_rules;
+	if( !m_bFollowing )
+		return;
+	if( !m_nearZoneSaid && tf_hostage_server::ZoneDistance( GetAbsOrigin()) <= kNearZoneDist )
+	{
+		m_nearZoneSaid = true;
+		Say( Voice::NearZone );
+		ALERT( at_console, "TFHOSTAGE near-zone ent=%d\n", entindex());
+	}
+	if( now >= m_nextGrenadeCheck )
+	{
+		m_nextGrenadeCheck = now + 0.5f;
+		bool grenadeNear = false;
+		CBaseEntity *e = nullptr;
+		while(( e = UTIL_FindEntityInSphere( e, GetAbsOrigin(), kGrenadeNearDist )) != nullptr )
+			if( FStrEq( STRING( e->pev->classname ), "grenade" ) && dynamic_cast<CPlayerGrenade *>( e ))
+			{
+				grenadeNear = true;
+				break;
+			}
+		if( grenadeNear && !m_grenadeSaid )
+		{
+			Say( Voice::Grenade );
+			ALERT( at_console, "TFHOSTAGE grenade-near ent=%d\n", entindex());
+		}
+		m_grenadeSaid = grenadeNear;
+	}
+}

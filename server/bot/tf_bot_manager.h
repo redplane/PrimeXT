@@ -36,6 +36,7 @@ void OnDamaged( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attacker, 
 void OnDamageDealt( CBasePlayer *attacker, CBasePlayer *victim, float damage );	// P15cf.9 (D9.8): CBasePlayer::TakeDamage, any victim: a Special Force bot's bullet hurt a ghost (blood shows there)
 CTfBot *Find( int entIndex );	// the controller of that player slot, or null
 int Count( void );
+int RoundEpoch( void );		// P15cm.6b: counts the rounds started (RoundStartBegin): a failure of the no-progress ledger is kept per (bot, round)
 void RoundStartBegin( void );	// phase D: StartRound is about to respawn everyone (the spawn hook then leaves the loadout to OnRoundStart)
 void OnRoundStart( void );	// phase D: after the respawns and the C4 give: every living bot gets a new primary (design 6.10)
 void OnPlayerFlashed( CBasePlayer *pl, float img, float tin, float effectTime, const Vector &blast );	// P15ba.9: a flashbang reached this player's eyes / ears: a bot's controller takes the strength a human would get

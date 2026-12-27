@@ -684,7 +684,7 @@ bool ReportStuck( tf_nav::AbilityMask m, int from, int to, int reporter )
 	return false;
 }
 
-bool ReportNoProgress( tf_nav::AbilityMask m, int from, int to, int reporter )
+bool ReportNoProgress( tf_nav::AbilityMask m, int from, int to, int reporter, int epoch )
 {
 	if( !g_loaded || !g_graph.Valid( from ))
 		return false;
@@ -693,7 +693,7 @@ bool ReportNoProgress( tf_nav::AbilityMask m, int from, int to, int reporter )
 	{
 		if( n.links[s].to != to )
 			continue;
-		const int distinct = g_noProgress.Report( from, to, reporter );
+		const int distinct = g_noProgress.Report( from, to, reporter, epoch );
 		if( distinct <= 0 )
 			return false;
 		int who[8];
@@ -714,6 +714,35 @@ bool ReportNoProgress( tf_nav::AbilityMask m, int from, int to, int reporter )
 			{
 				f = (uint8_t)kLearnFailures;
 				newly = true;
+			}
+		}
+		// P15cm.6b: a pit. Every link that leaves this node failed for this bot in this round (at least two): the bot cannot leave it at all, so it is a trap, not a clumsy bot.
+		// Every link that leads into it is closed for the map (a bot that is already in it stays; the next ones never walk in)
+		if( reporter > 0 )
+		{
+			const Node &pn = g_graph.At( from );
+			const int failedOut = g_noProgress.LinksFailedFrom( from, reporter, epoch, nullptr, 0 );
+			if( failedOut >= 2 && failedOut >= pn.linkCount )
+			{
+				std::vector<uint8_t> &t = g_learned[m];
+				if( t.empty())
+					t.assign( (size_t)g_graph.Count() * kMaxLinks, 0 );
+				int closed = 0;
+				for( int i = 0; i < g_graph.Count(); i++ )
+				{
+					const Node &in = g_graph.At( i );
+					for( int k = 0; k < in.linkCount; k++ )
+						if( in.links[k].to == from && t[(size_t)i * kMaxLinks + k] < kLearnFailures )
+						{
+							t[(size_t)i * kMaxLinks + k] = (uint8_t)kLearnFailures;
+							closed++;
+						}
+				}
+				if( closed > 0 )
+				{
+					newly = true;
+					ALERT( at_console, "TFNAV pit node=%d at=(%.0f %.0f %.0f) bot=%d outgoing-failed=%d closed-in=%d source=%s\n", from, a.x, a.y, a.z, reporter, failedOut, closed, tf_nav_source::Name( g_source ));
+				}
 			}
 		}
 		// both builds: a waypoint author finds the spot from this line

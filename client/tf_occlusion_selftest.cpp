@@ -73,6 +73,13 @@ void TestLeadTime( void )
 	Check( RecheckHidden( CullClass::Player ) == kRecheckHiddenPlayer && RecheckHidden( CullClass::Item ) == kRecheckHiddenItem && RecheckHidden( CullClass::None ) == 0.0f, "P13q RecheckHidden: per class" );
 }
 
+void TestNpcClass( void )
+{
+	// P15cm.3 (H24): a following hostage is its own class: the numbers 0 / 1 / 2 are unchanged, Npc is 3 and rechecks as fast as a player
+	Check( (int)CullClass::None == 0 && (int)CullClass::Player == 1 && (int)CullClass::Item == 2 && (int)CullClass::Npc == 3, "P15cm.3 CullClass values: None 0, Player 1, Item 2, Npc 3" );
+	Check( RecheckHidden( CullClass::Npc ) == kRecheckHiddenPlayer, "P15cm.3 RecheckHidden: an Npc (a following hostage) rechecks like a player" );
+}
+
 void TestIsNear( void )
 {
 	const Vec3 mn = MakeVec3( -16, -16, 0 ), mx = MakeVec3( 16, 16, 16 );
@@ -224,6 +231,7 @@ void OcclusionSelfTest_f( void )
 	TestApplies();
 	TestSanitize();
 	TestLeadTime();
+	TestNpcClass();
 	TestIsNear();
 	TestViewerPoints();
 	TestTargetPoints();

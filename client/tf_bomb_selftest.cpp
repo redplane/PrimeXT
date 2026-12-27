@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_radar_order.h"
 #include "weapons/tf_speed.h"
 #include "tf_round_rules.h"
+#include "tf_game_mode.h"
 #include "tf_bomb_notify.h"
 #include "tf_mission_result.h"
 #include "tf_teams.h"
@@ -438,6 +439,14 @@ void TestRoundSettings()
 	Check( Near( kDefaultRoundTimeMin, 2.5f ) && Near( kDefaultFreeze, 0.0f ) && kDefaultMaxRounds == 9 && Near( kDefaultRestartDelay, 5.0f ), "round: defaults 2.5 min / 0 s freeze / 9 rounds / 5 s delay (the TFM values)" );
 	const float nan = nanf( "" );
 	Check( Near( ClampRoundTime( 2.5f ), 2.5f ) && Near( ClampRoundTime( 0.2f ), 1.0f ) && Near( ClampRoundTime( -3.0f ), 1.0f ) && Near( ClampRoundTime( 99.0f ), 9.0f ) && Near( ClampRoundTime( nan ), 2.5f ) && Near( ClampRoundTime( 1.0f ), 1.0f ) && Near( ClampRoundTime( 9.0f ), 9.0f ), "round: mp_roundtime clamps to 1..9 (NaN -> 2.5)" );
+	// P15cm.7 (H45, human 2026-12-27): mp_roundtime 0 = the mode's own default (hostage rescue 5, Zombie 3, else 2.5); a host value wins
+	{
+		using tf_game_mode::Mode;
+		Check( Near( tf_game_mode::DefaultRoundMinutes( Mode::HostageRescue ), 5.0f ) && Near( tf_game_mode::DefaultRoundMinutes( Mode::Zombie ), 3.0f ) && Near( tf_game_mode::DefaultRoundMinutes( Mode::BombDefuse ), 2.5f ) && Near( tf_game_mode::DefaultRoundMinutes( Mode::Elimination ), 2.5f )
+			&& Near( tf_game_mode::DefaultRoundMinutes( Mode::VipAssassination ), 2.5f ) && Near( tf_game_mode::DefaultRoundMinutes( Mode::TeamDeathmatch ), 2.5f ) && Near( tf_game_mode::DefaultRoundMinutes( Mode::Classic ), 2.5f ), "round: default minutes per mode (hostage 5, zombie 3, else 2.5)" );
+		const float h = tf_game_mode::DefaultRoundMinutes( Mode::HostageRescue ), b = tf_game_mode::DefaultRoundMinutes( Mode::BombDefuse );
+		Check( Near( RoundMinutes( kRoundTimeAuto, h ), 5.0f ) && Near( RoundMinutes( 0.0f, b ), 2.5f ) && Near( RoundMinutes( 2.5f, h ), 2.5f ) && Near( RoundMinutes( 4.0f, h ), 4.0f ) && Near( RoundMinutes( 99.0f, h ), 9.0f ) && Near( RoundMinutes( -1.0f, h ), 1.0f ) && Near( RoundMinutes( nan, h ), 2.5f ), "round: mp_roundtime 0 is the mode's default, an explicit value (even 2.5) wins" );
+	}
 	Check( Near( ClampFreeze( 0.0f ), 0.0f ) && Near( ClampFreeze( 6.0f ), 6.0f ) && Near( ClampFreeze( -5.0f ), 0.0f ) && Near( ClampFreeze( 600.0f ), 60.0f ) && Near( ClampFreeze( nan ), 0.0f ), "round: mp_freezetime clamps to 0..60 (NaN -> 0)" );
 	Check( ClampMaxRounds( 9.0f ) == 9 && ClampMaxRounds( 0.0f ) == 0 && ClampMaxRounds( -4.0f ) == 0 && ClampMaxRounds( 100000.0f ) == 250 && ClampMaxRounds( nan ) == 9 && ClampMaxRounds( 3.9f ) == 3, "round: mp_maxrounds clamps to 0..250 (NaN -> 9, fractions cut)" );
 	Check( Near( ClampRestartDelay( 5.0f ), 5.0f ) && Near( ClampRestartDelay( 0.0f ), 1.0f ) && Near( ClampRestartDelay( -1.0f ), 1.0f ) && Near( ClampRestartDelay( 99.0f ), 15.0f ) && Near( ClampRestartDelay( nan ), 5.0f ), "round: mp_round_restart_delay clamps to 1..15 (NaN -> 5)" );

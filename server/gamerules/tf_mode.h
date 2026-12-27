@@ -57,6 +57,10 @@ public:
 	// P15o phase C: the public facts of the mission (phase, round clock, bomb state and its clock; never a position) for the bots. Default: no mission.
 	virtual void GetMissionFacts( tf_bot::MissionFacts &out ) const { out = tf_bot::MissionFacts{ false, tf_bot::Phase::NoMission, 0, 0.0f, 0, 0.0f }; }
 	virtual bool KeepsBombSites() const { return false; }	// CBombDefuseMode: true (design 3.5)
+	// P15cm.1: hostage rescue (cs_ maps): the hostages and rescue zones of the map stay only in this mode (the map filter asks KeepsHostages), and the three hostage events
+	virtual bool KeepsHostages() const { return false; }			// CHostageMode: true
+	virtual void OnHostageKilled( CBaseEntity *hostage, CBaseEntity *attacker ) {}	// the hostage died; attacker may be null (the world)
+	virtual void OnHostageRescued( CBaseEntity *hostage, CBasePlayer *leader ) {}	// the hostage reached a rescue zone and was removed; leader may be null
 	// P15s2: seconds a dropped weapon (weaponbox) stays on the ground; `defaultSeconds` is tf_weapon_staytime (0 = never). Team deathmatch: 15 s. The map armouries and the C4 are not weaponboxes.
 	virtual float WeaponStayTime( float defaultSeconds ) const { return defaultSeconds; }
 	virtual float CorpseStayTime() const { return -1.0f; }	// P15bm.1: seconds a dead player's body stays after the death; < 0 = until its body-queue slot is reused (today). Team deathmatch and free-for-all: 5 s

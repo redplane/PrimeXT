@@ -135,6 +135,7 @@ extern void DispatchUpdatePlayerBaseVelocity( edict_t *pEdict );
 class EHANDLE;
 #define TF_OCCLUSION_PLAYER	1
 #define TF_OCCLUSION_ITEM	2
+#define TF_OCCLUSION_NPC	3	// P15cm.3: a following hostage (a player-like box test, no shadow points)
 namespace tf_item_push { struct SlideState; }
 class CBaseEntity;
 class CBaseMonster;

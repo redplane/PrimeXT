@@ -156,6 +156,7 @@ private:
 	int m_playersWanted = 8;	// what the human chose or the saved value: kept while the map or the game play changes the offer
 	int m_capacity = tf_map_capacity::kMaxPlayers;
 	cs::GamePlay m_lastPlay = cs::kDefaultGamePlay;	// P15ci.1: the game play the round-time field was last set for (Zombie defaults to 3:00)
+	std::string m_lastMap;	// P15cm.7 (H45): and the map (hostage rescue on a cs_ map defaults to 5:00)
 };
 
 static CTFCreateServerMenu *Me( CMenuBaseItem *item ) { return static_cast<CTFCreateServerMenu *>( item->Parent()); }
@@ -163,7 +164,7 @@ static void CbOk( CMenuBaseItem *s, void * ) { Me( s )->Start( false ); }
 static void CbPlay( CMenuBaseItem *s, void * ) { Me( s )->OnGamePlay(); }
 static void CbBots( CMenuBaseItem *s, void * ) { Me( s )->OnBots(); }
 static void CbConfirmed( CMenuBaseItem *s, void * ) { Me( s )->Start( true ); }
-static void CbMap( CMenuBaseItem *s, void * ) { Me( s )->ApplyPlayers(); }	// P15ce.9: another map holds another number of players
+static void CbMap( CMenuBaseItem *s, void * ) { Me( s )->ApplyRoundTimeDefault(); Me( s )->ApplyPlayers(); }	// P15ce.9: another map holds another number of players
 static void CbPlayers( CMenuBaseItem *s, void * ) { Me( s )->OnPlayers(); }
 static void CbWeather( CMenuBaseItem *s, void * ) { Me( s )->OnWeather(); }
 
@@ -606,7 +607,11 @@ void CTFCreateServerMenu::LoadSaved( void )
 	m_playersWanted = cs::PlayersWanted( EngFuncs::GetCvarString( "ui_tf_cs_players" ));	// P15ce.9: shown once the map's capacity is known (ApplyPlayers below)
 	int secs;
 	const char *rt = EngFuncs::GetCvarString( "ui_tf_cs_roundtime" );
-	roundTime.SetBuffer( ( rt && rt[0] && cs::ParseRoundTime( rt, secs ) == cs::RoundTimeCheck::Ok ) ? rt : cs::FormatRoundTime( cs::DefaultRoundSeconds( g )).c_str());	// P15ci.1: nothing saved: the game play's own default (Zombie 3:00)
+	// P15ci.1: nothing saved: the game play's own default (Zombie 3:00); P15cm.7 (H45): hostage rescue 5:00. A saved 2:30 or 5:00 is the old default, not a typed time
+	const int defSecs = cs::DefaultRoundSecondsFor( g, CurrentMap());
+	const bool typed = rt && rt[0] && cs::ParseRoundTime( rt, secs ) == cs::RoundTimeCheck::Ok && secs != cs::kDefaultRoundSeconds && secs != cs::kDefaultHostageRoundSeconds;
+	roundTime.SetBuffer( typed ? rt : cs::FormatRoundTime( defSecs ).c_str());
+	m_lastMap = CurrentMap();
 	const int tk = cs::TdmKillsFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_tdm_kills" ));
 	for( int i = 0; i < cs::kKillChoiceCount; i++ )
 		if( cs::kTdmKills[i] == tk ) tdmKills.SetState( i );
@@ -689,17 +694,19 @@ bool CTFCreateServerMenu::KeyUp( int key )
 	return r;
 }
 
-// P15ci.1 (Z5): picking Zombie puts 3:00 in the round-time field, and leaving it puts the usual time back, unless the host typed another time (a typed time wins)
+// P15ci.1 (Z5): picking Zombie puts 3:00 in the round-time field, and leaving it puts the usual time back, unless the host typed another time (a typed time wins); P15cm.7: a map change too (a cs_ map under Default or Ghost: 5:00)
 void CTFCreateServerMenu::ApplyRoundTimeDefault( void )
 {
 	const cs::GamePlay g = CurrentPlay();
-	if( g == m_lastPlay )
+	const std::string map = CurrentMap();
+	if( g == m_lastPlay && map == m_lastMap )
 		return;
 	int secs = 0;
-	const bool untouched = cs::ParseRoundTime( roundTime.GetBuffer(), secs ) == cs::RoundTimeCheck::Ok && ( !roundTime.GetBuffer()[0] || secs == cs::DefaultRoundSeconds( m_lastPlay ));
+	const bool untouched = cs::ParseRoundTime( roundTime.GetBuffer(), secs ) == cs::RoundTimeCheck::Ok && ( !roundTime.GetBuffer()[0] || secs == cs::DefaultRoundSecondsFor( m_lastPlay, m_lastMap.c_str()));
 	if( untouched )
-		roundTime.SetBuffer( cs::FormatRoundTime( cs::DefaultRoundSeconds( g )).c_str());
+		roundTime.SetBuffer( cs::FormatRoundTime( cs::DefaultRoundSecondsFor( g, map.c_str())).c_str());	// P15cm.7 (H45): the field shows 5:00 for hostage rescue
 	m_lastPlay = g;
+	m_lastMap = map;
 }
 
 // the game play changed: the Map list is rebuilt (the chosen map stays when it fits), the rows are swapped

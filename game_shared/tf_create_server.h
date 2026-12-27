@@ -76,6 +76,9 @@ int MatchMinutesFromSaved( const char *saved );
 constexpr int kDefaultRoundSeconds = 150, kMinRoundSeconds = 60, kMaxRoundSeconds = 540;
 constexpr int kDefaultZombieRoundSeconds = 180;	// P15ci.1 (Z5): a Zombie round lasts 3:00 unless the host types another time
 int DefaultRoundSeconds( GamePlay g );	// the round-time field's default: Zombie kDefaultZombieRoundSeconds, every other game play kDefaultRoundSeconds
+constexpr int kDefaultHostageRoundSeconds = 300;	// P15cm.7 (H45, human 2026-12-27): a hostage rescue round lasts 5:00 unless the host types another time
+// the round-time field's default for a game play on a map: kDefaultHostageRoundSeconds for Default or Ghost on a cs_ map (hostage rescue), else DefaultRoundSeconds( g )
+int DefaultRoundSecondsFor( GamePlay g, const char *map );
 enum class RoundTimeCheck : unsigned char { Ok = 0, BadFormat, OutOfRange };
 // "m:ss" (ss two digits 00-59) or "m"; spaces at both ends ignored; 1:00 to 9:00; empty and nullptr give 150. `seconds` is set only on Ok
 RoundTimeCheck ParseRoundTime( const char *typed, int &seconds );

@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/c4.h"
 #include "weapons/tf_ground_weapon.h"
 #include "soundent.h"
+#include "tf_hostage_server.h"
 #include <math.h>
 
 using namespace tf_bomb_rules;
@@ -343,6 +344,7 @@ void CPlantedC4::Explode( void )
 	UTIL_ScreenShake( at, 25.0f, 150.0f, 1.0f, 3000.0f, true );
 	CSoundEnt::InsertSound( bits_SOUND_COMBAT, at, NORMAL_EXPLOSION_VOLUME, 3.0f );
 
+	tf_hostage_server::NoteExplosion( at );	// P15cm.3 (H21)
 	TraceResult tr;
 	UTIL_TraceLine( pev->origin, pev->origin - Vector( 0, 0, 32 ), ignore_monsters, ENT( pev ), &tr );
 	if( tr.flFraction != 1.0f )

@@ -48,6 +48,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_cover.h"
 #include "bot/tf_bot_aim.h"
 #include "bot/tf_bot_split.h"
+#include "bot/tf_bot_hostage.h"
+#include "bot/tf_bot_flank.h"
 #include "bot/tf_bot_shieldcarry.h"
 #include "npc/tf_npc_aim.h"
 #include "weapons/awp.h"
@@ -5023,6 +5025,499 @@ void TestSkillUseFor( void )
 	Check( SkillUseFor( 1, ZombieState::Rush, false, near14, 2500, 2500, 0, true ), "skill use: a free skill is allowed" );
 }
 
+// ---- P15cm.6: the bots in a hostage rescue round ----
+HostageView HV( int ent, float x, float y, float z = 0.0f )
+{
+	HostageView v = {};
+	v.ent = ent;
+	v.pos[0] = x;
+	v.pos[1] = y;
+	v.pos[2] = z;
+	v.height = 72.0f;
+	v.alive = true;
+	v.pathToMe = -1.0f;
+	return v;
+}
+
+void TestGroupHostages( void )
+{
+	const float m = kHostageUnitsPerMeter;
+	int g[16];
+	float c[4][3];
+	// four hostages in a 3 m square: one group, the centre in the middle
+	HostageView sq[4] = { HV( 1, 0, 0 ), HV( 2, 3 * m, 0 ), HV( 3, 0, 3 * m ), HV( 4, 3 * m, 3 * m ) };
+	int n = GroupHostages( sq, 4, g, c, 4 );
+	Check( n == 1 && g[0] == 0 && g[1] == 0 && g[2] == 0 && g[3] == 0, "hostage groups: four hostages in a 3 m square form one group" );
+	Check( fabsf( c[0][0] - 1.5f * m ) < 0.01f && fabsf( c[0][1] - 1.5f * m ) < 0.01f, "hostage groups: the centre is the mean position" );
+	// two pairs 20 m apart: two groups numbered by their first hostage
+	HostageView pairs[4] = { HV( 1, 0, 0 ), HV( 2, 2 * m, 0 ), HV( 3, 20 * m, 0 ), HV( 4, 22 * m, 0 ) };
+	n = GroupHostages( pairs, 4, g, c, 4 );
+	Check( n == 2 && g[0] == 0 && g[1] == 0 && g[2] == 1 && g[3] == 1, "hostage groups: two pairs 20 m apart form two groups" );
+	Check( fabsf( c[1][0] - 21.0f * m ) < 0.01f, "hostage groups: the second centre" );
+	// a chain at 5 m steps: single link joins it all
+	HostageView chain[5] = { HV( 1, 0, 0 ), HV( 2, 5 * m, 0 ), HV( 3, 10 * m, 0 ), HV( 4, 15 * m, 0 ), HV( 5, 20 * m, 0 ) };
+	n = GroupHostages( chain, 5, g, c, 4 );
+	Check( n == 1 && g[4] == 0, "hostage groups: a chain at 5 m steps is one group (single link)" );
+	// the radius is 6 m: 6.0 joins, 6.1 does not
+	HostageView edge[2] = { HV( 1, 0, 0 ), HV( 2, 6.0f * m, 0 ) };
+	Check( GroupHostages( edge, 2, g, c, 4 ) == 1, "hostage groups: 6.0 m apart joins" );
+	edge[1] = HV( 2, 6.1f * m, 0 );
+	Check( GroupHostages( edge, 2, g, c, 4 ) == 2, "hostage groups: 6.1 m apart does not" );
+	// none, null, no capacity
+	Check( GroupHostages( sq, 0, g, c, 4 ) == 0 && GroupHostages( nullptr, 3, g, c, 4 ) == 0 && GroupHostages( sq, 4, g, c, 0 ) == 0 && GroupHostages( sq, 4, nullptr, c, 4 ) == 0, "hostage groups: no hostages, a null table, no capacity or no output: 0 groups" );
+	// the cap: five hostages 20 m apart with room for 3 groups: the last two share group 2
+	HostageView far5[5] = { HV( 1, 0, 0 ), HV( 2, 20 * m, 0 ), HV( 3, 40 * m, 0 ), HV( 4, 60 * m, 0 ), HV( 5, 80 * m, 0 ) };
+	n = GroupHostages( far5, 5, g, c, 3 );
+	Check( n == 3 && g[0] == 0 && g[1] == 1 && g[2] == 2 && g[3] == 2 && g[4] == 2, "hostage groups: more groups than the cap are merged into the last one" );
+	Check( GroupHostages( far5, 5, g, nullptr, 3 ) == 3, "hostage groups: the centres are optional" );
+	Check( kMaxHostageGroups == kMaxSites, "hostage groups: the cap is the size of the target tables" );
+}
+
+void TestDecideHostageTask( void )
+{
+	const float m = kHostageUnitsPerMeter;
+	HostageSelfIn me = { true, 3, { 0, 0, 0 } };
+	HostageView h[3] = { HV( 10, 30 * m, 0 ), HV( 11, 50 * m, 0 ), HV( 12, 5 * m, 0 ) };
+	// far away: go to the nearest by straight distance (no path known)
+	HostageOut o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::GoTo && o.targetEnt == 12 && o.followers == 0, "hostage task: nobody in call range -> GoTo the nearest (12)" );
+	// the path decides when it is known: 10 has the shorter path
+	h[0].pathToMe = 400.0f;
+	h[1].pathToMe = 2000.0f;
+	h[2].pathToMe = 900.0f;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::GoTo && o.targetEnt == 10, "hostage task: the nearest BY PATH wins over the straight distance" );
+	h[1].pathToMe = -1.0f;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::GoTo && o.targetEnt == 12, "hostage task: a path length known for only some candidates is not mixed with straight distances (all straight: 12)" );
+	// the target is kept unless another one is clearly nearer
+	h[0].pathToMe = h[1].pathToMe = h[2].pathToMe = -1.0f;
+	h[0] = HV( 10, 30 * m, 0 );
+	h[2] = HV( 12, 27 * m, 0 );
+	me.keepEnt = 10;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::GoTo && o.targetEnt == 10, "hostage task: the kept target stays while the other is only 10 % nearer" );
+	h[2] = HV( 12, 5 * m, 0 );
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::GoTo && o.targetEnt == 12, "hostage task: a clearly nearer hostage takes the walk over" );
+	me.keepEnt = 10;
+	h[2] = HV( 12, 5 * m, 0 );
+	me.strongKeep = true;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::GoTo && o.targetEnt == 10, "hostage task: right after the choice the kept target stays even when another is much nearer (strong keep)" );
+	h[0].refusesMe = true;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::GoTo && o.targetEnt == 12, "hostage task: the strong keep ends when the kept hostage is no longer a candidate" );
+	h[0].refusesMe = false;
+	me.strongKeep = false;
+	me.keepEnt = 99;
+	h[2] = HV( 12, 27 * m, 0 );
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.targetEnt == 12, "hostage task: a kept target that is not a candidate (99) is ignored" );
+	me.keepEnt = 0;
+	h[0] = HV( 10, 30 * m, 0 );
+	h[2] = HV( 12, 5 * m, 0 );
+	// a hostage a teammate works on counts 1.6 x farther: the team spreads over the hostages
+	{
+		HostageView two[2] = { HV( 30, 20 * m, 0 ), HV( 31, 25 * m, 0 ) };
+		two[0].claimed = true;
+		HostageSelfIn solo = { true, 3, { 0, 0, 0 } };
+		o = DecideHostageTask( solo, two, 2, kCallStand );
+		Check( o.task == HostageTask::GoTo && o.targetEnt == 31, "hostage task: the nearer hostage is claimed by a teammate (20 m x 1.6 = 32 m): the walk goes to the other one (25 m)" );
+		two[1].pos[0] = 40 * m;
+		o = DecideHostageTask( solo, two, 2, kCallStand );
+		Check( o.task == HostageTask::GoTo && o.targetEnt == 30, "hostage task: a claimed hostage is still taken when the other one is much farther (40 m)" );
+		two[1].claimed = true;
+		two[1].pos[0] = 25 * m;
+		o = DecideHostageTask( solo, two, 2, kCallStand );
+		Check( o.task == HostageTask::GoTo && o.targetEnt == 30, "hostage task: both claimed: the nearest" );
+		two[0].pos[0] = 0.5f * m;
+		o = DecideHostageTask( solo, two, 2, kCallStand );
+		Check( o.task == HostageTask::Call && o.targetEnt == 30, "hostage task: a claimed hostage inside the call stand is still called (a call decides, only the walk spreads)" );
+		Check( kClaimedPenalty > 1.0f && kStartSpreadS > 0.0f, "hostage task: the spread constants" );
+	}
+	// inside the call stand: Call (the nearest of two)
+	h[1] = HV( 11, 1.5f * m, 0 );
+	h[2] = HV( 12, 1.0f * m, 0 );
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::Call && o.targetEnt == 12, "hostage task: two in the call stand -> Call the nearest" );
+	// refused, locked, following someone else, dead, rescued, unreachable are skipped
+	h[2].refusesMe = true;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::Call && o.targetEnt == 11, "hostage task: a hostage that refuses the bot is skipped" );
+	h[1].lockedForMe = true;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::Call && o.targetEnt == 11, "hostage task: the lock of a failed far call does not stop a close call (H17: inside 2 m every hostage follows)" );
+	h[1].lockedForMe = false;
+	h[1].following = true;
+	h[1].leader = 7;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::GoTo && o.targetEnt == 10, "hostage task: a hostage that follows someone else is skipped" );
+	h[1].alive = false;
+	h[0].rescued = true;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::Hunt && o.targetEnt == 0, "hostage task: dead, rescued, refusing and followed-by-others hostages: nothing left -> Hunt" );
+	h[0] = HV( 10, 30 * m, 0 );
+	h[0].unreachable = true;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::Hunt, "hostage task: an unreachable hostage out of call range is not a goal" );
+	h[0].pos[0] = 1.0f * m;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::Call && o.targetEnt == 10, "hostage task: an unreachable hostage right here is still called" );
+	// followers: LeadOut, whatever else is around
+	h[0] = HV( 10, 30 * m, 0 );
+	h[0].following = true;
+	h[0].leader = 3;
+	h[2] = HV( 12, 1.0f * m, 0 );
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	h[2].refusesMe = true;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::LeadOut && o.targetEnt == 10 && o.followers == 1, "hostage task: a follower and no callable hostage near -> LeadOut (the one next to it refuses)" );
+	h[2].refusesMe = false;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::Call && o.targetEnt == 12 && o.followers == 1, "hostage task: a leader first calls a callable hostage inside the call stand (the group is collected)" );
+	h[2] = HV( 12, 6.0f * m, 0 );
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::GoTo && o.targetEnt == 12 && o.followers == 1, "hostage task: a callable hostage 6 m away is walked to first (inside the 8 m collect range)" );
+	h[2] = HV( 12, 8.5f * m, 0 );
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::LeadOut, "hostage task: a callable hostage beyond 8 m does not hold the leader back" );
+	{
+		// the cap: a leader with kMaxLeadFollowers followers collects no more
+		// P15cm.6b: the cap is 4 (decided by the main session under the human's final-result pre-approval; the follow tie-break ended the doorway deadlock the cap of 2 worked around)
+		HostageView cap[5] = { HV( 40, 30 * m, 0 ), HV( 41, 30 * m, 5 * m ), HV( 44, 31 * m, 0 ), HV( 45, 31 * m, 2 * m ), HV( 42, 1.0f * m, 0 ) };
+		for( int i = 0; i < 4; i++ )
+		{
+			cap[i].following = true;
+			cap[i].leader = 3;
+		}
+		o = DecideHostageTask( me, cap, 5, kCallStand );
+		Check( o.task == HostageTask::LeadOut && o.followers == 4, "hostage task: a leader with four followers collects no fifth" );
+		cap[3].following = false;
+		o = DecideHostageTask( me, cap, 5, kCallStand );
+		Check( o.task == HostageTask::Call && o.followers == 3 && o.targetEnt == 42, "hostage task: with three followers the next callable hostage is called" );
+		Check( kMaxLeadFollowers == 4, "hostage task: the follower cap is 4" );
+	}
+	h[2] = HV( 12, 6.0f * m, 0 );
+	h[2].unreachable = true;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::LeadOut, "hostage task: an unreachable hostage is not collected" );
+	h[2] = HV( 12, 1.0f * m, 0 );
+	h[0].alive = false;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::Call && o.followers == 0, "hostage task: a dead follower is no follower" );
+	Check( kCollectRange > kCallStand && kCollectRange > kHostageGroupRadius, "hostage task: the collect range covers a group (6 m) and exceeds the call stand" );
+	// a hostage that was mine and fled: called first in range; gone back for first out of range
+	HostageView fl[2] = { HV( 20, 1.0f * m, 0 ), HV( 21, 40 * m, 0 ) };
+	fl[1].wasMine = true;
+	o = DecideHostageTask( me, fl, 2, kCallStand );
+	Check( o.task == HostageTask::Call && o.targetEnt == 20, "hostage task: the near hostage is called first even when another one fled" );
+	fl[0].pos[0] = 20 * m;
+	o = DecideHostageTask( me, fl, 2, kCallStand );
+	Check( o.task == HostageTask::Return && o.targetEnt == 21, "hostage task: a hostage that stopped following me -> Return, before a nearer one that never did" );
+	fl[0].pos[0] = 1.0f * m;
+	fl[1].pos[0] = 1.2f * m;
+	o = DecideHostageTask( me, fl, 2, kCallStand );
+	Check( o.task == HostageTask::Call && o.targetEnt == 21, "hostage task: both in the call stand: the one that fled is called first" );
+	// a Rebel, no hostages, null
+	HostageSelfIn rebel = { false, 4, { 0, 0, 0 } };
+	Check( DecideHostageTask( rebel, h, 3, kCallStand ).task == HostageTask::None, "hostage task: a Rebel has no hostage task (the guard split is the team's)" );
+	Check( DecideHostageTask( me, h, 0, kCallStand ).task == HostageTask::Hunt && DecideHostageTask( me, nullptr, 3, kCallStand ).task == HostageTask::Hunt, "hostage task: no hostages -> Hunt" );
+	Check( !strcmp( HostageTaskName( HostageTask::LeadOut ), "lead" ) && !strcmp( HostageTaskName( HostageTask::Return ), "return" ) && !strcmp( HostageTaskName( HostageTask::Call ), "call" ) && !strcmp( HostageTaskName( HostageTask::GoTo ), "goto" )
+		&& !strcmp( HostageTaskName( HostageTask::Hunt ), "hunt" ) && !strcmp( HostageTaskName( HostageTask::None ), "none" ), "hostage task: the names" );
+	Check( kCallStand < 2.0f * kHostageUnitsPerMeter, "hostage task: the call stand is inside the 2 m close range (no roll)" );
+}
+
+void TestHostageLineOfFire( void )
+{
+	Check( !HoldsFireForHostage( true ) && HoldsFireForHostage( false ), "P15cm.6b H37: a Rebel bot keeps fighting with a hostage in the line, a Special Force bot holds fire and frags" );
+	const float muzzle[3] = { 0, 0, 64 }, target[3] = { 1000, 0, 64 };
+	float feet[1][3] = { { 500, 0, 0 } };
+	float hgt[1] = { 72.0f };
+	int which = -2;
+	Check( HostageInLineOfFire( muzzle, target, feet, hgt, 1, &which ) && which == 0, "line of fire: a hostage between the muzzle and the target holds the shot" );
+	feet[0][1] = 15.9f;
+	Check( HostageInLineOfFire( muzzle, target, feet, hgt, 1 ), "line of fire: beside the ray at 15.9 u: held" );
+	feet[0][1] = 16.1f;
+	which = -2;
+	Check( !HostageInLineOfFire( muzzle, target, feet, hgt, 1, &which ) && which == -1, "line of fire: beside the ray at 16.1 u: not held (which = -1)" );
+	feet[0][1] = 0.0f;
+	feet[0][0] = 1020.0f;
+	Check( !HostageInLineOfFire( muzzle, target, feet, hgt, 1 ), "line of fire: behind the target (20 u): not held" );
+	Check( HostageInLineOfFire( muzzle, target, feet, hgt, 1, nullptr, 10.0f ), "line of fire: behind the target (20 u) but inside the aim margin (16 + 10): held" );
+	feet[0][0] = 1010.0f;
+	Check( HostageInLineOfFire( muzzle, target, feet, hgt, 1 ), "line of fire: right behind the target (10 u): a hostage beside the target is not shot at" );
+	feet[0][0] = 995.0f;
+	Check( HostageInLineOfFire( muzzle, target, feet, hgt, 1 ), "line of fire: at the target's end (5 u short): held" );
+	Check( AimMargin( 1000.0f ) == 20.0f && AimMargin( 5000.0f ) == kHostageAimMarginMax && AimMargin( 0.0f ) == 0.0f && AimMargin( -4.0f ) == 0.0f && AimMargin( NAN ) == 0.0f, "line of fire: the aim margin is 2 % of the distance, at most 24 u" );
+	feet[0][0] = 960.0f;
+	Check( HostageInLineOfFire( muzzle, target, feet, hgt, 1 ), "line of fire: 40 u short of the target: held" );
+	feet[0][0] = 500.0f;
+	feet[0][2] = 90.0f;
+	Check( !HostageInLineOfFire( muzzle, target, feet, hgt, 1 ), "line of fire: a hostage standing far above the ray (feet 26 u over it): not held" );
+	feet[0][2] = 64.0f - 72.0f - 17.0f;
+	Check( !HostageInLineOfFire( muzzle, target, feet, hgt, 1 ), "line of fire: the head 17 u under the ray: not held" );
+	feet[0][2] = 64.0f - 8.0f - 72.0f;
+	Check( HostageInLineOfFire( muzzle, target, feet, hgt, 1 ), "line of fire: the head just under the ray (within the radius): held" );
+	feet[0][2] = 0.0f;
+	// a shot straight down at a target at the hostage's feet
+	const float down[3] = { 500, 0, 0 }, high[3] = { 500, 0, 300 };
+	feet[0][0] = 500;
+	feet[0][1] = 0.0f;
+	Check( HostageInLineOfFire( high, down, feet, hgt, 1 ), "line of fire: a shot straight down through the hostage's body to its feet is held (the line runs along the capsule)" );
+	// two hostages: the second one holds, which = 1
+	float two[2][3] = { { 500, 100, 0 }, { 300, 5, 0 } };
+	float h2[2] = { 72.0f, 72.0f };
+	which = -2;
+	Check( HostageInLineOfFire( muzzle, target, two, h2, 2, &which ) && which == 1, "line of fire: the one in the line is reported (second of two)" );
+	Check( !HostageInLineOfFire( muzzle, target, feet, hgt, 0 ) && !HostageInLineOfFire( muzzle, target, nullptr, hgt, 1 ) && !HostageInLineOfFire( nullptr, target, feet, hgt, 1 ) && !HostageInLineOfFire( muzzle, nullptr, feet, hgt, 1 )
+		&& !HostageInLineOfFire( muzzle, target, feet, nullptr, 1 ), "line of fire: no hostage, a null table, a null muzzle or target: not held" );
+	// a zero-length shot
+	float one[1][3] = { { 0, 0, 0 } };
+	Check( HostageInLineOfFire( muzzle, muzzle, one, hgt, 1 ), "line of fire: a zero-length shot from inside a hostage's body is held" );
+	one[0][0] = 500.0f;
+	Check( !HostageInLineOfFire( muzzle, muzzle, one, hgt, 1 ), "line of fire: a zero-length shot far from the hostage holds nothing" );
+	const float land[3] = { 0, 0, 0 };
+	float hf[2][3] = { { 100, 0, 0 }, { 500, 0, 0 } };
+	Check( HostageNearBlast( land, hf, 2, 150.0f ) && !HostageNearBlast( land, hf, 2, 99.0f ) && !HostageNearBlast( land, hf, 0, 150.0f ) && !HostageNearBlast( nullptr, hf, 2, 150.0f ), "frag blast: a hostage within the radius of the landing point stops the throw" );
+}
+
+void TestLeaderWalk( void )
+{
+	Check( !LeaderShouldWalk( 0.0f ) && !LeaderShouldWalk( 236.1f ) && LeaderShouldWalk( 236.3f ) && LeaderShouldWalk( 1000.0f ), "leader walk: more than 6 m (236.22 u) of lag -> walk (236.1 run, 236.3 walk)" );
+	Check( !LeaderShouldWalk( -5.0f ) && !LeaderShouldWalk( NAN ), "leader walk: a negative or NaN lag never walks" );
+	Check( LeaderWalking( 236.3f, false ) && !LeaderWalking( 200.0f, false ), "leader walk: a runner starts walking above 6 m" );
+	Check( LeaderWalking( 200.0f, true ) && !LeaderWalking( 236.22f - kLeadLagHysteresis - 1.0f, true ), "leader walk: a walker keeps walking until the lag is under 4.5 m" );
+	Check( kLeadWaitLag > kLeadLag && kLeadLagHysteresis < kLeadLag, "leader walk: the constants are ordered (hysteresis < 6 m < 14 m)" );
+}
+
+
+// ---- P15cm.7: the flank / distract plan (pure) ----
+void TestFlankTail( void )
+{
+	namespace fl = tf_bot_flank;
+	// a straight route of 30 m, a node every 5 m: the last 15 m are 3 links
+	int nodes[7];
+	float pts[7][3];
+	for( int i = 0; i < 7; i++ )
+	{
+		nodes[i] = 10 + i;
+		pts[i][0] = i * 5.0f * fl::kUnitsPerMeter;
+		pts[i][1] = pts[i][2] = 0.0f;
+	}
+	fl::Link out[16];
+	int n = fl::TailLinks( nodes, pts, 7, out, 16 );
+	Check( n == 3 && out[0].from == 15 && out[0].to == 16 && out[2].from == 13 && out[2].to == 14, "flank tail: a 30 m route has the links of its last 15 m only" );
+	// the link that crosses the 15 m mark is in: nodes every 7 m, the tail is 7 + 7 + 7 (the third crosses 14 -> 21 behind)
+	for( int i = 0; i < 7; i++ )
+		pts[i][0] = i * 7.0f * fl::kUnitsPerMeter;
+	n = fl::TailLinks( nodes, pts, 7, out, 16 );
+	Check( n == 3, "flank tail: the link across the 15 m mark is in (3 links of 7 m)" );
+	// a route shorter than 15 m: all links
+	n = fl::TailLinks( nodes, pts, 3, out, 16 );
+	Check( n == 2, "flank tail: a route shorter than 15 m gives all its links" );
+	Check( fl::TailLinks( nodes, pts, 1, out, 16 ) == 0 && fl::TailLinks( nodes, pts, 0, out, 16 ) == 0 && fl::TailLinks( nullptr, pts, 7, out, 16 ) == 0 && fl::TailLinks( nodes, pts, 7, out, 0 ) == 0, "flank tail: one node, none, null and cap 0 give no links" );
+	n = fl::TailLinks( nodes, pts, 7, out, 2 );
+	Check( n == 2, "flank tail: the cap limits the count" );
+	const fl::Link a = { 3, 4 }, b = { 4, 3 }, c = { 3, 5 };
+	Check( fl::SameLink( a, b ) && fl::SameLink( a, a ) && !fl::SameLink( a, c ), "flank tail: links are undirected" );
+}
+
+void TestFlankDistinct( void )
+{
+	namespace fl = tf_bot_flank;
+	const fl::Link a[3] = { { 1, 2 }, { 2, 3 }, { 3, 4 } };
+	const fl::Link shareLast[2] = { { 9, 8 }, { 4, 3 } };		// shares the last link (reversed)
+	const fl::Link apart[2] = { { 9, 8 }, { 8, 4 } };
+	Check( !fl::TailsDistinct( a, 3, shareLast, 2 ), "flank distinct: a shared last link (reversed) is not distinct" );
+	Check( fl::TailsDistinct( a, 3, apart, 2 ), "flank distinct: tails that share only the end node are distinct (links only)" );
+	Check( !fl::TailsDistinct( a, 0, apart, 2 ) && !fl::TailsDistinct( a, 3, apart, 0 ) && !fl::TailsDistinct( nullptr, 3, apart, 2 ), "flank distinct: an empty tail is false" );
+	// shared links only before the tail: the tails (the last 15 m of each) hold different links
+	const fl::Link t1[1] = { { 5, 6 } }, t2[1] = { { 7, 6 } };
+	Check( fl::TailsDistinct( t1, 1, t2, 1 ), "flank distinct: links shared before the tail do not count (they are not in the tails)" );
+}
+
+void TestIsFlank( void )
+{
+	namespace fl = tf_bot_flank;
+	Check( !fl::IsFlank( false, 100.0f, 100.0f, true ), "is flank: not found is no flank" );
+	Check( fl::IsFlank( true, 1000.0f, 2500.0f, true ) && !fl::IsFlank( true, 1000.0f, 2510.0f, true ), "is flank: 2.5 x the main length is the edge (2.51 x is not)" );
+	Check( !fl::IsFlank( true, 1000.0f, 1500.0f, false ), "is flank: shared tails are no flank" );
+}
+
+void TestDecideSplit( void )
+{
+	namespace fl = tf_bot_flank;
+	Check( fl::DecideSplit( 0, true, 0.5f ).kind == fl::PlanKind::None && fl::DecideSplit( 1, true, 0.5f ).kind == fl::PlanKind::None && fl::DecideSplit( 1, false, 0.5f ).kind == fl::PlanKind::None, "split: 0 or 1 bot: no plan" );
+	fl::Split s = fl::DecideSplit( 2, true, 0.0f );
+	Check( s.kind == fl::PlanKind::Flank && s.flankers == 1 && s.distractors == 1, "split: 2 bots flank 1 / 1" );
+	s = fl::DecideSplit( 2, true, 1.0f );
+	Check( s.flankers == 1 && s.distractors == 1, "split: 2 bots at roll 1 is still 1 / 1 (at least 1 each side)" );
+	s = fl::DecideSplit( 5, true, 0.0f );
+	Check( s.flankers == 2 && s.distractors == 3, "split: 5 bots at roll 0: 2 / 3" );
+	s = fl::DecideSplit( 5, true, 1.0f );
+	Check( s.flankers == 3 && s.distractors == 2, "split: 5 bots at roll 1: 3 / 2 (rounding to nearest)" );
+	bool six = true;
+	for( float r = 0.0f; r <= 1.0f; r += 0.1f )
+	{
+		s = fl::DecideSplit( 6, true, r );
+		six = six && s.flankers >= 2 && s.flankers <= 3 && s.flankers + s.distractors == 6;
+	}
+	Check( six, "split: 6 bots flank 2 to 3" );
+	s = fl::DecideSplit( 4, true, 5.0f );
+	Check( s.flankers == 2 && s.distractors == 2, "split: a roll above 1 is clamped" );
+	s = fl::DecideSplit( 5, false, 0.5f );
+	Check( s.kind == fl::PlanKind::Waves && s.wave1 == 3 && s.wave2 == 2 && s.flankers == 0, "split: no second route: two waves, ceil( n / 2 ) first (5: 3 + 2)" );
+	s = fl::DecideSplit( 4, false, 0.5f );
+	Check( s.wave1 == 2 && s.wave2 == 2, "split: 4 bots in two waves of 2" );
+	s = fl::DecideSplit( 2, false, 0.5f );
+	Check( s.wave1 == 1 && s.wave2 == 1, "split: 2 bots in two waves of 1" );
+	Check( !strcmp( fl::PlanKindName( fl::PlanKind::None ), "none" ) && !strcmp( fl::PlanKindName( fl::PlanKind::Flank ), "flank" ) && !strcmp( fl::PlanKindName( fl::PlanKind::Waves ), "waves" ), "split: the plan kind names" );
+}
+
+void TestAssignRoles( void )
+{
+	namespace fl = tf_bot_flank;
+	// bots 0..3: toSecond - toMain = 50, -20, 10, -20: the two flankers are 1 and 3 (a tie goes to the lower index first)
+	const float toSecond[4] = { 150.0f, 80.0f, 110.0f, 80.0f }, toMain[4] = { 100.0f, 100.0f, 100.0f, 100.0f };
+	unsigned char fk[4];
+	fl::AssignRoles( toSecond, toMain, 4, 2, fk );
+	Check( !fk[0] && fk[1] && !fk[2] && fk[3], "assign roles: the ranked choice (the bots nearest the second route's start)" );
+	fl::AssignRoles( toSecond, toMain, 4, 1, fk );
+	Check( !fk[0] && fk[1] && !fk[2] && !fk[3], "assign roles: a tie goes to the lower index" );
+	const float neg[3] = { -1.0f, 50.0f, 60.0f }, mn[3] = { 10.0f, 10.0f, 10.0f };
+	fl::AssignRoles( neg, mn, 3, 1, fk );
+	Check( !fk[0] && fk[1], "assign roles: an unknown (negative) distance counts as very far" );
+	fl::AssignRoles( toSecond, toMain, 4, 9, fk );
+	Check( fk[0] && fk[1] && fk[2] && fk[3], "assign roles: more flankers than bots marks everybody" );
+}
+
+void TestShouldPush( void )
+{
+	namespace fl = tf_bot_flank;
+	using W = fl::PushWhy;
+	Check( fl::ShouldPush( 5.0f, 5.0f, 2, 2, 5000.0f, false ) == W::None, "push: flankers far, hold 5 s: none" );
+	Check( fl::ShouldPush( 19.9f, 40.0f, 2, 2, 5000.0f, false ) == W::None && fl::ShouldPush( 20.0f, 40.0f, 2, 2, 5000.0f, false ) == W::Timeout, "push: 20 s of holding is the timeout (19.9 s none)" );
+	Check( fl::ShouldPush( -1.0f, 149.0f, 2, 2, 5000.0f, false ) == W::None && fl::ShouldPush( -1.0f, 150.0f, 2, 2, 5000.0f, false ) == W::Timeout, "push: nobody holds yet: the hard cap of the plan age ends it" );
+	Check( fl::ShouldPush( 0.0f, 10.0f, 2, 2, 393.6f, false ) == W::Arrived && fl::ShouldPush( 0.0f, 10.0f, 2, 2, 393.8f, false ) == W::None, "push: a flanker within 10 m (393.7 u): arrived (393.6 yes, 393.8 no)" );
+	Check( fl::ShouldPush( 0.0f, 10.0f, 2, 1, 5000.0f, false ) == W::FlankerDown, "push: a flanker down pushes at once" );
+	Check( fl::ShouldPush( 0.0f, 10.0f, 2, 0, -1.0f, false ) == W::FlankerDown, "push: every flanker down pushes at once" );
+	Check( fl::ShouldPush( 0.0f, 10.0f, 2, 2, 5000.0f, true ) == W::EnemyAtObjective, "push: a flanker fighting at the objective pushes" );
+	Check( fl::ShouldPush( 30.0f, 200.0f, 2, 1, 100.0f, true ) == W::FlankerDown, "push: the order is flanker-down, enemy-at-objective, arrived, timeout" );
+	Check( fl::ShouldPush( 30.0f, 200.0f, 2, 2, 100.0f, true ) == W::EnemyAtObjective && fl::ShouldPush( 30.0f, 200.0f, 2, 2, 100.0f, false ) == W::Arrived, "push: enemy-at-objective before arrived before timeout" );
+	Check( fl::ShouldPush( 30.0f, 200.0f, 0, 0, -1.0f, false ) == W::None, "push: no flankers planned (waves): none" );
+	Check( !strcmp( fl::PushWhyName( W::None ), "" ) && !strcmp( fl::PushWhyName( W::Arrived ), "arrived" ) && !strcmp( fl::PushWhyName( W::Timeout ), "timeout" ) && !strcmp( fl::PushWhyName( W::FlankerDown ), "flanker-down" ) && !strcmp( fl::PushWhyName( W::EnemyAtObjective ), "enemy-at-objective" ), "push: the reason names" );
+}
+
+void TestFlankFitsBomb( void )
+{
+	namespace fl = tf_bot_flank;
+	// DefuseFeasible: bombLeft > travel + defuse + 1; the flank adds 5 s: bombLeft > travel + 5 + defuse + 1
+	Check( fl::FlankFitsBomb( 40.0f, 20.0f, 10.0f ) && !fl::FlankFitsBomb( 36.0f, 20.0f, 10.0f ), "bomb flank: the margin of 5 s over DefuseFeasible (36 s no, 40 s yes)" );
+	Check( fl::FlankFitsBomb( 36.01f, 20.0f, 10.0f ) && !fl::FlankFitsBomb( 36.0f, 20.0f, 10.0f ), "bomb flank: both sides of the edge" );
+	Check( !fl::FlankFitsBomb( 8.0f, 5.0f, 10.0f ) && !fl::FlankFitsBomb( 0.0f, 0.0f, 10.0f ), "bomb flank: 8 s left is too short" );
+}
+
+void TestFlankHops( void )
+{
+	namespace fl = tf_bot_flank;
+	float pts[10][3];
+	for( int i = 0; i < 10; i++ )
+	{
+		pts[i][0] = i * 5.0f * fl::kUnitsPerMeter;
+		pts[i][1] = pts[i][2] = 0.0f;
+	}
+	int hops[16];
+	const int n = fl::HopIndices( pts, 10, hops, 16 );
+	Check( n >= 2 && hops[n - 1] == 9 && hops[0] == 3, "flank hops: a hop about every 12 m (3 nodes of 5 m), the last node always" );
+	Check( fl::HopIndices( pts, 1, hops, 16 ) == 1 && hops[0] == 0 && fl::HopIndices( pts, 0, hops, 16 ) == 0 && fl::HopIndices( pts, 10, hops, 1 ) == 1, "flank hops: one node, none, cap 1" );
+	// hold: the last node at least 12 m from the route end (nodes 5 m apart: node 6 is 15 m from node 9, node 7 is 10 m)
+	Check( fl::HoldIndex( pts, nullptr, 10 ) == 6 && fl::HoldIndex( pts, nullptr, 0 ) == -1, "flank hold: the last node at least 12 m before the objective" );
+	unsigned char cover[10] = {};
+	cover[5] = 1;
+	Check( fl::HoldIndex( pts, cover, 10 ) == 5, "flank hold: a cover node within 6 m of the hold node is preferred" );
+	cover[5] = 0;
+	cover[8] = 1;		// 5 m from the end: too near the objective
+	Check( fl::HoldIndex( pts, cover, 10 ) == 6, "flank hold: a cover node nearer than 12 m to the objective is not used" );
+	Check( fl::HoldIndex( pts, nullptr, 2 ) == 0, "flank hold: a route shorter than 12 m holds at its start" );
+}
+
+// P15cm.7b (H46): the early fetch
+void TestEarlyFetch( void )
+{
+	using namespace tf_bot;
+	Check( !EarlyFetchOpen( -1.0f, false ) && EarlyFetchOpen( 0.0f, false ) && EarlyFetchOpen( 44.99f, false ) && !EarlyFetchOpen( 45.0f, false ) && !EarlyFetchOpen( 300.0f, false ), "early fetch: open from the live moment to kEarlyFetchWindow (45 s), not before and not after" );
+	Check( !EarlyFetchOpen( 0.0f, true ) && !EarlyFetchOpen( 10.0f, true ), "early fetch: a Rebel seen in a hostage room closes it at once" );
+	Check( kEarlyFetchWindow == 45.0f, "early fetch: the window is 45 s" );
+	Check( FetchStartDelayMax( true ) == 0.0f && FetchStartDelayMax( false ) == kStartSpreadS, "early fetch: no start spread while open, kStartSpreadS after" );
+	Check( EarlyRunPast( true, 800.1f, 5.0f, 800.0f ) && !EarlyRunPast( true, 800.0f, 5.0f, 800.0f ) && EarlyRunPast( true, 1e9f, 5.0f, 800.0f ), "early run-past: an enemy farther than 800 u (none seen counts) is run past, 800 u exactly is fought" );
+	Check( EarlyRunPast( true, 2000.0f, 1.0f, 800.0f ) && !EarlyRunPast( true, 2000.0f, 0.99f, 800.0f ) && !EarlyRunPast( false, 2000.0f, 5.0f, 800.0f ), "early run-past: not after a hit in the last second, never when the early fetch is over" );
+	const float centres[2][3] = { { 0.0f, 0.0f, 0.0f }, { 3000.0f, 0.0f, 0.0f } };
+	const float at1[3] = { 472.0f, 0.0f, 500.0f }, at2[3] = { 473.0f, 0.0f, 0.0f }, at3[3] = { 3000.0f, 300.0f, 0.0f }, at4[3] = { 1500.0f, 0.0f, 0.0f };
+	Check( RebelHoldsRoom( at1, centres, 2 ) && !RebelHoldsRoom( at2, centres, 2 ), "room held: a Rebel within 12 m (472.4 u, flat: the height does not count) of a group, 473 u not" );
+	Check( RebelHoldsRoom( at3, centres, 2 ) && !RebelHoldsRoom( at4, centres, 2 ) && !RebelHoldsRoom( at1, centres, 0 ) && !RebelHoldsRoom( nullptr, centres, 2 ) && !RebelHoldsRoom( at1, nullptr, 2 ), "room held: any group counts, midway no, no group / null no" );
+}
+
+// P15cm.7b (H47): the bomb flank only when the flankers arrive in time
+void TestFlankArrivesInTime( void )
+{
+	namespace fl = tf_bot_flank;
+	// bombLeft > flank x 1.3 + hold walk + 5 + defuse + 1: flank 10 s, hold 4.5 s, defuse 10 s: 13 + 4.5 + 5 + 10 + 1 = 33.5
+	Check( fl::FlankArrivesInTime( 33.51f, 10.0f, 4.5f, 10.0f ) && !fl::FlankArrivesInTime( 33.5f, 10.0f, 4.5f, 10.0f ), "bomb flank in time: both sides of the edge (33.5 s)" );
+	Check( fl::kFlankTravelSlack == 1.3f && fl::FlankArrivesInTime( 44.0f, 10.0f, 4.5f, 10.0f ) && !fl::FlankArrivesInTime( 44.0f, 20.0f, 4.5f, 10.0f ), "bomb flank in time: a 45 s bomb, a 10 s flank fits, a 20 s flank does not (the flank walk counts x 1.3)" );
+	Check( !fl::FlankArrivesInTime( 44.0f, 26.0f, 4.5f, 10.0f ) && !fl::FlankArrivesInTime( 0.0f, 0.0f, 0.0f, 10.0f ) && !fl::FlankArrivesInTime( 8.0f, 1.0f, 1.0f, 10.0f ), "bomb flank in time: a 26 s flank (3800 u), 0 s and 8 s left: no" );
+	// it never admits what FlankFitsBomb (the old rule) refuses
+	bool stricter = true;
+	for( float left = 5.0f; left < 60.0f; left += 0.5f )
+		for( float t = 0.0f; t < 40.0f; t += 1.0f )
+			if( fl::FlankArrivesInTime( left, t, 4.5f, 10.0f ) && !fl::FlankFitsBomb( left, t, 10.0f ))
+				stricter = false;
+	Check( stricter, "bomb flank in time: stricter than FlankFitsBomb everywhere" );
+	// the hold walk counts: a longer walk to the bomb from the hold spot shrinks the room
+	Check( fl::FlankArrivesInTime( 34.0f, 10.0f, 4.5f, 10.0f ) && !fl::FlankArrivesInTime( 34.0f, 10.0f, 5.5f, 10.0f ), "bomb flank in time: the hold bot's walk counts" );
+}
+
+void TestHostageExperience( void )
+{
+	TargetExperience e;
+	ResetExperience( e, 2, TargetKind::Hostages );
+	Check( e.kind == TargetKind::Hostages && e.targets == 2, "hostage exp: the kind" );
+	// Rebels at group 0: 3 x 2 rescues + 0.5 x 4 deaths - 0.25 x 2 enemy deaths = 7.5
+	AddEvent( e, 1, 0, ExpEvent::Rescue, 2.0f );
+	AddEvent( e, 0, 0, ExpEvent::Death, 4.0f );
+	AddEvent( e, 1, 0, ExpEvent::Death, 2.0f );		// Special Force deaths there: enemy deaths of the Rebels
+	Check( fabsf( LossScore( e, 0, 0 ) - ( 6.0f + 2.0f - 0.5f )) < 1e-4f, "hostage exp: Rebel loss at a group = 3 rescues + 0.5 deaths - 0.25 enemy deaths" );
+	Check( LossScore( e, 1, 0 ) == 0.0f && LossScore( e, 0, 1 ) == 0.0f && LossScore( e, 0, 5 ) == 0.0f && LossScore( e, 2, 0 ) == 0.0f, "hostage exp: Special Force at a group 0, an empty group 0, out of range 0" );
+	DecayExperience( e );
+	Check( fabsf( e.team[1][0].rescues - 1.6f ) < 1e-4f && e.rounds == 1, "hostage exp: rescues decay x 0.8 per round" );
+	Check( !strcmp( ExpEventName( ExpEvent::Rescue ), "rescue" ), "hostage exp: the event name" );
+	// the allocation: a group the Rebels keep losing gets the guards (top share stacks)
+	ResetExperience( e, 2, TargetKind::Hostages );
+	AddEvent( e, 1, 1, ExpEvent::Rescue, 3.0f );
+	const bool both[kMaxSites] = { true, true, true, true };
+	DefenceIn in = { &e, 0, 2, both, 4 };
+	DefenceOut d = DecideDefence( in );
+	Check( d.mode == SplitMode::Stack && d.top == 1 && d.count[1] == 3 && d.count[0] == 1, "hostage exp: three rescues at group 1: stack 3 / 1 (a watcher at group 0)" );
+	ResetExperience( e, 2, TargetKind::Hostages );
+	d = DecideDefence( in );
+	Check( d.mode == SplitMode::Split && d.count[0] == 2 && d.count[1] == 2, "hostage exp: no experience: an even split over the groups" );
+	const bool onlyOne[kMaxSites] = { false, true, false, false };
+	DefenceIn in2 = { &e, 0, 2, onlyOne, 3 };
+	d = DecideDefence( in2 );
+	Check( d.count[0] == 0 && d.count[1] == 3, "hostage exp: an unreachable group gets no guards" );
+	// the existing rows are unchanged
+	TargetExperience s;
+	ResetExperience( s, 2, TargetKind::Site );
+	AddEvent( s, 0, 0, ExpEvent::Explode, 1.0f );
+	AddEvent( s, 1, 0, ExpEvent::Rescue, 5.0f );
+	Check( fabsf( LossScore( s, 1, 0 ) - 3.0f ) < 1e-4f, "hostage exp: a site's Special Force loss ignores rescues (3 x 1 explosion)" );
+	Check( HostageGuardCount( 0 ) == 0 && HostageGuardCount( 1 ) == 1 && HostageGuardCount( 2 ) == 1 && HostageGuardCount( 5 ) == 4 && HostageGuardCount( 10 ) == 7 && HostageGuardCount( -3 ) == 0, "hostage guards: 70 % of the Rebel bots, at least one" );
+	Check( !strcmp( RoleName( Role::Rescue ), "rescue" ) && !strcmp( RoleName( Role::LeadOut ), "lead" ) && !strcmp( RoleName( Role::GuardHostages ), "guard-hostages" ) && !strcmp( RoleName( Role::DropGuard ), "drop-guard" ), "hostage roles: the names (the old ones keep theirs)" );
+	Check( IsHostageRole( Role::Rescue ) && IsHostageRole( Role::LeadOut ) && IsHostageRole( Role::GuardHostages ) && !IsHostageRole( Role::Guard ) && !IsHostageRole( Role::None ) && !IsHostageRole( Role::DropGuard ), "hostage roles: IsHostageRole" );
+	MissionFacts mf = { false, Phase::NoMission, 0, 0.0f, 0, 0.0f };
+	Check( !mf.hostageRound && mf.hostagesAlive == 0 && mf.hostagesRescued == 0 && !mf.vipRound, "mission facts: the old initialiser leaves the hostage fields at their defaults" );
+}
+
 void BotSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -5193,6 +5688,21 @@ void BotSelfTest_f( void )
 	TestZombieFleeResume();
 	TestLastStand();
 	TestSkillUseFor();
+	TestGroupHostages();
+	TestDecideHostageTask();
+	TestHostageLineOfFire();
+	TestLeaderWalk();
+	TestHostageExperience();
+	TestFlankTail();
+	TestFlankDistinct();
+	TestIsFlank();
+	TestDecideSplit();
+	TestAssignRoles();
+	TestShouldPush();
+	TestFlankFitsBomb();
+	TestFlankHops();
+	TestEarlyFetch();
+	TestFlankArrivesInTime();
 	{
 		int cp = 0, cf = 0;
 		TF_Climb_SelfTest( cp, cf );		// P15ci.5d: the learning store and the high-ground decisions (client/tf_climb_selftest.cpp)

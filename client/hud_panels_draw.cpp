@@ -536,6 +536,31 @@ void HUD_DrawTdmScorePanel( int sfScore, int rebelScore, int killLimit )
 	SetMode( kRenderNormal );
 }
 
+// P15cm.5: the hostage counts above the bottom clock: ALIVE (the HUD colour), RESCUED (the Special Force colour), DEAD (grey); never the hostage characteristic (H14)
+void HUD_DrawHostageCounts( int alive, int rescued, int dead )
+{
+	const Metrics m = HUD_PanelMetrics();
+	const ClockLayout CL = LayoutClock( m );
+	AmmoInput in;
+	memset( &in, 0, sizeof( in ));
+	in.hasClip = true;
+	EnsureAmmoBaked( LayoutAmmo( m, in ));	// the digits of the ammo row (same size as the clock's)
+	const HostageLayout H = LayoutHostage( m );
+	tf_tdm_rules::Rgb sf = { 110, 165, 255 };
+	tf_tdm_rules::HudColour( tf_teams::Team::SpecialForce, sf );
+	const int hr = gHUD.m_color.r, hg = gHUD.m_color.g, hb = gHUD.m_color.b;
+	const char *words[3] = { "ALIVE", "RESCUED", "DEAD" };
+	const int values[3] = { alive, rescued, dead };
+	const int cr[3] = { hr, sf.r, 150 }, cg[3] = { hg, sf.g, 150 }, cb[3] = { hb, sf.b, 150 };
+	for( int i = 0; i < 3; i++ )
+	{
+		HUD_DrawPanelBox( H.frame[i], "tdm", CL.radius );
+		DrawCodeText( H.label[i].x, H.label[i].y, H.labelScale, words[i], cr[i], cg[i], cb[i] );
+		DrawNumber( s_aDigit, H.field[i], CL.digitW, values[i], true, cr[i], cg[i], cb[i], false, 99 );
+	}
+	SetMode( kRenderNormal );
+}
+
 // P15y: the free-for-all score display at the top centre: YOU (own frags) | the frag limit | TOP (the leader's frags)
 void HUD_DrawFfaScorePanel( int ownFrags, int topFrags, int fragLimit, bool localLeads )
 {

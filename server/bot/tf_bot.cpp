@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "tf_intermission_server.h"
+#include "tf_hostage_server.h"	// P15cm.6
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot_roam.h"
@@ -448,18 +449,18 @@ bool CTfBot::PlanTo( CBasePlayer *pl, int goal )
 SearchResult CTfBot::PlanToResult( CBasePlayer *pl, int goal, bool ignoreLearned )
 {
 	const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
-	const int from = tf_nav_world::NearestReachableNode( feet, tf_bot_nav::kMask, m_edict );
+	const int from = tf_nav_world::NearestReachableNode( feet, m_planMask, m_edict );		// P15cm.6: the mask of the plan mode (the hostage's links while a bot leads hostages)
 	if( from < 0 || !tf_nav_world::Graph().Valid( goal ))
 		return from < 0 ? SearchResult::BadStart : SearchResult::BadGoal;
 	Path *path = new Path();
 	static const BotBreakCost s_breakCost;
 	const tf_nav::ILinkCost *baseCost = m_planCost ? m_planCost : &s_breakCost;
 	const ClimbLinkCost climbCost( baseCost, pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed );
-	const SearchResult r = tf_nav_world::FindPath( from, goal, tf_bot_nav::kMask, &m_blacklist, gpGlobals->time, *path, ClimbCareful() ? (const tf_nav::ILinkCost *)&climbCost : baseCost, (int)pl->m_tfTeam, ignoreLearned );		// P15cb.5: the learned danger of the bot's own team
+	const SearchResult r = tf_nav_world::FindPath( from, goal, m_planMask, &m_blacklist, gpGlobals->time, *path, ClimbCareful() ? (const tf_nav::ILinkCost *)&climbCost : baseCost, (int)pl->m_tfTeam, ignoreLearned );		// P15cb.5: the learned danger of the bot's own team
 	bool ok = false;
 	if( r == SearchResult::Found && path->count > 0 )
 	{
-		m_follower.Start( tf_nav_world::Graph(), *path, tf_bot_nav::kMask, tf_nav_world::Graph().At( goal ).floor, gpGlobals->time, (unsigned)RANDOM_LONG( 1, 0x7fffffff ));
+		m_follower.Start( tf_nav_world::Graph(), *path, m_planMask, tf_nav_world::Graph().At( goal ).floor, gpGlobals->time, (unsigned)RANDOM_LONG( 1, 0x7fffffff ));
 		m_goalNode = goal;
 		m_state = Roam::Walking;
 		m_stuckSteps = 0;
@@ -530,10 +531,13 @@ void CTfBot::HandleStuck( CBasePlayer *pl, const Steer &s )
 		AbandonRoamGoal( "stuck" );		// P15bc.2: the third stuck re-plan on the same roam destination: drop it and pick another (avoided for a while)
 		return;
 	}
+	// P15cm.6: a hostage that stands in the way (a leader's follower, one that waits in a doorway) is a body, not a bad link: nothing is learned about the link for the map or the bot
+	const bool hostageBody = m_hostageActive && tf_hostage_server::HostageNear( pl->pev->origin, 96.0f );
 	if( s.blockedFrom >= 0 && s.blockedTo >= 0 )
 	{
-		if( !( ClimbCareful() && tf_nav_climb::State( s.blockedFrom, s.blockedTo ) == tf_nav_climb::PlanState::Valid ))		// P15ci.5d (A4): a planned climb link's failures are learned, not ledgered
+		if( !hostageBody && !( ClimbCareful() && tf_nav_climb::State( s.blockedFrom, s.blockedTo ) == tf_nav_climb::PlanState::Valid ))		// P15ci.5d (A4): a planned climb link's failures are learned, not ledgered
 			tf_nav_world::ReportStuck( tf_bot_nav::kMask, s.blockedFrom, s.blockedTo, pl->entindex());		// P15cg.1: two different bots close a link for the map
+		// P15cm.6b: the bot's own 30 s avoid is kept next to a hostage too: a leader always has a follower within 96 u, so skipping it made a leader stuck on a bad link retry that link for ever (only the map-wide report is skipped)
 		m_blacklist.Add( s.blockedFrom, s.blockedTo, gpGlobals->time + 30.0f );
 	}
 	if( BotDebug() >= 1 )

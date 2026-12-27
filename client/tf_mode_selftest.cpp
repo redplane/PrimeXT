@@ -81,8 +81,8 @@ bool Map( const char *map, Mode expect, Missing expectMissing )
 void TestModeFromMapName( void )
 {
 	Check( Map( "de_dust2_cz", Mode::BombDefuse, Missing::None ) && Map( "DE_Aztec", Mode::BombDefuse, Missing::None ), "FromMapName: de_ -> BombDefuse (case-insensitive)" );
-	Check( Map( "cs_office", Mode::Elimination, Missing::Hostage ) && Map( "as_oilrig", Mode::VipAssassination, Missing::None ) && Map( "es_trinity", Mode::Classic, Missing::Escape ),
-		"FromMapName: cs_ -> Elimination (team rounds) with the missing hostage mode named; as_ -> VipAssassination, no missing mode (P15ba.1); es_ -> Classic with the missing mode named" );
+	Check( Map( "cs_office", Mode::HostageRescue, Missing::None ) && Map( "as_oilrig", Mode::VipAssassination, Missing::None ) && Map( "es_trinity", Mode::Classic, Missing::Escape ),
+		"FromMapName: cs_ -> HostageRescue, nothing missing (P15cm.1, H40); as_ -> VipAssassination, no missing mode (P15ba.1); es_ -> Classic with the missing mode named" );
 	Check( Map( "fy_dust_c11", Mode::Elimination, Missing::None ) && Map( "FY_x", Mode::Elimination, Missing::None ) && Map( "aim_map", Mode::Elimination, Missing::None ) && Map( "awp_india", Mode::Classic, Missing::None )
 		&& Map( "dm_x", Mode::Classic, Missing::None ) && Map( "ka_x", Mode::Classic, Missing::None ), "FromMapName: fy_ aim_ -> Elimination; awp_ dm_ ka_ -> Classic (P15az.7)" );
 	Check( Map( "de", Mode::Classic, Missing::None ) && Map( "dex_", Mode::Classic, Missing::None ) && Map( "", Mode::Classic, Missing::None )
@@ -102,7 +102,7 @@ void TestModeResolve( void )
 	Check( Res( "de", "fy_x", true, Mode::BombDefuse, Source::Setting, Missing::None, false ), "Resolve: de on fy_x -> BombDefuse/setting (the setting wins)" );
 	Check( Res( "", "de_x", true, Mode::BombDefuse, Source::Prefix, Missing::None, false ) && Res( "auto", "de_x", true, Mode::BombDefuse, Source::Prefix, Missing::None, false ),
 		"Resolve: undefined, de_x -> BombDefuse/prefix" );
-	Check( Res( "", "cs_x", true, Mode::Elimination, Source::Prefix, Missing::Hostage, false ), "Resolve: undefined, cs_x -> Elimination/prefix with Missing::Hostage (P15az.7)" );
+	Check( Res( "", "cs_x", true, Mode::HostageRescue, Source::Prefix, Missing::None, false ), "Resolve: undefined, cs_x -> HostageRescue/prefix, nothing missing (P15cm.1, H40)" );
 	Check( Res( "", "fy_x", true, Mode::Elimination, Source::Prefix, Missing::None, false ) && Res( "auto", "AIM_x", true, Mode::Elimination, Source::Prefix, Missing::None, false ),
 		"Resolve: undefined, fy_x / AIM_x -> Elimination/prefix (P15az.7)" );
 	Check( Res( "", "awp_x", true, Mode::Classic, Source::Default, Missing::None, false ) && Res( nullptr, nullptr, true, Mode::Classic, Source::Default, Missing::None, false ),
@@ -123,8 +123,8 @@ void TestModeSingleplayer( void )
 	Check( Res( "classic", "de_x", false, Mode::Classic, Source::Setting, Missing::None, false ), "Singleplayer: classic on de_x -> Classic, not downgraded" );
 	Check( Res( "", "awp_x", false, Mode::Classic, Source::Default, Missing::None, false ) && Res( "", "as_x", false, Mode::Classic, Source::Prefix, Missing::None, true ),
 		"Singleplayer: awp_x is classic as in multiplayer; as_x (VIP assassination in multiplayer, P15ba.1) -> Classic, downgraded" );
-	Check( Res( "", "fy_x", false, Mode::Classic, Source::Prefix, Missing::None, true ) && Res( "", "cs_x", false, Mode::Classic, Source::Prefix, Missing::Hostage, true ),
-		"Singleplayer: fy_x and cs_x (team rounds in multiplayer) -> Classic, downgraded (P15az.7)" );
+	Check( Res( "", "fy_x", false, Mode::Classic, Source::Prefix, Missing::None, true ) && Res( "", "cs_x", false, Mode::Classic, Source::Prefix, Missing::None, true ),
+		"Singleplayer: fy_x and cs_x (team rounds and hostage rescue in multiplayer) -> Classic, downgraded (P15az.7, P15cm.1)" );
 	Check( Res( "", "de_x", true, Mode::BombDefuse, Source::Prefix, Missing::None, false ) && Res( "de", "fy_x", true, Mode::BombDefuse, Source::Setting, Missing::None, false ),
 		"Multiplayer: BombDefuse is never downgraded" );
 }
@@ -309,7 +309,7 @@ void TestModeGhost( void )
 	r = Resolve( "ghost", "as_x", true );
 	Check( r.mode == Mode::VipAssassination && r.ghost, "Resolve ghost on as_x -> VipAssassination, ghost" );
 	r = Resolve( " Ghost ", "CS_x", true );
-	Check( r.mode == Mode::Elimination && r.ghost && r.missing == Missing::Hostage, "Resolve ghost on CS_x -> Elimination, ghost" );
+	Check( r.mode == Mode::HostageRescue && r.ghost && r.missing == Missing::None, "Resolve ghost on CS_x -> HostageRescue, ghost (P15cm.1, H2)" );
 	r = Resolve( "ghost", "fy_x", true );
 	Check( r.mode == Mode::Elimination && !r.ghost && r.ghostRefused, "Resolve ghost on fy_x -> Elimination, no ghost, refused" );
 	r = Resolve( "ghost", "aim_x", true );

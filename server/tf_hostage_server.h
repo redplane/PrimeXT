@@ -1,0 +1,85 @@
+/*
+tf_hostage_server.h - Tactical Force P15cm.1: the hostages of a hostage rescue round (map records, rescue zones, the round reset, the counts the round decision reads)
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+#include "tf_round_rules.h"
+#include "tf_hostage_memory.h"
+#include "nav/tf_nav_blockers.h"
+#include "bot/tf_bot_hostage.h"
+
+class CBasePlayer;
+
+namespace tf_hostage_server
+{
+constexpr int kMaxRecords = 32;
+// one per hostage the map places (kept for the whole map; every round puts the hostages back from them)
+struct Record { Vector origin, angles; int skin, body; char model[64]; char trait[12]; };
+
+void Clear( void );				// a new map (the hostage mode's constructor): no records, no zones
+void BeginMap( void );				// the mode's OnLevelStart: the rescue zones (func / info / the Special Force spawn fallback); logs TFHOSTAGE zones
+void NoteMapHostage( const Record &r );		// CNpcHostage::Spawn of a hostage the map places (the first spawn only)
+int RecordCount( void );
+int RescuedCount( void );
+#ifdef TF_DEV_TESTS
+int BotRescues( void );				// P15cm.6: the hostages a bot led into a zone this map
+#endif			// P15cm.6: the hostages rescued this round
+int ResetRound( void );				// removes the live hostages and their corpses and creates them again from the records; returns the number created
+tf_round_rules::HostageCounts Counts( void );	// total = records; alive = living and not rescued; rescued of this round; dead = the rest; lastKiller latched at the kill
+void OnKilled( CBaseEntity *hostage, CBaseEntity *attacker );	// latches the killer's team and index; logs TFHOSTAGE killed
+void OnRescued( CBaseEntity *hostage, CBasePlayer *leader );	// counts the rescue; logs TFHOSTAGE rescued
+bool InRescueZone( const Vector &p );
+void SendCounts( CBasePlayer *to );		// P15cm.5: TFHostage kind 0 (alive, rescued, dead) to one player (nullptr = everybody); ResetRound, OnKilled, OnRescued and a late joiner (SendModeState) call it
+void SendKilled( int killerIndex );		// P15cm.5: TFHostage kind 1 to everybody: the kill-feed row "<killer> killed a hostage" (a player killer only)
+const char *LastKillerName( void );		// P15cm.5: the name of the last player who killed a hostage this round, latched at the kill (a killer who left keeps it); "someone" when none
+int LastKillerIndex( void );			// the player index of the last killer this round (0 = the world); P15cm.4 and P15cm.5 read it
+int ZoneCount( void );
+bool ZoneCentre( int i, Vector &out );		// the middle of zone i (tests)
+int HostageEntities( CBaseEntity **out, int max );	// the living hostage_entity entities (not dead, not rescued)
+// P15cm.3b (H42, H44): the link view of a hostage's route search (no link into a kNodeNoHostage node, none through a breakable, only the links a person takes: tf_hostage_rules::HostageMayTake);
+// the one object CNpcHostage::PathLinkCost returns and a Special Force bot that leads hostages plans with (P15cm.6)
+const tf_nav::ILinkCost *HostageLinkCost( void );
+
+// P15cm.6: what a bot sees of the hostages (the same as a player: where each one is, whether it follows somebody, whether it cowers; never its characteristic, its roll or whom it refuses).
+// Fills at most cap views of the living, not rescued hostages (the bot's own fields wasMine, refusesMe, unreachable, pathToMe are left for the caller); `me` may be null. Returns the count.
+int Snapshot( tf_bot::HostageView *out, int cap, CBasePlayer *me );
+int HostageEntitiesFrame( CBaseEntity **out, int max );		// the same list as HostageEntities, built once per game frame (the line-of-fire check of every bot reads it)
+bool HostageNear( const Vector &p, float radius );			// a living hostage within radius of p (the stuck report of a bot ignores a link a hostage body blocks)
+int NearestZone( const Vector &from, Vector &point );			// the rescue zone nearest to `from` (straight line to its box): its index (-1 none); point = its centre on the floor (a bot walks there to lead the hostages in)
+bool ZonePoint( int i, Vector &out );
+float ZoneHalfWidth( int i );						// half of the shorter horizontal side of zone i (0 when there is none)					// the floor point of zone i
+
+// P15cm.3: the gunfight log (H21): a shot, a bullet impact or an explosion, noted only while the round keeps hostages; one log for the map, cleared at every round start
+void NoteShot( const Vector &gunPos );		// tf_bullets: once per trigger pull, at the gun position
+void NoteImpact( const Vector &hitPos );	// tf_bullets: the end of a bullet's trace when it hit something
+void NoteExplosion( const Vector &pos );	// the frag, the flashbang and the C4 blast
+int FightNear( const Vector &at, Vector &markPos, float window = -1.0f );	// the nearest mark within 10 m and 3 s of `at` (its index), -1 for none; markPos is its position
+float ZoneDistance( const Vector &p );		// how far p is from the nearest rescue zone box (0 inside); 1e9 with no zone
+bool CallFromCrosshair( CBasePlayer *pl );	// CBasePlayer::PlayerUse, Use pressed: a living hostage under the crosshair within 15 m is called (true = handled, the normal Use search is skipped)
+// P15cm.4: what the hostages remember for the map (H28, H30 to H34); cleared at the map start (Clear)
+tf_hostage_memory::PlayerKey KeyOf( CBasePlayer *pl );		// his name and the engine's auth id (a bot, a LAN / loopback id: name only)
+const tf_hostage_memory::MapMemory &Memory( void );
+int FollowingDeaths( void );					// the hostages that died while following, this map
+void OnRoundEnded( tf_round_rules::Why why );			// the mode's OnRoundEnded: LastHostageKilled makes the latched last killer the penalised player of the next round
+void OnRoundBegun( void );					// the mode's OnRoundBegun (after the respawns and the bots' kit): ApplyPenalty, then RoundStartRolls
+void ApplyPenalty( void );					// H34: the penalised player (any team, human or bot) rolls 80 %: no primary, no grenades; consumed (next round only)
+void RoundStartRolls( void );					// H32: every living hostage rolls once per remembered Special Force killer: 50 % refuses him
+#ifdef TF_DEV_TESTS
+bool DevLastSent( int &alive, int &rescued, int &dead, int &killer );	// P15cm.5: the values of the last TFHostage counts send and the last killer index sent (0 = none yet); false before the first send
+void SetForcedRoll( float roll );		// tf_dev_hostage_roll: the next call rolls this [0,1) instead of a random number (a negative value = random again)
+float ForcedRoll( void );
+int FightMarkCount( void );
+void SetForcedMemoryRoll( float roll );		// tf_dev_hostage_memroll: the round-start refusal rolls and the penalty roll use this [0,1) (a negative value = random again)
+void DevNoteLastKiller( CBasePlayer *pl );	// the memory stages: the penalty of this player (or none for null) as if he had killed the last hostage
+int PenaltyLines( void );			// the TFLOADOUT hostage-penalty lines printed so far
+void PrintMemory( void );			// tf_dev_hostage_memory
+void ClearMemory( void );			// tf_dev_hostage_memory_clear
+#endif
+}

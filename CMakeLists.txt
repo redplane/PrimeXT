@@ -168,9 +168,12 @@ if(BUILD_MENU)
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_teams.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_tdm_rules.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_round_rules.cpp"
+		"${CMAKE_SOURCE_DIR}/game_shared/tf_team_vote.cpp"	# P15cn.1: the Team stage labels (tf_map_vote.cpp splits the Show team suffix with them)
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_weather_choice.cpp"	# P15ck.2: the host weather choices (P15ck.8 and .9 use them in the menu)
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_game_mode.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_vip_rules.cpp"
+		"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_rules.cpp"
+		"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_memory.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/weapons/tf_map_loadout.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_version.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_choice.cpp"

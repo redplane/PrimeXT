@@ -27,6 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_map.h"
 #include "bot/tf_bot_team.h"
+#include "bot/tf_bot_flank_run.h"
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot_steer.h"
 #include "bot/tf_bot_mission.h"
@@ -121,6 +122,21 @@ void CTfBot::MissionStep( CBasePlayer *pl, float now )
 	ITfGameMode *mode = tf_mode::Active();
 	if( mode )
 		mode->GetMissionFacts( f );
+	if( f.hostageRound )
+	{
+		HostageMissionStep( pl, now, f );	// P15cm.6: the hostage rescue round (tf_bot_hostage_run.cpp)
+		return;
+	}
+	if( m_hostageActive )
+	{
+		// left a hostage round (a map change keeps the object only in tests): forget the hostage orders
+		m_hostageActive = false;
+		m_hostageTask = tf_bot::HostageTask::None;
+		SetPlanMode( false );
+		m_moveCap = 0.0f;
+		RemoveMissionTasks();
+		m_role = Role::None;
+	}
 	if( f.vipRound )
 	{
 		VipMissionStep( pl, now, f );		// P15ba.6: before the "no bomb sites" return, the bomb table stays untouched
@@ -225,6 +241,13 @@ void CTfBot::MissionStep( CBasePlayer *pl, float now )
 	if( m_relocate && ( oo.role == Role::Carry || oo.role == Role::Rush ) && oo.task == TaskId::PlantBomb )
 	{
 		oo.task = TaskId::MoveToPosition;		// walk to the other node first
+		oo.pressAttack = false;
+	}
+	// P15cm.7 (H36): the retake of a planted bomb follows the team's flank / distract plan until it pushes in; the defuser choice and DefuseFeasible are unchanged and take over after the push
+	m_flankCtl = s.team == Team::SpecialForce && f.bombState == 1 && o.role != Role::Escape && o.role != Role::Hunt && tf_bot_flank_server::ObjectiveKind() == tf_bot_flank_server::Objective::Bomb && tf_bot_flank_server::Controls( m_index, now );
+	if( m_flankCtl )
+	{
+		oo.task = TaskId::MoveToPosition;
 		oo.pressAttack = false;
 	}
 	RemoveMissionTasks();
@@ -480,6 +503,13 @@ void CTfBot::VipMoveStep( CBasePlayer *pl, float dt )
 void CTfBot::MoveStep( CBasePlayer *pl, float dt )
 {
 	const float now = gpGlobals->time;
+	if( m_hostageActive && ( m_role == Role::Rescue || m_role == Role::LeadOut ))
+	{
+		HostageMoveStep( pl, dt );		// P15cm.6
+		return;
+	}
+	if( m_flankCtl && FlankStep( pl, dt ))
+		return;		// P15cm.7 (H36)
 	if( m_vipActive && ( m_role == Role::VipEscape || m_role == Role::Escort || m_role == Role::Guard ))
 	{
 		VipMoveStep( pl, dt );
@@ -589,11 +619,15 @@ void CTfBot::CampStep( CBasePlayer *pl, float dt )
 	}
 	const float now = gpGlobals->time;
 	Vector centre = m_missionSite >= 0 ? tf_bot_map::Centre( m_missionSite ) : pl->pev->origin;
+	if( m_role == Role::GuardHostages )
+		centre = m_hostageCentre;		// P15cm.6: a Rebel guard holds a spot near its hostage group
 	if(( m_role == Role::Guard || m_role == Role::Cover ) && m_mem.Bomb() == BombKind::Planted )
 		centre = m_bombPos;
 	if( m_campNode < 0 || now >= m_campUntil )
 	{
 		m_campNode = PickCamp( pl, centre );
+		if( m_role == Role::GuardHostages && m_campNode >= 0 && ( tf_bot_map::Floor( m_campNode ) - centre ).Length() > tf_bot::kGuardRadius )
+			m_campNode = tf_nav_world::NearestReachableNode( centre, tf_bot_nav::kMask, m_edict );		// P15cm.6: never farther than 10 m from the group
 		m_campUntil = now + RANDOM_FLOAT( 15.0f, 30.0f );		// SyPB camp time
 		m_scanAt = 0.0f;
 	}

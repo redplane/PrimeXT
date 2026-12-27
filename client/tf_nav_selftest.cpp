@@ -986,6 +986,27 @@ void TestNoProgressLedger( void )
 	Check( l.Report( -1, 2, 5 ) == 0 && l.Report( 1, 2, 0 ) == 0 && l.Report( 1, 2, 65 ) == 0, "P15cg.1 Ledger: bad arguments report 0" );
 	l.Clear();
 	Check( l.Report( 1, 2, 5 ) == 1 && l.Count() == 1, "P15cg.1 Ledger: Clear forgets everything" );
+	// P15cm.6b: a failure is one per (bot, round)
+	l.Clear();
+	Check( l.Report( 3, 4, 10, 7 ) == 1 && l.Report( 3, 4, 10, 7 ) == 1, "P15cm.6b Ledger: one bot twice in one round counts once" );
+	Check( l.Report( 3, 4, 10, 8 ) == 2, "P15cm.6b Ledger: the same bot in the next round counts again (a pit one bot walks into every round closes)" );
+	Check( l.Report( 3, 4, 10, 8 ) == 2 && l.Report( 3, 4, 10, 7 ) == 2, "P15cm.6b Ledger: a repeat of a counted (bot, round) adds nothing" );
+	Check( l.Report( 3, 4, 6, 8 ) == 3 && l.Report( 3, 4, 10, 9 ) == 4, "P15cm.6b Ledger: another bot, another round: each adds one" );
+	Check( l.Reporters( 3, 4, who, 4 ) == 2 && who[0] == 6 && who[1] == 10, "P15cm.6b Ledger: Reporters still lists the distinct players, not the rounds" );
+	Check( l.Report( 5, 6, 2 ) == 1 && l.Report( 5, 6, 2, 0 ) == 1 && l.Report( 5, 6, 2, -4 ) == 1, "P15cm.6b Ledger: no epoch (or a negative one) is epoch 0, the earlier behaviour" );
+	// P15cm.6b: the links one bot failed leaving a node in one round (the pit rule of tf_nav_world)
+	l.Clear();
+	int tos[8] = {};
+	l.Report( 334, 336, 10, 3 );
+	Check( l.LinksFailedFrom( 334, 10, 3, tos, 8 ) == 1 && tos[0] == 336, "P15cm.6b LinksFailedFrom: one failed link out of the node" );
+	l.Report( 334, 335, 10, 3 );
+	l.Report( 334, 332, 10, 3 );
+	l.Report( 334, 332, 10, 3 );
+	Check( l.LinksFailedFrom( 334, 10, 3, tos, 8 ) == 3 && tos[1] == 335 && tos[2] == 332, "P15cm.6b LinksFailedFrom: three different links, a repeat adds nothing" );
+	Check( l.LinksFailedFrom( 334, 10, 4, nullptr, 0 ) == 0 && l.LinksFailedFrom( 334, 11, 3, nullptr, 0 ) == 0, "P15cm.6b LinksFailedFrom: another round or another bot: none" );
+	l.Report( 335, 334, 10, 3 );
+	Check( l.LinksFailedFrom( 334, 10, 3, tos, 2 ) == 3 && l.LinksFailedFrom( 335, 10, 3, nullptr, 0 ) == 1 && l.LinksFailedFrom( 7, 10, 3, nullptr, 0 ) == 0, "P15cm.6b LinksFailedFrom: maxOut limits the list, not the count; other nodes count apart" );
+	Check( l.LinksFailedFrom( 334, 0, 3, nullptr, 0 ) == 0 && l.LinksFailedFrom( 334, 65, 3, nullptr, 0 ) == 0, "P15cm.6b LinksFailedFrom: a bad reporter: 0" );
 }
 
 void TestTakeoffLedge( void )

@@ -16,7 +16,7 @@ namespace tf_occlusion
 struct Vec3 { float x, y, z; };
 inline Vec3 MakeVec3( float x, float y, float z ) { Vec3 v = { x, y, z }; return v; }
 
-enum class CullClass : int { None = 0, Player = 1, Item = 2 };
+enum class CullClass : int { None = 0, Player = 1, Item = 2, Npc = 3 };	// Npc (P15cm.3, H24): a following hostage: the player visibility test, without the player shadow points
 
 constexpr float kDefaultMargin = 8.0f;		// u, expansion of the target box
 constexpr float kMarginMin = 0.0f, kMarginMax = 64.0f;
