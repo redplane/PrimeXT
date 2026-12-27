@@ -3,6 +3,7 @@
 //=======================================================================
 
 #include "hud.h"
+#include "tf_chat_client.h"	// P15co.1
 #include "tf_killcam_client.h"
 #include "tf_zombie_hud.h"
 #include "tf_weather_client.h"
@@ -96,14 +97,17 @@ void TF_MigrateBinds( void )
 }
 
 // P15t: +tfdrop / -tfdrop tell the server the drop key went down / up; the server decides tap (no reserve) or hold of 1 s (with the reserve)
-static void TfDropDown_f( void ) { gEngfuncs.pfnServerCmd( "tf_dropdown" ); }
-static void TfDropUp_f( void ) { gEngfuncs.pfnServerCmd( "tf_dropup" ); }
+static bool s_tfDropHeld = false;	// P15co.1: the drop key is held (the chat box releases it when it opens)
+static void TfDropDown_f( void ) { s_tfDropHeld = true; gEngfuncs.pfnServerCmd( "tf_dropdown" ); }
+static void TfDropUp_f( void ) { s_tfDropHeld = false; gEngfuncs.pfnServerCmd( "tf_dropup" ); }
+void TF_DropRelease( void ) { if( s_tfDropHeld ) TfDropUp_f(); }
 
 void CHud :: Init( void )
 {
 	InitHUDMessages();
 	TF_Loadout_Init();	// P15aq.1: the profile file, the _tfl userinfo key
 	TF_MapVote_Init();	// P15ca.17
+	tf_chat_client::Init();	// P15co.1
 	TF_Version_Init();	// P15ax.1: TFVERSION client log line, tf_version command
 	gEngfuncs.pfnAddCommand( "+tfdrop", TfDropDown_f );
 	gEngfuncs.pfnAddCommand( "-tfdrop", TfDropUp_f );
@@ -160,6 +164,7 @@ void CHud :: Init( void )
 	m_TextMessage.Init();
 	m_StatusIcons.Init();
  	m_SayText.Init();
+	m_Chat.Init();	// P15co.1
 	m_Menu.Init();
 	m_MOTD.Init();
 		
@@ -363,6 +368,8 @@ void CHud :: VidInit( void )
 	m_Scoreboard.VidInit();
 	m_DeathNotice.VidInit();
 	m_SayText.VidInit();
+	m_Chat.VidInit();	// P15co.1
+	tf_chat_client::VidInit();
 	m_Menu.VidInit();
 	m_AmmoSecondary.VidInit();
 	m_TextMessage.VidInit();

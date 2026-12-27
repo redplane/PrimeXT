@@ -110,6 +110,9 @@ list(APPEND CLDLL_SOURCES
 	"tf_kill_mark_selftest.cpp"
 	"tf_spectate_selftest.cpp"	# P15ca.15
 	"tf_map_vote_client.cpp"
+	"tf_chat_client.cpp"	# P15co.1
+	"hud_chat.cpp"
+	"tf_chat_selftest.cpp"
 	"tf_map_vote_selftest.cpp"
 	"tf_team_vote_selftest.cpp"
 	"tf_bomb_selftest.cpp"
@@ -188,6 +191,9 @@ list(APPEND CLDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_locked_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_next_map.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_map_vote.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_chat.cpp"	# P15co.1
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_chat_bridge.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_chat_history.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_team_vote.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_version.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_choice.cpp"

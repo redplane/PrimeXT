@@ -86,6 +86,7 @@
 #include "tf_map_vote_server.h"
 #include "tf_team_vote_server.h"
 #include "tf_weather_server.h"	// P15ck.7: the thunderstorm frame
+#include "tf_chat_server.h"	// P15co.1
 #include "weapons/tf_weapon_pose.h"
 #include <locale>
 
@@ -267,6 +268,7 @@ void ClientPutInServer( edict_t *pEntity )
 	pPlayer->pev->effects |= EF_NOINTERP;
 	tf_player_marks_server::OnPutInServer( ENTINDEX( pEntity ));	// P15ch.1
 	tf_name_tags_server::OnPutInServer( ENTINDEX( pEntity ));	// P15ca.20: a full TFTags send
+	pPlayer->m_tfChatFlood.Reset();	// P15co.1
 }
 
 //// HOST_SAY
@@ -275,7 +277,7 @@ void ClientPutInServer( edict_t *pEntity )
 // or as
 // blah blah blah
 //
-void Host_Say( edict_t *pEntity, int teamonly )
+static void Host_SayStock( edict_t *pEntity, int teamonly )	// P15co.1: the single-player path; multiplayer goes through tf_chat_server::Say
 {
 	CBasePlayer *client;
 	int		j;
@@ -437,13 +439,13 @@ void ClientCommand( edict_t *pEntity )
 
 	entvars_t *pev = &pEntity->v;
 
-	if ( FStrEq(pcmd, "say" ) )
+	if ( FStrEq(pcmd, "say" ) || FStrEq(pcmd, "say_team" ) )
 	{
-		Host_Say( pEntity, 0 );
-	}
-	else if ( FStrEq(pcmd, "say_team" ) )
-	{
-		Host_Say( pEntity, 1 );
+		// P15co.1: multiplayer chat (channels, flood gate, receivers chosen by the server); single-player keeps the stock path
+		if ( g_pGameRules && g_pGameRules->IsMultiplayer() )
+			tf_chat_server::Say( GetClassPtr((CBasePlayer *)pev), FStrEq(pcmd, "say_team" ) ? tf_chat::Channel::Team : tf_chat::Channel::Everyone, CMD_ARGS(), "client" );
+		else
+			Host_SayStock( pEntity, FStrEq(pcmd, "say_team" ) ? 1 : 0 );
 	}
 	else if ( tf_loadout_server::ClientCommand( GetClassPtr((CBasePlayer *)pev), pcmd ) )
 	{
