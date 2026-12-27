@@ -32,6 +32,7 @@ void OnPutInServer( edict_t *e );	// P15ca.21: ClientPutInServer, first
 bool Add( tf_bot::TeamArg team, tf_bot::Difficulty d, const char *name, const char *why, int botClass = -1 );	// false and one "TFBOT add refused" line when it cannot
 int Kick( const char *selector, const char *why );	// name, #userid, all, t, ct (rebel, sf): how many
 bool IsBot( const CBasePlayer *pl );
+bool Kicking( edict_t *e );	// P15co.4: the manager is removing this bot (quota, tf_bot_kick, kick all): its leave is announced in the chat; the engine dropping every bot at a level change is not
 void OnDamaged( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attacker, float damage = 0.0f );	// TakeDamage of a bot: the Hit knowledge (the inflictor's origin, what the Damage message carries)
 void OnDamageDealt( CBasePlayer *attacker, CBasePlayer *victim, float damage );	// P15cf.9 (D9.8): CBasePlayer::TakeDamage, any victim: a Special Force bot's bullet hurt a ghost (blood shows there)
 CTfBot *Find( int entIndex );	// the controller of that player slot, or null

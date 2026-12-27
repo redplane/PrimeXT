@@ -708,6 +708,9 @@ private:
 	float m_gotoBest = 0.0f, m_gotoBestAt = 0.0f, m_gotoLastAt = 0.0f, m_callHoldUntil = 0.0f, m_hostageTaskAt = -100.0f, m_hostageLiveAt = -1.0f, m_hostageGoAt = 0.0f;
 	bool m_leadWalking = false, m_planHostage = false, m_leadBack = false;
 	Vector m_leadBackPos = Vector( 0, 0, 0 );
+	int m_leadBackTrips = 0, m_leadGoalNode = -1;		// P15cm.7c (H50): the turn-backs of this escort; the nav node of the rescue spot the leader walks to
+	float m_leadWaitSince = -1.0f, m_leadCalmSince = -1.0f, m_leadRouteAt = -100.0f, m_leadBackAt = 0.0f;
+	bool m_leadRouteBack = true, m_leadByNode = false;
 	Vector m_leadPoint = Vector( 0, 0, 0 ), m_hostageCentre = Vector( 0, 0, 0 );
 	EntSet m_mine, m_refusedBy, m_unreachable;
 	struct HostagePath { int ent; float len; float at; } m_hostagePath[16] = {};

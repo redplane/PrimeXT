@@ -35,6 +35,8 @@ struct PlayerState
 	bool hasEquipped = false;
 	bool spawned = false;			// P15bv.5: he has been in the game (a later invalid loadout kicks him; at connect the connect check refuses him)
 	bool kicked = false;			// P15bv.5: the kick for an invalid loadout was issued
+	tf_loadout_choice::Loadout given = {};	// P15co.4: the loadout really given at the last Equip (after the map, Ghost, Zombie and VIP rules), for the chat notes
+	bool hasGiven = false;
 };
 
 // P15bv.5: the server refuses an invalid loadout (tf_loadout_choice::Validate: malformed, a reject, over the 10-point budget): at connect (the engine shows the reason and
@@ -65,7 +67,7 @@ bool ClientCommand( CBasePlayer *pl, const char *cmd );				// tf_loadout_apply <
 // Ignored = a bot, no player, or inside the kApplyCooldown of the last apply; Applied = the player was re-equipped (or already had this loadout: nothing done);
 // Refused = a condition failed (the value is kept for the next spawn).
 enum class ApplyResult : unsigned char { Ignored, Applied, Refused };
-ApplyResult Apply( CBasePlayer *pl, const char *wire, tf_loadout_choice::Verdict *verdict = nullptr );
+ApplyResult Apply( CBasePlayer *pl, const char *wire, tf_loadout_choice::Verdict *verdict = nullptr, int loadoutNumber = 0 );	// P15co.4: the loadout tab 1..3 the client sent (0 = unknown) for the chat notes
 
 // the reason the next spawns are logged with ("spawn" by default): the bomb-defuse round start sets "round" and the round number
 void SetSpawnReason( const char *why, int round );

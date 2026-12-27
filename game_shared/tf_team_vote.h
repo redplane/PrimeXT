@@ -60,4 +60,12 @@ bool Reserving( float sinceLevelStart );	// sinceLevelStart < kReserveSeconds
 BotForce FromBotTeamArg( int teamArg );	// tf_bot::TeamArg as a number: 1 Rebel, 2 Special Force, anything else Any
 const char *WhyLogName( Why w );	// "voted", "random", "moved"
 const char *AssignWhy( Why w );	// the TFTEAM assign reason: "vote", "vote-random", "vote-moved"
+// ---- P15cn.3: telling a moved human why (pure; the server sends it once, when he is first alive on the voted map) ----
+constexpr float kNotifyDelay = 0.5f;	// he must have been alive this long (the spawn's HUD reset never swallows the text)
+constexpr float kNotifySeconds = 5.0f;	// the centre text holds this long
+constexpr int kMovedTextChannel = 2;	// the HUD text channel of the centre text (no other real-game text uses it)
+// the state of one planned human on one server frame; aliveSince < 0 = not alive (yet)
+struct NotifyState { bool moved, notified, human, hudReady, alive; float aliveSince; };
+bool ShouldNotify( const NotifyState &s, float now );
+std::string MovedText( tf_teams::Team to, bool ghost );	// "Teams were uneven: you were moved to <TeamLabel>"; "" for Unassigned
 }

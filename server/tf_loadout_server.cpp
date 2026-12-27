@@ -29,6 +29,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_zombie_server.h"
 #include "tf_server_switch.h"
 #include "tf_hostage_memory.h"
+#include "tf_chat_server.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -472,6 +473,8 @@ void Equip( CBasePlayer *pl, const char *why )
 	tf_zombie_server::ApplyLoadout( pl, eff );	// P15ci.1 (Z25): no shield in a Zombie match
 	tf_vip_server::ApplyBan( pl, eff );		// P15ba.4: a VIP round bans shields, sniper rifles and explosive grenades (the slot stays empty)
 	Give( pl, eff, why );
+	st.given = eff;	// P15co.4
+	st.hasGiven = true;
 	const ArmorKind armor = ArmorOf( eff );		// P15bv.2: a spawn and the B change set the armour the same way (100 with an item, else 0)
 	ApplyArmour( pl, armor );
 
@@ -714,7 +717,7 @@ void ThinkStatus( CBasePlayer *pl )
 		SendStatus( pl, Event::Status );
 }
 
-ApplyResult Apply( CBasePlayer *pl, const char *wire, Verdict *verdictOut )
+ApplyResult Apply( CBasePlayer *pl, const char *wire, Verdict *verdictOut, int loadoutNumber )
 {
 	if( !pl || IsBotPlayer( pl ))
 		return ApplyResult::Ignored;
@@ -747,11 +750,13 @@ ApplyResult Apply( CBasePlayer *pl, const char *wire, Verdict *verdictOut )
 	{
 		SendStatus( pl, Event::Refused );
 		ClientPrint( pl->pev, HUD_PRINTCENTER, UTIL_VarArgs( "%s\nIt will be used at your next spawn", VerdictText( v )));
+		tf_chat_server::LoadoutNotes( pl, tf_chat_notes::ApplyOutcome::Refused, loadoutNumber, nullptr );	// P15co.4
 		return ApplyResult::Refused;
 	}
 	if( same )
 	{
 		SendStatus( pl, Event::Status );	// the loadout in use again: nothing is stripped or given
+		tf_chat_server::LoadoutNotes( pl, tf_chat_notes::ApplyOutcome::Same, loadoutNumber, nullptr );	// P15co.4: no note
 		return ApplyResult::Applied;
 	}
 	{
@@ -760,6 +765,7 @@ ApplyResult Apply( CBasePlayer *pl, const char *wire, Verdict *verdictOut )
 	}
 	SendStatus( pl, Event::Applied );
 	ClientPrint( pl->pev, HUD_PRINTCENTER, "Loadout changed" );
+	tf_chat_server::LoadoutNotes( pl, tf_chat_notes::ApplyOutcome::Applied, loadoutNumber, st.hasGiven ? &st.given : nullptr );	// P15co.4: him, and his teammates
 	return ApplyResult::Applied;
 }
 
@@ -775,7 +781,7 @@ bool ClientCommand( CBasePlayer *pl, const char *cmd )
 	}
 	if( !strcmp( cmd, "tf_loadout_apply" ))
 	{
-		Apply( pl, CMD_ARGC() > 1 ? CMD_ARGV( 1 ) : "", nullptr );
+		Apply( pl, CMD_ARGC() > 1 ? CMD_ARGV( 1 ) : "", nullptr, CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 0 );	// P15co.4: the optional second argument is the loadout number
 		return true;
 	}
 	return false;

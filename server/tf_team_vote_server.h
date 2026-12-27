@@ -5,7 +5,8 @@ tf_map_vote_server::Outcome; CHalfLifeMultiplay::Think commits it just before th
 process memory. The next map load (InstallGameRules -> BeginMap) turns the pending plan into the active one only when the map is the voted one, multiplayer and a team mode;
 every other map load drops it, and the active plan is always cleared at a map load (the placement holds for the voted map only). At his first spawn a human with an entry
 (slot and user id) gets the planned team (CTeamModeBase::AssignTeam). For the first kReserveSeconds the planned humans who are not back yet count on their team in
-CTeamModeBase::CountTeams, so a bot or an Auto late joiner who arrives first reproduces the decision. Log lines (both builds): TFTEAMVOTE commit / plan / apply / reserve.
+CTeamModeBase::CountTeams, so a bot or an Auto late joiner who arrives first reproduces the decision. Log lines (both builds): TFTEAMVOTE commit / plan / apply / reserve / notify.
+P15cn.3: Frame() tells a human who was Moved why, once, when he is first alive with his HUD ready (centre text and a chat note to him only).
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -32,6 +33,9 @@ struct Entry
 	tf_team_vote::Pick pick;
 	bool applied;			// he spawned and got the team
 	bool gone;			// he disconnected, or another player holds his slot
+	bool notified = false;		// P15cn.3: a moved human was told why (once)
+	int sent = 0;			// P15cn.3: how many times (at most 1; the dev check reads it)
+	float aliveSince = -1.0f;	// P15cn.3: since when he has been alive on this map (< 0 = dead / not seen yet)
 };
 struct Plan
 {
@@ -47,10 +51,10 @@ void BeginMap( const tf_game_mode::Resolution &res, bool multiplayer );	// a map
 bool PlannedTeam( CBasePlayer *pl, tf_teams::Team &team, tf_team_vote::Why &why );
 void AddReserved( CBasePlayer *except, int counts[3] );	// the planned humans who are not back yet count on their team (while tf_team_vote::Reserving); `except` is being assigned
 void OnDisconnect( CBasePlayer *pl );
-void Frame( void );		// CHalfLifeMultiplay::Think: the end of the reservation window
+void Frame( void );		// CHalfLifeMultiplay::Think: the end of the reservation window, the moved-player message
 bool Active( void );
 
 #ifdef TF_DEV_TESTS
-void RegisterDevCommands( void );	// tf_test_teamvote <status|check slot team why|counts|balance|plan_fake map slot:team:why ...>
+void RegisterDevCommands( void );	// tf_test_teamvote <status|check slot team why|notified slot 0|1|counts|balance|plan_fake map slot:team:why ...>
 #endif
 }

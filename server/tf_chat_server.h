@@ -11,6 +11,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #pragma once
 #include "tf_chat.h"
+#include "tf_chat_notes.h"
 
 class CBasePlayer;
 
@@ -19,9 +20,14 @@ namespace tf_chat_server
 void RegisterCommands( void );	// GameDLLInit: tf_say <text> (the dedicated console, the listen host's console, rcon); the test build adds tf_test_chat
 void Say( CBasePlayer *pl, tf_chat::Channel c, const char *rawText, const char *why );	// a human's line ("client" for say / say_team)
 void BotSay( CBasePlayer *bot, tf_chat::Channel c, const char *text );	// a bot's line: BOT tag, no flood gate (the bot chat gates ration it)
-void Note( const tf_chat::Audience &a, const char *text, int subjectSlot = 0 );	// a server note to the humans the audience picks
+void Note( const tf_chat::Audience &a, const char *text, int subjectSlot = 0, unsigned subjectChatId = 0 );	// a server note to the humans the audience picks; the subject's chat id (P15co.4) lets a reader who muted him hide it
 void SendIdentity( CBasePlayer *pl );	// TFChatRoster op 0: the session, the receiver's own slot and chat id, then every connected player as op 1 (InitHUD: every map load)
-void OnPutInServer( CBasePlayer *pl );	// P15co.3: a player (human or bot) entered the game: TFChatRoster op 1 to every other human
-void OnDisconnect( CBasePlayer *pl );	// P15co.3: a player left: TFChatRoster op 2 to every other human
+void OnPutInServer( CBasePlayer *pl );	// P15co.3: a player (human or bot) entered the game: TFChatRoster op 1 to every other human; P15co.4: a pending "joined" note
+void OnDisconnect( CBasePlayer *pl );	// P15co.3: a player left: TFChatRoster op 2 to every other human; P15co.4: the "left the game" note (first in ClientDisconnect)
+void LevelStart( void );	// P15co.4: ServerActivate: a new level begins (the players of the last one are carried, not announced again)
+void LevelEnd( void );		// P15co.4: ServerDeactivate: the level ends (the disconnects that follow are the change, not leaves)
+void Frame( void );		// P15co.4: every Think: a pending join goes out once the player has a team (or after 3 s)
+// P15co.4: a human's loadout change: the note(s) to him and, when applied, to his teammates (never to an enemy); the outcome and the loadout really given come from tf_loadout_server::Apply
+void LoadoutNotes( CBasePlayer *pl, tf_chat_notes::ApplyOutcome outcome, int number, const tf_loadout_choice::Loadout *given );
 unsigned ChatIdOf( CBasePlayer *pl );	// a human: the engine user id; a bot: tf_chat::BotChatId( name ); 0 = none
 }

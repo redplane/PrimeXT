@@ -17,6 +17,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_chat_server.h"
 #include "tf_game_mode.h"
 #include "tf_build.h"
+#include "bot/tf_bot_manager.h"
+#include <set>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -145,7 +147,7 @@ unsigned ChatIdOf( CBasePlayer *pl )
 	return (unsigned)GETPLAYERUSERID( pl->edict());
 }
 
-void Note( const tf_chat::Audience &a, const char *text, int subjectSlot )
+void Note( const tf_chat::Audience &a, const char *text, int subjectSlot, unsigned subjectChatId )
 {
 	std::string t = text ? text : "";
 	if( (int)t.size() > tf_chat::kMaxNoteText )
@@ -153,6 +155,7 @@ void Note( const tf_chat::Audience &a, const char *text, int subjectSlot )
 	tf_chat::Line l;
 	l.kind = tf_chat::LineKind::Note;
 	l.senderSlot = subjectSlot;
+	l.chatId = subjectChatId ? subjectChatId : ( subjectSlot > 0 ? ChatIdOf( PlayerAt( subjectSlot )) : 0u );	// the subject: a reader who muted him does not see the note
 	l.text = t;
 	int n = 0;
 	char list[160] = "";
@@ -168,7 +171,7 @@ void Note( const tf_chat::Audience &a, const char *text, int subjectSlot )
 			strcat( list, one );
 		n++;
 	}
-	ALERT( at_console, "TFCHAT note audience=%s to=%d slots=%s text=\"%s\"\n", a.kind == tf_chat::Audience::Kind::All ? "all" : ( a.kind == tf_chat::Audience::Kind::One ? "one" : "team" ), n, list, t.c_str());
+	ALERT( at_console, "TFCHAT note audience=%s subject=%d to=%d slots=%s text=\"%s\"\n", a.kind == tf_chat::Audience::Kind::All ? "all" : ( a.kind == tf_chat::Audience::Kind::One ? "one" : "team" ), subjectSlot, n, list, t.c_str());
 }
 
 void Say( CBasePlayer *pl, Channel c, const char *rawText, const char *why )
@@ -304,18 +307,144 @@ void SendIdentity( CBasePlayer *pl )
 	ALERT( at_console, "TFCHAT roster op=full to=%d chatid=%u players=%d\n", pl->entindex(), m.yourChatId, total );
 }
 
+namespace
+{
+// P15co.4: joins and leaves. A join is pending until the player has a team (his name and team are not known at ClientPutInServer); the players of the level that ended are "carried" (not announced again)
+struct PendingJoin { bool active = false; unsigned chatId = 0; std::string name; float at = 0.0f; bool bot = false; };
+PendingJoin g_join[33];
+std::set<unsigned> g_inGame, g_carried;	// the chat ids of the humans put in the server on this level / carried from the last one
+bool g_levelEnding = false;
+float g_levelStartTime = 0.0f;
+
+const char *TeamPhraseOf( const CBasePlayer *pl ) { return tf_chat_notes::TeamPhrase( pl ? pl->m_szTeamName : "" ); }
+
+void SendJoin( int slot, CBasePlayer *pl, const std::string &name, unsigned chatId )
+{
+	const char *phrase = ModeHasTeams() ? TeamPhraseOf( pl ) : "";
+	Note( tf_chat::Audience::All(), tf_chat_notes::JoinText( name.c_str(), phrase ).c_str(), slot, chatId );
+}
+}
+
+void LevelStart( void )
+{
+	g_levelEnding = false;
+	g_levelStartTime = gpGlobals->time;
+	for( PendingJoin &j : g_join )
+		j = PendingJoin();
+	g_inGame.clear();
+}
+
+void LevelEnd( void )
+{
+	g_levelEnding = true;
+	g_carried = g_inGame;	// the humans of this level are carried to the next one
+	g_inGame.clear();
+	for( PendingJoin &j : g_join )
+		j = PendingJoin();
+}
+
 void OnPutInServer( CBasePlayer *pl )
 {
 	if( !pl || !g_pGameRules || !g_pGameRules->IsMultiplayer())
 		return;
 	BroadcastRoster( tf_chat::RosterOp::Put, pl );
+	const int slot = pl->entindex();
+	const unsigned id = ChatIdOf( pl );
+	const bool bot = IsBot( pl );
+	tf_chat_notes::JoinFacts f;
+	f.bot = bot;
+	f.carried = false;
+	if( !bot )
+	{
+		f.carried = g_carried.erase( id ) > 0;
+		g_inGame.insert( id );
+	}
+	f.sinceLevelStart = gpGlobals->time - g_levelStartTime;
+	if( !tf_chat_notes::AnnounceJoin( f ))
+	{
+		ALERT( at_console, "TFCHAT join-skip slot=%d why=%s\n", slot, bot ? "repopulate" : "carried" );
+		return;
+	}
+	PendingJoin &j = g_join[slot < 33 ? slot : 0];
+	j.active = true;
+	j.chatId = id;
+	j.name = NameOf( pl );
+	j.at = gpGlobals->time;
+	j.bot = bot;
+}
+
+void Frame( void )
+{
+	if( !g_pGameRules || !g_pGameRules->IsMultiplayer())
+		return;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		PendingJoin &j = g_join[i];
+		if( !j.active )
+			continue;
+		CBasePlayer *pl = PlayerAt( i );
+		if( !pl || ChatIdOf( pl ) != j.chatId )
+			continue;	// the slot is not (yet) this player: OnDisconnect flushes it
+		const bool hasTeam = pl->m_tfTeam != tf_teams::Team::Unassigned;
+		if( !tf_chat_notes::JoinDue( hasTeam, ModeHasTeams(), gpGlobals->time - j.at ))
+			continue;
+		j.active = false;
+		j.name = NameOf( pl );	// his name now (a player may change it while loading)
+		SendJoin( i, pl, j.name, j.chatId );
+	}
 }
 
 void OnDisconnect( CBasePlayer *pl )
 {
 	if( !pl || !g_pGameRules || !g_pGameRules->IsMultiplayer())
 		return;
+	const int slot = pl->entindex();
+	const unsigned id = ChatIdOf( pl );
+	const bool bot = IsBot( pl );
+	// a join still pending is sent first, so a join and a leave within a second give both notes, in order
+	PendingJoin &j = g_join[slot < 33 ? slot : 0];
+	if( j.active && j.chatId == id )
+	{
+		j.active = false;
+		SendJoin( slot, pl, j.name.empty() ? NameOf( pl ) : j.name, id );
+	}
 	BroadcastRoster( tf_chat::RosterOp::Remove, pl );
+	if( g_levelEnding && !bot )
+	{
+		ALERT( at_console, "TFCHAT leave-skip slot=%d why=level-change\n", slot );
+		return;	// carried to the next map: not a leave
+	}
+	if( !bot )
+		g_inGame.erase( id ), g_carried.erase( id );
+	tf_chat_notes::LeaveFacts f;
+	f.bot = bot;
+	f.removedByManager = bot && tf_bot_manager::Kicking( pl->edict());
+	if( !tf_chat_notes::AnnounceLeave( f ))
+	{
+		ALERT( at_console, "TFCHAT leave-skip slot=%d why=%s\n", slot, bot ? "level-change" : "none" );
+		return;
+	}
+	Note( tf_chat::Audience::All(), tf_chat_notes::LeaveText( NameOf( pl ).c_str()).c_str(), slot, id );
+}
+
+void LoadoutNotes( CBasePlayer *pl, tf_chat_notes::ApplyOutcome outcome, int number, const tf_loadout_choice::Loadout *given )
+{
+	if( !pl || IsBot( pl ) || !g_pGameRules || !g_pGameRules->IsMultiplayer())
+		return;
+	tf_chat_notes::LoadoutFacts f;
+	f.outcome = outcome;
+	f.number = number;
+	f.modeHasTeams = ModeHasTeams();
+	f.onTeam = pl->m_tfTeam != tf_teams::Team::Unassigned;
+	const std::string name = NameOf( pl );
+	f.name = name.c_str();
+	f.given = given;
+	const tf_chat_notes::LoadoutNoteTexts t = tf_chat_notes::LoadoutNotes( f );
+	const int slot = pl->entindex();
+	if( !t.self.empty())
+		Note( tf_chat::Audience::One( slot ), t.self.c_str(), slot, ChatIdOf( pl ));
+	if( !t.mates.empty())
+		Note( tf_chat::Audience::OfTeam( pl->m_tfTeam, slot ), t.mates.c_str(), slot, ChatIdOf( pl ));
 }
 
 namespace

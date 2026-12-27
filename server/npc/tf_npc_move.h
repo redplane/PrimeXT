@@ -30,6 +30,7 @@ struct Agent
 	bool ( *setDucked )( CNpcBase *npc, bool duck ) = nullptr;			// the type's duck: true = done
 	int *air = nullptr, *launchNode = nullptr, *launches = nullptr;		// the type's state: airborne, the node of the last launch, the launches at it
 	float *lastLaunch = nullptr;
+	bool walkToLedge = false;				// P15cm.7c (H50): a drop link walks (straight) to the ledge first and steps off there; false (the zombie, the black ops): the launch is at the node, as before
 	void ( *onLaunch )( CNpcBase *npc, const tf_nav::Steer &s, bool hop ) = nullptr;	// optional: called once per launch (a jump or a drop), for the type's own log line
 };
 
