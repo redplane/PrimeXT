@@ -128,6 +128,7 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_team_choice.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_next_map.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_map_vote.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_team_vote.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_create_server.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_version.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_choice.cpp"

@@ -28,13 +28,14 @@ const char *StageName( Stage s )
 	case Stage::Show: return "show";
 	case Stage::Finished: return "finished";
 	case Stage::Weather: return "weather";
+	case Stage::Team: return "team";
 	}
 	return "";
 }
 
 bool KnownStage( int value )
 {
-	return value >= (int)Stage::None && value <= (int)Stage::Weather;
+	return value >= (int)Stage::None && value <= (int)Stage::Team;
 }
 
 int Order( Stage s )
@@ -45,27 +46,44 @@ int Order( Stage s )
 	case Stage::Result: return 1;
 	case Stage::Play: return 2;
 	case Stage::Map: return 3;
-	case Stage::Weather: return 4;
-	case Stage::Show: return 5;
-	case Stage::Finished: return 6;
+	case Stage::Team: return 4;
+	case Stage::Weather: return 5;
+	case Stage::Show: return 6;
+	case Stage::Finished: return 7;
 	}
 	return 0;
 }
 
-int MaxOptionsFor( Stage s )
+bool IsVoteStage( Stage s )
 {
-	return s == Stage::Weather ? kMaxWeatherOptions : kMaxOptions;
+	return s == Stage::Play || s == Stage::Map || s == Stage::Team || s == Stage::Weather;
 }
 
-Timeline MakeTimeline( float now, float holdUntil, bool weatherStage )
+bool IsScreenStage( Stage s )
+{
+	return IsVoteStage( s ) || s == Stage::Show;
+}
+
+int MaxOptionsFor( Stage s )
+{
+	return s == Stage::Weather ? kMaxWeatherOptions : kMaxOptions;	// Team: kMaxOptions (the stage sends 3)
+}
+
+Timeline MakeTimeline( float now, float holdUntil, bool weatherStage, bool teamStage )
 {
 	Timeline t;
 	t.begin = holdUntil > now ? holdUntil : now;
 	t.playEnd = t.begin + kResultSeconds + kPlaySeconds;
 	t.mapEnd = t.playEnd + kMapSeconds;
-	t.weatherEnd = t.mapEnd + ( weatherStage ? kWeatherSeconds : 0.0f );
+	t.teamEnd = t.mapEnd + ( teamStage ? kTeamSeconds : 0.0f );
+	t.weatherEnd = t.teamEnd + ( weatherStage ? kWeatherSeconds : 0.0f );
 	t.showEnd = t.weatherEnd + kShowSeconds;
 	return t;
+}
+
+Timeline MakeTimeline( float now, float holdUntil, bool weatherStage )
+{
+	return MakeTimeline( now, holdUntil, weatherStage, false );
 }
 
 Timeline MakeTimeline( float now, float holdUntil )
@@ -84,6 +102,7 @@ Stage StageAt( const Timeline &t, float now )
 	if( now < ResultEnd( t )) return Stage::Result;
 	if( now < t.playEnd ) return Stage::Play;
 	if( now < t.mapEnd ) return Stage::Map;
+	if( now < t.teamEnd ) return Stage::Team;
 	if( now < t.weatherEnd ) return Stage::Weather;
 	if( now < t.showEnd ) return Stage::Show;
 	return Stage::Finished;
@@ -94,6 +113,7 @@ void CloseStage( Timeline &t, Stage s, float newEnd )
 	float *end = nullptr;
 	if( s == Stage::Play ) end = &t.playEnd;
 	else if( s == Stage::Map ) end = &t.mapEnd;
+	else if( s == Stage::Team ) end = &t.teamEnd;
 	else if( s == Stage::Weather ) end = &t.weatherEnd;
 	else return;
 	if( newEnd >= *end )
@@ -103,8 +123,31 @@ void CloseStage( Timeline &t, Stage s, float newEnd )
 		t.playEnd -= d;
 	if( s == Stage::Play || s == Stage::Map )
 		t.mapEnd -= d;
+	if( s != Stage::Weather )
+		t.teamEnd -= d;
 	t.weatherEnd -= d;
 	t.showEnd -= d;
+}
+
+void SkipStage( Timeline &t, Stage s )
+{
+	if( s == Stage::Team )
+	{
+		const float len = t.teamEnd - t.mapEnd;
+		if( len <= 0.0f )
+			return;
+		t.teamEnd = t.mapEnd;
+		t.weatherEnd -= len;
+		t.showEnd -= len;
+	}
+	else if( s == Stage::Weather )
+	{
+		const float len = t.weatherEnd - t.teamEnd;
+		if( len <= 0.0f )
+			return;
+		t.weatherEnd = t.teamEnd;
+		t.showEnd -= len;
+	}
 }
 
 float EarlyClose( float end, float now, int humans, int voted )
@@ -361,6 +404,43 @@ WeatherTally TallyWeather( const WeatherChoices &c, const int *timeVotes, const 
 	t.time = TallyRow( c.times, timeVotes, voters, rollTime, t.timeVoted, t.whyTime );
 	t.kind = TallyRow( c.kinds, kindVotes, voters, rollKind, t.kindVoted, t.whyKind );
 	return t;
+}
+
+std::string TeamContext( const std::string &map, tf_create_server::GamePlay play )
+{
+	return map + "|" + tf_create_server::GamePlayName( play );
+}
+
+bool ParseTeamContext( const std::string &ctx, std::string &map, std::string &playName )
+{
+	map.clear();
+	playName.clear();
+	const size_t bar = ctx.find( '|' );
+	if( bar == std::string::npos || ctx.find( '|', bar + 1 ) != std::string::npos )
+		return false;
+	map = ctx.substr( 0, bar );
+	playName = ctx.substr( bar + 1 );
+	return true;
+}
+
+std::string WithYourTeam( const std::string &ctx, const char *teamLabel )
+{
+	if( !teamLabel || !teamLabel[0] )
+		return ctx;
+	return ctx + "^" + teamLabel;
+}
+
+std::string SplitYourTeam( const std::string &ctx, std::string &teamLabel )
+{
+	teamLabel.clear();
+	const size_t caret = ctx.rfind( '^' );
+	if( caret == std::string::npos )
+		return ctx;
+	const std::string label = ctx.substr( caret + 1 );
+	if( !tf_team_vote::IsTeamLabel( label ))
+		return ctx;	// a map name with a '^' and no team suffix stays whole
+	teamLabel = label;
+	return ctx.substr( 0, caret );
 }
 
 int Encode( Stage s, float secondsLeft, int myVote, int winner, const int *counts, int n, const std::string *context, const std::vector<std::string> *options, unsigned char *out, int cap )

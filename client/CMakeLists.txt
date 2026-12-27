@@ -110,6 +110,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_spectate_selftest.cpp"	# P15ca.15
 	"tf_map_vote_client.cpp"
 	"tf_map_vote_selftest.cpp"
+	"tf_team_vote_selftest.cpp"
 	"tf_bomb_selftest.cpp"
 	"hud_progress_bar.cpp"
 	"minimap_markers.cpp"
@@ -183,6 +184,7 @@ list(APPEND CLDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_locked_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_next_map.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_map_vote.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_team_vote.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_version.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_choice.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_armour.cpp"

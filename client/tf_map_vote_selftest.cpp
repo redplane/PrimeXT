@@ -292,7 +292,7 @@ void TestWeatherTimeline()
 	Check( !strcmp( StageName( Stage::Weather ), "weather" ) && (int)Stage::Weather == 6 && (int)Stage::Show == 4 && (int)Stage::Finished == 5, "weather stage: name; the old wire values keep their numbers" );
 	Check( Order( Stage::None ) < Order( Stage::Result ) && Order( Stage::Result ) < Order( Stage::Play ) && Order( Stage::Play ) < Order( Stage::Map ) && Order( Stage::Map ) < Order( Stage::Weather )
 		&& Order( Stage::Weather ) < Order( Stage::Show ) && Order( Stage::Show ) < Order( Stage::Finished ), "weather stage: Order is chronological although the value 6 is not" );
-	Check( KnownStage( 0 ) && KnownStage( 6 ) && !KnownStage( 7 ) && !KnownStage( 77 ) && !KnownStage( -1 ) && MaxOptionsFor( Stage::Weather ) == 11 && MaxOptionsFor( Stage::Map ) == 6 && MaxOptionsFor( Stage::Play ) == 6, "weather stage: known stage bytes and option limits" );
+	Check( KnownStage( 0 ) && KnownStage( 6 ) && KnownStage( 7 ) && !KnownStage( 8 ) && !KnownStage( 77 ) && !KnownStage( -1 ) && MaxOptionsFor( Stage::Weather ) == 11 && MaxOptionsFor( Stage::Map ) == 6 && MaxOptionsFor( Stage::Play ) == 6, "weather stage: known stage bytes and option limits" );
 }
 
 void TestWeatherOptions()
@@ -411,8 +411,8 @@ void TestWeatherWire()
 	Check( !Decode( n12, sizeof( n12 ), s, secs, my, win, cnt, strs, cx, o ), "weather wire: Decode refuses N = 12" );
 	unsigned char n9map[5 + 9] = { 3, 0, 0, 0, 9 };
 	Check( !Decode( n9map, sizeof( n9map ), s, secs, my, win, cnt, strs, cx, o ), "weather wire: Decode refuses 9 options in the map stage" );
-	unsigned char badStage[5] = { 77, 0, 0, 0, 0 }, s7[5] = { 7, 0, 0, 0, 0 }, s6[5] = { 6, 0, 0, 0, 0 };
-	Check( !Decode( badStage, 5, s, secs, my, win, cnt, strs, cx, o ) && !Decode( s7, 5, s, secs, my, win, cnt, strs, cx, o ) && Decode( s6, 5, s, secs, my, win, cnt, strs, cx, o ) && s == Stage::Weather, "weather wire: Decode refuses unknown stage bytes (77, 7) and takes 6" );
+	unsigned char badStage[5] = { 77, 0, 0, 0, 0 }, s8[5] = { 8, 0, 0, 0, 0 }, s6[5] = { 6, 0, 0, 0, 0 };
+	Check( !Decode( badStage, 5, s, secs, my, win, cnt, strs, cx, o ) && !Decode( s8, 5, s, secs, my, win, cnt, strs, cx, o ) && Decode( s6, 5, s, secs, my, win, cnt, strs, cx, o ) && s == Stage::Weather, "weather wire: Decode refuses unknown stage bytes (77, 8) and takes 6" );
 	// the Show stage after the weather: the map and the context with the weather
 	const std::vector<std::string> one = { "de_dust2_cz" };
 	const std::string showCtx = WeatherShowContext( "de_dust2_cz", "Night", "Rain" );
@@ -425,12 +425,126 @@ void TestWeatherWire()
 	State back;
 	const std::string text = StateText( st );
 	Check( ParseStateText( text.c_str(), back ) && back.stage == Stage::Weather && back.counts.size() == 11 && back.myVote == 0x42 && back.counts[10] == 11, "weather state text: 11 counts round-trip in the Weather stage" );
-	Check( !ParseStateText( "1 3 3 0 0 1 1 1 1 1 1 1", back ) && !ParseStateText( "1 6 3 0 0 1 1 1 1 1 1 1 1 1 1 1 1", back ) && ParseStateText( "1 6 3 0 0 1 1 1 1 1 1 1 1 1 1 1", back ) && !ParseStateText( "1 7 3 0 0", back ), "weather state text: 7 counts refused in the map stage, 12 in the Weather stage, stage 7 refused" );
+	Check( !ParseStateText( "1 3 3 0 0 1 1 1 1 1 1 1", back ) && !ParseStateText( "1 6 3 0 0 1 1 1 1 1 1 1 1 1 1 1 1", back ) && ParseStateText( "1 6 3 0 0 1 1 1 1 1 1 1 1 1 1 1", back ) && !ParseStateText( "1 8 3 0 0", back ), "weather state text: 7 counts refused in the map stage, 12 in the Weather stage, stage 8 refused" );
+}
+
+// ---- P15cn.1: the Team stage ----
+void TestTeamTimeline()
+{
+	const Timeline t = MakeTimeline( 100.0f, 0.0f, false, true );	// 4 + 10 + 12 + 10 (team) + 3
+	Check( Near( t.mapEnd, 126.0f ) && Near( t.teamEnd, 136.0f ) && Near( t.weatherEnd, 136.0f ) && Near( t.showEnd, 139.0f ), "team timeline: team only 4 + 10 + 12 + 10 + 3 s (teamEnd 136, showEnd 139)" );
+	const Timeline tw = MakeTimeline( 100.0f, 0.0f, true, true );
+	Check( Near( tw.teamEnd, 136.0f ) && Near( tw.weatherEnd, 146.0f ) && Near( tw.showEnd, 149.0f ), "team timeline: team + weather (teamEnd 136, weatherEnd 146, showEnd 149)" );
+	Check( StageAt( tw, 125.9f ) == Stage::Map && StageAt( tw, 126.0f ) == Stage::Team && StageAt( tw, 135.9f ) == Stage::Team && StageAt( tw, 136.0f ) == Stage::Weather && StageAt( tw, 145.9f ) == Stage::Weather && StageAt( tw, 146.0f ) == Stage::Show && StageAt( tw, 149.0f ) == Stage::Finished, "team timeline: Team in [126, 136), Weather in [136, 146)" );
+	Check( StageAt( t, 130.0f ) == Stage::Team && StageAt( t, 136.0f ) == Stage::Show, "team timeline: team only, Show follows the Team window" );
+	const Timeline old3 = MakeTimeline( 100.0f, 0.0f, true ), old2 = MakeTimeline( 100.0f, 0.0f );
+	Check( Near( old3.teamEnd, old3.mapEnd ) && Near( old2.teamEnd, old2.mapEnd ) && Near( old3.showEnd, 139.0f ) && Near( old2.showEnd, 129.0f ) && StageAt( old3, 126.0f ) == Stage::Weather, "team timeline: the 2- and 3-argument overloads have no Team window" );
+	// SkipStage
+	Timeline k = tw;
+	SkipStage( k, Stage::Team );
+	Check( Near( k.teamEnd, k.mapEnd ) && Near( k.weatherEnd, 136.0f ) && Near( k.showEnd, 139.0f ) && StageAt( k, 126.0f ) == Stage::Weather, "skip team: the window is empty, Weather and Show move up 10 s" );
+	k = t;
+	SkipStage( k, Stage::Team );
+	Check( Near( k.showEnd, 129.0f ) && StageAt( k, 126.0f ) == Stage::Show, "skip team: without a weather stage Show follows the Map" );
+	SkipStage( k, Stage::Team );
+	Check( Near( k.showEnd, 129.0f ), "skip team: an empty window is a no-op" );
+	k = tw;
+	SkipStage( k, Stage::Weather );
+	Check( Near( k.weatherEnd, 136.0f ) && Near( k.teamEnd, 136.0f ) && Near( k.showEnd, 139.0f ), "skip weather: the weather window is empty, Show moves up" );
+	k = tw;
+	SkipStage( k, Stage::Map );
+	SkipStage( k, Stage::Play );
+	SkipStage( k, Stage::Show );
+	Check( Near( k.mapEnd, tw.mapEnd ) && Near( k.teamEnd, tw.teamEnd ) && Near( k.showEnd, tw.showEnd ), "skip: Map, Play and Show are no-ops" );
+	// CloseStage
+	k = tw;
+	CloseStage( k, Stage::Team, 130.0f );
+	Check( Near( k.teamEnd, 130.0f ) && Near( k.weatherEnd, 140.0f ) && Near( k.showEnd, 143.0f ) && Near( k.mapEnd, 126.0f ), "close team: Weather and Show move up, the Weather stage keeps its 10 s" );
+	CloseStage( k, Stage::Team, 500.0f );
+	Check( Near( k.teamEnd, 130.0f ), "close team: never later" );
+	k = tw;
+	CloseStage( k, Stage::Map, 120.0f );
+	Check( Near( k.mapEnd, 120.0f ) && Near( k.teamEnd, 130.0f ) && Near( k.weatherEnd, 140.0f ) && Near( k.showEnd, 143.0f ), "close map: the Team stage keeps its 10 s and moves up" );
+	k = tw;
+	CloseStage( k, Stage::Play, 107.0f );
+	Check( Near( k.playEnd, 107.0f ) && Near( k.mapEnd, 119.0f ) && Near( k.teamEnd, 129.0f ) && Near( k.weatherEnd, 139.0f ) && Near( k.showEnd, 142.0f ), "close play: Team moves up with every later stage" );
+	k = tw;
+	CloseStage( k, Stage::Weather, 140.0f );
+	Check( Near( k.teamEnd, 136.0f ) && Near( k.weatherEnd, 140.0f ) && Near( k.showEnd, 143.0f ), "close weather: Team is not touched" );
+	// the stage values and names
+	Check( (int)Stage::Team == 7 && !strcmp( StageName( Stage::Team ), "team" ) && KnownStage( 7 ) && !KnownStage( 8 ) && !KnownStage( -1 ) && MaxOptionsFor( Stage::Team ) == kMaxOptions, "team stage: value 7, name, known; 8 unknown" );
+	Check( Order( Stage::None ) < Order( Stage::Result ) && Order( Stage::Result ) < Order( Stage::Play ) && Order( Stage::Play ) < Order( Stage::Map ) && Order( Stage::Map ) < Order( Stage::Team )
+		&& Order( Stage::Team ) < Order( Stage::Weather ) && Order( Stage::Weather ) < Order( Stage::Show ) && Order( Stage::Show ) < Order( Stage::Finished ), "team stage: Order is chronological although the value 7 is last" );
+	Check( Near( EarlyClose( 136.0f, 128.0f, 2, 2 ), 129.0f ) && kTeamSeconds == 10.0f, "team stage: 10 s, the early close is 1 s after every human has voted" );
+}
+
+void TestTeamWire()
+{
+	unsigned char buf[192];
+	const std::vector<std::string> opts = { "Ghosts (Rebel)", "Special Force", "Random" };
+	const std::string ctx = TeamContext( "de_dust2_cz", GamePlay::Ghost );
+	const int counts[3] = { 2, 0, 1 };
+	int len = Encode( Stage::Team, 9.5f, 2, 0, counts, 3, &ctx, &opts, buf, sizeof( buf ));
+	Stage s; float secs; int my, win; std::vector<int> cnt; bool strs; std::string cx; std::vector<std::string> o;
+	Check( len > 0 && Decode( buf, len, s, secs, my, win, cnt, strs, cx, o ) && s == Stage::Team && Near( secs, 9.5f ) && my == 2 && win == 0 && cnt.size() == 3 && cnt[0] == 2 && cx == "de_dust2_cz|Ghost" && o == opts, "team wire: 3 labels and the context round-trip" );
+	unsigned char n7[5 + 7] = { 7, 0, 0, 0, 7 };
+	Check( !Decode( n7, sizeof( n7 ), s, secs, my, win, cnt, strs, cx, o ) && Encode( Stage::Team, 1.0f, 0, 0, counts, 7, nullptr, nullptr, buf, sizeof( buf )) < 0, "team wire: 7 options are refused in the Team stage" );
+	// the Show context with the player's team
+	const std::string show = WithYourTeam( WeatherShowContext( "de_dust2_cz", "Night", "Rain" ), "Ghosts (Rebel)" );
+	const std::vector<std::string> one = { "de_dust2_cz" };
+	const int zero[1] = { 0 };
+	len = Encode( Stage::Show, 3.0f, 0, 1, zero, 1, &show, &one, buf, sizeof( buf ));
+	std::string m, t, k, base, label;
+	Check( len > 0 && len < 100 && Decode( buf, len, s, secs, my, win, cnt, strs, cx, o ) && cx == show && ( base = SplitYourTeam( cx, label ), label == "Ghosts (Rebel)" ) && ParseWeatherShowContext( base, m, t, k ) && m == "de_dust2_cz" && t == "Night" && k == "Rain", "team wire: the Show context with the team suffix round-trips and splits back to a weather context" );
+	State st = { 4, Stage::Team, 7.5f, 3, 0, { 1, 2, 3 } }, back;
+	const std::string text = StateText( st );
+	Check( text == "4 7 75 3 0 1 2 3" && ParseStateText( text.c_str(), back ) && back.stage == Stage::Team && back.counts.size() == 3 && back.myVote == 3, "team state text: stage 7 with 3 counts round-trips" );
+	Check( !ParseStateText( "1 8 3 0 0", back ) && !ParseStateText( "1 7 3 0 0 1 1 1 1 1 1 1", back ) && ParseStateText( "1 7 3 0 0 1 1 1 1 1 1", back ), "team state text: stage 8 refused, 7 counts refused, 6 accepted" );
+}
+
+void TestYourTeam()
+{
+	std::string label = "x", base;
+	Check( WithYourTeam( "Default", "" ) == "Default" && WithYourTeam( "Default", nullptr ) == "Default", "your team: an empty or null label leaves the context unchanged" );
+	const char *labels[] = { "Rebel", "Ghosts (Rebel)", "Special Force" };
+	bool all = true;
+	for( const char *l : labels )
+	{
+		base = SplitYourTeam( WithYourTeam( "de_dust2|Night|Rain", l ), label );
+		all = all && base == "de_dust2|Night|Rain" && label == l;
+	}
+	Check( all, "your team: each known label round-trips" );
+	base = SplitYourTeam( "Default^Zombie", label );
+	Check( base == "Default^Zombie" && label.empty(), "your team: an unknown label after ^ is not split" );
+	base = SplitYourTeam( "de_a^b", label );
+	Check( base == "de_a^b" && label.empty(), "your team: a map name with ^ and no team suffix is returned whole" );
+	base = SplitYourTeam( WithYourTeam( "de_a^b|Dusk|Fog", "Rebel" ), label );
+	Check( base == "de_a^b|Dusk|Fog" && label == "Rebel", "your team: a map name with ^ plus a suffix splits at the last ^" );
+	base = SplitYourTeam( "", label );
+	Check( base.empty() && label.empty(), "your team: an empty context" );
+	std::string map, play;
+	Check( TeamContext( "de_dust2", GamePlay::Default ) == "de_dust2|Default" && ParseTeamContext( "cs_italy|Team Deathmatch", map, play ) && map == "cs_italy" && play == "Team Deathmatch", "team context: <map>|<game play> round-trips" );
+	Check( !ParseTeamContext( "de_dust2", map, play ) && map.empty() && !ParseTeamContext( "a|b|c", map, play ) && play.empty(), "team context: not exactly one separator is refused and clears the outputs" );
+}
+
+void TestScreenStages()
+{
+	const Stage all[] = { Stage::None, Stage::Result, Stage::Play, Stage::Map, Stage::Team, Stage::Weather, Stage::Show, Stage::Finished };
+	const bool vote[] = { false, false, true, true, true, true, false, false };
+	const bool screen[] = { false, false, true, true, true, true, true, false };
+	bool ok = true;
+	for( int i = 0; i < 8; i++ )
+		ok = ok && IsVoteStage( all[i] ) == vote[i] && IsScreenStage( all[i] ) == screen[i];
+	Check( ok, "stages: IsVoteStage is Play, Map, Team, Weather; IsScreenStage adds Show (all 8 stages)" );
 }
 
 void TestMapVoteSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
+	TestTeamTimeline();
+	TestTeamWire();
+	TestYourTeam();
+	TestScreenStages();
 	TestWeatherTimeline();
 	TestWeatherOptions();
 	TestWeatherTally();

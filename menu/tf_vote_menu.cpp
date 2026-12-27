@@ -1,6 +1,7 @@
 /*
 tf_vote_menu.cpp - Tactical Force P15ca.17: the end-of-match vote screen (menu_amd64.dll, command menu_tfvote_ingame)
-Stage 1: up to five big tiles (Default, Team Deathmatch, Free For All, Ghost, Zombie). Stage 2: up to six map tiles with the levelshot when the engine has one. After the vote: the winning map.
+Stage 1: up to five big tiles (Default, Team Deathmatch, Free For All, Ghost, Zombie). Stage 2: up to six map tiles with the levelshot when the engine has one. P15cn.1 Team stage: three big tiles
+(Rebel, Special Force, Random). P15ck.9 Weather stage: two rows of tiles. After the vote: the winning map (and weather, and the player's team when one was decided).
 The screen reads the client cvars tf_vote_state / tf_vote_options (client/tf_map_vote_client.cpp bridges the user message TFVote) and clicks send "tf_vote <n>".
 Escape hides the screen; the vote goes on and the next stage reopens it (or tf_vote_menu). It opens only while a game runs. Virtual 1024 x 768 layout like every TF screen.
 
@@ -54,6 +55,17 @@ const char *Describe( int play )
 	case tf_create_server::GamePlay::Zombie: return "Rounds: survive the zombies";	// P15ci.1
 	default: return "";
 	}
+}
+
+// P15cn.1: the small line under a Team tile (index 0 Rebel, 1 Special Force, 2 Random)
+const char *TeamLine( int tile, const std::string &playName )
+{
+	const bool ghost = playName == tf_create_server::GamePlayName( tf_create_server::GamePlay::Ghost );
+	if( tile == 2 )
+		return "Placed on the smaller team";
+	if( !ghost )
+		return "";
+	return tile == 0 ? "Invisible, hunted" : "Hunts the ghosts";
 }
 
 int PlayIndex( const std::string &name )
@@ -251,7 +263,7 @@ bool CTFVoteMenu::KeyDown( int key )
 
 bool CTFVoteMenu::OnClick( int option )
 {
-	if(( m_state.stage != Stage::Play && m_state.stage != Stage::Map && m_state.stage != Stage::Weather ) || option < 1 || option > (int)m_options.size())
+	if( !tf_map_vote::IsVoteStage( m_state.stage ) || option < 1 || option > (int)m_options.size())
 		return false;
 	Con_DPrintf( "TFVOTEMENU click option=%d\n", option );
 	char cmd[32];
@@ -268,7 +280,7 @@ void CTFVoteMenu::Poll( void )
 	if( s.seq == m_seq )
 		return;
 	m_seq = s.seq;
-	if( s.stage != Stage::Play && s.stage != Stage::Map && s.stage != Stage::Weather && s.stage != Stage::Show )
+	if( !tf_map_vote::IsScreenStage( s.stage ))
 	{
 		m_state = s;
 		if( IsVisible())
@@ -294,7 +306,8 @@ void CTFVoteMenu::Layout( void )
 	const bool weather = m_state.stage == Stage::Weather;
 	const int n = std::min( (int)m_options.size(), weather ? kSlots : kTiles );
 	m_shown = n;
-	const bool play = m_state.stage == Stage::Play;
+	const bool team = m_state.stage == Stage::Team;	// P15cn.1: three big tiles, laid out like the game play stage
+	const bool play = m_state.stage == Stage::Play || team;
 	const bool show = m_state.stage == Stage::Show;
 	const bool five = ( play && n > 4 ) || weather;	// P15ci.1: five tiles of 196 units: "Team Deathmatch" needs the smaller font; P15ck.9: "Thunderstorm" in a 152 unit tile too
 	std::string wmap;
@@ -367,11 +380,15 @@ void CTFVoteMenu::Layout( void )
 
 void CTFVoteMenu::Refresh( void )
 {
+	const bool team = m_state.stage == Stage::Team;
 	const bool play = m_state.stage == Stage::Play;
 	const bool show = m_state.stage == Stage::Show;
 	const bool weather = m_state.stage == Stage::Weather;
+	std::string yourTeam;	// P15cn.1: the Show context may end with "^<team label>" (the team decided for this player)
+	const std::string ctx = show ? tf_map_vote::SplitYourTeam( m_ctx, yourTeam ) : m_ctx;
+	const std::string teamText = yourTeam.empty() ? "" : "   Your team: " + yourTeam;
 	std::string showMap, showTime, showKind;
-	const bool showWeather = show && tf_map_vote::ParseWeatherShowContext( m_ctx, showMap, showTime, showKind );	// P15ck.9: the result shows the map and the weather together
+	const bool showWeather = show && tf_map_vote::ParseWeatherShowContext( ctx, showMap, showTime, showKind );	// P15ck.9: the result shows the map and the weather together
 	if( weather )
 	{
 		std::string map;
@@ -383,7 +400,15 @@ void CTFVoteMenu::Refresh( void )
 		Layout();
 		return;
 	}
-	if( play )
+	std::string teamPlay;	// the game play name of the Team stage context
+	if( team )
+	{
+		std::string teamMap;
+		tf_map_vote::ParseTeamContext( m_ctx, teamMap, teamPlay );
+		snprintf( m_titleText, sizeof( m_titleText ), "Vote: your team" );
+		snprintf( m_ctxText, sizeof( m_ctxText ), "Your team on %s (%s)", teamMap.c_str(), teamPlay.c_str());
+	}
+	else if( play )
 	{
 		snprintf( m_titleText, sizeof( m_titleText ), "Vote: next game play" );
 		snprintf( m_ctxText, sizeof( m_ctxText ), "What do we play next?" );
@@ -392,13 +417,13 @@ void CTFVoteMenu::Refresh( void )
 	{
 		const int w = m_state.winner - 1;
 		snprintf( m_titleText, sizeof( m_titleText ), "Next: %s", w >= 0 && w < (int)m_options.size() ? m_options[w].c_str() : "?" );
-		snprintf( m_ctxText, sizeof( m_ctxText ), "Time of day: %s   Weather: %s", showTime.c_str(), showKind.c_str());
+		snprintf( m_ctxText, sizeof( m_ctxText ), "Time of day: %s   Weather: %s%s", showTime.c_str(), showKind.c_str(), teamText.c_str());
 	}
 	else if( show )
 	{
 		const int w = m_state.winner - 1;
 		snprintf( m_titleText, sizeof( m_titleText ), "Next: %s", w >= 0 && w < (int)m_options.size() ? m_options[w].c_str() : "?" );
-		snprintf( m_ctxText, sizeof( m_ctxText ), "%s", m_ctx.c_str());
+		snprintf( m_ctxText, sizeof( m_ctxText ), "%s%s", ctx.c_str(), teamText.c_str());
 	}
 	else
 	{
@@ -411,7 +436,9 @@ void CTFVoteMenu::Refresh( void )
 		snprintf( m_nameText[i], sizeof( m_nameText[i] ), "%s", m_options[i].c_str());
 		m_lineText[i][0] = '\0';
 		m_hasPic[i] = false;
-		if( play )
+		if( team )
+			snprintf( m_lineText[i], sizeof( m_lineText[i] ), "%s", TeamLine( i, teamPlay ));
+		else if( play )
 		{
 			const int p = PlayIndex( m_options[i] );
 			snprintf( m_lineText[i], sizeof( m_lineText[i] ), "%s", p >= 0 ? Describe( p ) : "" );
@@ -420,10 +447,10 @@ void CTFVoteMenu::Refresh( void )
 		{
 			if( showWeather )
 				snprintf( m_lineText[i], sizeof( m_lineText[i] ), "%s, %s", showTime.c_str(), showKind.c_str());
-			else if( PlayIndex( m_ctx ) == (int)tf_create_server::GamePlay::Default || PlayIndex( m_ctx ) == (int)tf_create_server::GamePlay::Ghost )	// P15cf.2: Ghost plays the same missions
+			else if( PlayIndex( ctx ) == (int)tf_create_server::GamePlay::Default || PlayIndex( ctx ) == (int)tf_create_server::GamePlay::Ghost )	// P15cf.2: Ghost plays the same missions
 				snprintf( m_lineText[i], sizeof( m_lineText[i] ), "%s", tf_create_server::DefaultPlayLabel( tf_create_server::DefaultPlayFor( m_options[i].c_str())));
 			else
-				snprintf( m_lineText[i], sizeof( m_lineText[i] ), "%s", m_ctx.c_str());
+				snprintf( m_lineText[i], sizeof( m_lineText[i] ), "%s", ctx.c_str());
 			static const char *exts[] = { "tga", "bmp", "png", "jpg" };
 			for( const char *e : exts )
 			{
@@ -492,7 +519,15 @@ void CTFVoteMenu::Draw()
 	// the countdown: the seconds left when the state arrived minus the time since
 	float left = m_state.secondsLeft - ( uiStatic.realTime - m_stateTime ) / 1000.0f;
 	if( left < 0.0f ) left = 0.0f;
-	const float len = m_state.stage == Stage::Play ? tf_map_vote::kPlaySeconds : ( m_state.stage == Stage::Map ? tf_map_vote::kMapSeconds : ( m_state.stage == Stage::Weather ? tf_map_vote::kWeatherSeconds : tf_map_vote::kShowSeconds ));
+	float len = tf_map_vote::kShowSeconds;
+	switch( m_state.stage )
+	{
+	case Stage::Play: len = tf_map_vote::kPlaySeconds; break;
+	case Stage::Map: len = tf_map_vote::kMapSeconds; break;
+	case Stage::Team: len = tf_map_vote::kTeamSeconds; break;
+	case Stage::Weather: len = tf_map_vote::kWeatherSeconds; break;
+	default: break;
+	}
 	float f = left / len;
 	if( f > 1.0f ) f = 1.0f;
 	int w = (int)( kBarW * f );
