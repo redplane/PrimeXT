@@ -90,8 +90,12 @@ void Status_f( void )
 // The wire is quoted: the engine splits an unquoted argument at every comma.
 void Apply_f( void )
 {
-	char cmd[160];
-	snprintf( cmd, sizeof( cmd ), "tf_loadout_apply \"%s\"", gEngfuncs.pfnGetCvarString( tf_loadout_choice::kUserInfoKey ));
+	char cmd[176];
+	const int number = gEngfuncs.Cmd_Argc() > 1 ? atoi( gEngfuncs.Cmd_Argv( 1 )) : 0;	// P15co.4: the loadout tab 1..3 from the menu (for the chat notes), 0 = unknown
+	if( number >= 1 && number <= 3 )
+		snprintf( cmd, sizeof( cmd ), "tf_loadout_apply \"%s\" %d", gEngfuncs.pfnGetCvarString( tf_loadout_choice::kUserInfoKey ), number );
+	else
+		snprintf( cmd, sizeof( cmd ), "tf_loadout_apply \"%s\"", gEngfuncs.pfnGetCvarString( tf_loadout_choice::kUserInfoKey ));
 	gEngfuncs.pfnServerCmd( cmd );
 	gEngfuncs.Con_DPrintf( "TFLOADOUT client apply wire=%s\n", gEngfuncs.pfnGetCvarString( tf_loadout_choice::kUserInfoKey ));
 }
@@ -218,7 +222,11 @@ void Set_f( void )
 
 void Wire_f( void )
 {
-	SendWire( gEngfuncs.Cmd_Argc() > 1 ? gEngfuncs.Cmd_Argv( 1 ) : "" );	// raw, bypassing the file (the malformed cases)
+	std::string w = gEngfuncs.Cmd_Argc() > 1 ? gEngfuncs.Cmd_Argv( 1 ) : "";
+	for( char &c : w )
+		if( c == '.' )
+			c = ',';	// P15co.4: a script step cannot carry commas (the console splits at them): "." stands for ","
+	SendWire( w.c_str());	// raw, bypassing the file (the malformed cases)
 }
 }
 #endif

@@ -998,6 +998,12 @@ void tf_bot_manager::OnPutInServer( edict_t *e )
 	ALERT( at_console, "TFBOT pending done slot=%d why=spawn\n", idx );
 }
 
+bool tf_bot_manager::Kicking( edict_t *e )
+{
+	const int idx = e ? ENTINDEX( e ) : 0;
+	return idx >= 1 && idx < 33 && g_bots[idx] && g_bots[idx]->Kicking();
+}
+
 void tf_bot_manager::OnDisconnect( edict_t *e )
 {
 	const int idx = e ? ENTINDEX( e ) : 0;

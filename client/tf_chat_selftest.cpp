@@ -18,6 +18,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_chat_bridge.h"
 #include "tf_chat_history.h"
 #include "tf_chat_mute.h"
+#include "tf_chat_notes.h"
+#include "tf_loadout_choice.h"
 #include <string.h>
 #include <stdio.h>
 #include <initializer_list>
@@ -569,6 +571,102 @@ void TestRosterWire()
 	Check( !DecodeRoster( buf, n, o ), "roster wire: an unknown op is refused" );
 }
 
+// ---- P15co.4: server notes ----
+
+void TestJoinLeaveText()
+{
+	using namespace tf_chat_notes;
+	Check( JoinText( "Hawk", TeamPhrase( "Rebel" )) == "Hawk joined the Rebels.", "join text: Rebel" );
+	Check( JoinText( "Hawk", TeamPhrase( "Special Force" )) == "Hawk joined Special Force.", "join text: Special Force" );
+	Check( JoinText( "Hawk", TeamPhrase( "Zombie" )) == "Hawk joined the Zombies.", "join text: Zombie" );
+	Check( JoinText( "Hawk", TeamPhrase( "Human" )) == "Hawk joined the Humans.", "join text: Human" );
+	Check( JoinText( "Hawk", "" ) == "Hawk joined." && JoinText( "Hawk", nullptr ) == "Hawk joined." && std::string( TeamPhrase( "" )) == "" && std::string( TeamPhrase( nullptr )) == "" && std::string( TeamPhrase( "Spectator" )) == "", "join text: no team (a mode without teams, an unknown or null team name) is \"joined.\"" );
+	Check( std::string( TeamPhrase( "rebel" )) == "the Rebels" && std::string( TeamPhrase( "SPECIAL FORCE" )) == "Special Force", "join text: the team name letter case is ignored" );
+	Check( LeaveText( "Hawk" ) == "Hawk left the game." && LeaveText( nullptr ) == " left the game.", "leave text" );
+}
+
+void TestAnnounceJoin()
+{
+	using namespace tf_chat_notes;
+	Check( AnnounceJoin( { false, false, 0.0f } ), "announce join: a new human" );
+	Check( !AnnounceJoin( { false, true, 50.0f } ), "announce join: a human carried through the level change is not announced again" );
+	Check( !AnnounceJoin( { true, false, 4.0f } ) && !AnnounceJoin( { true, false, 10.0f } ), "announce join: a bot the quota adds within 10 s of the level start (the re-population) is not a join" );
+	Check( AnnounceJoin( { true, false, 10.5f } ) && AnnounceJoin( { true, false, 60.0f } ), "announce join: a bot added later is a join" );
+	Check( AnnounceJoin( { false, false, 2.0f } ), "announce join: a human within 10 s of the level start still joins (only bots are re-populated)" );
+}
+
+void TestAnnounceLeave()
+{
+	using namespace tf_chat_notes;
+	Check( AnnounceLeave( { false, false } ) && AnnounceLeave( { false, true } ), "announce leave: a human always" );
+	Check( AnnounceLeave( { true, true } ), "announce leave: a bot the manager removed (quota, tf_bot_kick)" );
+	Check( !AnnounceLeave( { true, false } ), "announce leave: a bot the engine dropped at a level change is not announced" );
+}
+
+void TestJoinTiming()
+{
+	using namespace tf_chat_notes;
+	Check( JoinDue( true, true, 0.0f ), "join timing: a team now is due" );
+	Check( JoinDue( false, false, 0.0f ), "join timing: a mode without teams is due at once" );
+	Check( !JoinDue( false, true, 0.0f ) && !JoinDue( false, true, 2.9f ), "join timing: no team yet, waiting 2.9 s is not due" );
+	Check( JoinDue( false, true, 3.0f ) && JoinDue( false, true, 9.0f ), "join timing: 3.0 s without a team is due (then \"joined.\")" );
+}
+
+void TestLoadoutNotes()
+{
+	using namespace tf_chat_notes;
+	using namespace tf_loadout_choice;
+	Loadout l = {};
+	l.slot[(int)Slot::Primary] = FindByClassname( "weapon_ak47" );
+	l.slot[(int)Slot::Secondary] = FindByClassname( "weapon_glock18" );
+	l.slot[(int)Slot::Explosive] = FindByClassname( "weapon_m61" );
+	l.count[(int)Slot::Explosive] = 2;
+	l.slot[(int)Slot::Melee] = FindByClassname( "weapon_knife" );
+	LoadoutFacts f = { ApplyOutcome::Applied, 2, true, true, "Hawk", &l };
+	LoadoutNoteTexts t = LoadoutNotes( f );
+	Check( t.self == "You now use Loadout 2: AK-47, Glock 18, 2 x M61, Knife" && t.mates == "Hawk changed loadout: AK-47, Glock 18", "loadout notes: applied with teams, both texts" );
+	f.modeHasTeams = false;
+	t = LoadoutNotes( f );
+	Check( !t.self.empty() && t.mates.empty(), "loadout notes: Free For All and classic, the self note only" );
+	f.modeHasTeams = true; f.onTeam = false;
+	Check( LoadoutNotes( f ).mates.empty(), "loadout notes: a player with no team tells no teammates" );
+	f.onTeam = true; f.outcome = ApplyOutcome::Same;
+	t = LoadoutNotes( f );
+	Check( t.self.empty() && t.mates.empty(), "loadout notes: the loadout already in use makes no note" );
+	f.outcome = ApplyOutcome::Ignored;
+	t = LoadoutNotes( f );
+	Check( t.self.empty() && t.mates.empty(), "loadout notes: a double confirm (ignored by the 0.5 s cooldown) makes no note" );
+	f.outcome = ApplyOutcome::Refused;
+	t = LoadoutNotes( f );
+	Check( t.self == "Loadout 2 will be used at your next spawn" && t.mates.empty(), "loadout notes: refused (far from the spawn, or dead): only him, kept for the next spawn" );
+	f.outcome = ApplyOutcome::Applied; f.number = 0;
+	t = LoadoutNotes( f );
+	Check( t.self.find( "You now use your loadout: AK-47" ) == 0, "loadout notes: an unknown number says \"your loadout\"" );
+	f.outcome = ApplyOutcome::Refused;
+	Check( LoadoutNotes( f ).self == "Your loadout will be used at your next spawn", "loadout notes: refused with an unknown number" );
+	f.number = 4;
+	Check( LoadoutNotes( f ).self == "Your loadout will be used at your next spawn", "loadout notes: a number above 3 is unknown too" );
+	Loadout melee = {};
+	melee.slot[(int)Slot::Melee] = FindByClassname( "weapon_knife" );
+	f.outcome = ApplyOutcome::Applied; f.number = 1; f.given = &melee;
+	t = LoadoutNotes( f );
+	Check( t.self == "You now use Loadout 1: Knife" && t.mates == "Hawk changed loadout: melee only", "loadout notes: no primary and secondary -> \"melee only\" for the mates" );
+	Loadout one = {};
+	one.slot[(int)Slot::Flash] = FindByClassname( "weapon_flashbang" );
+	one.count[(int)Slot::Flash] = 1;
+	one.slot[(int)Slot::Melee] = FindByClassname( "weapon_knife" );
+	Check( LoadoutList( one, false ) == "Flashbang, Knife", "loadout list: one grenade is written without \"1 x\"" );
+	Check( LoadoutList( l, true ) == "AK-47, Glock 18" && LoadoutList( one, true ) == "melee only", "loadout list: primary and secondary only" );
+	f.given = nullptr;
+	t = LoadoutNotes( f );
+	Check( t.self == "You now use Loadout 1: " && t.mates.empty(), "loadout notes: no loadout given -> an empty list, no mates note" );
+	// an over-long list is cut at 150
+	Loadout big = l;
+	big.slot[(int)Slot::Primary] = FindByClassname( "weapon_ak47" );
+	std::string text = LoadoutList( big, false );
+	Check( (int)text.size() <= kMaxNoteText, "loadout list: never longer than a note" );
+}
+
 void TestChatSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -594,6 +692,11 @@ void TestChatSelfTest_f( void )
 	TestHiddenByMute();
 	TestRosterBridge();
 	TestRosterWire();
+	TestJoinLeaveText();
+	TestAnnounceJoin();
+	TestAnnounceLeave();
+	TestJoinTiming();
+	TestLoadoutNotes();
 	gEngfuncs.Con_Printf( "TFCHATTEST tf_chat_selftest: passed=%d failed=%d\n", g_passed, g_failed );
 }
 }

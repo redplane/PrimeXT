@@ -135,6 +135,7 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_next_map.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_map_vote.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_chat.cpp"	# P15co.1
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_chat_notes.cpp"	# P15co.4
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_team_vote.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_create_server.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_version.cpp"

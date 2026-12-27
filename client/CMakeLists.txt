@@ -192,6 +192,7 @@ list(APPEND CLDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_next_map.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_map_vote.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_chat.cpp"	# P15co.1
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_chat_notes.cpp"	# P15co.4
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_chat_bridge.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_chat_history.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_chat_mute.cpp"	# P15co.3
