@@ -153,6 +153,7 @@ GLOBALS ASSUMED SET:  g_fGameOver
 */
 void ClientDisconnect( edict_t *pEdict )
 {
+	{ CBaseEntity *pCh = CBaseEntity::Instance( pEdict ); if( pCh && pCh->IsPlayer()) tf_chat_server::OnDisconnect( (CBasePlayer *)pCh ); }	// P15co.3, P15co.4: the chat roster and the "left the game" note; before the bot's controller goes (tf_bot_manager::Kicking)
 	tf_bot_manager::OnDisconnect( pEdict );	// P15o: the controller of a bot goes first
 	tf_spectate::OnDisconnect( dynamic_cast<CBasePlayer *>( CBaseEntity::Instance( pEdict )));	// P15ca.15
 	TFRadar_OnPlayerDisconnect( pEdict );	// P15by.1: the reveal records of this player (as hearer and as shooter)
@@ -161,19 +162,21 @@ void ClientDisconnect( edict_t *pEdict )
 	tf_name_tags_server::OnDisconnect( ENTINDEX( pEdict ));	// P15ca.20: his tag leaves every list at once
 	tf_team_vote_server::OnDisconnect( pEdict && pEdict->pvPrivateData ? GetClassPtr((CBasePlayer *)&pEdict->v ) : nullptr );	// P15cn.2: his planned place is not reserved any more
 	tf_map_vote_server::OnDisconnect( pEdict && pEdict->pvPrivateData ? GetClassPtr((CBasePlayer *)&pEdict->v ) : nullptr );	// P15ca.17: his vote goes (before the game-over return below)
-	{ CBaseEntity *pCh = CBaseEntity::Instance( pEdict ); if( pCh && pCh->IsPlayer()) tf_chat_server::OnDisconnect( (CBasePlayer *)pCh ); }	// P15co.3: the chat roster
 	if (g_fGameOver)
 		return;
 
 	CBaseEntity *pEntity = (CBaseEntity *)CBaseEntity::Instance( pEdict );
 
-	char text[256];
-	Q_snprintf( text, sizeof( text ), "- %s has left the game\n", STRING( pEntity->pev->netname ));
+	if( !g_pGameRules->IsMultiplayer())	// P15co.4: in multiplayer the chat note "<name> left the game." replaces this line
+	{
+		char text[256];
+		Q_snprintf( text, sizeof( text ), "- %s has left the game\n", STRING( pEntity->pev->netname ));
 
-	MESSAGE_BEGIN( MSG_ALL, gmsgSayText, NULL );
-		WRITE_BYTE( pEntity->entindex() );
-		WRITE_STRING( text );
-	MESSAGE_END();
+		MESSAGE_BEGIN( MSG_ALL, gmsgSayText, NULL );
+			WRITE_BYTE( pEntity->entindex() );
+			WRITE_STRING( text );
+		MESSAGE_END();
+	}
 
 	CSound *pSound;
 	pSound = CSoundEnt::SoundPointerForIndex( CSoundEnt::ClientSoundIndex( pEdict ));
@@ -840,6 +843,7 @@ void ServerDeactivate( void )
 	g_serveractive = 0;
 
 	// Peform any shutdown operations here...
+	tf_chat_server::LevelEnd();	// P15co.4: the players of this level are carried, not announced again
 	tf_bot_manager::LevelEnd();	// P15o
 	tf_nav_world::LevelShutdown();	// P14b
 	WorldPhysic->FreeWorld();
@@ -891,6 +895,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 	tf_intermission_server::OnServerActivate();	// P15be.1: the autospots of the dev cvar
 #endif
 	tf_nav_world::LevelInit();	// P14b: load maps/<map>.pwf (one TFNAV line)
+	tf_chat_server::LevelStart();	// P15co.4
 	tf_bot_manager::LevelStart();	// P15o: forget the controllers, load the names, re-add the quota in 2 s
 
 	// P11a: one line per map, developer 1 and up (the per-entity lines are at developer 2)

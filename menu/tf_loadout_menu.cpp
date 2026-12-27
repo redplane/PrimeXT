@@ -1071,7 +1071,11 @@ bool CTFLoadoutMenu::OnUseNow( void )
 		return false;
 	}
 	PushWire();	// the chosen tab's loadout
-	EngFuncs::ClientCmd( false, "tf_loadout_apply\n" );
+	{
+		char cmd[32];
+		snprintf( cmd, sizeof( cmd ), "tf_loadout_apply %d\n", ( Selected() ? Selected()->selectedLoadout : 0 ) + 1 );	// P15co.4: the loadout number for the chat notes
+		EngFuncs::ClientCmd( false, cmd );
+	}
 	SetStatus( "Asked the server..." );
 	return true;
 }

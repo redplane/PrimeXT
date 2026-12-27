@@ -176,6 +176,7 @@ void CHalfLifeMultiplay :: Think ( void )
 {
 	Mode()->Think();	// P15b
 	tf_team_vote_server::Frame();	// P15cn.2: the end of the voter reservation window
+	tf_chat_server::Frame();	// P15co.4: the pending "joined" notes
 
 	///// Check game rules /////
 	static int last_frags;
@@ -315,9 +316,7 @@ void CHalfLifeMultiplay :: UpdateGameMode( CBasePlayer *pPlayer )
 
 void CHalfLifeMultiplay :: InitHUD( CBasePlayer *pl )
 {
-	// notify other clients of player joining the game
-	UTIL_ClientPrintAll( HUD_PRINTNOTIFY, UTIL_VarArgs( "%s has joined the game\n", 
-		( pl->pev->netname && STRING(pl->pev->netname)[0] != 0 ) ? STRING(pl->pev->netname) : "unconnected" ) );
+	// P15co.4: the chat note "<name> joined <team>." (tf_chat_server::OnPutInServer / Frame) replaces the stock "has joined the game" notify print
 
 	UTIL_LogPrintf( "\"%s<%i><%s><%i>\" entered the game\n",  
 		STRING( pl->pev->netname ), 
