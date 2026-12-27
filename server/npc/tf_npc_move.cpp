@@ -19,6 +19,7 @@ namespace tf_npc_move
 constexpr float kStepProbe = 10.0f, kStepHop = 40.0f;	// P15cm.7c: the probes of a step too high to walk (a wall at the feet, clear 40 u up)
 constexpr float kLedgeFall = 20.0f;		// P15cm.7c: a walk link that goes down more than a step
 constexpr float kDropNear = 40.0f;		// P15cm.7c: a drop link is launched at once when the target is this close (horizontal)
+constexpr float kPerchNear = 24.0f, kPerchHeight = 36.0f;	// P15cm.7d: standing right over a drop's target (within 24 u across) but more than 36 u above it: on a crate or a ledge that the target lies under
 static float g_nextWalkFail = 0.0f;		// the walkfail log line (debug 2) at most once a second
 
 void AirSteer( Agent &a, const Vector &target )
@@ -262,7 +263,28 @@ bool ExecuteStyle( Agent &a, const Steer &s, float interval )
 		Vector flat = target - n->FeetPos();
 		flat.z = 0.0f;
 		const float flatLen = flat.Length();
-		if( flatLen > 1.0f )
+		if( flatLen <= kPerchNear && n->FeetPos().z - target.z > kPerchHeight )
+		{
+			// P15cm.7d: it landed on a crate (cs_italy: z 72 over node 14, again and again: "landed" every half second for the whole round) or stands on a ledge right over the node: the node is under it.
+			// It steps off toward the first direction with a free hull and a ledge ahead (a launch 40 u that way; the generic launch below counts the launches and reports a link that keeps failing)
+			static const float kAngle[8] = { 0.0f, 90.0f, 180.0f, 270.0f, 45.0f, 135.0f, 225.0f, 315.0f };
+			bool found = false;
+			for( int k = 0; k < 8 && !found; k++ )
+			{
+				const float r = kAngle[k] * (float)M_PI / 180.0f;
+				const Vector dir( cosf( r ), sinf( r ), 0.0f );
+				if( HullBlockedAhead( n, dir ) || !LedgeAhead( n, dir ))
+					continue;
+				launch.target = tf_nav::MakeVec3( n->FeetPos().x + dir.x * 40.0f, n->FeetPos().y + dir.y * 40.0f, target.z );
+				found = true;
+			}
+			if( !found )
+			{
+				WalkToward( a, target, interval );		// no way off found: it slides about on the spot until the follower's stuck watch decides
+				return true;
+			}
+		}
+		else if( flatLen > 1.0f )
 		{
 			const Vector dir( flat.x / flatLen, flat.y / flatLen, 0.0f );
 			if( !LedgeAhead( n, dir ))
