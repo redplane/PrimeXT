@@ -16,6 +16,8 @@ using namespace tf_nav;
 
 namespace tf_npc_move
 {
+constexpr float kStepProbe = 10.0f, kStepHop = 40.0f;	// P15cm.7c: the probes of a step too high to walk (a wall at the feet, clear 40 u up)
+constexpr float kDropNear = 40.0f;		// P15cm.7c: a drop link is launched at once when the target is this close (horizontal)
 static float g_nextWalkFail = 0.0f;		// the walkfail log line (debug 2) at most once a second
 
 void AirSteer( Agent &a, const Vector &target )
@@ -125,6 +127,40 @@ bool WalkToward( Agent &a, const Vector &target, float interval )
 	return ( n->GetAbsOrigin() - start ).Length() >= 1.0f;
 }
 
+// P15cm.7c (H50): one think of walking straight toward the target (no sliding to the sides): the stock step refuses a ledge, so a false result at a drop link means the NPC stands at the edge (or at a wall)
+static bool WalkStraight( Agent &a, const Vector &target, float interval )
+{
+	CNpcBase *n = a.npc;
+	Vector to = target - n->FeetPos();
+	to.z = 0.0f;
+	const float dist = to.Length();
+	if( dist < 1.0f )
+		return false;
+	const Vector start = n->GetAbsOrigin();
+	const float yaw = UTIL_VecToYaw( to );
+	n->pev->ideal_yaw = yaw;
+	n->ChangeYaw( n->pev->yaw_speed );
+	float total = fminf( a.stanceSpeed * ( interval > 0.0f ? interval : 0.1f ), dist );
+	while( total > 0.5f )
+	{
+		const float chunk = fminf( 16.0f, total );
+		if( !WALK_MOVE( n->edict(), yaw, chunk, WALKMOVE_NORMAL ))
+			break;
+		total -= chunk;
+	}
+	const bool moved = ( n->GetAbsOrigin() - start ).Length() >= 1.0f;
+	if( !moved && tf_npc_spawner::DebugLevel() >= 1 && gpGlobals->time >= g_nextWalkFail )
+	{
+		g_nextWalkFail = gpGlobals->time + 1.0f;
+		TraceResult tr;
+		const Vector dir( cosf( yaw * (float)M_PI / 180.0f ), sinf( yaw * (float)M_PI / 180.0f ), 0.0f );
+		TRACE_MONSTER_HULL( n->edict(), n->GetAbsOrigin(), n->GetAbsOrigin() + dir * 16.0f, dont_ignore_monsters, n->edict(), &tr );
+		ALERT( at_console, "TFNPC dropwalk-refused idx=%d at=%.0f %.0f %.0f yaw=%.0f dist=%.0f onground=%d startsolid=%d frac=%.2f blocker=%s\n", n->entindex(), start.x, start.y, start.z, yaw, dist, FBitSet( n->pev->flags, FL_ONGROUND ) ? 1 : 0,
+			tr.fStartSolid ? 1 : 0, tr.flFraction, tr.pHit ? STRING( tr.pHit->v.classname ) : "none" );
+	}
+	return moved;
+}
+
 bool ExecuteStyle( Agent &a, const Steer &s, float interval )
 {
 	CNpcBase *n = a.npc;
@@ -197,6 +233,34 @@ bool ExecuteStyle( Agent &a, const Steer &s, float interval )
 	{
 		WalkToward( a, target, interval );		// P15cb.6: not at the ledge yet: walk on, the launch comes at the ledge
 		return true;
+	}
+	if( s.style == MoveStyle::Drop && a.walkToLedge )
+	{
+		// a waypoint of a drop link lies up to a room away from the edge: launched from there the NPC landed on the same floor, three launches later the link was reported stuck (learned for the map).
+		// It walks on toward the target; where the step is refused (the ledge) or the target is close, it steps off
+		Vector flat = target - n->FeetPos();
+		flat.z = 0.0f;
+		if( flat.Length() > kDropNear )
+		{
+			if( WalkStraight( a, target, interval ))
+				return true;
+			// refused: a ledge (no floor ahead: it steps off below) or a wall. A step of 18 to 46 u in the way (the face is world at the feet, clear 40 u up) is hopped onto
+			const float len = flat.Length();
+			const Vector dir( flat.x / len, flat.y / len, 0.0f );
+			const Vector o = n->GetAbsOrigin();
+			TraceResult low, high;
+			TRACE_MONSTER_HULL( n->edict(), o + Vector( 0, 0, 1 ), o + dir * kStepProbe + Vector( 0, 0, 1 ), ignore_monsters, n->edict(), &low );
+			TRACE_MONSTER_HULL( n->edict(), o + Vector( 0, 0, kStepHop ), o + dir * kStepProbe + Vector( 0, 0, kStepHop ), ignore_monsters, n->edict(), &high );
+			if( low.flFraction < 1.0f && !low.fStartSolid && high.flFraction >= 1.0f && !high.fStartSolid && !high.fAllSolid )
+			{
+				Steer st = s;
+				st.style = MoveStyle::Jump;
+				st.jumpVelocity = tf_nav::MakeVec3( 0.0f, 0.0f, 0.0f );
+				st.target = tf_nav::MakeVec3( n->FeetPos().x + dir.x * 40.0f, n->FeetPos().y + dir.y * 40.0f, n->FeetPos().z + 30.0f );
+				Launch( a, st );
+				return true;
+			}
+		}
 	}
 	if( s.style == MoveStyle::Jump || s.style == MoveStyle::CrouchJump || s.style == MoveStyle::Drop || hop )
 	{

@@ -289,6 +289,23 @@ void SendKilled( int killerIndex )
 
 const tf_nav::ILinkCost *HostageLinkCost( void ) { return &g_linkCost; }
 
+int HostageComponent( int node, float now )
+{
+	static std::vector<int> comp;
+	static float at = -100.0f;
+	static int count = -1;
+	if( !tf_nav_world::Loaded())
+		return -1;
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	if( count != g.Count() || now - at > 5.0f || now < at )
+	{
+		g.Components( tf_hostage_rules::kAbilityHostage, &g_linkCost, comp );
+		count = g.Count();
+		at = now;
+	}
+	return node >= 0 && node < (int)comp.size() ? comp[node] : -1;
+}
+
 int HostageEntitiesFrame( CBaseEntity **out, int max )
 {
 	if( g_listAt != gpGlobals->time )
@@ -365,6 +382,63 @@ bool ZonePoint( int i, Vector &out )
 	if( tr.flFraction < 1.0f && !tr.fAllSolid )
 		out = tr.vecEndPos;
 	return true;
+}
+
+float ZoneDepth( const Vector &p, int *zone )
+{
+	const float pt[3] = { p.x, p.y, p.z };
+	float best = -1.0f;
+	int bi = -1;
+	for( int i = 0; i < g_zoneCount; i++ )
+	{
+		const float d = tf_hostage_rules::InsideDepth( g_zones[i], pt );
+		if( d > best )
+		{
+			best = d;
+			bi = i;
+		}
+	}
+	if( zone )
+		*zone = bi;
+	return best;
+}
+
+float ZoneStopDepth( int zone )
+{
+	return tf_hostage_rules::ZoneStopDepthFor( ZoneHalfWidth( zone ));
+}
+
+int MarkZoneGoals( unsigned char *goal, int *zoneOf, int cap, int fromNode, bool deep, float now )
+{
+	int marked = 0;
+	if( !tf_nav_world::Loaded())
+		return 0;
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	const int n = g.Count() < cap ? g.Count() : cap;
+	const int fromComp = fromNode >= 0 ? HostageComponent( fromNode, now ) : -1;
+	for( int i = 0; i < n; i++ )
+	{
+		goal[i] = 0;
+		zoneOf[i] = -1;
+		const tf_nav::Node &nd = g.At( i );
+		if( !g.NodeAllowed( i, tf_hostage_rules::kAbilityHostage ) || ( nd.flags & tf_nav::kNodeNoHostage ))
+			continue;
+		if( fromComp >= 0 && HostageComponent( i, now ) != fromComp )
+			continue;
+		const float pt[3] = { nd.floor.x, nd.floor.y, nd.floor.z };
+		for( int z = 0; z < g_zoneCount; z++ )
+		{
+			const float d = tf_hostage_rules::InsideDepth( g_zones[z], pt );
+			if( d >= 0.0f && ( !deep || d >= ZoneStopDepth( z )))
+			{
+				goal[i] = 1;
+				zoneOf[i] = z;
+				marked++;
+				break;
+			}
+		}
+	}
+	return marked;
 }
 
 bool HostageNear( const Vector &p, float radius )

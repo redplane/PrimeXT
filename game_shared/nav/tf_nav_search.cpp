@@ -164,6 +164,77 @@ SearchResult FindPath( const Graph &g, int start, int goal, AbilityMask m, const
 	return SearchResult::NoPath;
 }
 
+SearchResult FindPathToAny( const Graph &g, int start, const unsigned char *goal, AbilityMask m, const IEdgeFilter *filter, const ILinkCost *linkCost, SearchScratch &s, Path &out )
+{
+	out.count = 0;
+	out.cost = 0.0f;
+	if( !( m & kAbilityFootOnly ))
+		return SearchResult::Disabled;
+	if( !g.NodeAllowed( start, m ))
+		return SearchResult::BadStart;
+	const int n = g.Count();
+	bool any = false;
+	for( int i = 0; i < n && !any; i++ )
+		any = goal && goal[i] && g.NodeAllowed( i, m );
+	if( !any )
+		return SearchResult::BadGoal;
+	for( int i = 0; i < n; i++ )
+	{
+		s.g[i] = 1e30f;
+		s.parent[i] = -1;
+		s.closed[i] = false;
+	}
+	s.heapSize = 0;
+	s.g[start] = 0.0f;
+	s.Push( 0.0f, start );
+	while( s.heapSize > 0 )
+	{
+		const int v = s.Pop().node;
+		if( s.closed[v] )
+			continue;
+		s.closed[v] = true;
+		if( goal[v] )
+		{
+			int len = 0;
+			for( int c = v; c != -1; c = s.parent[c] )
+				len++;
+			out.count = len;
+			out.cost = s.g[v];
+			int idx = len;
+			for( int c = v; c != -1; c = s.parent[c] )
+				out.nodes[--idx] = c;
+			return SearchResult::Found;
+		}
+		const Node &a = g.At( v );
+		for( int slot = 0; slot < a.linkCount; slot++ )
+		{
+			if( !g.LinkAllowed( v, slot, m ))
+				continue;
+			if( filter && !filter->Allowed( v, slot ))
+				continue;
+			if( linkCost && !linkCost->Allowed( v, slot ))
+				continue;
+			const Link &l = a.links[slot];
+			const Node &b = g.At( l.to );
+			if( s.closed[l.to] )
+				continue;
+			float cost = l.distance > 0.0f ? l.distance : Dist3( a.origin, b.origin );
+			if(( a.flags | b.flags ) & kNodeCrouch )
+				cost *= kCrouchCostScale;
+			if( linkCost )
+				cost += linkCost->ExtraCost( v, slot );
+			const float ng = s.g[v] + cost;
+			if( ng < s.g[l.to] )
+			{
+				s.g[l.to] = ng;
+				s.parent[l.to] = v;
+				s.Push( ng, l.to );
+			}
+		}
+	}
+	return SearchResult::NoPath;
+}
+
 void EdgeBlacklist::Add( int from, int to, float until )
 {
 	int slot = -1;

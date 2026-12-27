@@ -5292,6 +5292,25 @@ void TestLeaderWalk( void )
 }
 
 
+// P15cm.7c (H50): the leader and a lagging follower
+void TestLeaderLagAction( void )
+{
+	const float L = kLeadWaitLag;
+	Check( LeaderLagAction( { 0.0f, false, true, 0, 0.0f } ) == LagAction::Continue && LeaderLagAction( { L, false, true, 0, 0.0f } ) == LagAction::Continue, "lead lag: followers within 14 m: continue" );
+	Check( LeaderLagAction( { L + 1.0f, false, true, 0, 0.0f } ) == LagAction::Wait && LeaderLagAction( { L + 1.0f, false, true, 0, kLeadWaitMax - 0.1f } ) == LagAction::Wait, "lead lag: a follower beyond 14 m that has a route: wait in place first" );
+	Check( LeaderLagAction( { L + 1.0f, false, true, 0, kLeadWaitMax } ) == LagAction::GoBack, "lead lag: still lagging after the wait: turn back" );
+	Check( LeaderLagAction( { L + 1.0f, false, true, kMaxTurnBacks - 1, kLeadWaitMax } ) == LagAction::GoBack && LeaderLagAction( { L + 1.0f, false, true, kMaxTurnBacks, kLeadWaitMax } ) == LagAction::Continue,
+		"lead lag: at most kMaxTurnBacks (2) turn-backs, then he goes on" );
+	Check( LeaderLagAction( { kTurnBackMaxDist, false, true, 0, kLeadWaitMax } ) == LagAction::GoBack && LeaderLagAction( { kTurnBackMaxDist + 1.0f, false, true, 0, kLeadWaitMax } ) == LagAction::Continue,
+		"lead lag: never back for a straggler farther than 30 m" );
+	Check( LeaderLagAction( { L + 1.0f, false, false, 0, kLeadWaitMax } ) == LagAction::Continue, "lead lag: no hostage route back: he goes on instead of walking to a place he cannot reach" );
+	Check( LeaderLagAction( { 300.0f, true, true, 0, 0.0f } ) == LagAction::GoBack, "lead lag: a stranded follower (no route to him for 5 s): back at once, waiting would not help" );
+	Check( LeaderLagAction( { 300.0f, true, true, kMaxTurnBacks, 0.0f } ) == LagAction::Continue && LeaderLagAction( { 300.0f, true, false, 0, 0.0f } ) == LagAction::Continue && LeaderLagAction( { kTurnBackMaxDist + 5.0f, true, true, 0, 0.0f } ) == LagAction::Continue,
+		"lead lag: a stranded follower obeys the same limits (trips, route, 30 m)" );
+	Check( !strcmp( LagActionName( LagAction::Continue ), "continue" ) && !strcmp( LagActionName( LagAction::Wait ), "wait" ) && !strcmp( LagActionName( LagAction::GoBack ), "back" ), "lead lag: the action names" );
+	Check( kMaxTurnBacks == 2 && kLeadWaitMax == 6.0f && kTurnBackMaxDist > kLeadWaitLag && kTurnBackMaxTime > kLeadWaitMax && kTurnBackReset > kTurnBackMaxTime, "lead lag: the constants (2 trips, 6 s wait, 30 m, 20 s trip, 30 s reset)" );
+}
+
 // ---- P15cm.7: the flank / distract plan (pure) ----
 void TestFlankTail( void )
 {
@@ -5440,22 +5459,6 @@ void TestFlankHops( void )
 	cover[8] = 1;		// 5 m from the end: too near the objective
 	Check( fl::HoldIndex( pts, cover, 10 ) == 6, "flank hold: a cover node nearer than 12 m to the objective is not used" );
 	Check( fl::HoldIndex( pts, nullptr, 2 ) == 0, "flank hold: a route shorter than 12 m holds at its start" );
-}
-
-// P15cm.7b (H46): the early fetch
-void TestEarlyFetch( void )
-{
-	using namespace tf_bot;
-	Check( !EarlyFetchOpen( -1.0f, false ) && EarlyFetchOpen( 0.0f, false ) && EarlyFetchOpen( 44.99f, false ) && !EarlyFetchOpen( 45.0f, false ) && !EarlyFetchOpen( 300.0f, false ), "early fetch: open from the live moment to kEarlyFetchWindow (45 s), not before and not after" );
-	Check( !EarlyFetchOpen( 0.0f, true ) && !EarlyFetchOpen( 10.0f, true ), "early fetch: a Rebel seen in a hostage room closes it at once" );
-	Check( kEarlyFetchWindow == 45.0f, "early fetch: the window is 45 s" );
-	Check( FetchStartDelayMax( true ) == 0.0f && FetchStartDelayMax( false ) == kStartSpreadS, "early fetch: no start spread while open, kStartSpreadS after" );
-	Check( EarlyRunPast( true, 800.1f, 5.0f, 800.0f ) && !EarlyRunPast( true, 800.0f, 5.0f, 800.0f ) && EarlyRunPast( true, 1e9f, 5.0f, 800.0f ), "early run-past: an enemy farther than 800 u (none seen counts) is run past, 800 u exactly is fought" );
-	Check( EarlyRunPast( true, 2000.0f, 1.0f, 800.0f ) && !EarlyRunPast( true, 2000.0f, 0.99f, 800.0f ) && !EarlyRunPast( false, 2000.0f, 5.0f, 800.0f ), "early run-past: not after a hit in the last second, never when the early fetch is over" );
-	const float centres[2][3] = { { 0.0f, 0.0f, 0.0f }, { 3000.0f, 0.0f, 0.0f } };
-	const float at1[3] = { 472.0f, 0.0f, 500.0f }, at2[3] = { 473.0f, 0.0f, 0.0f }, at3[3] = { 3000.0f, 300.0f, 0.0f }, at4[3] = { 1500.0f, 0.0f, 0.0f };
-	Check( RebelHoldsRoom( at1, centres, 2 ) && !RebelHoldsRoom( at2, centres, 2 ), "room held: a Rebel within 12 m (472.4 u, flat: the height does not count) of a group, 473 u not" );
-	Check( RebelHoldsRoom( at3, centres, 2 ) && !RebelHoldsRoom( at4, centres, 2 ) && !RebelHoldsRoom( at1, centres, 0 ) && !RebelHoldsRoom( nullptr, centres, 2 ) && !RebelHoldsRoom( at1, nullptr, 2 ), "room held: any group counts, midway no, no group / null no" );
 }
 
 // P15cm.7b (H47): the bomb flank only when the flankers arrive in time
@@ -5689,6 +5692,7 @@ void BotSelfTest_f( void )
 	TestLastStand();
 	TestSkillUseFor();
 	TestGroupHostages();
+	TestLeaderLagAction();
 	TestDecideHostageTask();
 	TestHostageLineOfFire();
 	TestLeaderWalk();
@@ -5701,7 +5705,6 @@ void BotSelfTest_f( void )
 	TestShouldPush();
 	TestFlankFitsBomb();
 	TestFlankHops();
-	TestEarlyFetch();
 	TestFlankArrivesInTime();
 	{
 		int cp = 0, cf = 0;

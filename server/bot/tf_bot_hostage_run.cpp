@@ -26,7 +26,6 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_team.h"
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_hostage.h"
-#include "bot/tf_bot_flank_run.h"
 #include "bot/tf_bot_mission.h"
 #include "nav/tf_nav_world.h"
 #include "weapons/tf_speed.h"
@@ -131,8 +130,7 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 	if( m_hostageLiveAt < 0.0f )
 	{
 		m_hostageLiveAt = now;
-		// P15cm.7b (H46): in the early fetch every bot sets off at once; the ragged line (kStartSpreadS) stays for a round whose rooms the Rebels already hold
-		m_hostageGoAt = now + RANDOM_FLOAT( 0.0f, FetchStartDelayMax( tf_bot_flank_server::EarlyFetchOpen( f.round, 0.0f )));
+		m_hostageGoAt = now + RANDOM_FLOAT( 0.0f, kStartSpreadS );
 	}
 	const Team team = pl->m_tfTeam == tf_teams::Team::Rebel ? Team::Rebel : ( pl->m_tfTeam == tf_teams::Team::SpecialForce ? Team::SpecialForce : Team::None );
 	if( team == Team::Rebel )
@@ -269,6 +267,11 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 		m_moveCap = 0.0f;
 		m_leadWalking = false;
 		m_leadBack = false;
+		m_leadBackTrips = 0;
+		m_leadWaitSince = m_leadCalmSince = -1.0f;
+		m_leadRouteBack = true;
+		m_leadGoalNode = -1;
+		m_leadByNode = false;
 		m_leadZone = -1;		// the next lead chooses its zone anew
 		SetPlanMode( false );
 	}
@@ -286,16 +289,6 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 				if( m_pc.seen[i].dist < nearest )
 					nearest = m_pc.seen[i].dist;
 			if( nearest > kFightFirstDist && now - m_hitAt >= 1.0f )
-				task.desire = kCarryRunDesire;
-		}
-		else if( role == Role::Rescue && m_hostageTask != HostageTask::Hunt )
-		{
-			// P15cm.7b (H46): in the early fetch a bot on its way to a hostage runs past an enemy it sees farther than kFightFirstDist (not hit in the last second): it reaches and calls the hostage first
-			float nearest = 1e9f;
-			for( int i = 0; i < m_pc.seenCount; i++ )
-				if( m_pc.seen[i].dist < nearest )
-					nearest = m_pc.seen[i].dist;
-			if( tf_bot_flank_server::EarlyFetchMode() >= 2 && EarlyRunPast( tf_bot_flank_server::EarlyFetchOpen( f.round, now - m_hostageLiveAt ), nearest, now - m_hitAt, kFightFirstDist ))
 				task.desire = kCarryRunDesire;
 		}
 		m_tasks.Push( task );
@@ -536,24 +529,83 @@ void CTfBot::HostageLeadStep( CBasePlayer *pl, float dt )
 		ALERT( at_console, "TFBOTH lead-pace slot=%d pace=%s lag=%.0f followers=%d\n", m_index, walk ? "walk" : "run", lag, nf );
 	m_leadWalking = walk;
 	m_moveCap = walk ? tf_speed::kMinMaxSpeed : 0.0f;		// the silent walk: the followers catch up
-	if( hasStranded && lag <= kLeadWaitLag )
+	// P15cm.7c (H50): a lagging follower. He waits in place first (a follower with a route catches up), turns back at most kMaxTurnBacks times per escort and never for a straggler farther than kTurnBackMaxDist
+	// or one he has no hostage route to; else he goes on with the others (the straggler follows by itself, or hops toward him)
+	if( nf == 0 )
 	{
-		lag = kLeadWaitLag + 1.0f;
-		farthest = stranded;
+		m_leadBackTrips = 0;
+		m_leadWaitSince = -1.0f;
+		m_leadBack = false;
 	}
-	if( lag > kLeadWaitLag )
+	if( lag <= kLeadLag )
 	{
-		// a follower far behind (a door, a body, a gunfight): go back to it
-		if( now >= m_hostageLogAt )
+		if( m_leadCalmSince < 0.0f )
+			m_leadCalmSince = now;
+		if( now - m_leadCalmSince >= kTurnBackReset )
+			m_leadBackTrips = 0;
+	}
+	else
+		m_leadCalmSince = -1.0f;
+	const bool strandedNow = hasStranded && lag <= kLeadWaitLag;
+	float behind = strandedNow ? ( stranded - feet ).Length() : lag;
+	const Vector behindPos = strandedNow ? stranded : farthest;
+	const bool lagging = strandedNow || lag > kLeadWaitLag;
+	if( lagging && !m_leadBack )
+	{
+		if( m_leadWaitSince < 0.0f )
+			m_leadWaitSince = now;
+		if( now - m_leadRouteAt >= 2.0f )
+		{
+			// is there a hostage route from the leader to the straggler at all (a drop behind them cannot be walked back up)?
+			m_leadRouteAt = now;
+			const int from = tf_nav_world::NearestReachableNode( feet, tf_hostage_rules::kAbilityHostage, m_edict );
+			const int to = tf_nav_world::NearestReachableNode( behindPos, tf_hostage_rules::kAbilityHostage, m_edict );
+			if( from >= 0 && to >= 0 )
+			{
+				Path *path = new Path();
+				const SearchResult r = tf_nav_world::FindPath( from, to, tf_hostage_rules::kAbilityHostage, &m_blacklist, now, *path, tf_hostage_server::HostageLinkCost(), (int)pl->m_tfTeam, false );
+				if( r != SearchResult::Busy )
+					m_leadRouteBack = r == SearchResult::Found;
+				delete path;
+			}
+			else
+				m_leadRouteBack = false;
+		}
+		const LagIn in = { behind, strandedNow, m_leadRouteBack, m_leadBackTrips, now - m_leadWaitSince };
+		const LagAction act = LeaderLagAction( in );
+		if( now >= m_hostageLogAt && act != LagAction::GoBack )
 		{
 			m_hostageLogAt = now + 3.0f;
-			ALERT( at_console, "TFBOTH lead-back slot=%d lag=%.0f followers=%d\n", m_index, lag, nf );
+			ALERT( at_console, "TFBOTH lead-lag slot=%d action=%s lag=%.0f stranded=%d route=%d trips=%d waited=%.1f followers=%d\n", m_index, LagActionName( act ), behind, strandedNow ? 1 : 0, m_leadRouteBack ? 1 : 0, m_leadBackTrips, now - m_leadWaitSince, nf );
 		}
-		if( !m_leadBack || ( farthest - m_leadBackPos ).Length() > 200.0f )
+		if( act == LagAction::Wait )
 		{
+			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+			return;
+		}
+		if( act == LagAction::GoBack )
+		{
+			m_leadBackTrips++;
 			m_follower.Clear();
 			m_leadBack = true;
-			m_leadBackPos = farthest;
+			m_leadBackAt = now;
+			m_leadBackPos = behindPos;
+			ALERT( at_console, "TFBOTH lead-back slot=%d lag=%.0f followers=%d why=%s trip=%d\n", m_index, behind, nf, strandedNow ? "stranded" : "lag", m_leadBackTrips );
+		}
+	}
+	else if( !lagging )
+		m_leadWaitSince = -1.0f;
+	if( m_leadBack && lagging && now - m_leadBackAt > kTurnBackMaxTime )
+	{
+		m_leadBack = false;		// this trip did not bring it in line: it is over (the next one, if any is left, is a new trip)
+		m_follower.Clear();
+	}
+	else if( m_leadBack && lagging )
+	{
+		if(( behindPos - m_leadBackPos ).Length() > 200.0f )
+		{
+			m_follower.Clear();
+			m_leadBackPos = behindPos;
 		}
 		WalkTo( pl, m_leadBackPos, dt, false, true );
 		return;
@@ -561,6 +613,7 @@ void CTfBot::HostageLeadStep( CBasePlayer *pl, float dt )
 	if( m_leadBack )
 	{
 		m_leadBack = false;
+		m_leadWaitSince = -1.0f;
 		m_follower.Clear();		// the followers are near again: the route to the zone is planned anew
 	}
 	// the zone: the nearest by the hostage's path, kept for a while
@@ -571,7 +624,47 @@ void CTfBot::HostageLeadStep( CBasePlayer *pl, float dt )
 		int straight = -1;
 		bool busy = false;
 		const int nz = tf_hostage_server::ZoneCount();
-		for( int z = 0; z < nz && z < 64; z++ )
+		// P15cm.7c (H50): the rescue spot is the nearest node by ROUTE length that lies deep enough inside a zone and that a hostage can both reach and leave (the same hostage component as the leader's node),
+		// not the node nearest the zone's middle; no such node (a sparse graph): just inside a zone, then in any component; then the old search to each zone's middle below
+		bool byNode = false;
+		int goalNode = -1;
+		if( nz > 0 )
+		{
+			static unsigned char goalFlags[tf_nav::kMaxNodes];
+			static int goalZone[tf_nav::kMaxNodes];
+			const int fromNode = tf_nav_world::NearestReachableNode( feet, tf_hostage_rules::kAbilityHostage, m_edict );
+			for( int stage = 0; stage < 3 && fromNode >= 0 && !byNode && !busy; stage++ )
+			{
+				if( tf_hostage_server::MarkZoneGoals( goalFlags, goalZone, tf_nav::kMaxNodes, stage < 2 ? fromNode : -1, stage == 0, now ) <= 0 )
+					continue;
+				Path *path = new Path();
+				const SearchResult r = tf_nav_world::FindPathToAny( fromNode, goalFlags, tf_hostage_rules::kAbilityHostage, &m_blacklist, now, *path, tf_hostage_server::HostageLinkCost(), (int)pl->m_tfTeam );
+				if( r == SearchResult::Busy )
+					busy = true;
+				if( r == SearchResult::Found && path->count > 0 )
+				{
+					goalNode = path->nodes[path->count - 1];
+					best = goalZone[goalNode];
+					bestCost = path->cost;
+					byNode = best >= 0;
+					if( byNode && m_leadGoalNode >= 0 && m_leadGoalNode != goalNode && m_leadGoalNode < tf_nav::kMaxNodes && goalFlags[m_leadGoalNode] )
+					{
+						// two near-equal spots made the leader turn back and forth: the spot he walks to stays unless the other is clearly nearer
+						Path *cur = new Path();
+						const SearchResult rc = tf_nav_world::FindPath( fromNode, m_leadGoalNode, tf_hostage_rules::kAbilityHostage, &m_blacklist, now, *cur, tf_hostage_server::HostageLinkCost(), (int)pl->m_tfTeam, false );
+						if( rc == SearchResult::Found && bestCost > cur->cost * kZoneSwitchFactor )
+						{
+							goalNode = m_leadGoalNode;
+							best = goalZone[goalNode];
+							bestCost = cur->cost;
+						}
+						delete cur;
+					}
+				}
+				delete path;
+			}
+		}
+		for( int z = 0; z < nz && z < 64 && !byNode; z++ )
 		{
 			costOf[z] = -1.0f;
 			Vector pt;
@@ -611,7 +704,7 @@ void CTfBot::HostageLeadStep( CBasePlayer *pl, float dt )
 			best = m_leadZone;
 			bestCost = -1.0f;
 		}
-		else if( best >= 0 && m_leadZone >= 0 && m_leadZone < nz && m_leadZone < 64 && best != m_leadZone && costOf[m_leadZone] >= 0.0f && bestCost > costOf[m_leadZone] * kZoneSwitchFactor )
+		else if( !byNode && best >= 0 && m_leadZone >= 0 && m_leadZone < nz && m_leadZone < 64 && best != m_leadZone && costOf[m_leadZone] >= 0.0f && bestCost > costOf[m_leadZone] * kZoneSwitchFactor )
 		{
 			best = m_leadZone;		// the other zone is not clearly nearer (two near-equal zones made the leader turn back and forth)
 			bestCost = costOf[m_leadZone];
@@ -624,14 +717,18 @@ void CTfBot::HostageLeadStep( CBasePlayer *pl, float dt )
 		}
 		if( best < 0 )
 			best = straight;		// no hostage route to any zone: the straight nearest (the plans then fail and the leader waits: no ladder, no impossible jump)
-		if( best != m_leadZone )
+		if( best != m_leadZone || ( byNode && goalNode != m_leadGoalNode ))
 		{
-			ALERT( at_console, "TFBOTH lead slot=%d zone=%d by=%s path=%.0f followers=%d abilities=0x%x lag=%.0f\n", m_index, best, byPath ? "path" : ( nz ? "straight-no-route" : "none" ), byPath ? bestCost : -1.0f, nf, (unsigned)m_planMask, lag );
+			ALERT( at_console, "TFBOTH lead slot=%d zone=%d by=%s path=%.0f followers=%d abilities=0x%x lag=%.0f node=%d\n", m_index, best, byNode ? "route" : ( byPath ? "path" : ( nz ? "straight-no-route" : "none" )), byPath ? bestCost : -1.0f, nf, (unsigned)m_planMask, lag, byNode ? goalNode : -1 );
 			m_follower.Clear();
 		}
 		m_leadZone = best;
 		m_zoneChosenAt = now;
-		if( best >= 0 )
+		m_leadByNode = byNode;
+		m_leadGoalNode = byNode ? goalNode : -1;
+		if( byNode )
+			m_leadPoint = tf_nav_world::ToVector( tf_nav_world::Graph().At( goalNode ).floor );		// P15cm.7c: the spot itself, deep enough inside the zone for the followers behind him
+		else if( best >= 0 )
 		{
 			tf_hostage_server::ZonePoint( best, m_leadPoint );
 			// each leader waits at his own spot of the zone (by his slot): two leaders on the same point blocked the followers of each other
@@ -648,9 +745,10 @@ void CTfBot::HostageLeadStep( CBasePlayer *pl, float dt )
 		return;
 	}
 	const float flat = ( m_leadPoint - feet ).Length2D();
-	if( tf_hostage_server::InRescueZone( feet ) && flat < kZoneStandDist )
+	const bool deepEnough = m_leadByNode && tf_hostage_server::ZoneDepth( feet ) >= tf_hostage_server::ZoneStopDepth( m_leadZone );		// P15cm.7c: another leader on the spot does not keep him walking
+	if( tf_hostage_server::InRescueZone( feet ) && ( flat < kZoneStandDist || deepEnough ))
 	{
-		// at the middle of the zone: the followers come in (1.5 to 3 m behind him, so well inside) and are rescued; the leader waits for them
+		// at the middle of the zone (or deep enough inside it): the followers come in (1.5 to 3 m behind him, so well inside) and are rescued; the leader waits for them
 		if( now >= m_hostageLogAt )
 		{
 			m_hostageLogAt = now + 2.0f;

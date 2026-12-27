@@ -40,6 +40,11 @@ bool Inside( const Zone &z, const float point[3] );	// a box test (edges inside)
 // the zones of a map: the brush and point zones when there is at least one (no fallback); else one SpawnFallback per Special Force spawn; returns the count written (<= cap)
 int BuildZones( const Zone *brushAndPoint, int nBrushAndPoint, const float ( *sfSpawns )[3], int nSpawns, Zone *out, int cap );
 bool InsideAny( const Zone *zones, int n, const float point[3] );
+// P15cm.7c (H50): how deep a point is inside the zone: the horizontal distance to the nearest side of the box (a SpawnFallback: to its circle); < 0 when the point is not inside (Inside is false)
+float InsideDepth( const Zone &z, const float point[3] );
+// the depth where a leader may stop so that the hostages (1.5 to 3 m behind him) are inside too: kZoneStopDepth, at most 0.6 of the zone's half width (a small zone: nearer its middle)
+constexpr float kZoneStopDepth = 4.0f * kInchesPerMeter, kZoneStopShare = 0.6f;
+float ZoneStopDepthFor( float halfWidth );
 
 // the map filter (H2, H3, H4): true = the entity is refused at spawn
 bool IsHostageClass( const char *classname );				// hostage_entity, func_hostage_rescue, info_hostage_rescue (letter case ignored)

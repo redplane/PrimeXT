@@ -28,6 +28,10 @@ SearchResult FindPath( const Graph &g, int start, int goal, AbilityMask m, const
 // P14g: the same with a per-agent link view: a link the cost does not allow is skipped, its ExtraCost is added to the link length (nullptr = no change)
 SearchResult FindPath( const Graph &g, int start, int goal, AbilityMask m, const IEdgeFilter *filter, const ILinkCost *cost, SearchScratch &scratch, Path &out );
 
+// P15cm.7c (H50): the cheapest route from start to ANY node whose goal flag (goal[node], one byte per graph node) is set: the nearest goal by route length, not by straight line.
+// Same link rules as FindPath; Dijkstra (no heuristic). out ends at that node; BadGoal when no node is flagged or allowed.
+SearchResult FindPathToAny( const Graph &g, int start, const unsigned char *goal, AbilityMask m, const IEdgeFilter *filter, const ILinkCost *cost, SearchScratch &scratch, Path &out );
+
 // A short list of links an agent avoids until a time (capacity 4 by default, up to kMaxBlacklist; the oldest entry is replaced when full)
 constexpr int kMaxBlacklist = 16;
 class EdgeBlacklist

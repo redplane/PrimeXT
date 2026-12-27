@@ -131,6 +131,34 @@ bool Inside( const Zone &z, const float p[3] )
 	return true;
 }
 
+float InsideDepth( const Zone &z, const float p[3] )
+{
+	if( !Inside( z, p ))
+		return -1.0f;
+	float d = p[0] - z.mins[0];
+	if( z.maxs[0] - p[0] < d )
+		d = z.maxs[0] - p[0];
+	if( p[1] - z.mins[1] < d )
+		d = p[1] - z.mins[1];
+	if( z.maxs[1] - p[1] < d )
+		d = z.maxs[1] - p[1];
+	if( z.kind == ZoneKind::SpawnFallback )
+	{
+		const float cx = ( z.mins[0] + z.maxs[0] ) * 0.5f, cy = ( z.mins[1] + z.maxs[1] ) * 0.5f;
+		const float dx = p[0] - cx, dy = p[1] - cy;
+		const float r = kSpawnRescueRadius - sqrtf( dx * dx + dy * dy );
+		if( r < d )
+			d = r;
+	}
+	return d < 0.0f ? 0.0f : d;
+}
+
+float ZoneStopDepthFor( float halfWidth )
+{
+	const float cap = halfWidth * kZoneStopShare;
+	return cap < kZoneStopDepth ? ( cap > 0.0f ? cap : 0.0f ) : kZoneStopDepth;
+}
+
 int BuildZones( const Zone *brushAndPoint, int nBrushAndPoint, const float ( *sfSpawns )[3], int nSpawns, Zone *out, int cap )
 {
 	if( !out || cap <= 0 )
