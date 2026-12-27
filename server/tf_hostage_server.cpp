@@ -30,6 +30,10 @@ static_assert( tf_hostage_rules::kAbilityHostage == ( tf_nav::kAbilityWalk | tf_
 static_assert( tf_hostage_rules::kLinkFlagJump == tf_nav::kLinkJump && tf_hostage_rules::kLinkFlagDouble == tf_nav::kLinkDouble && tf_hostage_rules::kLinkFlagCrouchJump == tf_nav::kLinkCrouchJump
 	&& tf_hostage_rules::kLinkDerivedDropBit == tf_nav::kLinkDerivedDrop, "the link bits of tf_hostage_rules mirror tf_nav" );
 
+#ifdef TF_DEV_TESTS
+void TF_DevShotOnRescue( CBasePlayer *leader );		// P15cm.7c evidence (tf_bot_flank_test.cpp)
+#endif
+
 namespace tf_hostage_server
 {
 namespace
@@ -531,6 +535,10 @@ void OnRescued( CBaseEntity *hostage, CBasePlayer *leader )
 #endif
 	if( leader && FBitSet( leader->pev->flags, FL_FAKECLIENT ))
 		ALERT( at_console, "TFBOTH rescued slot=%d ent=%d alive=%d rescued=%d dead=%d\n", leader->entindex(), hostage ? hostage->entindex() : 0, c.alive, c.rescued, c.dead );	// P15cm.6: a bot led it in
+#ifdef TF_DEV_TESTS
+	if( leader && FBitSet( leader->pev->flags, FL_FAKECLIENT ))
+		TF_DevShotOnRescue( (CBasePlayer *)leader );		// P15cm.7c evidence: tf_dev_shot_on_rescue
+#endif
 	SendCounts( nullptr );	// P15cm.5
 }
 

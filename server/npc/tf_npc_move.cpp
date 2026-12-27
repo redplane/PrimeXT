@@ -17,6 +17,7 @@ using namespace tf_nav;
 namespace tf_npc_move
 {
 constexpr float kStepProbe = 10.0f, kStepHop = 40.0f;	// P15cm.7c: the probes of a step too high to walk (a wall at the feet, clear 40 u up)
+constexpr float kLedgeFall = 20.0f;		// P15cm.7c: a walk link that goes down more than a step
 constexpr float kDropNear = 40.0f;		// P15cm.7c: a drop link is launched at once when the target is this close (horizontal)
 static float g_nextWalkFail = 0.0f;		// the walkfail log line (debug 2) at most once a second
 
@@ -262,7 +263,32 @@ bool ExecuteStyle( Agent &a, const Steer &s, float interval )
 			}
 		}
 	}
-	if( s.style == MoveStyle::Jump || s.style == MoveStyle::CrouchJump || s.style == MoveStyle::Drop || hop )
+	// P15cm.7c (H50): a walk link that goes down 20 u or more (the waypoint file counts a catwalk stair or a ledge as walkable: cs_747 46 -> 47, 138 u down): the stock step refuses to walk off the edge, so the hostage
+	// stood there and reported the link stuck (learned). With a free hull ahead (no wall, no body: only the missing floor stops it) it steps off like a drop link
+	bool ledge = false;
+	if( a.walkToLedge && !hop && s.style != MoveStyle::Jump && s.style != MoveStyle::CrouchJump && s.style != MoveStyle::Drop && s.status == Steer::Status::Moving && target.z < n->FeetPos().z - kLedgeFall )
+	{
+		if( WalkToward( a, target, interval ))
+			return true;
+		Vector to = target - n->FeetPos();
+		to.z = 0.0f;
+		const float len = to.Length();
+		if( len > 1.0f )
+		{
+			const Vector dir( to.x / len, to.y / len, 0.0f );
+			const Vector o = n->GetAbsOrigin();
+			TraceResult ahead;
+			TRACE_MONSTER_HULL( n->edict(), o + Vector( 0, 0, 1 ), o + dir * 16.0f + Vector( 0, 0, 1 ), dont_ignore_monsters, n->edict(), &ahead );
+			if( ahead.flFraction >= 1.0f && !ahead.fStartSolid && !ahead.fAllSolid )
+			{
+				ledge = true;
+				launch.style = MoveStyle::Drop;
+			}
+		}
+		if( !ledge )
+			return true;		// a wall or a body: the follower's own stuck watch decides, as before
+	}
+	if( s.style == MoveStyle::Jump || s.style == MoveStyle::CrouchJump || s.style == MoveStyle::Drop || hop || ledge )
 	{
 		if( s.node == *a.launchNode && gpGlobals->time - *a.lastLaunch < 3.0f )
 			( *a.launches )++;
