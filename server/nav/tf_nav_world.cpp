@@ -56,6 +56,11 @@ tf_nav_source::Source g_source = tf_nav_source::Source::None;
 tf_navmesh_compile::CompileReport g_report;
 tf_nav::NoProgressLedger g_noProgress;		// P15cg.1: the bots that made no progress on a link (two different bots close it for the map)
 tf_nav::NoProgressLedger g_stuckBots;		// P15cg.1: the bots that reported a link stuck (the short rule): two different bots count as two failures
+// P15cm.7c (H50): a link the hostages failed twice used to be closed for the whole map: the hostage room's only exit, closed for good, stranded every later hostage there (cs_italy, evidence).
+// The blocks of the hostage ability set now end after kHostageBlockSeconds (the next hostage tries the link again); the blocks of every other ability set are unchanged.
+constexpr AbilityMask kHostageLearnMask = 0x4f;				// tf_hostage_rules::kAbilityHostage (walk, run, crouch, jump, drop)
+constexpr float kHostageBlockSeconds = 45.0f;
+std::map<size_t, float> g_hostageBlockAt;					// link index (from * kMaxLinks + slot) -> when it was closed (hostage ability set only)
 std::map<AbilityMask, std::vector<uint8_t>> g_learned;		// per ability mask: failures per from * kMaxLinks + slot
 
 tf_nav::Vec3 V( const Vector &v ) { return MakeVec3( v.x, v.y, v.z ); }
@@ -279,6 +284,7 @@ void LevelShutdown( void )
 	g_source = tf_nav_source::Source::None;
 	g_report = tf_navmesh_compile::CompileReport();
 	g_learned.clear();
+	g_hostageBlockAt.clear();
 	g_noProgress.Clear();
 	g_stuckBots.Clear();
 	if( g_scratch )
@@ -575,13 +581,49 @@ tf_nav::SearchResult FindPath( int from, int to, tf_nav::AbilityMask m, const tf
 	return r;
 }
 
+tf_nav::SearchResult FindPathToAny( int from, const unsigned char *goal, tf_nav::AbilityMask m, const tf_nav::EdgeBlacklist *own, float now, tf_nav::Path &out, const tf_nav::ILinkCost *cost, int dangerTeam )
+{
+	out.count = 0;
+	out.cost = 0.0f;
+	if( !Loaded() || !g_scratch )
+		return SearchResult::Disabled;
+	if( g_searches >= kSearchesPerFrame )
+		return SearchResult::Busy;
+	g_searches++;
+	g_filter.mask = m;
+	g_filter.own = own;
+	g_filter.now = now;
+	g_filter.ignoreLearned = false;
+	const tf_nav::ILinkCost *base = cost ? cost : &g_clearOnly;
+	const DangerCost danger( base, dangerTeam );
+	const SearchResult r = tf_nav::FindPathToAny( g_graph, from, goal, m, &g_filter, tf_nav_learn::CostEnabled() && dangerTeam != tf_nav_danger::kNoDanger ? &danger : base, *g_scratch, out );
+	if( DebugLvl() >= 1 )
+		ALERT( at_console, "TFNAV path-any from=%d result=%s nodes=%d cost=%.0f\n", from, SearchResultName( r ), out.count, out.cost );
+	return r;
+}
+
 bool LinkBlocked( tf_nav::AbilityMask m, int from, int slot )
 {
-	const auto it = g_learned.find( m );
+	auto it = g_learned.find( m );
 	if( it == g_learned.end() || from < 0 || slot < 0 || slot >= kMaxLinks )
 		return false;
 	const size_t idx = (size_t)from * kMaxLinks + slot;
-	return idx < it->second.size() && it->second[idx] >= kLearnFailures;
+	if( !( idx < it->second.size() && it->second[idx] >= kLearnFailures ))
+		return false;
+	if( m == kHostageLearnMask )
+	{
+		auto at = g_hostageBlockAt.find( idx );
+		if( at == g_hostageBlockAt.end())
+			g_hostageBlockAt[idx] = gpGlobals->time;		// closed by a path that did not note the time: it starts now
+		else if( gpGlobals->time - at->second >= kHostageBlockSeconds )
+		{
+			it->second[idx] = 0;
+			g_hostageBlockAt.erase( at );
+			ALERT( at_console, "TFNAV unblocked from=%d slot=%d abilities=hostage after=%.0fs\n", from, slot, kHostageBlockSeconds );
+			return false;
+		}
+	}
+	return true;
 }
 
 bool LinkBlockedForAny( int from, int slot )
@@ -678,6 +720,8 @@ bool ReportStuck( tf_nav::AbilityMask m, int from, int to, int reporter )
 			f++;
 		char abil[64];
 		FormatAbilities( m, abil, sizeof( abil ));
+		if( m == kHostageLearnMask && f >= kLearnFailures && g_hostageBlockAt.find( (size_t)from * kMaxLinks + s ) == g_hostageBlockAt.end())
+			g_hostageBlockAt[(size_t)from * kMaxLinks + s] = gpGlobals->time;
 		ALERT( at_console, "TFNAV stuck from=%d to=%d abilities=%s failures=%d%s\n", from, to, abil, f, f >= kLearnFailures ? " blocked" : "" );
 		return false;
 	}

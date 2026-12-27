@@ -416,6 +416,32 @@ int BotDifficultyFromSaved( const char *saved )
 	return kDefaultBotDifficulty;
 }
 
+const char *BotChatLabel( BotChat b )
+{
+	static const char *const names[(int)BotChat::Count] = { "On", "Team plans only", "Off" };
+	return (int)b >= 0 && b < BotChat::Count ? names[(int)b] : "";
+}
+
+const char *BotChatWord( BotChat b )
+{
+	static const char *const words[(int)BotChat::Count] = { "on", "plans", "off" };
+	return (int)b >= 0 && b < BotChat::Count ? words[(int)b] : "";
+}
+
+BotChat BotChatFromSaved( const char *saved )
+{
+	if( !saved )
+		return kDefaultBotChat;
+	const std::string s = Trim( saved );
+	for( int i = 0; i < (int)BotChat::Count; i++ )
+	{
+		const std::string w = BotChatWord( (BotChat)i ), l = BotChatLabel( (BotChat)i );
+		if( s.size() == w.size() && SameLabel( s.c_str(), w.c_str()) ) return (BotChat)i;
+		if( s.size() == l.size() && SameLabel( s.c_str(), l.c_str()) ) return (BotChat)i;
+	}
+	return kDefaultBotChat;
+}
+
 const char *SpectateName( Spectate s )
 {
 	static const char *const names[(int)Spectate::Count] = { "Team locked", "Inter-team locked", "Free look" };
@@ -503,6 +529,8 @@ StartCheck PlanGame( const GameForm &f, bool mapInstalled, GamePlan &out )
 	out.weather.clear();
 	out.weather.push_back( { "tf_weather", tf_weather_choice::SettingWord( wk ) } );
 	out.weather.push_back( { "tf_weather_time", tf_weather_choice::SettingWord( wt ) } );
+	// P15co.5: the host's Bot chat, apart from `settings` like the weather
+	out.botChat = { "tf_bot_chat", BotChatWord( (int)f.botChat >= 0 && f.botChat < BotChat::Count ? f.botChat : kDefaultBotChat ) };
 	return StartCheck::Ok;
 }
 

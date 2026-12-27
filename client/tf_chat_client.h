@@ -21,6 +21,7 @@ void Init( void );	// HUD init: the cvars, the messages, the commands
 void Frame( void );	// every redraw: the test build runs the steps of tf_dev_chat_script
 void VidInit( void );	// a new level or connection: the history is cleared, the box closes
 tf_chat_history::History &History( void );
+int Floating( float now, const tf_chat_history::Entry **out, int cap );	// P15co.3: the floating lines without the lines of a muted player
 bool InGame( void );	// a multiplayer game is running on this client
 tf_teams::Team OwnTeam( void );	// the local player's team (Unassigned for a spectator or no team)
 bool TeamsNow( void );	// the mode has teams

@@ -175,6 +175,58 @@ bool DecodeLine( const unsigned char *buf, int len, Line &out )
 	return true;
 }
 
+// layout: byte op, long session, byte your slot, long your chat id, byte entry count, then per entry byte slot, long chat id, byte flags (bit0 bot)
+int EncodeRoster( const RosterMsg &m, unsigned char *buf, int cap )
+{
+	const int count = (int)m.entries.size();
+	const int need = 11 + count * 6;
+	if( !buf || count > kRosterChunk || need > cap || m.yourSlot < 0 || m.yourSlot > 255 || (int)m.op > 2 )
+		return 0;
+	int n = 0;
+	buf[n++] = (unsigned char)m.op;
+	PutLong( buf + n, m.session );
+	n += 4;
+	buf[n++] = (unsigned char)m.yourSlot;
+	PutLong( buf + n, m.yourChatId );
+	n += 4;
+	buf[n++] = (unsigned char)count;
+	for( const RosterEntry &e : m.entries )
+	{
+		if( e.slot < 0 || e.slot > 255 )
+			return 0;
+		buf[n++] = (unsigned char)e.slot;
+		PutLong( buf + n, e.chatId );
+		n += 4;
+		buf[n++] = (unsigned char)( e.bot ? 1 : 0 );
+	}
+	return n;
+}
+
+bool DecodeRoster( const unsigned char *buf, int len, RosterMsg &out )
+{
+	if( !buf || len < 11 || buf[0] > 2 )
+		return false;
+	const int count = buf[10];
+	if( count > kRosterChunk || len < 11 + count * 6 )
+		return false;
+	RosterMsg m;
+	m.op = (RosterOp)buf[0];
+	m.session = GetLong( buf + 1 );
+	m.yourSlot = buf[5];
+	m.yourChatId = GetLong( buf + 6 );
+	for( int i = 0; i < count; i++ )
+	{
+		const unsigned char *p = buf + 11 + i * 6;
+		RosterEntry e;
+		e.slot = p[0];
+		e.chatId = GetLong( p + 1 );
+		e.bot = ( p[5] & 1 ) != 0;
+		m.entries.push_back( e );
+	}
+	out = m;
+	return true;
+}
+
 float FloatAlpha( float age )
 {
 	if( age >= kFloatSeconds )

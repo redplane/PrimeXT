@@ -138,6 +138,10 @@ unsigned ChatIdOf( CBasePlayer *pl )
 		return 0;
 	if( IsBot( pl ))
 		return tf_chat::BotChatId( STRING( pl->pev->netname ));
+	// P15co.2: the engine gives a listen host a new user id at every map change (he reconnects to his own server), which would restart his per-connection chat state (the filter, and from P15co.3 his mutes)
+	// at every level; the host is always slot 1 and holds user id 1 first, so id 1 is his for good (no other player ever has it: it was taken when the server started)
+	if( !IS_DEDICATED_SERVER() && pl->entindex() == 1 )
+		return 1u;
 	return (unsigned)GETPLAYERUSERID( pl->edict());
 }
 
@@ -212,20 +216,106 @@ void BotSay( CBasePlayer *bot, Channel c, const char *text )
 	Deliver( bot, c, t, true, "bot" );
 }
 
+namespace
+{
+unsigned Session( void )
+{
+	static unsigned s_session = 0;
+	if( !s_session )
+		s_session = ( (unsigned)RANDOM_LONG( 1, 0x7FFF ) << 16 ) ^ (unsigned)RANDOM_LONG( 1, 0x7FFF ) ^ (unsigned)( gpGlobals->time * 1000.0f ) ^ 1u;
+	return s_session;
+}
+
+void SendRoster( CBasePlayer *reader, const tf_chat::RosterMsg &m )
+{
+	unsigned char buf[tf_chat::kRosterMaxBytes + 8];
+	const int n = tf_chat::EncodeRoster( m, buf, (int)sizeof( buf ));
+	if( n <= 0 )
+	{
+		ALERT( at_console, "TFCHAT error roster why=encode\n" );
+		return;
+	}
+	MESSAGE_BEGIN( MSG_ONE, gmsgTFChatRoster, NULL, reader->pev );
+		for( int i = 0; i < n; i++ )
+			WRITE_BYTE( buf[i] );
+	MESSAGE_END();
+}
+
+const char *RosterOpName( tf_chat::RosterOp op )
+{
+	return op == tf_chat::RosterOp::Full ? "full" : ( op == tf_chat::RosterOp::Put ? "put" : "remove" );
+}
+
+// op 1 / 2 to every human but `except`; the entry carries the player's slot and chat id
+void BroadcastRoster( tf_chat::RosterOp op, CBasePlayer *subject )
+{
+	tf_chat::RosterMsg m;
+	m.op = op;
+	tf_chat::RosterEntry e;
+	e.slot = subject->entindex();
+	e.chatId = ChatIdOf( subject );
+	e.bot = IsBot( subject );
+	m.entries.push_back( e );
+	int n = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *r = PlayerAt( i );
+		if( !r || r == subject || IsBot( r ) || !r->IsNetClient()) continue;
+		m.session = Session();
+		m.yourSlot = i;
+		m.yourChatId = ChatIdOf( r );
+		SendRoster( r, m );
+		n++;
+	}
+	ALERT( at_console, "TFCHAT roster op=%s slot=%d chatid=%u bot=%d to=%d\n", RosterOpName( op ), e.slot, e.chatId, e.bot ? 1 : 0, n );
+}
+}
+
 void SendIdentity( CBasePlayer *pl )
 {
 	if( !pl || IsBot( pl ) || !g_pGameRules || !g_pGameRules->IsMultiplayer())
 		return;
-	static unsigned s_session = 0;
-	if( !s_session )
-		s_session = ( (unsigned)RANDOM_LONG( 1, 0x7FFF ) << 16 ) ^ (unsigned)RANDOM_LONG( 1, 0x7FFF ) ^ (unsigned)( gpGlobals->time * 1000.0f ) ^ 1u;
-	const unsigned own = ChatIdOf( pl );
-	MESSAGE_BEGIN( MSG_ONE, gmsgTFChatRoster, NULL, pl->pev );
-		WRITE_BYTE( 0 );	// op 0: full
-		WRITE_LONG( (int)s_session );
-		WRITE_BYTE( pl->entindex());
-		WRITE_LONG( (int)own );
-	MESSAGE_END();
+	tf_chat::RosterMsg m;
+	m.op = tf_chat::RosterOp::Full;
+	m.session = Session();
+	m.yourSlot = pl->entindex();
+	m.yourChatId = ChatIdOf( pl );
+	SendRoster( pl, m );	// op 0: the identity (the client clears its roster) ...
+	m.op = tf_chat::RosterOp::Put;	// ... then every connected player (himself included), in chunks that fit a user message
+	int total = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = PlayerAt( i );
+		if( !p ) continue;
+		tf_chat::RosterEntry e;
+		e.slot = i;
+		e.chatId = ChatIdOf( p );
+		e.bot = IsBot( p );
+		m.entries.push_back( e );
+		total++;
+		if( (int)m.entries.size() == tf_chat::kRosterChunk )
+		{
+			SendRoster( pl, m );
+			m.entries.clear();
+		}
+	}
+	if( !m.entries.empty())
+		SendRoster( pl, m );
+	ALERT( at_console, "TFCHAT roster op=full to=%d chatid=%u players=%d\n", pl->entindex(), m.yourChatId, total );
+}
+
+void OnPutInServer( CBasePlayer *pl )
+{
+	if( !pl || !g_pGameRules || !g_pGameRules->IsMultiplayer())
+		return;
+	BroadcastRoster( tf_chat::RosterOp::Put, pl );
+}
+
+void OnDisconnect( CBasePlayer *pl )
+{
+	if( !pl || !g_pGameRules || !g_pGameRules->IsMultiplayer())
+		return;
+	BroadcastRoster( tf_chat::RosterOp::Remove, pl );
 }
 
 namespace

@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_round_rules.h"
 #include "tf_zombie_rules.h"
 #include "tf_zombie_server.h"
+#include "bot/tf_bot_chat_server.h"
 #include "tf_team_choice.h"
 #include "tf_spawn_pick.h"
 #include "tf_spawn_file_server.h"
@@ -326,6 +327,7 @@ protected:
 	{
 		if( w != Winner::Rebel && w != Winner::SpecialForce )
 			return;
+		tf_bot_chat_server::OnRoundResult( w == Winner::Rebel ? (int)Team::Rebel : (int)Team::SpecialForce );	// P15co.5: human-side bots react; zombie-side bots say nothing here
 		const tf_mission_result::Result r = w == Winner::Rebel ? tf_mission_result::Result::ZombieWin : tf_mission_result::Result::HumanWin;
 		int sent = 0;
 		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )

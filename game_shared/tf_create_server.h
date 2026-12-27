@@ -90,6 +90,13 @@ constexpr int kDefaultBotDifficulty = 1;
 const char *BotDifficultyName( int d );	// "Easy", "Normal", "Hard", "Expert"; "" out of range
 int BotDifficultyFromSaved( const char *saved );	// "0".."3", else 1
 
+// P15co.5: the Bot chat row (the host setting tf_bot_chat): On, Team plans only, Off
+enum class BotChat : unsigned char { On = 0, PlansOnly, Off, Count };
+constexpr BotChat kDefaultBotChat = BotChat::On;
+const char *BotChatLabel( BotChat b );	// "On", "Team plans only", "Off"; "" for Count
+const char *BotChatWord( BotChat b );	// the tf_bot_chat value and the saved word (ui_tf_cs_bot_chat): "on", "plans", "off"
+BotChat BotChatFromSaved( const char *saved );	// a word or a label, letter case ignored; nullptr, empty or unknown (an older menu saved nothing): On
+
 // P15ca.15: what a dead player may watch in a team round (the server setting tf_spectate_mode): the Spectate drop-down
 enum class Spectate : unsigned char { TeamLocked = 0, InterTeamLocked, FreeLook, Count };
 constexpr Spectate kDefaultSpectate = Spectate::TeamLocked;
@@ -102,11 +109,13 @@ struct GameForm { std::string room; GamePlay play; std::string map; int target; 
 	bool autoKickBots = true;	// P15ca.21: tf_bot_auto_kick; only meaningful with fillBots
 	int capacity = 0;	// P15ce.9: what the map holds (0 = not known)
 	tf_weather_choice::HostKind weather = tf_weather_choice::HostKind::Random;	// P15ck.8: the Weather row
-	tf_weather_choice::HostTime weatherTime = tf_weather_choice::HostTime::Random; };	// P15ck.8: the Time of day row
+	tf_weather_choice::HostTime weatherTime = tf_weather_choice::HostTime::Random;	// P15ck.8: the Time of day row
+	BotChat botChat = kDefaultBotChat; };	// P15co.5: the Bot chat row
 struct Setting { std::string name, value; };
 struct GamePlan { StartPlan base; GamePlay play; int roundSeconds; int kills; int matchMinutes; bool fillBots; int botDifficulty; Spectate spectate; std::vector<Setting> settings;
 	bool autoKickBots;	// P15ca.21: true whenever fillBots is false (the setting is always sent)
-	std::vector<Setting> weather; };	// P15ck.8: tf_weather and tf_weather_time (always both; Off still sends both), executed after `settings`; kept apart so `settings` (8 names, spectate last) is unchanged
+	std::vector<Setting> weather;	// P15ck.8: tf_weather and tf_weather_time (always both; Off still sends both), executed after `settings`; kept apart so `settings` (8 names, spectate last) is unchanged
+	Setting botChat; };	// P15co.5: tf_bot_chat <on|plans|off>, executed with the weather (kept apart from `settings` like `weather`)
 // NoMap, MapNotForPlay, BadPassword, BadRoundTime (round game plays only); Ok fills `out`: `base` (as Plan) and `settings`, the server cvars to set, in order, after the listen-server config
 StartCheck PlanGame( const GameForm &f, bool mapInstalled, GamePlan &out );
 

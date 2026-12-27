@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_zombie_rules.h"
 #include "tf_zombie_mode.h"
 #include "tf_zombie_assets.h"
+#include "bot/tf_bot_chat_server.h"
 #include "tf_ghost_server.h"
 #include "tf_ghost_rules.h"
 #include "tf_vip_server.h"
@@ -1001,6 +1002,7 @@ bool Infect( CBasePlayer *attacker, CBasePlayer *victim, bool stab )
 		STRING( victim->pev->netname ), GETPLAYERUSERID( victim->edict()), GETPLAYERAUTHID( victim->edict()), GETPLAYERUSERID( victim->edict()));
 	attacker->AddPoints( 1, TRUE );	// Z16: +1 frag, the victim has no death
 	tf_zombie_mode::CheckRound();	// D3.7: the last human infected ends the round in this frame
+	tf_bot_chat_server::OnInfected( attacker, victim );	// P15co.5: a zombie bot may taunt
 	return true;
 }
 

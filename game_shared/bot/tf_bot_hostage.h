@@ -25,6 +25,11 @@ constexpr float kKeepTargetFactor = 1.3f;				// the hostage the bot walks to is 
 constexpr float kLeadLagHysteresis = 2.5f * kHostageUnitsPerMeter;	// a walking leader runs again only when the lag is below kLeadLag minus this
 constexpr float kLeadWaitLag = 14.0f * kHostageUnitsPerMeter;		// a follower this far behind: the leader goes back to it instead of on to the zone
 constexpr float kCallStand = 1.6f * kHostageUnitsPerMeter;		// a bot calls from within this (inside the 2 m close range: every characteristic follows, H17)
+constexpr int kMaxTurnBacks = 2;						// P15cm.7c (H50): a leader turns back for a straggler at most this many times per escort (the count starts again after kTurnBackReset s of no lag)
+constexpr float kTurnBackReset = 30.0f;
+constexpr float kTurnBackMaxDist = 30.0f * kHostageUnitsPerMeter;		// a straggler farther than this is not fetched: the leader goes on with the others
+constexpr float kTurnBackMaxTime = 20.0f;					// a turn-back that has not brought the straggler in line after this many seconds is over (it counts as a trip)
+constexpr float kLeadWaitMax = 6.0f;						// a leader whose follower lags (it has a route) first stands still for up to this many seconds instead of walking back
 constexpr int kMaxLeadFollowers = 4;						// a leader collects up to this many: every hostage of a normal map in one trip (P15cm.6b: 2 before; the follow tie-break, tf_hostage_rules::YieldsTo, ended the doorway deadlock that cap worked around)
 constexpr float kCollectRange = 8.0f * kHostageUnitsPerMeter;		// a leader first calls the other callable hostages of the group within this, up to kMaxLeadFollowers followers (a player collects the group too)
 constexpr float kCallAimTime = 0.25f;					// seconds on target before the Use press
@@ -33,8 +38,6 @@ constexpr float kCallJudge = 0.5f;					// seconds after a close press the bot lo
 constexpr float kHostageBodyRadius = 16.0f;				// u, the line-of-fire capsule radius
 constexpr float kHostageBeyondTarget = 100.0f;				// u: the line of fire of a bot goes this far past the target (a miss flies on)
 constexpr float kHostageAimMargin = 0.02f, kHostageAimMarginMax = 24.0f;	// the shot is not on the line exactly (weapon cone, sustained-fire spread, the bot's aim error: about 3 degrees): the capsule radius grows by this share of the distance to the target, at most this many u
-constexpr float kEarlyFetchWindow = 45.0f;				// P15cm.7b (H46): the first seconds of a round the Special Force bots go straight for the hostages (no start spread, no plan, a far enemy is run past) unless the Rebels already hold a room
-constexpr float kRoomHeldRadius = 12.0f * kHostageUnitsPerMeter;	// P15cm.7b: a Rebel seen within this of a hostage group means the Rebels hold that room
 constexpr int kMaxHostageGroups = 4;						// the target tables hold kMaxSites (4) targets
 constexpr float kHostageGuardShare = 0.7f;				// the share of the Rebel bots that guard the hostage groups (the rest hunt as before)
 constexpr float kGuardRadius = 10.0f * kHostageUnitsPerMeter;	// a Rebel guard holds a camp or cover spot within 10 m of its group
@@ -70,16 +73,14 @@ struct HostageOut { HostageTask task; int targetEnt; int followers; };
 // within callRange of the bot -> Call (the nearest; a hostage that was mine and fled counts first); else the nearest hostage by path (the straight distance when the path is unknown) that is
 // alive, not rescued, not following, not refusing me and not unreachable -> Return when it was mine, else GoTo; none left -> Hunt. A Rebel: None.
 HostageOut DecideHostageTask( const HostageSelfIn &s, const HostageView *h, int n, float callRange );
-// P15cm.7b (H46): the early fetch. Open while the round is younger than kEarlyFetchWindow (liveAge, seconds since it went live; < 0 = not live) and no Special Force bot has seen a Rebel in a hostage room.
-bool EarlyFetchOpen( float liveAge, bool roomHeld );
-// the seconds a bot waits before it sets off: 0 while the early fetch is open (straight away), else up to kStartSpreadS (the ragged line of P15cm.6)
-float FetchStartDelayMax( bool earlyOpen );
-// the walk of a bot in the early fetch keeps going past an enemy it sees: open, the nearest seen enemy farther than fightFirstDist (1e9 = none seen) and not hit in the last second (sinceHit)
-bool EarlyRunPast( bool earlyOpen, float nearestSeenDist, float sinceHit, float fightFirstDist );
-// a Rebel at `rebel` is in a hostage room: within kRoomHeldRadius (straight, flat) of one of the group centres
-bool RebelHoldsRoom( const float rebel[3], const float ( *groupCentres )[3], int groups );
 inline bool IsHostageRole( Role r ) { return r == Role::Rescue || r == Role::LeadOut || r == Role::GuardHostages; }
 int HostageGuardCount( int rebelBots );		// the Rebel bots dealt to the hostage groups: 0 for none, else at least 1 and round( kHostageGuardShare x n )
+// P15cm.7c (H50): what a leader does about a lagging follower. lag = the farthest follower's distance, stranded = a follower has had no route to him for kNoRouteCallBack s,
+// routeBack = a hostage route from the leader to that follower exists, backTrips = the turn-backs made in this escort, waited = seconds he has stood waiting for it
+enum class LagAction : unsigned char { Continue = 0, Wait, GoBack };
+struct LagIn { float lag; bool stranded; bool routeBack; int backTrips; float waited; };
+LagAction LeaderLagAction( const LagIn &in );	// near enough (lag <= kLeadWaitLag, not stranded): Continue; a follower that has a route: Wait up to kLeadWaitMax; then (or stranded) GoBack when a route back exists, the straggler is within kTurnBackMaxDist and fewer than kMaxTurnBacks were made, else Continue
+const char *LagActionName( LagAction a );	// "continue" "wait" "back"
 bool LeaderShouldWalk( float farthestFollowerLag );	// > kLeadLag
 bool LeaderWalking( float farthestFollowerLag, bool wasWalking );	// the same with the hysteresis (a walking leader keeps walking until the lag is below kLeadLag - kLeadLagHysteresis)
 // the line of fire: a hostage whose body capsule (radius kHostageBodyRadius + extraRadius, from its feet to its head) comes within the shot's line from the muzzle to the target (the target's own end
