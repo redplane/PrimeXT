@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_bomb_drop.h"
 #include "tf_bomb_vis.h"
 #include "tf_ghost_server.h"
+#include "tf_hostage_server.h"	// P15cm.6
 #include "tf_weather_server.h"	// P15ck.6
 #include "tf_weather_fog.h"
 #include "weapons/tf_weapon_registry.h"
@@ -296,10 +297,60 @@ bool tf_bot_perception::ComputeShieldView( CBasePlayer *bot, CBasePlayer *holder
 	return true;
 }
 
+// P15cm.6 (H37): a hostage whose body is in the line from the shooter's eye to the target (tf_bot::HostageInLineOfFire): the shot is held, whichever team the shooter is on
+namespace
+{
+int g_holdEnt = 0, g_holdShooter = 0;
+float g_holdAt = -100.0f;
+}
+
+#ifdef TF_DEV_TESTS
+namespace { int g_holdCount = 0; }
+int tf_bot_perception::HostageHolds( void ) { return g_holdCount; }
+#endif
+
+int tf_bot_perception::HostageHoldFor( CBasePlayer *shooter, float now )
+{
+	return shooter && g_holdShooter == shooter->entindex() && now - g_holdAt < 0.25f ? g_holdEnt : 0;
+}
+
+bool tf_bot_perception::HostageInLine( CBasePlayer *shooter, const Vector &aimDir, float dist )
+{
+	if( !shooter || !g_pGameRules || !g_pGameRules->Mode() || !g_pGameRules->Mode()->KeepsHostages())
+		return false;
+	tf_bot::HostageView hv[tf_hostage_server::kMaxRecords];
+	const int nh = tf_hostage_server::Snapshot( hv, tf_hostage_server::kMaxRecords, nullptr );
+	if( nh == 0 )
+		return false;
+	float feet[tf_hostage_server::kMaxRecords][3], height[tf_hostage_server::kMaxRecords];
+	for( int i = 0; i < nh; i++ )
+	{
+		for( int a = 0; a < 3; a++ )
+			feet[i][a] = hv[i].pos[a];
+		height[i] = hv[i].height;
+	}
+	const Vector eye = shooter->EyePosition();
+	const float reach = dist + tf_bot::kHostageBeyondTarget;	// a shot that misses the target flies on: a hostage standing just behind him is in the line too
+	const Vector end = eye + aimDir * reach;
+	const float m[3] = { eye.x, eye.y, eye.z }, t[3] = { end.x, end.y, end.z };
+	int which = -1;
+	if( !tf_bot::HostageInLineOfFire( m, t, feet, height, nh, &which, tf_bot::AimMargin( reach )))
+		return false;
+	g_holdEnt = hv[which].ent;
+#ifdef TF_DEV_TESTS
+	g_holdCount++;
+#endif
+	g_holdShooter = shooter->entindex();
+	g_holdAt = gpGlobals->time;
+	return true;
+}
+
 bool tf_bot_perception::FriendInLine( CBasePlayer *shooter, const Vector &aimDir, float dist )
 {
 	if( !shooter || !g_pGameRules )
 		return false;
+	if( HostageInLine( shooter, aimDir, dist ))
+		return true;
 	const Vector eye = shooter->EyePosition();
 	Vector side = CrossProduct( aimDir, Vector( 0, 0, 1 ));
 	if( side.Length() < 0.01f )

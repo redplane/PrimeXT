@@ -34,6 +34,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_zombie.h"
 #include "bot/tf_bot_reroute.h"
 #include "bot/tf_bot_learn.h"
+#include "bot/tf_bot_hostage.h"
 #include "nav/tf_nav_climb.h"
 #include "nav/tf_nav_blockers.h"
 
@@ -130,6 +131,15 @@ public:
 	bool IsVipBot( void ) const { return m_isVip; }		// P15ba.6: this bot is the VIP of the round (no pickups; P15ba.8: he raises the shield while he moves and lowers it to fight)
 	const char *RoleLogName( void ) const { return tf_bot::RoleName( m_role ); }
 	tf_bot::Role MissionRole( void ) const { return m_role; }		// P15cf.1: the tests read it
+	// P15cm.6 (the tests and the evidence read them)
+	tf_bot::HostageTask HostageTaskNow( void ) const { return m_hostageTask; }
+	int HostageEnt( void ) const { return m_hostageEnt; }
+	int HostageFollowers( void ) const { return m_followers; }
+	bool LeadWalking( void ) const { return m_leadWalking; }
+	float LeadLag( void ) const { return m_leadLag; }
+	bool PlanIsHostage( void ) const { return m_planHostage; }
+	tf_nav::AbilityMask PlanMask( void ) const { return m_planMask; }
+	int RefusedCount( void ) const { return m_refusedBy.n; }
 	bool ToBomb( void ) const { return m_toBomb; }
 	int GuardNode( void ) const { return m_guardNode; }
 	bool GuardArrived( void ) const { return m_guardNode >= 0 && m_guardArrived == m_guardNode; }
@@ -492,6 +502,13 @@ private:
 	void MissionStep( CBasePlayer *pl, float now );
 	void VipMissionStep( CBasePlayer *pl, float now, const tf_bot::MissionFacts &f );	// P15ba.6: the VIP round (tf_bot_mission_run.cpp)
 	void VipMoveStep( CBasePlayer *pl, float dt );
+	// P15cm.6: the hostage rescue round (tf_bot_hostage_run.cpp)
+	void HostageMissionStep( CBasePlayer *pl, float now, const tf_bot::MissionFacts &f );	// the 10 Hz decision: the Special Force task (tf_bot::DecideHostageTask) or the Rebel guard
+	void HostageMoveStep( CBasePlayer *pl, float dt );					// the MoveToPosition task of a Rescue / LeadOut bot: go to, call, go back for, lead out
+	void HostageCallStep( CBasePlayer *pl, float dt );					// aim at the hostage, press Use (the same call as a human's)
+	void HostageLeadStep( CBasePlayer *pl, float dt );					// walk to the nearest rescue zone on the hostage's links, walk when the followers lag
+	void SetPlanMode( bool hostage );							// the ability mask and link cost the next plans use (the hostage's, or the player's)
+	bool HostageRolePushed( void ) const { return m_hostageActive; }
 	void RemoveMissionTasks( void );
 	void MoveStep( CBasePlayer *pl, float dt );
 	void CampStep( CBasePlayer *pl, float dt );
@@ -671,6 +688,20 @@ private:
 	float m_fireYaw = 0.0f, m_firePitch = 0.0f, m_lastSwitch = 0.0f;
 	int m_wantedWeapon = 0;
 	float m_wantUnzoomAt = 0.0f;
+	// P15cm.6: the hostage rescue round
+	struct EntSet { int e[16]; int n = 0; bool Has( int v ) const { for( int i = 0; i < n; i++ ) if( e[i] == v ) return true; return false; } void Add( int v ) { if( !Has( v ) && n < 16 ) e[n++] = v; } void Clear( void ) { n = 0; } };
+	bool m_hostageActive = false;
+	tf_bot::HostageTask m_hostageTask = tf_bot::HostageTask::None;
+	int m_hostageEnt = 0, m_hostageGroup = -1, m_followers = 0;
+	float m_callAimSince = -1.0f, m_lastUse = -100.0f, m_callJudgeAt = 0.0f, m_hostageLogAt = 0.0f, m_leadLag = 0.0f, m_zoneChosenAt = -100.0f, m_hostagePathAt = -100.0f, m_leadWaitAt = -100.0f;
+	int m_callEnt = 0, m_callFails = 0, m_leadZone = -1, m_followerEnt[8] = {}, m_gotoEnt = 0;
+	float m_gotoBest = 0.0f, m_gotoBestAt = 0.0f, m_gotoLastAt = 0.0f, m_callHoldUntil = 0.0f, m_hostageTaskAt = -100.0f, m_hostageLiveAt = -1.0f, m_hostageGoAt = 0.0f;
+	bool m_leadWalking = false, m_planHostage = false, m_leadBack = false;
+	Vector m_leadBackPos = Vector( 0, 0, 0 );
+	Vector m_leadPoint = Vector( 0, 0, 0 ), m_hostageCentre = Vector( 0, 0, 0 );
+	EntSet m_mine, m_refusedBy, m_unreachable;
+	struct HostagePath { int ent; float len; float at; } m_hostagePath[16] = {};
+	tf_nav::AbilityMask m_planMask = tf_nav::kAbilityPlayerLike;	// the ability mask a plan is made with (SetPlanMode)
 	// P15ba.6: the VIP round
 	bool m_vipActive = false, m_isVip = false;
 	bool m_itemShield = false;		// P15bb.6: the PickupItem target is a shield: the bot walks on until it touches it (the weapon pick-up stops 40 u short)

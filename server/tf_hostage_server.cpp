@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "user_messages.h"
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
+#include "bot/tf_bot_team.h"
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
@@ -77,6 +78,9 @@ tf_hostage_memory::MapMemory g_memory;	// P15cm.4: for the whole map
 tf_hostage_memory::PlayerKey g_lastKey;	// the key of the last player who killed a hostage this round (latched at the kill, so a killer who left is still known)
 bool g_haveLastKey = false;
 int g_penaltyLines = 0;
+int g_listIdx[kMaxRecords], g_listSerial[kMaxRecords];	// P15cm.6: HostageEntitiesFrame: edict numbers and serials, never entity pointers (a hostage rescued or killed later in the frame is freed at once by the engine)
+float g_listAt = -1.0f;
+int g_listN = 0;
 float g_forcedMemRoll = -1.0f;
 #ifdef TF_DEV_TESTS
 float g_forcedRoll = -1.0f;
@@ -118,6 +122,7 @@ void Clear( void )
 	tf_hostage_memory::Clear( g_memory );
 	g_haveLastKey = false;
 	g_recordCount = 0;
+	g_listAt = -1.0f;
 	g_zoneCount = g_funcZones = g_infoZones = g_fallbackZones = 0;
 	g_rescued = 0;
 	g_lastKiller = tf_round_rules::HostageKiller::None;
@@ -174,6 +179,11 @@ void NoteMapHostage( const Record &r )
 }
 
 int RecordCount( void ) { return g_recordCount; }
+int RescuedCount( void ) { return g_rescued; }
+#ifdef TF_DEV_TESTS
+namespace { int g_botRescues = 0; }
+int BotRescues( void ) { return g_botRescues; }
+#endif
 
 int ResetRound( void )
 {
@@ -190,6 +200,7 @@ int ResetRound( void )
 		removed++;
 	}
 	g_rescued = 0;
+	g_listAt = -1.0f;
 	g_lastKiller = tf_round_rules::HostageKiller::None;
 	g_lastKillerIndex = 0;
 	g_haveLastKey = false;
@@ -278,6 +289,119 @@ void SendKilled( int killerIndex )
 
 const tf_nav::ILinkCost *HostageLinkCost( void ) { return &g_linkCost; }
 
+int HostageEntitiesFrame( CBaseEntity **out, int max )
+{
+	if( g_listAt != gpGlobals->time )
+	{
+		g_listAt = gpGlobals->time;
+		CBaseEntity *ents[kMaxRecords];
+		g_listN = HostageEntities( ents, kMaxRecords );
+		for( int i = 0; i < g_listN; i++ )
+		{
+			g_listIdx[i] = ents[i]->entindex();
+			g_listSerial[i] = ents[i]->edict()->serialnumber;
+		}
+	}
+	int n = 0;
+	for( int i = 0; i < g_listN && n < max; i++ )
+	{
+		// resolved again at every call: an entity freed since the list was built (a rescue, a kill, the round reset) is skipped
+		edict_t *e = INDEXENT( g_listIdx[i] );
+		if( FNullEnt( e ) || e->free || e->serialnumber != g_listSerial[i] || !e->pvPrivateData )
+			continue;
+		CBaseEntity *b = CBaseEntity::Instance( e );
+		if( !b || ( b->pev->flags & FL_KILLME ))
+			continue;
+		out[n++] = b;
+	}
+	return n;
+}
+
+int Snapshot( tf_bot::HostageView *out, int cap, CBasePlayer *me )
+{
+	CBaseEntity *ents[kMaxRecords];
+	const int n = HostageEntitiesFrame( ents, kMaxRecords );
+	int count = 0;
+	for( int i = 0; i < n && count < cap; i++ )
+	{
+		CNpcHostage *h = dynamic_cast<CNpcHostage *>( ents[i] );
+		if( !h || h->Dying() || h->Rescued() || ents[i]->pev->deadflag != DEAD_NO )
+			continue;	// the list is from the start of the frame: one killed or rescued since is no longer a hostage to a bot
+		tf_bot::HostageView v = {};
+		v.ent = ents[i]->entindex();
+		v.pos[0] = ents[i]->pev->origin.x;
+		v.pos[1] = ents[i]->pev->origin.y;
+		v.pos[2] = ents[i]->pev->origin.z + ents[i]->pev->mins.z;
+		v.height = ents[i]->pev->maxs.z - ents[i]->pev->mins.z;
+		v.alive = true;
+		v.rescued = false;
+		v.following = h->Following();
+		CBaseEntity *l = h->Leader();
+		v.leader = v.following && l ? l->entindex() : 0;
+		v.cowering = h->Cowering();
+		v.lockedForMe = me && h->LockedFor( me->entindex());
+		v.pathToMe = -1.0f;
+		out[count++] = v;
+	}
+	return count;
+}
+
+float ZoneHalfWidth( int i )
+{
+	if( i < 0 || i >= g_zoneCount )
+		return 0.0f;
+	const tf_hostage_rules::Zone &z = g_zones[i];
+	const float w = z.maxs[0] - z.mins[0], d = z.maxs[1] - z.mins[1];
+	return 0.5f * ( w < d ? w : d );
+}
+
+bool ZonePoint( int i, Vector &out )
+{
+	if( !ZoneCentre( i, out ))
+		return false;
+	// the floor under the middle of the box (a brush zone is a tall box)
+	TraceResult tr;
+	UTIL_TraceLine( out, out - Vector( 0, 0, 512.0f ), ignore_monsters, nullptr, &tr );
+	if( tr.flFraction < 1.0f && !tr.fAllSolid )
+		out = tr.vecEndPos;
+	return true;
+}
+
+bool HostageNear( const Vector &p, float radius )
+{
+	CBaseEntity *ents[kMaxRecords];
+	const int n = HostageEntitiesFrame( ents, kMaxRecords );
+	for( int i = 0; i < n; i++ )
+		if(( ents[i]->pev->origin - p ).Length() <= radius )
+			return true;
+	return false;
+}
+
+int NearestZone( const Vector &from, Vector &point )
+{
+	int best = -1;
+	float bestD = 1e30f;
+	for( int i = 0; i < g_zoneCount; i++ )
+	{
+		const tf_hostage_rules::Zone &z = g_zones[i];
+		const float pt[3] = { from.x, from.y, from.z };
+		float sum = 0.0f;
+		for( int a = 0; a < 3; a++ )
+		{
+			const float d = pt[a] < z.mins[a] ? z.mins[a] - pt[a] : ( pt[a] > z.maxs[a] ? pt[a] - z.maxs[a] : 0.0f );
+			sum += d * d;
+		}
+		if( sum < bestD )
+		{
+			bestD = sum;
+			best = i;
+		}
+	}
+	if( best >= 0 )
+		ZonePoint( best, point );
+	return best;
+}
+
 int HostageEntities( CBaseEntity **out, int max )
 {
 	int n = 0;
@@ -324,8 +448,15 @@ void OnKilled( CBaseEntity *hostage, CBaseEntity *attacker )
 void OnRescued( CBaseEntity *hostage, CBasePlayer *leader )
 {
 	g_rescued++;
+	tf_bot_team::OnHostageRescued( hostage ? hostage->entindex() : 0 );	// P15cm.6: the bots' experience of the hostage group it came from
 	const tf_round_rules::HostageCounts c = Counts();
 	ALERT( at_console, "TFHOSTAGE rescued ent=%d leader=%d alive=%d rescued=%d dead=%d\n", hostage ? hostage->entindex() : 0, leader ? leader->entindex() : 0, c.alive, c.rescued, c.dead );
+#ifdef TF_DEV_TESTS
+	if( leader && FBitSet( leader->pev->flags, FL_FAKECLIENT ))
+		g_botRescues++;
+#endif
+	if( leader && FBitSet( leader->pev->flags, FL_FAKECLIENT ))
+		ALERT( at_console, "TFBOTH rescued slot=%d ent=%d alive=%d rescued=%d dead=%d\n", leader->entindex(), hostage ? hostage->entindex() : 0, c.alive, c.rescued, c.dead );	// P15cm.6: a bot led it in
 	SendCounts( nullptr );	// P15cm.5
 }
 

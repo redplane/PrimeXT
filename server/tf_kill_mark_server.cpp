@@ -155,6 +155,11 @@ void OnNpcKilled( CBaseMonster *victim, entvars_t *attacker, entvars_t *inflicto
 	if( !k || !k->IsPlayer())
 		return;
 	CBasePlayer *killer = (CBasePlayer *)k;
+	if( !tf_kill_mark::NpcKillCounts( STRING( victim->pev->classname )))	// P15cm.6: a hostage kill is a penalised act (-1 frag): no mark, no streak
+	{
+		ALERT( at_console, "TFKILLMARK none killer=%d victim=%d why=hostage\n", killer->entindex(), victim->entindex());
+		return;
+	}
 	if( victim->IRelationship( killer ) == R_AL )	// an ally of the player is no kill
 	{
 		ALERT( at_console, "TFKILLMARK none killer=%d victim=%d why=ally\n", killer->entindex(), victim->entindex());
@@ -281,7 +286,7 @@ void Cmd_f( void )
 {
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_killmark <client#> <streak|headshot|knife-select|knife|grenade|revenge|teamkill-none|bot-killer-none|npc-kill|bomb|first|last|arm|fire|spawn-reset|suicide-reset> [victim# | last: victim# n]\n" );
+		ALERT( at_console, "usage: tf_test_killmark <client#> <streak|headshot|knife-select|knife|grenade|revenge|teamkill-none|bot-killer-none|npc-kill|hostage-kill|bomb|first|last|arm|fire|spawn-reset|suicide-reset> [victim# | last: victim# n]\n" );
 		return;
 	}
 	CBasePlayer *killer = Client( 1 );
@@ -296,7 +301,7 @@ void Cmd_f( void )
 	}
 	const char *stage = CMD_ARGV( 2 );
 	CBasePlayer *victim = VictimFor( killer );
-	const bool needsVictim = strcmp( stage, "knife-select" ) && strcmp( stage, "npc-kill" ) && strcmp( stage, "bomb" ) && strcmp( stage, "spawn-reset" ) && strcmp( stage, "suicide-reset" );
+	const bool needsVictim = strcmp( stage, "knife-select" ) && strcmp( stage, "npc-kill" ) && strcmp( stage, "hostage-kill" ) && strcmp( stage, "bomb" ) && strcmp( stage, "spawn-reset" ) && strcmp( stage, "suicide-reset" );
 	if( needsVictim && !victim )
 	{
 		r.Fail( "no second player to kill (single-player has no bots: use npc-kill)" );
@@ -431,6 +436,26 @@ void Cmd_f( void )
 			}
 		if( !n )
 			r.Fail( "no living npc_blackops or npc_zombie (tf_dev_npc_spawn 3)" );
+	}
+	else if( !strcmp( stage, "hostage-kill" ))
+	{
+		// P15cm.6: killing a hostage shows no kill mark and does not count in the streak (a hostage kill is a penalised act); the next real kill is still kill_1
+		Prime( killer );
+		Respawn( killer );
+		Prime( killer );
+		int n = 0;
+		const int before = SentTotal( killer->entindex());
+		for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, "hostage_entity" )) != nullptr && n < 2; )
+		{
+			if( !e->IsAlive())
+				continue;
+			e->TakeDamage( killer->pev, killer->pev, 5000.0f, DMG_BULLET | DMG_NEVERGIB );
+			n++;
+		}
+		if( !n )
+			r.Fail( "no living hostage_entity (tf_test_hostage / a cs_ map with hostages)" );
+		r.Check( SentTotal( killer->entindex()) == before, "a hostage kill must send no kill mark" );
+		r.Check( killer->m_tfKillMark.level == -1, "a hostage kill must not start or extend a streak" );
 	}
 	else if( !strcmp( stage, "bomb" ))
 	{

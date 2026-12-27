@@ -51,6 +51,7 @@ Mark  OnKill( PlayerState &killer, const KillFacts &k );	// updates the streak (
 const char *ImagePath( Mark m );			// "gfx/icons/killmarks/kill_1.tga" ...; "" for None and out of range
 const char *Name( Mark m );				// "kill_1" ... "defused_c4"; "none" for None and out of range
 Mark  FromName( const char *name );			// the inverse of Name (case-insensitive); None when unknown
+bool  NpcKillCounts( const char *classname );	// P15cm.6 (human-reported): false for a hostage (hostage_entity): killing one is a penalised act (-1 frag), so it shows no mark and does not count in the streak; true for every other monster
 bool  IsValid( int wire );				// 1 .. Count - 1
 float Alpha( float secondsSinceShown );		// 1 in [0, 2.5], linear to 0 at 5.0, 0 after; negative and NaN -> 0
 

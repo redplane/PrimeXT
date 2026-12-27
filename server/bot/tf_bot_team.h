@@ -26,6 +26,10 @@ float TravelToBomb( int idx );			// seconds
 int DefendSite( int idx );			// SF: the dealt site, -1 hunt
 // P15bb.4: the team split by experience (design D1-D10)
 int PlanSiteFor( int idx, bool carriesC4 );	// Rebel: the site this bot attacks: the plan site, or the second site for a bot of the split group (never the carrier or the fetcher; after the plant, the planted site)
+int HostageGuardGroup( int idx );		// P15cm.6: hostage round, Rebel bot: the hostage group he holds, -1 hunts as before
+bool HostageGroupCentre( int group, Vector &out );	// the centre of a hostage group (the hostages' round-start positions)
+int HostageGroupCount( void );
+void OnHostageRescued( int hostageEntIndex );	// tf_hostage_server::OnRescued: the Special Force rescue of that hostage's group, for the experience
 int GuardZone( int idx );			// VIP round, Rebel: the escape zone this bot guards, -1 hunts as before
 void OnPlayerKilled( int victimTeam, const Vector &where );	// tf_teams::Team as int: counted in the death region of a target (humans too)
 void OnRoundEnd( const tf_round_rules::Decision &d );		// EndRound: decay the experience, add the round's events, log

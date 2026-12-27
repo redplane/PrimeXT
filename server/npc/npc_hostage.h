@@ -54,6 +54,7 @@ public:
 	bool BackingAway( void ) const { return gpGlobals->time < m_backUntil; }
 	bool PausedByFight( void ) const { return m_bPaused != 0; }
 	bool Cowering( void ) const { return m_bCowering != 0; }
+	bool LockedFor( int callerIndex ) const { return callerIndex > 0 && callerIndex < 33 && gpGlobals->time < m_lockUntil[callerIndex]; }	// P15cm.6: the 5 s lock of a failed far call is running for this caller (a player sees the hostage ignore him)
 	bool CoverPending( void ) const { return m_coverPhase == 1; }
 	tf_hostage_rules::FollowMove CurrentMove( void ) const { return m_curMove; }
 	Vector CoverGoal( void ) const { return m_coverGoal; }
