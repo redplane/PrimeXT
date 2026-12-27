@@ -5225,6 +5225,7 @@ void TestDecideHostageTask( void )
 
 void TestHostageLineOfFire( void )
 {
+	Check( !HoldsFireForHostage( true ) && HoldsFireForHostage( false ), "P15cm.6b H37: a Rebel bot keeps fighting with a hostage in the line, a Special Force bot holds fire and frags" );
 	const float muzzle[3] = { 0, 0, 64 }, target[3] = { 1000, 0, 64 };
 	float feet[1][3] = { { 500, 0, 0 } };
 	float hgt[1] = { 72.0f };

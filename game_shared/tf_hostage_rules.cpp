@@ -495,6 +495,22 @@ const char *BlockedActionName( BlockedAction a )
 	}
 }
 
+bool YieldsTo( const BodyFacts &me, const BodyFacts &other )
+{
+	if( !other.hostage )
+		return true;
+	if( me.following != other.following )
+		return !me.following;
+	if( me.following && fabsf( me.leaderDist - other.leaderDist ) > kYieldLeaderMargin )
+		return me.leaderDist > other.leaderDist;
+	return me.index > other.index;
+}
+
+bool NoRouteHop( float noRouteFor, float leaderDist )
+{
+	return noRouteFor >= kNoRouteGrace && leaderDist > kFollowNear;
+}
+
 // ---- P15cm.5: the hostage HUD ----
 static unsigned char ClampByte( int v ) { return (unsigned char)( v < 0 ? 0 : ( v > 255 ? 255 : v )); }
 

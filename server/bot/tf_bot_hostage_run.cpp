@@ -419,14 +419,20 @@ void CTfBot::HostageLeadStep( CBasePlayer *pl, float dt )
 	CBaseEntity *ents[tf_hostage_server::kMaxRecords];
 	const int nh = tf_hostage_server::HostageEntitiesFrame( ents, tf_hostage_server::kMaxRecords );
 	float lag = 0.0f;
-	Vector farthest = feet;
+	Vector farthest = feet, stranded = feet;
 	int nf = 0;
+	bool hasStranded = false;
 	for( int i = 0; i < nh; i++ )
 	{
 		CNpcHostage *h = dynamic_cast<CNpcHostage *>( ents[i] );
 		if( !h || !h->Following() || h->Leader() != pl )
 			continue;
 		const float d = ( HostageFeet( h ) - feet ).Length();
+		if( h->NoRouteFor( now ) >= tf_hostage_rules::kNoRouteCallBack && !hasStranded )
+		{
+			hasStranded = true;		// P15cm.6b: a follower has had no route to this bot for 5 s: go back to it (it has a route again once he is near)
+			stranded = HostageFeet( h );
+		}
 		if( nf < 8 )
 			m_followerEnt[nf] = ents[i]->entindex();
 		nf++;
@@ -442,6 +448,11 @@ void CTfBot::HostageLeadStep( CBasePlayer *pl, float dt )
 		ALERT( at_console, "TFBOTH lead-pace slot=%d pace=%s lag=%.0f followers=%d\n", m_index, walk ? "walk" : "run", lag, nf );
 	m_leadWalking = walk;
 	m_moveCap = walk ? tf_speed::kMinMaxSpeed : 0.0f;		// the silent walk: the followers catch up
+	if( hasStranded && lag <= kLeadWaitLag )
+	{
+		lag = kLeadWaitLag + 1.0f;
+		farthest = stranded;
+	}
 	if( lag > kLeadWaitLag )
 	{
 		// a follower far behind (a door, a body, a gunfight): go back to it

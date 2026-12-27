@@ -658,7 +658,7 @@ BOOL CNpcHostage::BuildRoute( const Vector &vecGoal, int iMoveFlag, CBaseEntity 
 
 Schedule_t *CNpcHostage::GetScheduleOfType( int Type )
 {
-	if( Type == SCHED_FAIL && m_curMove != tf_hostage_rules::FollowMove::Stand )
+	if( Type == SCHED_FAIL && m_curMove != tf_hostage_rules::FollowMove::Stand && !m_bRouteBusy )		// P15cm.6b: a spent search budget is not "no route": it asks again at once
 		m_lastPathFail = gpGlobals->time;	// no route to the goal: FollowStep waits (P15cm.3b: at any distance)
 	return BaseClass::GetScheduleOfType( Type );
 }
@@ -823,9 +823,140 @@ void CNpcHostage::OnBodyInTheWay( CBaseEntity *body, const tf_nav::Steer &s )
 	const BlockedAction act = OnBlocked( isLeader, slid, blockedFor, found, newLen, oldLen );
 	if( avoided && act != BlockedAction::Reroute )
 		m_navBlacklist.Remove( s.blockedFrom, s.blockedTo );	// nothing to avoid: it waits for the body to move
+	if( !isLeader && !slid && blockedFor >= kYieldAfter && act != BlockedAction::Reroute && ResolveBlock( body, now, blockedFor ))
+		return;
 	if( act == BlockedAction::Wait )
 		m_blockWaitUntil = now + 1.0f;
 	ALERT( at_console, "TFHOSTAGE blocked ent=%d by=%d action=%s for=%.1fs link=%d->%d route=%.0f->%.0f\n", entindex(), body->entindex(), BlockedActionName( act ), blockedFor, s.blockedFrom, s.blockedTo, oldLen, newLen );
+}
+
+// P15cm.6b: a free straight step of `dist` along `dir` (flat): nothing in the hull's way, a floor within 36 u under its end
+static bool FreeStep( CNpcHostage *h, const Vector &me, const Vector &dir, float dist, Vector &dest )
+{
+	dest = me + dir * dist;
+	TraceResult tr;
+	TRACE_MONSTER_HULL( h->edict(), me + Vector( 0, 0, 1 ), dest + Vector( 0, 0, 1 ), dont_ignore_monsters, h->edict(), &tr );
+	if( tr.flFraction < 1.0f || tr.fStartSolid || tr.fAllSolid )
+		return false;
+	TraceResult fl;
+	UTIL_TraceLine( dest + Vector( 0, 0, 8 ), dest - Vector( 0, 0, 44 ), ignore_monsters, ignore_glass, h->edict(), &fl );
+	return fl.flFraction < 1.0f && !fl.fStartSolid;
+}
+
+float CNpcHostage::LeaderDist( void )
+{
+	CBaseEntity *l = m_hLeader;
+	if( !l || !m_bFollowing )
+		return 0.0f;
+	return ( Vector( l->pev->origin.x, l->pev->origin.y, l->pev->absmin.z ) - GetAbsOrigin()).Length();
+}
+
+// P15cm.6b: the tie-break. Never two bodies waiting for each other: this one steps aside, or the hostage that blocks it is asked to (tf_hostage_rules::YieldsTo). true = one of them is moving aside
+bool CNpcHostage::ResolveBlock( CBaseEntity *body, float now, float blockedFor )
+{
+	CNpcHostage *other = dynamic_cast<CNpcHostage *>( body );
+	const tf_hostage_rules::BodyFacts me = { true, m_bFollowing != 0, LeaderDist(), entindex() };
+	const tf_hostage_rules::BodyFacts them = { other != nullptr, other && other->Following(), other ? other->LeaderDist() : 0.0f, body->entindex() };
+	if( tf_hostage_rules::YieldsTo( me, them ) && StartBodyYield( body, now, other ? "hostage" : "body" ))
+		return true;
+	if( other && other->RequestYield( this ))
+	{
+		ALERT( at_console, "TFHOSTAGE yield-asked ent=%d by=%d for=%.1fs\n", other->entindex(), entindex(), blockedFor );
+		m_blockWaitUntil = now + 1.0f;
+		return true;
+	}
+	return other && !tf_hostage_rules::YieldsTo( me, them ) ? StartBodyYield( body, now, "other-no-room" ) : false;		// the other one has no room to step aside (a closet, a corner): this one does
+}
+
+// P15cm.6b: step aside from `from`: away from it first, then to the sides, then back toward it; the hold is kYieldHold, the walk at most 2 s of it
+bool CNpcHostage::StartBodyYield( CBaseEntity *from, float now, const char *why )
+{
+	if( m_bCowering || Blinded() || !from )
+		return false;
+	const Vector me = GetAbsOrigin();
+	Vector away( me.x - from->pev->origin.x, me.y - from->pev->origin.y, 0.0f );
+	const float len = away.Length();
+	away = len > 1.0f ? away * ( 1.0f / len ) : Vector( 1, 0, 0 );
+	static const float kTurn[7] = { 0.0f, 60.0f, -60.0f, 120.0f, -120.0f, 90.0f, -90.0f };
+	for( int k = 0; k < 7; k++ )
+	{
+		const float a = kTurn[k] * ( M_PI / 180.0f );
+		const Vector dir( away.x * cosf( a ) - away.y * sinf( a ), away.x * sinf( a ) + away.y * cosf( a ), 0.0f );
+		Vector dest;
+		if( !FreeStep( this, me, dir, tf_hostage_rules::kYieldDist, dest ))
+			continue;
+		m_bodyYieldGoal = dest;
+		m_bodyYieldStart = now;
+		m_bodyYieldUntil = now + tf_hostage_rules::kYieldHold;
+		m_blockLast = -100.0f;		// the block count starts again after the yield
+		m_nBlockYields++;
+		ALERT( at_console, "TFHOSTAGE yield ent=%d for=%d why=%s to=(%.0f %.0f %.0f) following=%d\n", entindex(), from->entindex(), why, dest.x, dest.y, dest.z, m_bFollowing ? 1 : 0 );
+		return true;
+	}
+	if( now >= m_nextYieldLog )
+	{
+		m_nextYieldLog = now + 5.0f;
+		ALERT( at_console, "TFHOSTAGE yield ent=%d for=%d why=%s no-room\n", entindex(), from->entindex(), why );
+	}
+	return false;
+}
+
+bool CNpcHostage::RequestYield( CBaseEntity *from )
+{
+	const float now = gpGlobals->time;
+	if( now < m_bodyYieldUntil )
+		return true;		// it is stepping aside already
+	return StartBodyYield( from, now, "asked" );
+}
+
+bool CNpcHostage::ServiceBodyYield( float now )
+{
+	if( now >= m_bodyYieldUntil )
+		return false;
+	if( m_bCowering || Blinded())
+	{
+		m_bodyYieldUntil = 0.0f;
+		return false;
+	}
+	Vector d = m_bodyYieldGoal - GetAbsOrigin();
+	d.z = 0.0f;
+	if( d.Length() > 24.0f && now < m_bodyYieldStart + 2.0f )
+		MoveTo( tf_hostage_rules::FollowMove::Walk, m_bodyYieldGoal );
+	else
+		MoveTo( tf_hostage_rules::FollowMove::Stand, GetAbsOrigin());
+	return true;
+}
+
+// P15cm.6b: no route to the leader: a hop of up to kHopDist straight toward him (then the same again next second while there is still none)
+bool CNpcHostage::HopToward( const Vector &lf, float now )
+{
+	const Vector me = GetAbsOrigin();
+	if( fabsf( lf.z - me.z ) > tf_hostage_rules::kHopRise )
+		return false;		// he is on another floor: a straight walk would go off a ledge
+	Vector to( lf.x - me.x, lf.y - me.y, 0.0f );
+	const float len = to.Length();
+	if( len < 1.0f )
+		return false;
+	to = to * ( 1.0f / len );
+	const float room = len - 40.0f;		// stops short of the leader's body (two hulls and a margin): a hull trace into him would never be free
+	const float hop = room < tf_hostage_rules::kHopDist ? room : tf_hostage_rules::kHopDist;
+	if( hop < 12.0f )
+		return false;
+	static const float kTurn[5] = { 0.0f, 30.0f, -30.0f, 60.0f, -60.0f };
+	for( int k = 0; k < 5; k++ )
+	{
+		const float a = kTurn[k] * ( M_PI / 180.0f );
+		const Vector dir( to.x * cosf( a ) - to.y * sinf( a ), to.x * sinf( a ) + to.y * cosf( a ), 0.0f );
+		Vector dest;
+		if( !FreeStep( this, me, dir, hop, dest ))
+			continue;
+		m_sideGoal = dest;
+		m_sideUntil = now + 1.5f;
+		m_nHops++;
+		ALERT( at_console, "TFHOSTAGE hop ent=%d leader=%d dist=%.1fm no-route-for=%.1fs to=(%.0f %.0f %.0f)\n", entindex(), m_hLeader ? m_hLeader->entindex() : 0, len / tf_hostage_rules::kInchesPerMeter, NoRouteFor( now ), dest.x, dest.y, dest.z );
+		return true;
+	}
+	return false;
 }
 
 void CNpcHostage::FaceTowards( const Vector &p )
@@ -1193,6 +1324,8 @@ void CNpcHostage::ServiceMove( float now )
 		MoveTo( FollowMove::Stand, GetAbsOrigin());
 		return;
 	}
+	if( ServiceBodyYield( now ))
+		return;
 	if( !m_bFollowing && ServiceBackAway( now ))
 		return;
 	if( !m_bFollowing || m_bPaused )
@@ -1212,7 +1345,23 @@ void CNpcHostage::ServiceMove( float now )
 	const Vector me = GetAbsOrigin();
 	const float dist = ( lf - me ).Length();
 	const bool hasPath = now - m_lastPathFail > kPathFailMemory;
+	if( hasPath || dist <= kFollowNear )
+		m_noRouteSince = -1.0f;
+	else if( m_noRouteSince < 0.0f )
+		m_noRouteSince = now;
 	FollowMove mv = FollowStep( dist, hasPath, m_lastFollow );
+	if( mv == FollowMove::Wait && NoRouteHop( NoRouteFor( now ), dist ) && now >= m_nextHop && now >= m_sideUntil )
+	{
+		// P15cm.6b: no route for 2.5 s: no permanent wait, it walks toward the leader in a straight hop it can take
+		m_nextHop = now + kHopGap;
+		if( !HopToward( lf, now ))
+		{
+			// no free straight hop: a body in the way (a hostage that stands in the doorway) gets the same tie-break as a body on its route
+			CBaseEntity *b = BodyInTheWay( lf );
+			if( b && b != (CBaseEntity *)l && NoRouteFor( now ) >= kYieldAfter )
+				ResolveBlock( b, now, NoRouteFor( now ));
+		}
+	}
 
 	// the doorway: the leader walks into it from within 1 m: it steps 32 u aside, to the free side, at most once a second
 	Vector flat( me.x - lf.x, me.y - lf.y, 0.0f );
@@ -1267,7 +1416,22 @@ void CNpcHostage::ServiceMove( float now )
 		if( mv == FollowMove::Wait && now - m_noPathLogged > 10.0f )
 		{
 			m_noPathLogged = now;
-			ALERT( at_console, "TFHOSTAGE wait ent=%d leader=%d why=no-route dist=%.1fm\n", entindex(), l->entindex(), dist / kInchesPerMeter );
+			// P15cm.6b: why there is no route (the nodes next to both ends and what the search says)
+			int from = -1, to = -1, ff = 0, tf = 0, res = -1;
+			if( tf_nav_world::Loaded())
+			{
+				from = tf_nav_world::NearestReachableNode( FeetPos(), m_ability, edict());
+				to = tf_nav_world::NearestReachableNode( lf, m_ability, edict());
+				ff = from >= 0 ? (int)tf_nav_world::Graph().At( from ).flags : 0;
+				tf = to >= 0 ? (int)tf_nav_world::Graph().At( to ).flags : 0;
+				if( from >= 0 && to >= 0 )
+				{
+					tf_nav::Path *pp = new tf_nav::Path();
+					res = (int)PlanPath( from, to, *pp );
+					delete pp;
+				}
+			}
+			ALERT( at_console, "TFHOSTAGE wait ent=%d leader=%d why=no-route dist=%.1fm dz=%.0f from=%d(0x%x) to=%d(0x%x) search=%d busy=%d\n", entindex(), l->entindex(), dist / kInchesPerMeter, lf.z - me.z, from, ff, to, tf, res, m_bRouteBusy ? 1 : 0 );
 		}
 		if( dist <= kFollowFar && dist > 24.0f )
 			FaceTowards( lf );

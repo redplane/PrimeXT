@@ -305,8 +305,9 @@ float g_holdAt = -100.0f;
 }
 
 #ifdef TF_DEV_TESTS
-namespace { int g_holdCount = 0; }
+namespace { int g_holdCount = 0, g_rebelPass = 0; }
 int tf_bot_perception::HostageHolds( void ) { return g_holdCount; }
+int tf_bot_perception::HostageRebelPasses( void ) { return g_rebelPass; }
 #endif
 
 int tf_bot_perception::HostageHoldFor( CBasePlayer *shooter, float now )
@@ -336,6 +337,13 @@ bool tf_bot_perception::HostageInLine( CBasePlayer *shooter, const Vector &aimDi
 	int which = -1;
 	if( !tf_bot::HostageInLineOfFire( m, t, feet, height, nh, &which, tf_bot::AimMargin( reach )))
 		return false;
+	if( !tf_bot::HoldsFireForHostage( shooter->m_tfTeam == tf_teams::Team::Rebel ))
+	{
+#ifdef TF_DEV_TESTS
+		g_rebelPass++;
+#endif
+		return false;		// P15cm.6b (H37, human 2026-12-27): a Rebel keeps fighting with a hostage in the line (the Special Force bot holds)
+	}
 	g_holdEnt = hv[which].ent;
 #ifdef TF_DEV_TESTS
 	g_holdCount++;

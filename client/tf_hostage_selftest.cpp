@@ -703,6 +703,34 @@ void TestHostageBlocked( void )
 		&& !strcmp( SeqName( Seq::Fall, 2 ), "run" ) && SeqName( Seq::Fall, 3 ) == nullptr && !strcmp( SeqRoleName( Seq::Jump ), "jump" ) && !strcmp( SeqRoleName( Seq::Fall ), "fall" ), "P15cm.3b SeqName: the Jump and Fall roles" );
 }
 
+// P15cm.6b: the tie-break of two bodies that block each other, and the no-route hop
+void TestHostageYield( void )
+{
+	const float M = kInchesPerMeter;
+	auto F = []( bool hostage, bool following, float dist, int idx ) { BodyFacts b = { hostage, following, dist, idx }; return b; };
+	Check( YieldsTo( F( true, true, 0.0f, 1 ), F( false, false, 0.0f, 2 )) && YieldsTo( F( true, false, 5.0f, 9 ), F( false, true, 0.0f, 1 )), "P15cm.6b YieldsTo: a player, bot or NPC in the way: the hostage always yields" );
+	Check( !YieldsTo( F( true, true, 9.0f * M, 5 ), F( true, false, 0.0f, 3 )) && YieldsTo( F( true, false, 0.0f, 3 ), F( true, true, 9.0f * M, 5 )), "P15cm.6b YieldsTo: a hostage that follows beats one that stands, whatever the index and distance" );
+	Check( YieldsTo( F( true, true, 6.0f * M, 3 ), F( true, true, 4.0f * M, 7 )) && !YieldsTo( F( true, true, 4.0f * M, 7 ), F( true, true, 6.0f * M, 3 )), "P15cm.6b YieldsTo: two followers: the one farther from its leader yields, whatever the index" );
+	Check( !YieldsTo( F( true, true, 5.0f * M, 3 ), F( true, true, 4.0f * M + 0.5f, 7 )) && YieldsTo( F( true, true, 5.0f * M, 7 ), F( true, true, 4.0f * M + 0.5f, 3 )), "P15cm.6b YieldsTo: two followers within 1 m of each other: the higher index yields" );
+	Check( YieldsTo( F( true, false, 0.0f, 9 ), F( true, false, 0.0f, 4 )) && !YieldsTo( F( true, false, 0.0f, 4 ), F( true, false, 0.0f, 9 )), "P15cm.6b YieldsTo: two that stand: the higher index yields" );
+	for( int a = 1; a <= 6; a++ )
+		for( int b = 1; b <= 6; b++ )
+			for( int fa = 0; fa < 2; fa++ )
+				for( int fb = 0; fb < 2; fb++ )
+				{
+					if( a == b )
+						continue;
+					const BodyFacts x = F( true, fa != 0, a * 1.3f * M, a ), y = F( true, fb != 0, b * 1.3f * M, b );
+					if( YieldsTo( x, y ) == YieldsTo( y, x ))
+						Check( false, "P15cm.6b YieldsTo: exactly one of two hostages yields (never both, never neither)" );
+				}
+	Check( true, "P15cm.6b YieldsTo: exactly one of two hostages yields, over 120 pairs" );
+	Check( kYieldAfter == 2.0f && kYieldDist == 96.0f && kYieldHold == 3.0f && kYieldLeaderMargin == M, "P15cm.6b the yield constants: 2 s, 96 u, 3 s, 1 m" );
+	Check( !NoRouteHop( 2.4f, 10.0f * M ) && NoRouteHop( 2.5f, 10.0f * M ) && NoRouteHop( 60.0f, 2.0f * M ), "P15cm.6b NoRouteHop: not before 2.5 s without a route, then yes" );
+	Check( !NoRouteHop( 9.0f, kFollowNear ) && NoRouteHop( 9.0f, kFollowNear + 1.0f ) && !NoRouteHop( 0.0f, 100.0f * M ), "P15cm.6b NoRouteHop: never within 1.5 m of the leader, never with a route" );
+	Check( kNoRouteGrace == 2.5f && kHopDist == 160.0f && kHopGap == 1.0f && kHopRise == 60.0f && kNoRouteCallBack == 5.0f, "P15cm.6b the hop constants: 2.5 s, 160 u, 1 s, 60 u, 5 s" );
+}
+
 // P15cm.5: the TFHostage message
 void TestHostageMsg( void )
 {
@@ -851,6 +879,7 @@ static void HostageSelfTest_f( void )
 	TestFollowHysteresis();
 	TestHostageLinks();
 	TestHostageBlocked();
+	TestHostageYield();
 	TestHostageMsg();
 	TestHostageEndText();
 	TestShowsHostageCounts();

@@ -162,6 +162,17 @@ constexpr float kBlockedReplan = 1.5f, kBlockedAvoid = 5.0f, kBlockedDetour = 2.
 enum class BlockedAction : unsigned char { Slide = 0, Reroute, Wait, SideStep, Count };
 BlockedAction OnBlocked( bool bodyIsLeader, bool slideMoved, float blockedFor, bool rerouteFound, float rerouteLen, float remainingLen );
 const char *BlockedActionName( BlockedAction a );	// "slide", "reroute", "wait", "sidestep"; "" out of range
+// ---- P15cm.6b: no mutual wait (the tie-break of H43) ----
+// A body that blocks a hostage for kYieldAfter and is not its leader no longer makes both wait for each other for good (P15cm.6 evidence: two hostages in a doorway waited 20 s and more):
+// exactly one of the two steps aside. A player, a bot or an NPC always wins over a hostage; a hostage that follows wins over one that stands; of two followers the one nearer to its
+// leader goes first (the farther one steps back kYieldDist, holds kYieldHold, then follows again); an equal case (within kYieldLeaderMargin) is decided by the entity index (the higher yields).
+constexpr float kYieldAfter = 2.0f, kYieldDist = 96.0f, kYieldHold = 3.0f, kYieldLeaderMargin = 1.0f * kInchesPerMeter;
+struct BodyFacts { bool hostage; bool following; float leaderDist; int index; };
+bool YieldsTo( const BodyFacts &me, const BodyFacts &other );	// true: `me` steps aside; false: `other` must (it is asked to)
+// P15cm.6b: no route to the leader is no longer a permanent wait: after kNoRouteGrace s without one it walks toward him in hops of up to kHopDist (a straight walk it can take: nothing in the way,
+// floor under the end of the hop, at most kHopRise of height difference), and after kNoRouteCallBack s the bot that leads it goes back to it
+constexpr float kNoRouteGrace = 2.5f, kHopDist = 160.0f, kHopGap = 1.0f, kHopRise = 60.0f, kNoRouteCallBack = 5.0f;
+bool NoRouteHop( float noRouteFor, float leaderDist );	// noRouteFor >= kNoRouteGrace and the leader farther than kFollowNear
 // H28 (voice cues): near a rescue zone (within 6 m, once per round) and an armed grenade within 6 m
 constexpr float kNearZoneDist = 6.0f * kInchesPerMeter, kGrenadeNearDist = 6.0f * kInchesPerMeter;
 

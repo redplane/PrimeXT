@@ -75,6 +75,9 @@ bool LeaderWalking( float farthestFollowerLag, bool wasWalking );	// the same wi
 // the line of fire: a hostage whose body capsule (radius kHostageBodyRadius + extraRadius, from its feet to its head) comes within the shot's line from the muzzle to the target (the target's own end
 // included: a Rebel standing beside a hostage is not shot at) -> true: hold the shot. Returns the index of the first such hostage via `which` (-1 none).
 bool HostageInLineOfFire( const float muzzle[3], const float target[3], const float ( *hostageFeet )[3], const float *hostageHeights, int n, int *which = nullptr, float extraRadius = 0.0f );
+// P15cm.6b (H37, changed by the human 2026-12-27): only a Special Force bot holds a shot or a frag for a hostage (protecting them is its job); a Rebel bot keeps fighting
+// (it still never aims at a hostage on purpose, and still respects its real teammates in the line)
+inline bool HoldsFireForHostage( bool shooterIsRebel ) { return !shooterIsRebel; }
 float AimMargin( float distToTarget );		// the extra capsule radius for a shot of that length: kHostageAimMargin x distance, at most kHostageAimMarginMax
 // grenades: a hostage within `radius` of the landing point
 bool HostageNearBlast( const float landing[3], const float ( *hostageFeet )[3], int n, float radius );
