@@ -27,6 +27,8 @@ namespace
 {
 tf_chat_history::History g_history;
 int g_channel = 0;		// the channel the box opens on: the one selected when it last closed on this connection
+tf_chat_history::Filter g_filter = tf_chat_history::Filter::All;	// P15co.2: the history filter of the box, kept through map changes, reset with the identity
+int g_publishedNewest = -1;	// the newest history seq the open box was last sent (-1 = none yet): a change while open publishes again
 int g_seq = 0;
 unsigned g_session = 0, g_ownChatId = 0;
 int g_ownSlot = 0;
@@ -54,16 +56,32 @@ void SetOpen( bool open )
 	gEngfuncs.Cvar_Set( "tf_chat_open", open ? "1" : "0" );
 }
 
+// P15co.2: the history the open box shows (the filtered view, oldest first) goes into the cvar tf_chat_history; written only while open and on a change
+void WriteHistory( void )
+{
+	const tf_chat_history::Entry *view[tf_chat_history::History::kCapacity];
+	const int n = tf_chat_history::View( g_history, g_filter, view, tf_chat_history::History::kCapacity );
+	gEngfuncs.Cvar_Set( "tf_chat_history", tf_chat_bridge::EncodeHistory( view, n ).c_str());
+	g_publishedNewest = g_history.Count() ? g_history.At( g_history.Count() - 1 ).seq : 0;
+}
+
 void WriteState( void )
 {
 	tf_chat_bridge::State s;
 	s.seq = ++g_seq;
 	s.teamAllowed = tf_chat::TeamChannelAllowed( TeamsNow(), OwnTeam());
 	s.channel = ( g_channel == 1 && s.teamAllowed ) ? 1 : 0;
-	s.filter = 0;
+	s.filter = g_filter == tf_chat_history::Filter::TeamOnly ? 1 : 0;
 	s.mutedCount = 0;
 	s.ownChatId = g_ownChatId;
 	gEngfuncs.Cvar_Set( "tf_chat_state", tf_chat_bridge::EncodeState( s ).c_str());
+}
+
+// the history first, then the state: the state's seq is what the menu watches, so it never sees a new seq with an old history
+void Publish( void )
+{
+	WriteHistory();
+	WriteState();
 }
 
 void Clock( char *out, int cap )
@@ -101,6 +119,7 @@ int MsgRoster( const char *pszName, int iSize, void *pbuf )
 		if( !g_haveIdentity || session != g_session || own != g_ownChatId )
 		{
 			g_channel = 0;
+			g_filter = tf_chat_history::Filter::All;
 			gEngfuncs.Con_DPrintf( "TFCHAT client identity new session=%u chatid=%u slot=%d\n", session, own, slot );
 		}
 		g_session = session;
@@ -126,7 +145,7 @@ void Open_f( void )
 	if( IsOpen())
 		return;
 	IN_ReleaseAllButtons( "chat" );
-	WriteState();
+	Publish();
 	SetOpen( true );
 	gEngfuncs.Con_DPrintf( "TFCHAT client open channel=%s\n", g_channel == 1 && tf_chat::TeamChannelAllowed( TeamsNow(), OwnTeam()) ? "team" : "all" );
 	gEngfuncs.pfnClientCmd( "menu_tfchat_ingame\n" );
@@ -156,6 +175,20 @@ void Send_f( void )
 	std::string cmd = std::string( team ? "say_team" : "say" ) + " \"" + text + "\"";
 	gEngfuncs.Con_DPrintf( "TFCHAT client send channel=%s len=%d\n", team ? "team" : "all", (int)text.size());
 	gEngfuncs.pfnServerCmd( cmd.c_str());
+}
+
+// tf_chat_filter <all|team>: the All / Team only buttons of the box
+void Filter_f( void )
+{
+	if( !InGame() || gEngfuncs.Cmd_Argc() < 2 )
+		return;
+	const bool team = !strcmp( gEngfuncs.Cmd_Argv( 1 ), "team" );
+	if( !team && strcmp( gEngfuncs.Cmd_Argv( 1 ), "all" ))
+		return;
+	g_filter = team ? tf_chat_history::Filter::TeamOnly : tf_chat_history::Filter::All;
+	gEngfuncs.Con_DPrintf( "TFCHAT client filter=%s\n", team ? "team" : "all" );
+	if( IsOpen())
+		Publish();
 }
 
 void Closed_f( void )
@@ -202,6 +235,43 @@ void Script_f( void )
 void Dev_f( void )
 {
 	const char *what = gEngfuncs.Cmd_Argc() > 1 ? gEngfuncs.Cmd_Argv( 1 ) : "state";
+	if( !strcmp( what, "fill" ))
+	{
+		// tf_dev_chat fill <n> [team]: n local test lines (never sent to the server); every 5th line is a (TEAM) line (all of them with "team"), every 7th a note, every 11th a long one
+		const int n = gEngfuncs.Cmd_Argc() > 2 ? atoi( gEngfuncs.Cmd_Argv( 2 )) : 10;
+		const bool allTeam = gEngfuncs.Cmd_Argc() > 3 && !strcmp( gEngfuncs.Cmd_Argv( 3 ), "team" );
+		static int serial = 0;
+		for( int i = 0; i < n && i < 500; i++ )
+		{
+			serial++;
+			tf_chat::Line l;
+			char buf[200];
+			if( serial % 7 == 0 )
+			{
+				l.kind = tf_chat::LineKind::Note;
+				snprintf( buf, sizeof( buf ), "Test note %d: a server note in grey-green", serial );
+				l.text = buf;
+				OnLine( l );
+				continue;
+			}
+			static const char *const names[] = { "Alpha", "Bravo", "Cobalt", "Delta" };
+			const int who = serial % 4;
+			l.senderSlot = 2 + who;
+			l.chatId = who == 2 || who == 3 ? 0x80000000u + (unsigned)who : (unsigned)l.senderSlot;
+			l.bot = who >= 2;
+			l.teamId = TeamsNow() ? ( who % 2 ? 2 : 1 ) : 0;
+			l.name = names[who];
+			l.team = TeamsNow() && ( allTeam || serial % 5 == 0 );
+			if( serial % 11 == 0 )
+				snprintf( buf, sizeof( buf ), "Test line %d long long long long long long long long long long long long long long long long long long long long long long long long long long long long long", serial );
+			else
+				snprintf( buf, sizeof( buf ), "Test line %d", serial );
+			l.text = buf;
+			OnLine( l );
+		}
+		gEngfuncs.Con_Printf( "TFCHATFILL added=%d history=%d\n", n, g_history.Count());
+		return;
+	}
 	if( !strcmp( what, "state" ))
 	{
 		const tf_chat_history::Entry *f[tf_chat::kFloatLines];
@@ -243,6 +313,8 @@ void OnLine( const tf_chat::Line &l )
 {
 	char clock[8];
 	Clock( clock, sizeof( clock ));
+	if( g_history.Count() >= tf_chat_history::History::kCapacity )
+		gEngfuncs.Con_DPrintf( "TFCHAT client history drop seq=%d\n", g_history.At( 0 ).seq );
 	g_history.Add( l, clock, gHUD.m_flTime );
 	const bool own = l.kind == tf_chat::LineKind::Player && ( ( g_ownChatId && l.chatId == g_ownChatId ) || ( l.senderSlot && l.senderSlot == OwnIndex() && !l.bot ));
 	if( l.kind == tf_chat::LineKind::Player && !own )
@@ -284,11 +356,13 @@ void Init( void )
 	gEngfuncs.pfnRegisterVariable( "tf_chat_open", "0", 0 );	// not archived
 	gEngfuncs.pfnRegisterVariable( "tf_chat_input", "", 0 );
 	gEngfuncs.pfnRegisterVariable( "tf_chat_state", "0 0 0 0 0 0", 0 );
+	gEngfuncs.pfnRegisterVariable( "tf_chat_history", "", 0 );	// P15co.2: the lines the open box shows
 	gEngfuncs.pfnHookUserMsg( "TFChat", MsgChat );
 	gEngfuncs.pfnHookUserMsg( "TFChatRoster", MsgRoster );
 	gEngfuncs.pfnAddCommand( "tf_chat", Open_f );
 	gEngfuncs.pfnAddCommand( "tf_chat_send", Send_f );
 	gEngfuncs.pfnAddCommand( "tf_chat_closed", Closed_f );
+	gEngfuncs.pfnAddCommand( "tf_chat_filter", Filter_f );
 #ifdef TF_DEV_TESTS
 	gEngfuncs.pfnAddCommand( "tf_dev_chat", Dev_f );
 	gEngfuncs.pfnAddCommand( "tf_dev_chat_script", Script_f );
@@ -297,6 +371,9 @@ void Init( void )
 
 void Frame( void )
 {
+	// the open box: a line that arrived since the last publish goes to the menu (the history of the box follows the game)
+	if( IsOpen() && g_history.Count() && g_history.At( g_history.Count() - 1 ).seq != g_publishedNewest )
+		Publish();
 #ifdef TF_DEV_TESTS
 	if( g_scriptT0 < 0.0f )
 		return;
@@ -314,6 +391,8 @@ void Frame( void )
 void VidInit( void )
 {
 	g_history.Clear();
+	g_publishedNewest = -1;
+	gEngfuncs.Cvar_Set( "tf_chat_history", "" );
 	if( IsOpen())
 	{
 		gEngfuncs.pfnClientCmd( "menu_tfchat_close\n" );
