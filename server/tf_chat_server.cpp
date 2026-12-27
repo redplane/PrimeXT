@@ -138,6 +138,10 @@ unsigned ChatIdOf( CBasePlayer *pl )
 		return 0;
 	if( IsBot( pl ))
 		return tf_chat::BotChatId( STRING( pl->pev->netname ));
+	// P15co.2: the engine gives a listen host a new user id at every map change (he reconnects to his own server), which would restart his per-connection chat state (the filter, and from P15co.3 his mutes)
+	// at every level; the host is always slot 1 and holds user id 1 first, so id 1 is his for good (no other player ever has it: it was taken when the server started)
+	if( !IS_DEDICATED_SERVER() && pl->entindex() == 1 )
+		return 1u;
 	return (unsigned)GETPLAYERUSERID( pl->edict());
 }
 

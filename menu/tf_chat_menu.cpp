@@ -281,8 +281,7 @@ void CTFChatHistoryView::PollDrag( void )
 void CTFChatHistoryView::Draw( void )
 {
 	PollDrag();
-	UI_FillRect( m_scPos, m_scSize, PackRGBA( 0, 0, 0, 105 ));
-	UI_DrawRectangle( m_scPos, m_scSize, PackRGBA( 255, 255, 255, 40 ));
+	UI_FillRect( m_scPos, m_scSize, PackRGBA( 0, 0, 0, 120 ));
 	const int rh = RowH(), visible = VisibleRows(), total = (int)m_rows.size();
 	if( total == 0 )
 	{
@@ -713,6 +712,13 @@ static void TFDevChatMenu_f( void )
 		const bool team = EngFuncs::CmdArgc() > 2 && !strcmp( EngFuncs::CmdArgv( 2 ), "team" );
 		m->SetFilter( team );
 	}
+	else if( !strcmp( a, "wheel" ))
+	{
+		// tf_dev_chat_menu wheel <notches>: the key path of the mouse wheel (positive = up, older lines)
+		const int notches = EngFuncs::CmdArgc() > 2 ? atoi( EngFuncs::CmdArgv( 2 )) : 1;
+		for( int i = 0; i < ( notches < 0 ? -notches : notches ); i++ )
+			m->KeyDown( notches < 0 ? K_MWHEELDOWN : K_MWHEELUP );
+	}
 	else if( !strcmp( a, "scroll" ))
 		m->ScrollRows( EngFuncs::CmdArgc() > 2 ? atoi( EngFuncs::CmdArgv( 2 )) : 0 );	// rows up (older); negative = down
 	else if( !strcmp( a, "history" ))
@@ -722,7 +728,7 @@ static void TFDevChatMenu_f( void )
 	}
 	else if( strcmp( a, "state" ))
 	{
-		Con_Printf( "tf_dev_chat_menu <open|state|type <text>|typehex <hex>|tab|send|escape|filter <all|team>|scroll <rows>|history>\n" );
+		Con_Printf( "tf_dev_chat_menu <open|state|type <text>|typehex <hex>|tab|send|escape|filter <all|team>|scroll <rows>|wheel <notches>|history>\n" );
 		return;
 	}
 	Con_Printf( "%s\n", m->StateLine().c_str());

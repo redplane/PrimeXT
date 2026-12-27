@@ -276,7 +276,7 @@ void Dev_f( void )
 	{
 		const tf_chat_history::Entry *f[tf_chat::kFloatLines];
 		const int n = g_history.Floating( gHUD.m_flTime, f, tf_chat::kFloatLines );
-		gEngfuncs.Con_Printf( "TFCHATSTATE alpha=%.2f history=%d floating=%d channel=%s open=%d teams=%d own=%d session=%u chatid=%u slot=%d speed=%.0f\n", ( g_history.Count() ? tf_chat::FloatAlpha( gHUD.m_flTime - g_history.At( g_history.Count() - 1 ).at ) : 0.0f ), g_history.Count(), n, g_channel == 1 ? "team" : "all", IsOpen() ? 1 : 0,
+		gEngfuncs.Con_Printf( "TFCHATSTATE alpha=%.2f history=%d floating=%d channel=%s filter=%s open=%d teams=%d own=%d session=%u chatid=%u slot=%d speed=%.0f\n", ( g_history.Count() ? tf_chat::FloatAlpha( gHUD.m_flTime - g_history.At( g_history.Count() - 1 ).at ) : 0.0f ), g_history.Count(), n, g_channel == 1 ? "team" : "all", g_filter == tf_chat_history::Filter::TeamOnly ? "team" : "all", IsOpen() ? 1 : 0,
 			TeamsNow() ? 1 : 0, (int)OwnTeam(), g_session, g_ownChatId, g_ownSlot, GetLocalPlayer_Speed() );
 		for( int i = 0; i < g_history.Count(); i++ )
 		{
