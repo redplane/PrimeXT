@@ -5183,15 +5183,19 @@ void TestDecideHostageTask( void )
 	Check( o.task == HostageTask::LeadOut, "hostage task: a callable hostage beyond 8 m does not hold the leader back" );
 	{
 		// the cap: a leader with kMaxLeadFollowers followers collects no more
-		HostageView cap[4] = { HV( 40, 30 * m, 0 ), HV( 41, 30 * m, 5 * m ), HV( 42, 1.0f * m, 0 ), HV( 43, 3.0f * m, 0 ) };
-		cap[0].following = cap[1].following = true;
-		cap[0].leader = cap[1].leader = 3;
-		o = DecideHostageTask( me, cap, 4, kCallStand );
-		Check( o.task == HostageTask::LeadOut && o.followers == 2, "hostage task: a leader with two followers collects no third (the group would block itself in a doorway)" );
-		cap[1].following = false;
-		o = DecideHostageTask( me, cap, 4, kCallStand );
-		Check( o.task == HostageTask::Call && o.followers == 1 && o.targetEnt == 42, "hostage task: with one follower the next callable hostage is called" );
-		Check( kMaxLeadFollowers == 2, "hostage task: the follower cap is 2" );
+		// P15cm.6b: the cap is 4 (decided by the main session under the human's final-result pre-approval; the follow tie-break ended the doorway deadlock the cap of 2 worked around)
+		HostageView cap[5] = { HV( 40, 30 * m, 0 ), HV( 41, 30 * m, 5 * m ), HV( 44, 31 * m, 0 ), HV( 45, 31 * m, 2 * m ), HV( 42, 1.0f * m, 0 ) };
+		for( int i = 0; i < 4; i++ )
+		{
+			cap[i].following = true;
+			cap[i].leader = 3;
+		}
+		o = DecideHostageTask( me, cap, 5, kCallStand );
+		Check( o.task == HostageTask::LeadOut && o.followers == 4, "hostage task: a leader with four followers collects no fifth" );
+		cap[3].following = false;
+		o = DecideHostageTask( me, cap, 5, kCallStand );
+		Check( o.task == HostageTask::Call && o.followers == 3 && o.targetEnt == 42, "hostage task: with three followers the next callable hostage is called" );
+		Check( kMaxLeadFollowers == 4, "hostage task: the follower cap is 4" );
 	}
 	h[2] = HV( 12, 6.0f * m, 0 );
 	h[2].unreachable = true;

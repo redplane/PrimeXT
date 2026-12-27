@@ -836,10 +836,17 @@ static bool FreeStep( CNpcHostage *h, const Vector &me, const Vector &dir, float
 	dest = me + dir * dist;
 	TraceResult tr;
 	TRACE_MONSTER_HULL( h->edict(), me + Vector( 0, 0, 1 ), dest + Vector( 0, 0, 1 ), dont_ignore_monsters, h->edict(), &tr );
-	if( tr.flFraction < 1.0f || tr.fStartSolid || tr.fAllSolid )
+	if( tr.flFraction < 1.0f )
+	{
+		// a stair or a ramp: the same walk one step (18 u) higher
+		TRACE_MONSTER_HULL( h->edict(), me + Vector( 0, 0, 19 ), dest + Vector( 0, 0, 19 ), dont_ignore_monsters, h->edict(), &tr );
+		if( tr.flFraction < 1.0f )
+			return false;
+	}
+	if( tr.fStartSolid || tr.fAllSolid )
 		return false;
 	TraceResult fl;
-	UTIL_TraceLine( dest + Vector( 0, 0, 8 ), dest - Vector( 0, 0, 44 ), ignore_monsters, ignore_glass, h->edict(), &fl );
+	UTIL_TraceLine( dest + Vector( 0, 0, 24 ), dest - Vector( 0, 0, 56 ), ignore_monsters, ignore_glass, h->edict(), &fl );
 	return fl.flFraction < 1.0f && !fl.fStartSolid;
 }
 
@@ -864,6 +871,21 @@ bool CNpcHostage::ResolveBlock( CBaseEntity *body, float now, float blockedFor )
 		ALERT( at_console, "TFHOSTAGE yield-asked ent=%d by=%d for=%.1fs\n", other->entindex(), entindex(), blockedFor );
 		m_blockWaitUntil = now + 1.0f;
 		return true;
+	}
+	if( other )
+	{
+		// the one in the way is boxed in (a doorway filled by two standing hostages): ask the hostage beside it, so that one of them gets room
+		CBaseEntity *e = nullptr;
+		while(( e = UTIL_FindEntityInSphere( e, body->pev->origin, 72.0f )) != nullptr )
+		{
+			CNpcHostage *nb = e != this && e != body ? dynamic_cast<CNpcHostage *>( e ) : nullptr;
+			if( nb && nb->IsAlive() && !nb->Following() && nb->RequestYield( this ))
+			{
+				ALERT( at_console, "TFHOSTAGE yield-asked ent=%d by=%d for=%.1fs (beside %d)\n", nb->entindex(), entindex(), blockedFor, body->entindex());
+				m_blockWaitUntil = now + 1.0f;
+				return true;
+			}
+		}
 	}
 	return other && !tf_hostage_rules::YieldsTo( me, them ) ? StartBodyYield( body, now, "other-no-room" ) : false;		// the other one has no room to step aside (a closet, a corner): this one does
 }
