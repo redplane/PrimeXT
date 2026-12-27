@@ -84,6 +84,7 @@
 #include "tf_viewmodel_opacity.h"
 #include "tf_intermission_server.h"
 #include "tf_map_vote_server.h"
+#include "tf_team_vote_server.h"
 #include "tf_weather_server.h"	// P15ck.7: the thunderstorm frame
 #include "tf_chat_server.h"	// P15co.1
 #include "weapons/tf_weapon_pose.h"
@@ -158,6 +159,7 @@ void ClientDisconnect( edict_t *pEdict )
 	{ CBaseEntity *pDc = CBaseEntity::Instance( pEdict ); if( pDc && pDc->IsPlayer()) tf_killcam_server::OnDisconnect( (CBasePlayer *)pDc ); }	// P15ca.14
 	tf_player_marks_server::OnDisconnect( ENTINDEX( pEdict ));	// P15ch.1
 	tf_name_tags_server::OnDisconnect( ENTINDEX( pEdict ));	// P15ca.20: his tag leaves every list at once
+	tf_team_vote_server::OnDisconnect( pEdict && pEdict->pvPrivateData ? GetClassPtr((CBasePlayer *)&pEdict->v ) : nullptr );	// P15cn.2: his planned place is not reserved any more
 	tf_map_vote_server::OnDisconnect( pEdict && pEdict->pvPrivateData ? GetClassPtr((CBasePlayer *)&pEdict->v ) : nullptr );	// P15ca.17: his vote goes (before the game-over return below)
 	{ CBaseEntity *pCh = CBaseEntity::Instance( pEdict ); if( pCh && pCh->IsPlayer()) tf_chat_server::OnDisconnect( (CBasePlayer *)pCh ); }	// P15co.3: the chat roster
 	if (g_fGameOver)

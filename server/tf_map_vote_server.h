@@ -10,6 +10,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #pragma once
 
+#include "tf_team_vote_server.h"
 #include <string>
 
 class CBasePlayer;
@@ -28,6 +29,7 @@ struct Outcome
 	std::string map;	// the voted map (valid)
 	bool setMode;		// the voted game play differs from the current one: set tf_mode to tfMode before the level changes
 	std::string tfMode;	// "", "tdm", "ffa"
+	tf_team_vote_server::Plan teamPlan;	// P15cn.2: the team placement of the humans for the voted map (empty = no Team stage ran)
 	std::string weatherVote;	// P15ck.9: "<time word> <kind word>" for the next map only (a word may be "random"); "" = no weather stage ran (skipped when the host's weather is Off)
 };
 enum class FrameResult : unsigned char { Running = 0, Finished };
