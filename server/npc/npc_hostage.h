@@ -57,6 +57,8 @@ public:
 	float NoRouteFor( float now ) const { return m_noRouteSince >= 0.0f ? now - m_noRouteSince : 0.0f; }	// P15cm.6b: how long it has had no route to its leader
 	float LeaderDist( void );					// P15cm.6b: its feet to its leader's feet (0 with no leader)
 	bool RequestYield( CBaseEntity *from );				// P15cm.6b: a hostage that blocks this one asks it to step aside (the tie-break: tf_hostage_rules::YieldsTo)
+	tf_hostage_control::Control ControlAtDeath( void ) const { return m_deathControl; }	// P15cq.4 (D4.1): the control state and the leader (entity index) at the moment it was killed, taken before any state change
+	int LeaderAtDeath( void ) const { return m_deathLeader; }
 	bool WasFollowing( void ) const { return m_bWasFollowing != 0; }	// P15cm.4 (H33): it died while it followed a leader (set in Killed, before the follow state is cleared)
 	// P15cm.4 (H32): the Special Force players it refuses this round (rolled at the round start by tf_hostage_server::RoundStartRolls)
 	void ClearRefused( void ) { m_nRefused = 0; m_backUntil = m_nextBack = 0.0f; m_backTries = 0; m_backSettled = false; m_backLastNear = 0.0f; }
@@ -195,6 +197,8 @@ private:
 	int m_candCount = 0, m_candCursor = 0, m_candEvaluated = 0;
 	int m_bRescued = 0;
 	int m_bWasFollowing = 0;
+	tf_hostage_control::Control m_deathControl = tf_hostage_control::Control::Held;
+	int m_deathLeader = 0;
 	tf_hostage_memory::PlayerKey m_refused[tf_hostage_memory::kMaxKillers];
 	int m_nRefused = 0;
 	float m_backUntil = 0.0f, m_nextBack = 0.0f;
