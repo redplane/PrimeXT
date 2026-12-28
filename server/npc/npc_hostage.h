@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_hostage_rules.h"
 #include "tf_hostage_memory.h"
 #include "tf_hostage_control.h"
+#include "tf_hostage_lost.h"
 
 class CNpcHostage : public CNpcBase
 {
@@ -119,6 +120,15 @@ private:
 	void ServiceMove( float now );					// what to do about the leader: FollowStep, the doorway step-aside, the cover run
 	void ServiceCues( float now );					// the voice cues: a rescue zone near, a grenade near
 	void StartFlee( const Vector &fightPos );
+	// P15cq.5 (H70 to H72, H76): a hostage whose Special Force leader died or left (Lost) acts by its trait
+	void BeginLost( void );						// the plan of the trait: the cover candidates near the death spot, or the first random run
+	void ServiceLost( float now );					// the coward's random runs and cower, the brave's and neutral's cover and hold
+	bool PickRunGoal( float now );					// a coward: a random reachable node 8 to 20 m of path away (at most 8 tries per think)
+	void SendHome( const char *why );				// a Rebel sent it home (near, seen, aim): the hiding and the plan end, GoingHome
+	bool LostRunning( void ) const { return m_control.now == tf_hostage_control::Control::Lost && m_lostActive && m_lostPlan == tf_hostage_lost::LostPlan::RandomRuns && !m_bCowering; }
+	bool LostSneaking( void ) const { return m_control.now == tf_hostage_control::Control::Lost && m_lostActive && m_lostPlan == tf_hostage_lost::LostPlan::CoverNearDeath && m_coverPhase == 2; }
+	bool LostHolding( void ) const { return m_control.now == tf_hostage_control::Control::Lost && m_lostActive && m_lostPlan == tf_hostage_lost::LostPlan::CoverNearDeath && m_coverPhase == 3; }
+	void BuildCoverCandidates( const Vector &fightPos, const Vector &centre, float radius );	// the waypoints within radius of centre, hostage-allowed, out of sight of the fight, nearest to its feet first (StepCoverPick evaluates them)
 	bool ServiceBodyYield( float now );				// P15cm.6b: stepping aside for a body that blocked it (the tie-break), then holding
 	bool WaitForTurn( float now );					// P15cm.7d (H51): true = it waits for its turn at a narrow link (one hostage at a time, the others a short distance back)
 	void EndTurn( void );						// P15cm.7d: its ticket (or its place in the queue) of the link is given back
@@ -166,6 +176,12 @@ private:
 	bool m_homeArmed = false;					// a Rebel-led hostage counts as home only after it has been farther than 3 m from its spot
 	float m_nextHomeLog = 0.0f;
 	int m_bFollowing = 0, m_bPaused = 0, m_bCowering = 0, m_bHasCover = 0;
+	// P15cq.5 (not saved): the Lost plan
+	bool m_lostActive = false, m_lostGoalSet = false, m_lostCoverFound = false, m_lostSpotSet = false;
+	tf_hostage_lost::LostPlan m_lostPlan = tf_hostage_lost::LostPlan::CoverNearDeath;
+	Vector m_leaderDeathSpot, m_lostGoal;
+	int m_lostRuns = 0;
+	float m_lostPickStart = 0.0f, m_lostRunStart = 0.0f;
 	float m_lockUntil[33] = {};					// per caller: the 5 s lock after a failed roll (H16)
 	float m_nextTrack = 0.0f, m_lastPathFail = -100.0f, m_lastFightSeen = -100.0f, m_nextReplan = 0.0f, m_nextSideStep = 0.0f, m_sideUntil = 0.0f, m_moveSince = 0.0f, m_nextGrenadeCheck = 0.0f, m_noPathLogged = -100.0f;
 	Vector m_fightPos, m_fleeFrom, m_coverGoal, m_moveGoal, m_sideGoal;
@@ -218,6 +234,7 @@ public:
 		m_control = tf_hostage_control::ControlState();
 		m_hCtlLeader = nullptr;
 		m_homeArmed = false;
+		m_lostActive = m_lostSpotSet = false;
 		m_bFollowing = m_bPaused = m_bCowering = m_bHasCover = 0;
 		m_coverPhase = 0;
 		for( int i = 0; i < 33; i++ )
@@ -241,6 +258,12 @@ public:
 	int DevDeathRole( void ) const { return m_deathRole; }
 	const char *DevModelInUse( void ) const { return m_szModelInUse; }
 	int DevSeqVariantCount( tf_hostage_rules::Seq r ) const { return m_seqVarN[(int)r]; }
+	int DevLostRuns( void ) const { return m_lostRuns; }
+	bool DevLostActive( void ) const { return m_lostActive; }
+	Vector DevLostGoal( void ) const { return m_lostGoal; }
+	Vector DevDeathSpot( void ) const { return m_leaderDeathSpot; }
+	int DevCoverPhase( void ) const { return m_coverPhase; }
+	bool DevLostCoverFound( void ) const { return m_lostCoverFound; }
 	bool DevLeaderDuck( void ) const { return m_bLeaderDuck != 0; }
 	bool DevHoldRole( tf_hostage_rules::Seq r, float seconds )		// P15cq.2 evidence: plays a role (a present variant) for a while, whatever the state says; true = the sequence is one of the role's
 	{

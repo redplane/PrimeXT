@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "filesystem_utils.h"
 #include "tf_hostage_rules.h"
 #include "tf_hostage_control.h"
+#include "tf_hostage_lost.h"
 #include "tf_hostage_ban.h"
 #include "weapons/tf_weapon_registry.h"
 #include "tf_hostage_memory.h"
@@ -656,6 +657,47 @@ CallFacts Facts( Trait t, float dist, float roll )
 	f.obeyChance = ObeyChance( t, 0 );
 	f.roll = roll;
 	return f;
+}
+
+// P15cq.5 (D5.1): the plan of each trait
+void TestLostPlan( void )
+{
+	using namespace tf_hostage_lost;
+	using tf_hostage_rules::Trait;
+	Check( LostPlanFor( Trait::Coward ) == LostPlan::RandomRuns, "P15cq.5 LostPlanFor: a coward runs about" );
+	Check( LostPlanFor( Trait::Neutral ) == LostPlan::CoverNearDeath && LostPlanFor( Trait::Brave ) == LostPlan::CoverNearDeath, "P15cq.5 LostPlanFor: a neutral and a brave take cover near the death" );
+	Check( LostPlanFor( (Trait)9 ) == LostPlan::CoverNearDeath && LostPlanFor( Trait::Count ) == LostPlan::CoverNearDeath, "P15cq.5 LostPlanFor: an out-of-range trait takes cover" );
+	Check( !strcmp( LostPlanName( LostPlan::CoverNearDeath ), "cover" ) && !strcmp( LostPlanName( LostPlan::RandomRuns ), "runs" ) && !strcmp( LostPlanName( (LostPlan)7 ), "" ), "P15cq.5 LostPlanName: names, empty out of range" );
+	Check( fabsf( kLostCoverRadius - 15.0f * 39.37f ) < 0.01f && fabsf( kCowardRunMin - 8.0f * 39.37f ) < 0.01f && fabsf( kCowardRunMax - 20.0f * 39.37f ) < 0.01f && kCowardRuns == 3, "P15cq.5 constants: 15 m cover, runs of 8 to 20 m, three runs (H70, H71)" );
+	Check( fabsf( kCowardRebelNear - 5.0f * 39.37f ) < 0.01f && fabsf( kCowardRebelSeen - 10.0f * 39.37f ) < 0.01f && fabsf( kNeutralRebelSeen - 10.0f * 39.37f ) < 0.01f, "P15cq.5 constants: coward 5 m near / 10 m seen, neutral 10 m seen" );
+	Check( RunLengthOk( kCowardRunMin ) && RunLengthOk( kCowardRunMax ) && RunLengthOk( 12.0f * 39.37f ) && !RunLengthOk( kCowardRunMin - 1.0f ) && !RunLengthOk( kCowardRunMax + 1.0f ) && !RunLengthOk( 0.0f ), "P15cq.5 RunLengthOk: 8 to 20 m, edges inside" );
+}
+
+// P15cq.5 (D5.2): when a Rebel sends a Lost hostage home
+void TestGoesHome( void )
+{
+	using namespace tf_hostage_lost;
+	using tf_hostage_rules::Trait;
+	const float m = 39.37f;
+	auto R = [&]( float distM, bool seen, bool aimed, bool used = false ) { return RebelNear{ distM * m, seen, aimed, used }; };
+	// the coward: within 5 m (seen or not), or seen within 10 m
+	Check( GoesHome( Trait::Coward, R( 4.9f, false, false )) && !strcmp( GoHomeWhy( Trait::Coward, R( 4.9f, false, false )), "near" ), "P15cq.5 GoesHome: a coward at 4.9 m unseen goes home (near)" );
+	Check( !GoesHome( Trait::Coward, R( 5.1f, false, false )), "P15cq.5 GoesHome: a coward at 5.1 m unseen stays" );
+	Check( GoesHome( Trait::Coward, R( 9.9f, true, false )) && !strcmp( GoHomeWhy( Trait::Coward, R( 9.9f, true, false )), "seen" ), "P15cq.5 GoesHome: a coward seeing a Rebel at 9.9 m goes home (seen)" );
+	Check( !GoesHome( Trait::Coward, R( 10.1f, true, false )) && !GoesHome( Trait::Coward, R( 9.9f, false, false )), "P15cq.5 GoesHome: a coward at 10.1 m seen, or at 9.9 m unseen, stays" );
+	Check( !GoesHome( Trait::Coward, R( 8.0f, false, true )), "P15cq.5 GoesHome: aiming does nothing to a coward" );
+	// the neutral: seen within 10 m
+	Check( GoesHome( Trait::Neutral, R( 9.9f, true, false )) && !GoesHome( Trait::Neutral, R( 10.1f, true, false )), "P15cq.5 GoesHome: a neutral seeing a Rebel at 9.9 m goes home, at 10.1 m stays" );
+	Check( !GoesHome( Trait::Neutral, R( 2.0f, false, false )) && !GoesHome( Trait::Neutral, R( 2.0f, false, true )), "P15cq.5 GoesHome: a neutral does not go home for a Rebel it does not see, aimed or not" );
+	// the brave: only the aim rule
+	Check( !GoesHome( Trait::Brave, R( 1.0f, true, false )), "P15cq.5 GoesHome: a brave seeing a Rebel at 1 m, not aimed at, stays" );
+	Check( GoesHome( Trait::Brave, R( 1.0f, true, true )) && !strcmp( GoHomeWhy( Trait::Brave, R( 1.0f, true, true )), "aim" ), "P15cq.5 GoesHome: a brave aimed at long enough goes home (aim)" );
+	// Use: every trait
+	bool used = true;
+	for( Trait t : { Trait::Coward, Trait::Neutral, Trait::Brave } )
+		used = used && GoesHome( t, R( 15.0f, false, false, true )) && !strcmp( GoHomeWhy( t, R( 15.0f, false, false, true )), "used" );
+	Check( used, "P15cq.5 GoesHome: Use sends every trait home (H76)" );
+	Check( GoHomeWhy( (Trait)9, R( 1.0f, true, true )) == nullptr && GoHomeWhy( (Trait)9, R( 1.0f, true, true, true )) != nullptr, "P15cq.5 GoesHome: an out-of-range trait only goes home by Use" );
 }
 
 // P15cq.3 (D3.1 to D3.4): the control state table
@@ -1348,6 +1390,8 @@ static void HostageSelfTest_f( void )
 	TestHostageSequences();
 	TestDeathAndFlinchRoles();
 	TestHostageControl();
+	TestLostPlan();
+	TestGoesHome();
 	TestDecideCall();
 	TestObeyChance();
 	TestHostageKeys();
