@@ -29,6 +29,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_ghost_rules.h"
 #include "weapons/flashbang.h"
 #include "tf_hostage_server.h"
+#include "bot/tf_bot.h"
+#include "bot/tf_bot_manager.h"
 #include "npc/npc_hostage.h"
 #ifdef TF_DEV_TESTS
 namespace tf_respawn_protect { extern bool g_devNoBlock; }
@@ -1840,7 +1842,7 @@ void Cmd_Test_f( void )
 	else if( !strcmp( stage, "hostages" ))
 	{
 		// P15cq.8: tf_test_killcam hostages [follow] [die] [hide]: the enemy bot stands 340 u from the human and sees him; two hostages stand about 4 m from him, between the two and to the sides (in the bot's view)
-		// and, with `follow`, are called by him (they walk to him); `die`: the second one is shot dead 2.5 s later; `hide`: the third (when the map has one) stands where the bot cannot see it. `kill` (or `final`, the round-ending kill) then ends the human;
+		// and, with `follow`, are called by him (the first walks to him and may be rescued; the second stays); `die`: the second one is shot dead 2.5 s later; `hide`: the third (when the map has one) stands where the bot cannot see it. `kill` (or `final`, the round-ending kill) then ends the human;
 		// `check` asserts the hostage tally of the build (sent the visible ones, hid the hidden one)
 		CBasePlayer *h = FirstHuman();
 		CBasePlayer *b = EnemyBot( h );
@@ -1886,6 +1888,8 @@ void Cmd_Test_f( void )
 				b->pev->flags |= FL_GODMODE; h->pev->flags |= FL_GODMODE;
 				b->pev->takedamage = DAMAGE_NO; h->pev->takedamage = DAMAGE_NO;
 				g_scene.valid = true; g_scene.bot = Idx( b ); g_scene.human = Idx( h ); g_scene.botPos = bp; g_scene.humanPos = hp; g_scene.yaw = yaw + 180.0f; g_scene.until = gpGlobals->time + 30.0f; g_scene.hidden = 0;
+				for( int i = 1; i <= gpGlobals->maxClients; i++ )	// every bot waits: the stage owns the scene (no Rebel bot leads or shoots the hostages)
+					if( CTfBot *tb = tf_bot_manager::Find( i )) { tb->SetPaused( true ); tb->SetStand( true ); }
 				for( int q = 0; q < 2; q++ )
 				{
 					CNpcHostage *hn = dynamic_cast<CNpcHostage *>( hs[q] );
@@ -1895,7 +1899,7 @@ void Cmd_Test_f( void )
 					UTIL_SetOrigin( hn, hostagePos[q] );
 					hn->pev->velocity = Vector( 0, 0, 0 );
 					hn->pev->angles = Vector( 0, yaw + 180.0f, 0 );
-					if( follow ) { tf_hostage_server::SetForcedRoll( 0.0f ); hn->Call( h, false ); tf_hostage_server::SetForcedRoll( -1.0f ); }
+					if( follow && q == 0 ) { tf_hostage_server::SetForcedRoll( 0.0f ); hn->Call( h, false ); tf_hostage_server::SetForcedRoll( -1.0f ); }
 				}
 				if( hide && hostages > 2 )
 				{
