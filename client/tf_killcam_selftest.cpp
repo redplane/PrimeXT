@@ -718,6 +718,105 @@ static void TestGrenadeWire( void )
 	Check( (int)MsgType::Grenade == 10 && (int)MsgType::GrenadeEvents == 11 && (int)MsgType::SilenceStatic == 9, "GrenadeWire: message types 10 and 11 after the existing ones" );
 }
 
+// ---- P15cq.8: the kill cam shows the hostages ----
+static NpcSample NSample( float t, float x, float yaw, short seq, float frame, float rate, unsigned char flags = kNpcExists | kNpcAlive | kNpcVisible )
+{
+	NpcSample s = {};
+	s.time = t; s.origin[0] = x; s.origin[1] = -x * 0.5f; s.origin[2] = 36.0f; s.yaw = yaw; s.sequence = seq; s.frame = frame; s.framerate = rate; s.flags = flags; s.animTime = t;
+	return s;
+}
+
+static void TestNpcChunk( void )
+{
+	std::vector<NpcSample> in, out;
+	for( int i = 0; i < 80; i++ ) in.push_back( NSample( 4.0f + i / 15.0f, -1234.56f + i * 7.3f, -179.0f + i * 4.0f, (short)( i % 20 ), (float)( i * 3 % 256 ), i % 2 ? 1.0f : -0.5f, (unsigned char)( kNpcExists | ( i % 3 ? kNpcAlive : 0 ) | ( i % 4 ? kNpcVisible : 0 ) | ( i % 5 ? kNpcDucked : 0 ))));
+	unsigned char buf[kChunkBytes];
+	int written = 0, key = 0, model = 0;
+	int n = EncodeNpcChunk( 12, 303, &in[0], 80, 4.0f, buf, sizeof( buf ), written );
+	Check( n > 0 && n <= kChunkBytes && written > 0 && written < 80 && buf[0] == 12, "NpcChunk: a long track fills a chunk and not more, type byte 12" );
+	Check( (int)MsgType::Npc == 12 && DecodeNpcChunk( buf, n, 4.0f, key, model, out ), "NpcChunk: the chunk decodes" );
+	Check( key == 12 && model == 303 && (int)out.size() == written, "NpcChunk: key, model, count" );
+	bool close = true;
+	for( size_t i = 0; i < out.size(); i++ )
+	{
+		const NpcSample &a = in[i], &b = out[i];
+		float dy = fabsf( a.yaw - b.yaw ); if( dy > 180.0f ) dy = 360.0f - dy;
+		if( !Near( a.time, b.time, 0.0011f ) || !Near( a.origin[0], b.origin[0], 0.13f ) || !Near( a.origin[1], b.origin[1], 0.13f ) || !Near( a.origin[2], b.origin[2], 0.13f )
+			|| dy > 1.5f || a.sequence != b.sequence || !Near( a.frame, b.frame, 1.0f ) || !Near( a.framerate, b.framerate, 1.0f / 16.0f ) || a.flags != b.flags ) close = false;
+	}
+	Check( close, "NpcChunk: time 1 ms, origin 1/8 u, yaw 1.5 deg, sequence, frame within 1, framerate within 1/16, flags" );
+	Check( Near( out[1].framerate, 1.0f ) && Near( out[0].framerate, -0.5f ), "NpcChunk: the framerate keeps its sign" );
+	std::vector<NpcSample> all;
+	int pos = 0, chunks = 0;
+	while( pos < 80 )
+	{
+		n = EncodeNpcChunk( 12, 303, &in[pos], 80 - pos, 4.0f, buf, sizeof( buf ), written );
+		if( n <= 0 || written <= 0 || !DecodeNpcChunk( buf, n, 4.0f, key, model, all )) break;
+		pos += written; chunks++;
+	}
+	Check( pos == 80 && (int)all.size() == 80 && chunks >= 2 && Near( all[79].time, in[79].time, 0.0011f ), "NpcChunk: a track split over chunks keeps its order" );
+	n = EncodeNpcChunk( 12, 303, &in[0], 3, 4.0f, buf, sizeof( buf ), written );
+	std::vector<NpcSample> none;
+	Check( n > 0 && written == 3 && !DecodeNpcChunk( buf, n - 1, 4.0f, key, model, none ) && none.empty(), "NpcChunk: a truncated chunk is rejected, nothing appended" );
+	Check( !DecodeNpcChunk( buf, 3, 4.0f, key, model, none ), "NpcChunk: a short buffer is rejected" );
+	buf[0] = (unsigned char)MsgType::Grenade;
+	Check( !DecodeNpcChunk( buf, n, 4.0f, key, model, none ), "NpcChunk: a wrong message type is rejected" );
+	Check( EncodeNpcChunk( 1, 1, &in[0], 0, 4.0f, buf, sizeof( buf ), written ) == 0 && written == 0, "NpcChunk: no samples encodes nothing" );
+	Check( EncodeNpcChunk( 1, 1, &in[0], 5, 4.0f, buf, 20, written ) == 0 && written == 0, "NpcChunk: a cap too small for one sample encodes nothing" );
+	int w1 = 0;
+	n = EncodeNpcChunk( 1, 1, &in[0], 80, 4.0f, buf, 7 + 16 * 3 + 5, w1 );
+	Check( n == 7 + 16 * 3 && w1 == 3, "NpcChunk: written stops at the cap" );
+	Check( kMaxNpcRecords * ( 5 * (int)kNpcRecordHz + 1 ) * 16 <= 16 * kChunkBytes, "NpcChunk: eight hostages over a five second window stay within about 16 chunks" );
+}
+
+static void TestNpcSampleAt( void )
+{
+	std::vector<NpcSample> tr, none;
+	tr.push_back( NSample( 10.0f, 0.0f, 170.0f, 4, 10.0f, 1.0f ));
+	tr.push_back( NSample( 10.2f, 100.0f, -170.0f, 5, 40.0f, 1.0f, kNpcExists | kNpcVisible ));	// died: not alive
+	tr.push_back( NSample( 10.4f, 100.0f, -170.0f, 5, 80.0f, 1.0f, 0 ));	// the cut marker
+	tr.push_back( NSample( 11.0f, 300.0f, 0.0f, 6, 0.0f, 1.0f ));
+	NpcSample o;
+	Check( !NpcSampleAt( none, 10.0f, o ), "NpcSampleAt: an empty track gives nothing" );
+	Check( !NpcSampleAt( tr, 9.9f, o ), "NpcSampleAt: before the first sample gives nothing" );
+	Check( NpcSampleAt( tr, 10.1f, o ) && Near( o.origin[0], 50.0f, 0.01f ) && Near( o.time, 10.1f ), "NpcSampleAt: the origin is interpolated" );
+	Check( Near( o.yaw, 180.0f, 0.01f ) || Near( o.yaw, -180.0f, 0.01f ), "NpcSampleAt: the yaw takes the short way round" );
+	Check( o.sequence == 4 && Near( o.frame, 10.0f ) && Near( o.animTime, 10.0f ) && ( o.flags & kNpcAlive ), "NpcSampleAt: the earlier sample's sequence, frame, flags and animation clock" );
+	Check( NpcSampleAt( tr, 10.3f, o ) && o.sequence == 5 && !( o.flags & kNpcAlive ) && ( o.flags & kNpcVisible ) && Near( o.origin[0], 100.0f, 0.01f ), "NpcSampleAt: a dead hostage stays where it lies, its own flags" );
+	Check( NpcSampleAt( tr, 10.7f, o ) && !( o.flags & kNpcVisible ) && Near( o.origin[0], 100.0f ), "NpcSampleAt: nothing is interpolated into or across a cut marker" );
+	Check( NpcSampleAt( tr, 11.0f, o ) && o.sequence == 6 && Near( o.origin[0], 300.0f ), "NpcSampleAt: exactly the last sample" );
+	Check( NpcSampleAt( tr, 12.0f, o ) && o.sequence == 6, "NpcSampleAt: after the last sample the last one holds" );
+}
+
+static void TestNpcGate( void )
+{
+	std::vector<NpcSample> w, g;
+	for( int i = 0; i < 10; i++ ) w.push_back( NSample( 5.0f + i * 0.1f, (float)i * 10.0f, 0.0f, 4, 0.0f, 1.0f, kNpcExists | kNpcAlive ));
+	std::vector<Interval> iv;
+	Interval a = { 5.15f, 5.45f }, b = { 5.65f, 5.95f };
+	iv.push_back( a ); iv.push_back( b );
+	NpcGate( w, iv, g );
+	int visible = 0, markers = 0;
+	bool hiddenLeak = false;
+	for( const NpcSample &s : g )
+	{
+		if( s.flags & kNpcVisible ) visible++; else markers++;
+		if( ( s.flags & kNpcVisible ) && !InIntervals( iv, s.time )) hiddenLeak = true;
+	}
+	Check( visible == 6 && markers == 1 && !hiddenLeak, "NpcGate: only the samples inside an interval are visible, one marker where a run ends before the next sample" );
+	Check( g.size() == 7 && !( g[3].flags & kNpcVisible ) && Near( g[3].time, 5.5f, 0.001f ) && Near( g[3].origin[0], 40.0f ), "NpcGate: the marker is at the next sample's time, where the hostage was last seen" );
+	bool noHidden = true;
+	for( const NpcSample &s : g ) if( s.origin[0] == 0.0f || s.origin[0] == 10.0f || s.origin[0] == 60.0f ) noHidden = false;
+	Check( noHidden, "NpcGate: a position from a hidden stretch is never sent" );
+	NpcGate( w, std::vector<Interval>(), g );
+	Check( g.empty(), "NpcGate: no interval sends nothing" );
+	NpcGate( std::vector<NpcSample>(), iv, g );
+	Check( g.empty(), "NpcGate: an empty window sends nothing" );
+	std::vector<Interval> all; Interval whole = { 0.0f, 99.0f }; all.push_back( whole );
+	NpcGate( w, all, g );
+	Check( g.size() == 10 && ( g[9].flags & kNpcVisible ), "NpcGate: a whole-window interval sends every sample, no marker" );
+}
+
 static void TestGrenadeSelection( void )
 {
 	std::vector<Interval> none, iv;
@@ -831,6 +930,9 @@ static void KillcamSelfTest_f( void )
 	TestReplayScope();
 	TestWireZoom();
 	TestGrenadeWire();
+	TestNpcChunk();
+	TestNpcSampleAt();
+	TestNpcGate();
 	TestGrenadeSelection();
 	TestGrenadeWindow();
 	TestGrenadeBannerWeapon();

@@ -521,13 +521,52 @@ bool ZombieMayFlee( int health, int startHealth, ZombiePhase phase, int zombiesW
 	return ZombieShouldFlee( health, startHealth ) && phase == ZombiePhase::Surprise && zombiesWithinPackM <= 0;
 }
 
+// ---- P15cp.5 ----
+VisibleKit KitFromVisible( bool primaryInHand, bool primaryOnBack )
+{
+	return primaryInHand || primaryOnBack ? VisibleKit::Armed : VisibleKit::Light;
+}
+
+const char *VisibleKitName( VisibleKit k )
+{
+	return k == VisibleKit::Armed ? "armed" : "light";
+}
+
+bool HumanAlone( float nearestMateU, bool alreadyHighValue )
+{
+	if( !( nearestMateU == nearestMateU ))
+		return false;
+	return nearestMateU > ( alreadyHighValue ? kAloneKeepM : kAloneM ) * kUnitsPerMeter;
+}
+
+int PickHighValue( const HighValueSeen *h, int n )
+{
+	if( !h || n <= 0 )
+		return -1;
+	int best = -1;
+	for( int i = 0; i < n; i++ )
+	{
+		if( !h[i].seen || !h[i].reachable || !h[i].alone || !( h[i].distU == h[i].distU ))
+			continue;
+		const float range = ( h[i].kit == VisibleKit::Light ? kHighValueLightM : kHighValueArmedM ) * kUnitsPerMeter;
+		if( h[i].distU > range )
+			continue;
+		if( best < 0 || h[i].kit < h[best].kit || ( h[i].kit == h[best].kit && h[i].distU < h[best].distU ))
+			best = i;
+	}
+	return best < 0 ? -1 : h[best].id;
+}
+
 ZombiePlanOut ZombiePlanFor( const ZombiePlanIn &in )
 {
 	const bool swarm = in.phase == ZombiePhase::Swarm;
 	auto within = []( float u, float m ) { return u == u && u <= m * kUnitsPerMeter; };
+	// P15cp.5 D5.5: a lone human this bot sees (picked by PickHighValue) comes first, unless the bot is about to hit its current target (kKeepTargetM)
+	if( in.highValueId > 0 && !( in.currentTargetU > 0.0f && in.currentTargetU <= kKeepTargetM * kUnitsPerMeter ))
+		return { ZombieState::Rush, swarm, in.highValueKit == VisibleKit::Light ? "highvalue-light" : "highvalue-armed", false, true };
 	// D2.2: a seen reachable human within kEngageM is attacked on the way, in either phase
 	if( within( in.engageU, kEngageM ))
-		return { ZombieState::Rush, swarm, "engage", true };
+		return { ZombieState::Rush, swarm, "engage", true, false };
 	if( swarm )
 	{
 		// D2.1: the whole team rushes the shared group at once; no group yet (or none reachable) -> it hunts the nearest human meanwhile

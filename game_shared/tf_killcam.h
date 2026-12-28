@@ -83,7 +83,7 @@ enum class Phase : unsigned char { None = 0, Hold, Streaming, Playing, Done };
 Phase PhaseAt( float now, float killTime, bool streamDone, bool clientReady, float playStart, float length );
 float PlayStartAt( float now, float killTime, bool streamDone, bool clientReady );	// the time playback may begin (0 = not yet)
 
-enum class MsgType : unsigned char { Begin = 1, Track = 2, Shots = 3, Play = 4, Stop = 5, End = 6, Brush = 7, BrushSound = 8, SilenceStatic = 9, Grenade = 10, GrenadeEvents = 11 };	// P15ca.18.4: 7 a map brush entity track, 8 a sound a brush entity made, 9 stop a live static sound
+enum class MsgType : unsigned char { Begin = 1, Track = 2, Shots = 3, Play = 4, Stop = 5, End = 6, Brush = 7, BrushSound = 8, SilenceStatic = 9, Grenade = 10, GrenadeEvents = 11, Npc = 12 };	// P15ca.18.4: 7 a map brush entity track, 8 a sound a brush entity made, 9 stop a live static sound
 struct Header { unsigned char killer, victim, weaponId, killerTeam, flags; float windowLength, killOffset; unsigned short tracks, shots; };	// flags: 1 final, 2 match
 int EncodeHeader( const Header &h, unsigned char *out, int cap );
 bool DecodeHeader( const unsigned char *in, int len, Header &h );
@@ -216,4 +216,19 @@ int BannerWeapon( int inflictorGrenadeId, int activeWeaponId );
 // the samples of a window as a build sends them: every one for the killing grenade; for another only those inside the visible intervals, a gap between two kept runs is closed by
 // "not there" markers (flags 0) so the client neither draws nor interpolates the grenade across it
 void GrenadeGate( const std::vector<BrushSample> &window, bool killing, const std::vector<Interval> &visible, std::vector<BrushSample> &out );
+
+// ---- P15cq.8: the kill cam shows the hostages ----
+// a hostage is recorded at 15 Hz (origin, yaw, the pose as sequence / frame / framerate, flags); a build sends only the samples the killer's view saw (kNpcVisible), as for players,
+// and the client draws a puppet of it (a studio model of the recorded model index) only at those times. The live hostages stay held back (LiveEntityReachesWatcher)
+constexpr float kNpcRecordHz = 15.0f;
+constexpr int kMaxNpcRecords = 8;
+constexpr unsigned char kNpcAlive = 1, kNpcDucked = 2, kNpcVisible = 4, kNpcExists = 8;	// kNpcExists: the entity was there (a rescued hostage is gone: a sample with no flags)
+struct NpcSample { float time; float origin[3]; float yaw; short sequence; float frame, framerate; unsigned char flags; float animTime; };	// animTime: not on the wire, the earlier sample's time
+int EncodeNpcChunk( int key, int modelIndex, const NpcSample *s, int count, float windowStart, unsigned char *out, int cap, int &written );
+bool DecodeNpcChunk( const unsigned char *in, int len, float windowStart, int &key, int &modelIndex, std::vector<NpcSample> &appendTo );
+// origin and yaw interpolated between two samples that both exist and are visible; else the earlier sample as it is (sequence, flags); false before the first sample and on an empty track; after the last: the last
+bool NpcSampleAt( const std::vector<NpcSample> &track, float t, NpcSample &out );
+// the samples of a window as a build sends them: only those inside the visible intervals (flagged kNpcVisible); where a visible run ends, a "not there" marker (flags 0) at the next sample's time,
+// so the client neither draws nor interpolates the hostage across the cut
+void NpcGate( const std::vector<NpcSample> &window, const std::vector<Interval> &visible, std::vector<NpcSample> &out );
 }
