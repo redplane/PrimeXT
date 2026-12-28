@@ -7,6 +7,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "tf_hostage_memory.h"
+#include <math.h>
 #include <string.h>
 #include <ctype.h>
 
@@ -49,6 +50,38 @@ PlayerKey MakeKey( const char *name, const char *authId )
 	CopyCut( k.name, sizeof( k.name ), name );
 	CopyCut( k.id, sizeof( k.id ), IsRealAuthId( authId ) ? authId : "" );
 	return k;
+}
+
+int PickBackSpot( const BackSpot *cand, int n, const float ( *others )[2], int nOthers )
+{
+	int best = -1;
+	float bestD = -1.0f;
+	for( int i = 0; cand && i < n; i++ )
+	{
+		if( !cand[i].clear )
+			continue;
+		float d = 1e9f;
+		for( int k = 0; others && k < nOthers; k++ )
+		{
+			const float dx = cand[i].x - others[k][0], dy = cand[i].y - others[k][1];
+			const float dk = sqrtf( dx * dx + dy * dy );
+			if( dk < d )
+				d = dk;
+		}
+		if( d >= kBackAwayApart )
+			return i;
+		if( d > bestD )
+		{
+			bestD = d;
+			best = i;
+		}
+	}
+	return best;
+}
+
+bool BackAwayGivesUp( int tries )
+{
+	return tries >= kBackAwayMaxTries;
 }
 
 bool SameKey( const PlayerKey &a, const PlayerKey &b )

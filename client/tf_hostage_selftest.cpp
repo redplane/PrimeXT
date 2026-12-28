@@ -175,6 +175,37 @@ void TestNarrowLink( void )
 }
 
 // P15cm.7d (H51): the ticket table: one hostage at a time, in the order they came, never a permanent wait
+void TestBackAwaySpread( void )
+{
+	using namespace tf_hostage_memory;
+	const float apart = kBackAwayApart;
+	// P15cm.9 PickBackSpot: the first clear spot that keeps the distance from every other hostage; else the clear one farthest from the nearest hostage; none clear -> -1
+	const BackSpot open3[3] = { { 0.0f, 0.0f, true }, { 100.0f, 0.0f, true }, { 200.0f, 0.0f, true } };
+	Check( PickBackSpot( open3, 3, nullptr, 0 ) == 0, "P15cm.9 PickBackSpot: no other hostage: the first clear spot (straight away)" );
+	const float near0[1][2] = { { 50.0f, 0.0f } };
+	Check( PickBackSpot( open3, 3, near0, 1 ) == 2, "P15cm.9 PickBackSpot: a hostage next to the first spots: the first spot 2 m or more from it (index 2, 150 u)" );
+	const float far0[1][2] = { { -( apart + 0.5f ), 0.0f } };
+	Check( PickBackSpot( open3, 3, far0, 1 ) == 0, "P15cm.9 PickBackSpot: a hostage just over 2 m from the first spot: it counts as apart" );
+	const float inside0[1][2] = { { -( apart - 5.0f ), 0.0f } };
+	Check( PickBackSpot( open3, 3, inside0, 1 ) == 1, "P15cm.9 PickBackSpot: a hostage just under 2 m from the first spot: the next spot (100 u further) is taken" );
+	const BackSpot blocked[3] = { { 0.0f, 0.0f, false }, { 100.0f, 0.0f, true }, { 200.0f, 0.0f, false } };
+	Check( PickBackSpot( blocked, 3, nullptr, 0 ) == 1, "P15cm.9 PickBackSpot: a spot the hull cannot walk to is skipped" );
+	const BackSpot none[2] = { { 0.0f, 0.0f, false }, { 5.0f, 0.0f, false } };
+	Check( PickBackSpot( none, 2, nullptr, 0 ) == -1, "P15cm.9 PickBackSpot: no clear spot: -1" );
+	Check( PickBackSpot( nullptr, 0, nullptr, 0 ) == -1, "P15cm.9 PickBackSpot: no candidates: -1" );
+	const float crowd[3][2] = { { 0.0f, 0.0f }, { 100.0f, 0.0f }, { 200.0f, 10.0f } };
+	Check( PickBackSpot( open3, 3, crowd, 3 ) == 2, "P15cm.9 PickBackSpot: every spot too close: the one farthest from the nearest hostage (index 2 is 10 u away, index 0 and 1 are 0)" );
+	const BackSpot tie[2] = { { 0.0f, 0.0f, true }, { 0.0f, 50.0f, true } };
+	const float mid[1][2] = { { 0.0f, 25.0f } };
+	Check( PickBackSpot( tie, 2, mid, 1 ) == 0, "P15cm.9 PickBackSpot: equal distances: the first (straight away) wins" );
+	// BackAwayGivesUp: a bounded number of walks per episode
+	Check( !BackAwayGivesUp( 0 ) && !BackAwayGivesUp( kBackAwayMaxTries - 1 ), "P15cm.9 BackAwayGivesUp: below the limit it keeps trying" );
+	Check( BackAwayGivesUp( kBackAwayMaxTries ) && BackAwayGivesUp( kBackAwayMaxTries + 5 ), "P15cm.9 BackAwayGivesUp: at the limit and beyond it gives up" );
+	Check( kBackAwayMaxTries == 3 && kBackAwayApart > 78.0f && kBackAwayApart < 80.0f && kBackAwayResetS == 8.0f && kBackAwayDirs == 7, "P15cm.9 back-away constants: 3 walks, 2 m apart, 8 s reset, 7 directions" );
+	// the H30 to H32 constants are unchanged
+	Check( kRefuseChance == 0.50f && kRefuseBackAway == 5.0f * 39.37f && kBackAwayDist == 3.0f * 39.37f && kBackAwayGap == 2.0f, "P15cm.9: the H32 refusal chance, 5 m trigger, 3 m walk and 2 s gap are unchanged" );
+}
+
 void TestLinkTurns( void )
 {
 	LinkTurns t;
@@ -1077,6 +1108,7 @@ static void HostageSelfTest_f( void )
 	TestZoneDepth();
 	TestApproachNode();
 	TestNarrowLink();
+	TestBackAwaySpread();
 	TestLinkTurns();
 	TestHostageFilter();
 	TestHostageKiller();

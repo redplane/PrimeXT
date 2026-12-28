@@ -22,6 +22,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_nav_pwf.h"
 #include "nav/tf_navmesh_world.h"
 #include "nav/tf_navmesh_file.h"
+#include "bot/tf_bot_nav.h"
+#include "tf_hostage_server.h"
 #include <vector>
 #include <algorithm>
 #include <chrono>
@@ -29,7 +31,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <stdio.h>
 #include <math.h>
 
-extern cvar_t tf_dev_navmesh, tf_dev_navmesh_ignore_pwf, tf_dev_navmesh_show, tf_dev_navmesh_budget_ms, tf_dev_navmesh_load_ms, tf_dev_navmesh_ignore_cjump, tf_dev_navmesh_maxnodes;
+extern cvar_t tf_dev_navmesh, tf_dev_navmesh_ignore_pwf, tf_dev_navmesh_show, tf_dev_navmesh_budget_ms, tf_dev_navmesh_load_ms, tf_dev_navmesh_ignore_cjump, tf_dev_navmesh_maxnodes, tf_dev_navmesh_solid_doors;
 
 using namespace tf_navmesh;
 
@@ -224,6 +226,152 @@ void Components_f( void )
 	}
 }
 
+// tf_dev_navmesh_reach (P15cm.9): where the spawns and the hostages sit in the player-like graph: the nearest node and its strongly connected part, and the path result from every
+// Special Force spawn to every hostage (the search the bots use before they call one)
+void Reach_f( void )
+{
+	if( !tf_nav_world::Loaded())
+	{
+		ALERT( at_console, "TFNAV reach: not loaded\n" );
+		return;
+	}
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	if( CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 1 ), "node" ))
+	{
+		// tf_dev_navmesh_reach node <a> [<b> ...]: the floor, the flags and the links of the nodes (and the world around the first link: what a hull sweep to the next node hits)
+		for( int i = 2; i < CMD_ARGC(); i++ )
+		{
+			const int n = atoi( CMD_ARGV( i ));
+			if( !g.Valid( n ))
+				continue;
+			const tf_nav::Node &nd = g.At( n );
+			ALERT( at_console, "TFNAV node %d floor=(%.0f %.0f %.0f) flags=0x%x radius=%.0f links=%d\n", n, nd.floor.x, nd.floor.y, nd.floor.z, (unsigned)nd.flags, nd.radius, nd.linkCount );
+			for( int sl = 0; sl < nd.linkCount; sl++ )
+			{
+				const tf_nav::Node &to = g.At( nd.links[sl].to );
+				TraceResult tr;
+				const Vector a = tf_nav_world::ToVector( nd.floor ) + Vector( 0, 0, 38 ), b2 = tf_nav_world::ToVector( to.floor ) + Vector( 0, 0, 38 );
+				UTIL_TraceHull( a, b2, ignore_monsters, human_hull, nullptr, &tr );
+				ALERT( at_console, "TFNAV node %d link %d -> %d floor=(%.0f %.0f %.0f) flags=0x%x derived=0x%x hull-frac=%.2f hit=%s\n", n, sl, nd.links[sl].to, to.floor.x, to.floor.y, to.floor.z, (unsigned)nd.links[sl].flags, (unsigned)nd.links[sl].derived, tr.flFraction,
+					tr.flFraction >= 1.0f ? "clear" : ( FNullEnt( tr.pHit ) ? "world" : STRING( tr.pHit->v.classname )));
+			}
+		}
+		return;
+	}
+	std::vector<int> comp;
+	g.Components( tf_nav::kAbilityPlayerLike, comp );
+	struct P { Vector at; const char *what; int node; };
+	std::vector<P> pts;
+	auto add = [&]( const char *cls, const char *what, float lift ) {
+		for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, cls )) != nullptr; )
+			pts.push_back( { e->pev->origin - Vector( 0, 0, lift ), what, -1 } );
+	};
+	add( "info_player_start", "sf-spawn", 36.0f );
+	add( "info_player_deathmatch", "rebel-spawn", 36.0f );
+	CBaseEntity *hs[16];
+	const int nh = tf_hostage_server::HostageEntities( hs, 16 );
+	for( int i = 0; i < nh; i++ )
+		pts.push_back( { hs[i]->pev->origin, "hostage", -1 } );
+	for( P &p : pts )
+	{
+		p.node = tf_nav_world::NearestReachableNode( p.at, tf_nav::kAbilityPlayerLike, nullptr );
+		const int nearN = tf_bot_nav::NodeNearPoint( p.at, 300.0f, nullptr );
+		ALERT( at_console, "TFNAV reach %s at=(%.0f %.0f %.0f) reachable-node=%d comp=%d near-node=%d comp=%d\n", p.what, p.at.x, p.at.y, p.at.z, p.node, p.node >= 0 ? comp[p.node] : -9, nearN, nearN >= 0 ? comp[nearN] : -9 );
+	}
+	for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, "func_door_rotating" )) != nullptr; )
+	{
+		TraceResult tr;
+		const Vector c = ( e->pev->absmin + e->pev->absmax ) * 0.5f;
+		const Vector a( c.x, c.y - 90.0f, e->pev->absmin.z + 38 ), b( c.x, c.y + 90.0f, e->pev->absmin.z + 38 );
+		UTIL_TraceHull( a, b, ignore_monsters, human_hull, nullptr, &tr );
+		ALERT( at_console, "TFNAV reach door ent=%d solid=%d movetype=%d spawnflags=0x%x abs=(%.0f %.0f %.0f)-(%.0f %.0f %.0f) y-trace frac=%.2f hit=%s\n", e->entindex(), e->pev->solid, e->pev->movetype, e->pev->spawnflags, e->pev->absmin.x, e->pev->absmin.y, e->pev->absmin.z, e->pev->absmax.x, e->pev->absmax.y, e->pev->absmax.z, tr.flFraction, FNullEnt( tr.pHit ) ? "none/world" : STRING( tr.pHit->v.classname ));
+	}
+	int ok = 0, bad = 0;
+	for( const P &a : pts )
+		if( !strcmp( a.what, "sf-spawn" ))
+			for( const P &b : pts )
+				if( !strcmp( b.what, "hostage" ))
+				{
+					const int to = tf_bot_nav::NodeNearPoint( b.at, 300.0f, nullptr );
+					if( a.node < 0 || to < 0 ) { bad++; continue; }
+					tf_nav::Path *pp = new tf_nav::Path();
+					tf_nav_world::ResetSearchBudget();
+					const tf_nav::SearchResult r = tf_nav_world::FindPath( a.node, to, tf_nav::kAbilityPlayerLike, nullptr, gpGlobals->time, *pp, nullptr, -1, true );
+					if( r == tf_nav::SearchResult::Found ) ok++; else bad++;
+					if( r == tf_nav::SearchResult::Found && &a == &pts[0] )
+					{
+						// the route of the first spawn: node, floor, the way in (flags of the link taken)
+						for( int k = 0; k < pp->count; k++ )
+						{
+							const tf_nav::Node &nd = g.At( pp->nodes[k] );
+							unsigned fl = 0;
+							if( k > 0 )
+							{
+								const tf_nav::Node &pv = g.At( pp->nodes[k - 1] );
+								for( int sl = 0; sl < pv.linkCount; sl++ )
+									if( pv.links[sl].to == pp->nodes[k] ) fl = pv.links[sl].flags;
+							}
+							ALERT( at_console, "TFNAV reach route to=(%.0f %.0f %.0f) step=%d node=%d floor=(%.0f %.0f %.0f) linkflags=0x%x nodeflags=0x%x\n", b.at.x, b.at.y, b.at.z, k, pp->nodes[k], nd.floor.x, nd.floor.y, nd.floor.z, fl, (unsigned)nd.flags );
+						}
+					}
+					delete pp;
+				}
+	// the closest pairs of nodes in two different parts: where a missing link would join them
+	{
+		struct Pair { int a, b; float d; };
+		std::vector<Pair> pr;
+		for( int a = 0; a < g.Count(); a++ )
+			for( int b = a + 1; b < g.Count(); b++ )
+			{
+				if( comp[a] < 0 || comp[b] < 0 || comp[a] == comp[b] || comp[a] > 3 || comp[b] > 3 || comp[a] + comp[b] != 3 || ( comp[a] != 0 && comp[b] != 0 ))
+					continue;
+				const Vector fa = tf_nav_world::ToVector( g.At( a ).floor ), fb = tf_nav_world::ToVector( g.At( b ).floor );
+				const float flat = ( Vector( fa.x, fa.y, 0 ) - Vector( fb.x, fb.y, 0 )).Length(), dz = fabsf( fa.z - fb.z );
+				if( flat < 600.0f && dz < 250.0f )
+					pr.push_back( { a, b, flat + dz } );
+			}
+		std::sort( pr.begin(), pr.end(), []( const Pair &x, const Pair &y ) { return x.d < y.d; } );
+		for( size_t i = 0; i < pr.size() && i < 30; i++ )
+		{
+			const Vector fa = tf_nav_world::ToVector( g.At( pr[i].a ).floor ), fb = tf_nav_world::ToVector( g.At( pr[i].b ).floor );
+			TraceResult tr;
+			UTIL_TraceHull( fa + Vector( 0, 0, 38 ), fb + Vector( 0, 0, 38 ), ignore_monsters, human_hull, nullptr, &tr );
+			const char *hit = tr.flFraction >= 1.0f ? "clear" : ( FNullEnt( tr.pHit ) ? "none" : ( tr.pHit == INDEXENT( 0 ) ? "world" : STRING( tr.pHit->v.classname )));
+			ALERT( at_console, "TFNAV reach pair %d(comp %d) (%.0f %.0f %.0f) <-> %d(comp %d) (%.0f %.0f %.0f) flat+dz=%.0f hull-hit=%s frac=%.2f\n", pr[i].a, comp[pr[i].a], fa.x, fa.y, fa.z, pr[i].b, comp[pr[i].b], fb.x, fb.y, fb.z, pr[i].d, hit, tr.flFraction );
+		}
+	}
+	// the way home of every hostage: the player-like route from the hostage to the first Special Force spawn, and the links on it that a hostage may not take (tf_hostage_server::HostageLinkCost)
+	for( const P &b : pts )
+	{
+		if( strcmp( b.what, "hostage" ) || pts.empty())
+			continue;
+		const int hn = tf_bot_nav::NodeNearPoint( b.at, 300.0f, nullptr );
+		int sn = -1;
+		for( const P &a : pts )
+			if( !strcmp( a.what, "sf-spawn" )) { sn = a.node; break; }
+		if( hn < 0 || sn < 0 )
+			continue;
+		tf_nav::Path *pp = new tf_nav::Path();
+		tf_nav_world::ResetSearchBudget();
+		const tf_nav::SearchResult pr = tf_nav_world::FindPath( hn, sn, tf_nav::kAbilityPlayerLike, nullptr, gpGlobals->time, *pp, nullptr, -1, true );
+		int shut = 0;
+		for( int k = 0; pr == tf_nav::SearchResult::Found && k + 1 < pp->count; k++ )
+		{
+			const tf_nav::Node &nd = g.At( pp->nodes[k] );
+			for( int sl = 0; sl < nd.linkCount; sl++ )
+				if( nd.links[sl].to == pp->nodes[k + 1] && !tf_hostage_server::HostageLinkCost()->Allowed( pp->nodes[k], sl ))
+				{
+					const tf_nav::Node &nx = g.At( pp->nodes[k + 1] );
+					ALERT( at_console, "TFNAV reach shut-for-hostage at=(%.0f %.0f %.0f) link %d(%.0f %.0f %.0f) -> %d(%.0f %.0f %.0f) flags=0x%x derived=0x%x dz=%.0f\n", b.at.x, b.at.y, b.at.z, pp->nodes[k], nd.floor.x, nd.floor.y, nd.floor.z, pp->nodes[k + 1], nx.floor.x, nx.floor.y, nx.floor.z,
+						(unsigned)nd.links[sl].flags, (unsigned)nd.links[sl].derived, nx.floor.z - nd.floor.z );
+					shut++;
+				}
+		}
+		delete pp;
+		ALERT( at_console, "TFNAV reach hostage-way-home at=(%.0f %.0f %.0f) player-route=%s links-a-hostage-may-not-take=%d\n", b.at.x, b.at.y, b.at.z, tf_nav::SearchResultName( pr ), shut );
+	}
+	ALERT( at_console, "TFNAV reach summary: sf-spawn to hostage paths found=%d no-path=%d\n", ok, bad );
+}
 // tf_dev_navmesh_goto <x> <y> <z> [pitch yaw]: put the listen-server host at a point, flying, looking in a direction (screenshot evidence)
 void Goto_f( void )
 {
@@ -295,6 +443,40 @@ void Test_f( void )
 	{
 		ALERT( at_console, "TFTEST navmesh not ready: the mesh is still building, run again\n" );
 		return;
+	}
+
+	// 0. P15cm.9: a walk-through door is not a wall for the generator: a hull trace across the door plane that the plain engine trace ends at the door is not stopped by the door in the generator's trace;
+	// a door with a use-only flag or a targetname still is (nothing to check here: the generator trace stops at it exactly as the engine trace does)
+	{
+		int doors = 0, passed = 0, solidKept = 0, restored = 0;
+		for( const char *cls : { "func_door", "func_door_rotating" } )
+			for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, cls )) != nullptr; )
+			{
+				const Vector mid = ( e->pev->absmin + e->pev->absmax ) * 0.5f, size = e->pev->absmax - e->pev->absmin;
+				const bool alongX = size.x < size.y;		// the thin side is the door plane normal
+				const Vector dir = alongX ? Vector( 1, 0, 0 ) : Vector( 0, 1, 0 );
+				const Vector a = Vector( mid.x, mid.y, e->pev->absmin.z + 38.0f ) - dir * 48.0f, b = Vector( mid.x, mid.y, e->pev->absmin.z + 38.0f ) + dir * 48.0f;
+				TraceResult raw, gen;
+				UTIL_TraceHull( a, b, ignore_monsters, human_hull, nullptr, &raw );
+				const int solidBefore = e->pev->solid;
+				tf_navmesh_world::GeneratorTrace( a, b, true, gen );
+				if( e->pev->solid == solidBefore )
+					restored++;
+				if( raw.pHit != e->edict())
+					continue;		// the line misses the door leaf (a rotated door, a wall beside it): not a case for this check
+				doors++;
+				const bool walk = tf_navmesh_world::WalkThroughDoor( e->edict());
+				if( walk && gen.pHit != e->edict())
+					passed++;
+				if( !walk && gen.pHit == e->edict())
+					solidKept++;
+			}
+		int walkable = 0;
+		for( const char *cls : { "func_door", "func_door_rotating" } )
+			for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, cls )) != nullptr; )
+				if( tf_navmesh_world::WalkThroughDoor( e->edict())) walkable++;
+		snprintf( d, sizeof( d ), "doors-hit=%d walk-through-passed=%d locked-kept-solid=%d solid-restored=%d walk-through-doors-on-map=%d", doors, passed, solidKept, restored, walkable );
+		Result( passed + solidKept == doors && restored >= doors, "p15cm9-doors", d );
 	}
 
 	// 1. R1: the source agrees with the files present
@@ -491,12 +673,14 @@ void tf_navmesh_world::RegisterCvars( void )
 	CVAR_REGISTER( &tf_dev_navmesh_load_ms );
 	CVAR_REGISTER( &tf_dev_navmesh_maxnodes );
 	CVAR_REGISTER( &tf_dev_navmesh_ignore_cjump );
+	CVAR_REGISTER( &tf_dev_navmesh_solid_doors );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_navmesh_info", Info_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_navmesh_rebuild", Rebuild_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_navperf", NavPerf_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_navmesh_spoil", Spoil_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_navmesh_components", Components_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_navmesh_goto", Goto_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_navmesh_reach", Reach_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_navmesh_bounds", Bounds_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_navmesh", Test_f );
 }

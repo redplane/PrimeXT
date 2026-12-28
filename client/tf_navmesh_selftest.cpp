@@ -1486,7 +1486,7 @@ void TestNavMeshGenSpots( void )
 	Mesh back;
 	Why why = Why::Magic;
 	CheckT( tf_navmesh_file::Parse( bytes.data(), bytes.size(), k, back, &why ) == Check::Valid && MeshEq( m, back ), "NavMeshGenSpots: a generated mesh with spots round-trips through the cache file" );
-	CheckT( tf_navmesh::kGeneratorVersion == 4, "NavMeshGenSpots: the generator version is 4 (older caches are rebuilt)" );
+	CheckT( tf_navmesh::kGeneratorVersion == 5, "NavMeshGenSpots: the generator version is 5 (older caches are rebuilt; P15cm.9: 5 = doors are walked through)" );
 }
 
 void TestNavMeshSpotsCompile( void )
