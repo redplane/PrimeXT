@@ -1287,6 +1287,297 @@ void NavThink( CNpcHostage *h, CBasePlayer *sf )
 			g_n.ducked ? 1 : 0, g_n.air ? 1 : 0, wantDuck ? "a crouch" : "time in the air" );
 }
 
+// ---- P15cq.3: the control stage ----
+//  control   a Rebel bot uses a held hostage (rebel-lead, no roll), walks 10 m away and back: it follows and is Held again within 3 m of its spot; the Rebel leads it again, a Special Force bot takes it over (led-sf), the Rebel's
+//            Use on it only scares; the Special Force bot dies (lost), the Rebel leads it again (rebel-lead); led through a rescue zone by the Rebel it is NOT rescued, a Special Force member takes it over there and it is rescued.
+//            Every step prints the TFHOSTAGE control lines of the hostage; one TFHOSTAGETEST control line sums up the checks.
+bool ControlFarSpot( CNpcHostage *h, float dist, CBasePlayer *who, Vector &out )
+{
+	const Vector hold = h->HoldSpot();
+	const int from = tf_nav_world::Loaded() ? tf_nav_world::NearestReachableNode( hold + Vector( 0, 0, h->pev->mins.z ), tf_hostage_rules::kAbilityHostage, h->edict()) : -1;
+	for( float d = dist; d >= 7.5f * tf_hostage_rules::kInchesPerMeter; d -= 0.5f * tf_hostage_rules::kInchesPerMeter )
+		for( int k = 0; k < 24; k++ )
+		{
+			const float r = k * 15.0f / kRad2Deg;
+			Vector o;
+			if( !FloorSpot( hold + Vector( cosf( r ), sinf( r ), 0 ) * d, who, o ))
+				continue;
+			TraceResult tr;
+			TRACE_MONSTER_HULL( h->edict(), hold + Vector( 0, 0, 1 ), o - Vector( 0, 0, 36 ) + Vector( 0, 0, 1 ), ignore_monsters, h->edict(), &tr );
+			if( tr.flFraction < 1.0f || tr.fStartSolid || tr.fAllSolid )
+				continue;
+			// the hostage's own route search must find a way there (a straight hull clear is not a walk)
+			if( from >= 0 )
+			{
+				const int to = tf_nav_world::NearestReachableNode( o - Vector( 0, 0, 36.0f ), tf_hostage_rules::kAbilityHostage, h->edict());
+				bool found = false;
+				if( to >= 0 )
+				{
+					tf_nav::Path *p = new tf_nav::Path();
+					tf_nav_world::ResetSearchBudget();
+					found = tf_nav_world::FindPath( from, to, tf_hostage_rules::kAbilityHostage, nullptr, gpGlobals->time, *p, h->DevLinkCost()) == tf_nav::SearchResult::Found;
+					delete p;
+				}
+				if( !found )
+					continue;
+			}
+			out = o;
+			return true;
+		}
+	return false;
+}
+
+const char *ControlName( CNpcHostage *h ) { return h ? tf_hostage_control::ControlName( h->ControlNow()) : "gone"; }
+
+void ControlThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
+{
+	using tf_hostage_control::Control;
+	const float now = gpGlobals->time;
+	const float m = tf_hostage_rules::kInchesPerMeter;
+	const char *name = "control";
+	// g_s.flags: bit i = check i passed; g_s.n counts the checks
+	auto Pass = [&]( int bit, bool ok ) { if( ok ) g_s.flags |= 1 << bit; else g_s.flags &= ~( 1 << bit ); };
+	if( !sf || !rb )
+	{
+		Finish( name, false, "a Rebel bot or the Special Force bot is gone" );
+		return;
+	}
+	if( g_s.step != 11 && !h )
+	{
+		Finish( name, false, "the hostage is gone at step %d", g_s.step );
+		return;
+	}
+	const Vector hold = h ? h->HoldSpot() : g_vecZero;
+	const float homeDist = h ? ( h->GetAbsOrigin() - hold ).Length2D() : 0.0f;
+	switch( g_s.step )
+	{
+	case 0:	// a Rebel within 1.5 m uses the held hostage; the roll is forced to 0.99: a Rebel's Use never rolls
+		Pass( 0, h->ControlNow() == Control::Held );
+		tf_hostage_server::SetForcedRoll( 0.99f );
+		if( !Place( rb, h, 1.5f * m, 20.0f ))
+		{
+			Finish( name, false, "no spot for the Rebel bot" );
+			return;
+		}
+		h->Call( rb, true );
+		Pass( 1, !strcmp( h->DevLastCall(), "rebel-lead" ) && h->Following() && h->Leader() == rb && h->ControlNow() == Control::LedByRebel );
+		g_s.step = 1;
+		g_s.at = now + 0.3f;
+		return;
+	case 1:	// the Rebel is moved 10 m away
+	{
+		Vector farSpot;
+		if( !ControlFarSpot( h, 10.0f * m, rb, farSpot ))
+		{
+			Finish( name, false, "no spot 5 to 10 m from the hold spot" );
+			return;
+		}
+		PutPlayer( rb, farSpot, hold );
+		g_s.spot = farSpot;
+		g_s.t0 = now;
+		g_s.step = 2;
+		g_s.at = now + 0.5f;
+		return;
+	}
+	case 2:	// it follows him out of the 3 m circle (and is still led by the Rebel there)
+		if( homeDist > 4.0f * m && h->ControlNow() == Control::LedByRebel )
+		{
+			Pass( 2, true );
+			g_s.hp0 = homeDist;
+			g_s.step = 3;
+			g_s.at = now + 0.2f;
+		}
+		else if( now - g_s.t0 > 20.0f )
+			Finish( name, false, "the hostage did not follow the Rebel out of the circle in 20 s (%.1f m from its spot, control %s, Rebel %.1f m from the spot, follow move %s)", homeDist / m, ControlName( h ), ( rb->pev->origin - hold ).Length2D() / m, tf_hostage_rules::FollowMoveName( h->CurrentMove()));
+		return;
+	case 3:	// the Rebel is back at the hold spot: the hostage follows and is Held again within 3 m of it (H77)
+	{
+		Vector o;
+		if( !FloorSpot( hold + Vector( 60, 0, 0 ), rb, o ) && !FloorSpot( hold + Vector( -60, 0, 0 ), rb, o ) && !FloorSpot( hold + Vector( 0, 60, 0 ), rb, o ))
+			o = hold + Vector( 0, 0, 37 );
+		PutPlayer( rb, o, o + Vector( 100, 0, 0 ));
+		g_s.t0 = now;
+		g_s.step = 4;
+		g_s.at = now + 0.3f;
+		return;
+	}
+	case 4:
+		if( h->ControlNow() == Control::Held && !h->Following() && homeDist <= 3.0f * m )
+		{
+			Pass( 3, true );
+			g_s.hp1 = homeDist;
+			g_s.step = 5;
+			g_s.at = now + 0.3f;
+		}
+		else if( now - g_s.t0 > 25.0f )
+			Finish( name, false, "the hostage was not Held again within 25 s (%.1f m from its spot, control %s, following %d)", homeDist / m, ControlName( h ), h->Following() ? 1 : 0 );
+		return;
+	case 5:	// the Rebel leads it again and walks out; the Rebel's own second Use stops it: it walks home alone (H77)
+		if( !Place( rb, h, 1.5f * m, 20.0f ))
+		{
+			Finish( name, false, "no spot for the Rebel bot (second lead)" );
+			return;
+		}
+		h->Call( rb, true );
+		g_s.step = 6;
+		g_s.at = now + 0.3f;
+		return;
+	case 6:
+	{
+		Vector farSpot;
+		if( !ControlFarSpot( h, 10.0f * m, rb, farSpot ))
+		{
+			Finish( name, false, "no far spot (second lead)" );
+			return;
+		}
+		PutPlayer( rb, farSpot, hold );
+		g_s.t0 = now;
+		g_s.step = 7;
+		g_s.at = now + 0.5f;
+		return;
+	}
+	case 7:	// out of the circle: the Rebel's second Use stops it and it walks home alone (H77)
+		if( homeDist > 4.0f * m )
+		{
+			if( !Place( rb, h, 1.5f * m, 20.0f ))
+			{
+				Finish( name, false, "no spot for the Rebel bot (stop)" );
+				return;
+			}
+			h->Call( rb, true );
+			Pass( 11, !strcmp( h->DevLastCall(), "stop" ) && !h->Following() && h->ControlNow() == Control::GoingHome );
+			g_s.t0 = now;
+			g_s.step = 20;
+			g_s.at = now + 0.3f;
+		}
+		else if( now - g_s.t0 > 20.0f )
+			Finish( name, false, "the hostage did not follow out of the circle (second lead): %.1f m, control %s", homeDist / m, ControlName( h ));
+		return;
+	case 20:	// it walks home by itself and is Held there; then the Rebel leads it again and walks out (third lead)
+		if( h->ControlNow() == Control::Held && !h->Following() && homeDist <= 3.0f * m )
+		{
+			Pass( 12, true );
+			if( !Place( rb, h, 1.5f * m, 20.0f ))
+			{
+				Finish( name, false, "no spot for the Rebel bot (third lead)" );
+				return;
+			}
+			h->Call( rb, true );
+			g_s.step = 21;
+			g_s.at = now + 0.3f;
+		}
+		else if( now - g_s.t0 > 25.0f )
+			Finish( name, false, "after the stop the hostage was not Held at its spot within 25 s (%.1f m away, control %s, following %d)", homeDist / m, ControlName( h ), h->Following() ? 1 : 0 );
+		return;
+	case 21:
+	{
+		Vector farSpot;
+		if( !ControlFarSpot( h, 10.0f * m, rb, farSpot ))
+		{
+			Finish( name, false, "no far spot (third lead)" );
+			return;
+		}
+		PutPlayer( rb, farSpot, hold );
+		g_s.t0 = now;
+		g_s.step = 22;
+		g_s.at = now + 0.5f;
+		return;
+	}
+	case 22:	// out of the circle: a Special Force member takes it over (H76: the normal call; roll forced 0)
+		if( homeDist > 4.0f * m )
+		{
+			tf_hostage_server::SetForcedRoll( 0.0f );
+			if( !PlaceClear( sf, h, 1.7f * m, 140.0f ))
+			{
+				Finish( name, false, "no spot for the Special Force bot" );
+				return;
+			}
+			h->Call( sf, true );
+			Pass( 4, h->ControlNow() == Control::LedBySf && h->Leader() == sf && !strcmp( h->DevLastCall(), "follow" ));
+			// the Rebel's Use on a hostage a Special Force member leads: only the scared pose
+			if( !PlaceClear( rb, h, 1.2f * m, 20.0f ))
+			{
+				Finish( name, false, "no spot for the Rebel bot (scared check)" );
+				return;
+			}
+			h->Call( rb, true );
+			Pass( 5, !strcmp( h->DevLastCall(), "scared" ) && h->ControlNow() == Control::LedBySf && h->Leader() == sf );
+			g_s.step = 8;
+			g_s.at = now + 0.4f;
+		}
+		else if( now - g_s.t0 > 20.0f )
+			Finish( name, false, "the hostage did not follow out of the circle (second lead): %.1f m, control %s", homeDist / m, ControlName( h ));
+		return;
+	case 8:	// the Special Force leader dies: Lost (it stays); a Rebel's Use within 2 m leads it (H72, H76)
+		sf->pev->flags &= ~FL_GODMODE;
+		sf->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 1000.0f, DMG_BULLET );
+		g_s.step = 9;
+		g_s.at = now + 0.6f;
+		return;
+	case 9:
+		Pass( 6, !sf->IsAlive() && h->ControlNow() == Control::Lost && !h->Following());
+		if( !PlaceClear( rb, h, 1.2f * m, 20.0f ))
+		{
+			Finish( name, false, "no spot for the Rebel bot (lost hostage)" );
+			return;
+		}
+		h->Call( rb, true );
+		Pass( 7, !strcmp( h->DevLastCall(), "rebel-lead" ) && h->ControlNow() == Control::LedByRebel && h->Leader() == rb );
+		g_s.step = 10;
+		g_s.at = now + 0.3f;
+		return;
+	case 10:	// the Rebel leads it through a rescue zone: it is NOT rescued (a Rebel-led hostage is never rescued by a zone)
+	{
+		Vector zp;
+		if( tf_hostage_server::ZoneCount() < 1 || !tf_hostage_server::ZonePoint( 0, zp ))
+		{
+			Finish( name, false, "the map has no rescue zone" );
+			return;
+		}
+		Vector o;
+		if( !FloorSpot( zp + Vector( 40, 0, 0 ), rb, o ))
+			o = zp + Vector( 0, 0, 37 );
+		PutPlayer( rb, o, zp );
+		h->pev->velocity = g_vecZero;
+		UTIL_SetOrigin( h, zp + Vector( 0, 0, 37.0f ));
+		g_s.sx = zp;
+		g_s.hp0 = (float)tf_hostage_server::RescuedCount();
+		g_s.step = 11;
+		g_s.at = now + 1.5f;
+		return;
+	}
+	case 11:
+		if( g_s.which == 0 )
+		{
+			// 1.5 s later in the zone: still alive, still led by the Rebel, not rescued
+			Pass( 8, h && h->ControlNow() == Control::LedByRebel && h->Following() && tf_hostage_server::RescuedCount() == (int)g_s.hp0 );
+			if( !h )
+			{
+				Finish( name, false, "the hostage was rescued while led by the Rebel" );
+				return;
+			}
+			if( !PlaceClear( ( g_s.sf2 ? (CBasePlayer *)(CBaseEntity *)g_s.sf2 : sf ), h, 1.7f * m, 140.0f ))
+			{
+				Finish( name, false, "no spot for the second Special Force bot" );
+				return;
+			}
+			g_s.which = 1;
+			tf_hostage_server::SetForcedRoll( 0.0f );
+			h->Call( ( g_s.sf2 ? (CBasePlayer *)(CBaseEntity *)g_s.sf2 : sf ), true );	// a living Special Force member takes it over inside the zone
+			Pass( 9, h->ControlNow() == Control::LedBySf );
+			g_s.at = now + 1.0f;
+			return;
+		}
+		Pass( 10, !h && tf_hostage_server::RescuedCount() == (int)g_s.hp0 + 1 );
+		Finish( name, g_s.flags == 0x1FFF, "checks=0x%x (need 0x1FFF): rebel-lead no roll, out and home %.1f m (Held again at %.1f m), the Rebel's second Use sends it home alone, SF take-over, scared, lost, rebel-lead of a lost one, zone with a Rebel: not rescued, with SF: rescued (rescues %d -> %d)",
+			g_s.flags, g_s.hp0 / m, g_s.hp1 / m, (int)g_s.hp0, tf_hostage_server::RescuedCount());
+		return;
+	default:
+		Finish( name, false, "bad step" );
+		return;
+	}
+}
+
 void Cmd_Links_f( void )
 {
 	if( !tf_nav_world::Loaded())
@@ -1555,6 +1846,12 @@ void Think( void )
 	}
 	CNpcHostage *h = Live();
 	CBasePlayer *sf = g_s.sf ? (CBasePlayer *)(CBaseEntity *)g_s.sf : nullptr, *rb = g_s.rebel ? (CBasePlayer *)(CBaseEntity *)g_s.rebel : nullptr;
+	if( !strcmp( name, "control" ))
+	{
+		CNpcHostage *raw = g_s.hostage ? dynamic_cast<CNpcHostage *>( (CBaseEntity *)g_s.hostage ) : nullptr;
+		ControlThink( raw && raw->pev->deadflag == DEAD_NO ? raw : nullptr, sf, rb );
+		return;
+	}
 	if( strcmp( name, "death-floor" ) && strcmp( name, "lead" ) && strncmp( name, "zombie-", 7 ) && !h )
 	{
 		Finish( name, false, "the hostage died or is gone" );
@@ -2672,6 +2969,71 @@ bool RunMemory( const char *what )
 
 bool Run( const char *what )
 {
+	if( !strncmp( what, "control-host", 12 ))
+	{
+		// P15cq.3: the human host (a Rebel) is put in front of the first hostage (near), 8 m or more away on a route the hostage can walk (far), or back at its hold spot (home); the script presses Use itself
+		const char *where = CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "near";
+		CNpcHostage *h = HostageN( 0 );
+		CBasePlayer *host = HumanHost();
+		if( !h || !host )
+		{
+			Line( what, false, "needs a living hostage and a human host" );
+			return true;
+		}
+		Prepare();
+		const float m = tf_hostage_rules::kInchesPerMeter;
+		bool ok = false;
+		if( !strcmp( where, "near" ))
+			ok = Place( host, h, 1.5f * m, 20.0f, true );
+		else if( !strcmp( where, "far" ))
+		{
+			Vector f;
+			ok = ControlFarSpot( h, 10.0f * m, host, f );
+			if( ok )
+				PutPlayer( host, f, h->HoldSpot());
+		}
+		else
+		{
+			Vector o;
+			ok = FloorSpot( h->HoldSpot() + Vector( 60, 0, 0 ), host, o ) || FloorSpot( h->HoldSpot() + Vector( -60, 0, 0 ), host, o );
+			if( ok )
+				PutPlayer( host, o, o + Vector( 100, 0, 0 ));
+		}
+		Line( what, ok, "%s: host %d (team %d) at (%.0f %.0f %.0f), hostage %d control=%s following=%d, %.1f m from its hold spot", where, host->entindex(), (int)host->m_tfTeam, host->pev->origin.x, host->pev->origin.y, host->pev->origin.z, h->entindex(),
+			tf_hostage_control::ControlName( h->ControlNow()), h->Following() ? 1 : 0, ( h->GetAbsOrigin() - h->HoldSpot()).Length2D() / m );
+		return true;
+	}
+	if( !strcmp( what, "control" ))
+	{
+		CNpcHostage *h = HostageN( 0 );
+		CBasePlayer *sf = BotOfTeam( tf_teams::Team::SpecialForce ), *rb = BotOfTeam( tf_teams::Team::Rebel ), *sf2 = nullptr;
+		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+		{
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( p && p->IsPlayer() && p->IsAlive() && p->m_tfTeam == tf_teams::Team::SpecialForce && ( p->pev->flags & FL_FAKECLIENT ) && p != sf && !sf2 )
+				sf2 = p;
+		}
+		if( !h || !sf || !rb )
+		{
+			Line( what, false, "needs a living hostage, a Special Force bot and a Rebel bot" );
+			return true;
+		}
+		Prepare();
+		h->DevForgetAnnounced();
+		h->pev->health = h->pev->max_health;
+		h->DevSetTrait( tf_hostage_rules::Trait::Coward );	// the hardest trait: a Rebel's Use within 2 m works anyway
+		h->DevResetCall();
+		Begin( what, 0.5f );
+		g_s.hostage = h;
+		g_s.sf = sf;
+		g_s.rebel = rb;
+		g_s.sf2 = sf2 ? sf2 : sf;
+		Hold( sf, "knife" );
+		Hold( rb, "knife" );
+		if( sf2 )
+			Hold( sf2, "knife" );
+		return true;
+	}
 	if( RunWeapons( what ))
 		return true;
 	if( !strcmp( what, "botpickup" ) || !strcmp( what, "botpickup-enemy" ))

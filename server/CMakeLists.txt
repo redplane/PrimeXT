@@ -130,6 +130,7 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_ban.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_memory.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_control.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_locked_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_handshake.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_team_choice.cpp"

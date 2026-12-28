@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "cbase.h"
 #include "tf_round_rules.h"
 #include "tf_hostage_memory.h"
+#include "tf_hostage_control.h"
 #include "nav/tf_nav_blockers.h"
 #include "bot/tf_bot_hostage.h"
 
@@ -83,6 +84,9 @@ bool CallFromCrosshair( CBasePlayer *pl );	// CBasePlayer::PlayerUse, Use presse
 // P15cm.4: what the hostages remember for the map (H28, H30 to H34); cleared at the map start (Clear)
 tf_hostage_memory::PlayerKey KeyOf( CBasePlayer *pl );		// his name and the engine's auth id (a bot, a LAN / loopback id: name only)
 const tf_hostage_memory::MapMemory &Memory( void );
+// P15cq.3 (D3.7, D3.11): who controls a hostage and where it is held; for the server code and the bots (Dead / false for an entity that is not a living hostage)
+tf_hostage_control::Control ControlOf( CBaseEntity *hostage );
+bool HoldSpot( CBaseEntity *hostage, Vector &out );
 int FollowingDeaths( void );					// the hostages that died while following, this map
 void OnRoundEnded( tf_round_rules::Why why );			// the mode's OnRoundEnded: LastHostageKilled makes the latched last killer the penalised player of the next round
 void OnRoundBegun( void );					// the mode's OnRoundBegun (after the respawns and the bots' kit): ApplyPenalty, then RoundStartRolls
