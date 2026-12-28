@@ -118,12 +118,13 @@ void CTfBot::GiveRoundGrenades( CBasePlayer *pl, const char *why )
 		return;
 	const bool vip = g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->IsVip( pl );
 	const bool banned = tf_vip_server::Banned( pl, WEAPON_M61 );
-	// P15cm.7b (H48): a Rebel of a hostage round carries no grenade of any kind: both are banned, the bot is given none
+	const bool bannedFlash = tf_vip_server::Banned( pl, WEAPON_FLASHBANG );	// P15cq.1: a Rebel of a hostage round carries the frag, no flashbang; Special Force the flashbang, no frag
+	// P15cm.7b (H48), P15cq.1 (H54, H55): melee only when both grenades are banned (the Ghost rule); a hostage-round Rebel bot gets the frag only, a Special Force bot the flashbang only
 	const bool meleeOnly = tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::MeleeOnly || ( banned && tf_vip_server::Banned( pl, WEAPON_FLASHBANG ));
 	const int held[2] = { GrenadeCount( pl, GrenadeKind::Frag ), GrenadeCount( pl, GrenadeKind::Flash ) };
 	const int maxCarry[2] = { GrenadeCarryFor( true, DefOfKind( GrenadeKind::Frag ).maxCarry ), GrenadeCarryFor( true, DefOfKind( GrenadeKind::Flash ).maxCarry ) };	// P15bv.4: a bot carries 2
 	const bool ghostRebel = tf_ghost_server::IsGhostTeam( pl );	// P15cf.6 (D6.4): the knife and exactly 1 flashbang, no frag
-	const GrenadeCounts want = BotGrenadeCounts( banned, meleeOnly, vip, held, maxCarry, ghostRebel );
+	const GrenadeCounts want = BotGrenadeCounts( banned, meleeOnly, vip, held, maxCarry, ghostRebel, bannedFlash );
 	const GrenadeKind kinds[2] = { GrenadeKind::Frag, GrenadeKind::Flash };
 	const int target[2] = { want.frag, want.flash };
 	for( int i = 0; i < 2; i++ )

@@ -27,6 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_knowledge.h"
 #include "bot/tf_bot_tasks.h"
 #include "bot/tf_bot_combat.h"
+#include "bot/tf_bot_pickup.h"
 #include "bot/tf_bot_weapon_tactics.h"
 #include "bot/tf_bot_ghost.h"
 #include "bot/tf_bot_ghost_probe.h"
@@ -1563,6 +1564,54 @@ void TestBotPickupSetting( void )
 	Check( kLowAmmoPickupRadius == 800.0f && kLowAmmoPickupChance == 0.80f, "pickup: the low-ammo rule searches 800 u and rolls 80 %" );
 }
 
+// P15cq.1 (D1.7): which weapon in view a Rebel bot of a hostage round goes for
+void TestPickBestItem( void )
+{
+	const Difficulty N = Difficulty::Normal;
+	const Personality P = Personality::Normal;
+	constexpr float M = kHostageRebelPickupRoute;
+	Check( kHostageRebelPickupRoute > 590.0f && kHostageRebelPickupRoute < 591.0f, "pickbest: the route limit is 15 m" );
+	Check( PickBestItem( nullptr, 0, kClassSmg, N, P, M ) == -1, "pickbest: no item -> -1" );
+	{
+		const ItemSeen it[1] = { { 1, kClassPistol, 100.0f } };
+		Check( PickBestItem( it, 1, -1, N, P, M ) == -1, "pickbest: a pistol never wins, even with nothing carried" );
+	}
+	{
+		const ItemSeen it[2] = { { 1, kClassSmg, 100.0f }, { 2, kClassRifle, 400.0f } };
+		Check( PickBestItem( it, 2, kClassPistol, N, P, M ) == 1, "pickbest: a rifle at a longer route beats an SMG" );
+	}
+	{
+		const ItemSeen it[2] = { { 1, kClassRifle, M + 1.0f }, { 2, kClassShotgun, 100.0f } };
+		Check( PickBestItem( it, 2, kClassPistol, N, P, M ) == 1, "pickbest: a rifle beyond the route limit is skipped" );
+		const ItemSeen at[1] = { { 3, kClassRifle, M } };
+		Check( PickBestItem( at, 1, kClassPistol, N, P, M ) == 0, "pickbest: a route exactly at the limit is accepted" );
+	}
+	{
+		const ItemSeen it[2] = { { 1, kClassRifle, -1.0f }, { 2, kClassRifle, NAN } };
+		Check( PickBestItem( it, 2, kClassPistol, N, P, M ) == -1, "pickbest: no route (-1) and a NaN route are skipped" );
+	}
+	{
+		const ItemSeen it[3] = { { 1, kClassSmg, 50.0f }, { 2, kClassShotgun, 50.0f }, { 3, kClassSniper, 50.0f } };
+		Check( PickBestItem( it, 3, kClassRifle, N, P, M ) == -1, "pickbest: nothing better than the carried rifle -> -1" );
+		Check( PickBestItem( it, 3, kClassSmg, N, P, M ) == -1, "pickbest: the same class and worse are not better" );
+		Check( PickBestItem( it, 3, -1, N, P, M ) == 0, "pickbest: empty-handed takes the best (the SMG)" );
+	}
+	{
+		const ItemSeen it[2] = { { 1, kClassRifle, 500.0f }, { 2, kClassRifle, 200.0f } };
+		Check( PickBestItem( it, 2, kClassSmg, N, P, M ) == 1, "pickbest: a tie goes to the shorter route" );
+	}
+	{
+		const ItemSeen it[2] = { { 1, kClassSniper, 100.0f }, { 2, kClassRifle, 100.0f } };
+		Check( PickBestItem( it, 2, kClassSmg, N, P, M ) == 1, "pickbest: a normal bot ranks the rifle over the sniper rifle" );
+		Check( PickBestItem( it, 2, kClassSmg, Difficulty::Hard, Personality::Careful, M ) == 0, "pickbest: a careful bot of difficulty 2+ ranks the sniper rifle first" );
+		const ItemSeen sh[1] = { { 3, kClassSmg, 10.0f } };
+		Check( PickBestItem( sh, 1, kClassPistol, N, P, 5.0f ) == -1, "pickbest: a smaller maxRoute applies" );
+	}
+	// the rank ShouldPickUp compares is pinned
+	Check( PickUpRank( kClassRifle, N, P ) == 5 && PickUpRank( kClassMarksman, N, P ) == 4 && PickUpRank( kClassSmg, N, P ) == 3 && PickUpRank( kClassShotgun, N, P ) == 2 && PickUpRank( kClassSniper, N, P ) == 1
+		&& PickUpRank( kClassSniper, Difficulty::Hard, Personality::Careful ) == 6 && PickUpRank( kClassSniper, Difficulty::Easy, Personality::Careful ) == 1 && PickUpRank( kClassPistol, N, P ) == 0 && PickUpRank( -1, N, P ) == 0 && PickUpRank( 9, N, P ) == 0, "pickup rank: Rifle 5, Marksman 4, SMG 3, Shotgun 2, Sniper 1 (6 for a careful bot of difficulty 2+), the rest 0" );
+}
+
 // ---- P15ba.6: the VIP round ----
 MissionFacts VipFacts( bool round = true, Phase ph = Phase::Live, bool vipAlive = true, int vipEnt = 3 )
 {
@@ -2284,6 +2333,20 @@ void TestBotGrenadeGive( void )
 }
 
 // P15cf.6 (D6.4): a Rebel bot of a Ghost match gets no frag and exactly 1 flashbang
+void TestBotGrenadeCountsHostage( void )		// P15cq.1: a Rebel bot of a hostage round gets the frag and no flashbang, a Special Force bot the flashbang and no frag
+{
+	const int none[2] = { 0, 0 }, max[2] = { 2, 2 };
+	GrenadeCounts c = BotGrenadeCounts( false, false, false, none, max, false, true );
+	Check( c.frag == 2 && c.flash == 0, "hostage grenades: the Rebel bot gets 2 frags and no flashbang" );
+	c = BotGrenadeCounts( true, false, false, none, max, false, false );
+	Check( c.frag == 0 && c.flash == 2, "hostage grenades: the Special Force bot gets 2 flashbangs and no frag" );
+	const int heldFlash[2] = { 0, 1 };
+	c = BotGrenadeCounts( false, false, false, heldFlash, max, false, true );
+	Check( c.frag == 2 && c.flash == 1, "hostage grenades: a flashbang the Rebel bot holds is not topped up (the spawn clears it)" );
+	c = BotGrenadeCounts( true, true, false, none, max, false, true );
+	Check( c.frag == 0 && c.flash == 0, "hostage grenades: melee only keeps both at 0" );
+}
+
 void TestBotGrenadeCountsGhost( void )
 {
 	const int none[2] = { 0, 0 }, two[2] = { 2, 2 }, max[2] = { 2, 2 };
@@ -5676,6 +5739,7 @@ void BotSelfTest_f( void )
 	TestBotAmmo();
 	TestBotLastSeen();
 	TestBotPickupSetting();
+	TestPickBestItem();
 	TestBotVipDecide();
 	TestBotVipTarget();
 	TestBotShieldNeverUsable();
@@ -5702,6 +5766,7 @@ void BotSelfTest_f( void )
 	TestBotSpotTaken();
 	TestBotGrenadeGive();
 	TestBotGrenadeCountsGhost();
+	TestBotGrenadeCountsHostage();
 	TestBotGrenadeCarry();
 	TestBotShieldParts();
 	TestBotShieldThroughWeapons();
