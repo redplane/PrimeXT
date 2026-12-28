@@ -1,7 +1,7 @@
 /*
-tf_bot_zombie_team.cpp - Tactical Force P15ci.6: the team of the zombie bots (the phase, the swarm's target group and gather point)
+tf_bot_zombie_team.cpp - Tactical Force P15ci.6, P15cp.2: the team of the zombie bots (the phase and the swarm's target group)
 Twice a second the zombies and the living players are counted: below 40 % zombies the match is in the Surprise phase (each zombie bot stalks the most isolated human), from 40 % in the Swarm
-phase (one target group for the whole team, a gather point out of its sight, and a common rush when 3 zombies are there or 10 s have passed). The pure rules are game_shared/bot/tf_bot_zombie.h;
+phase (one target group for the whole team; every zombie bot rushes it at once from where it is: no gather point, no wait, no cycle timeout; the next pick is immediate when the group is gone). The pure rules are game_shared/bot/tf_bot_zombie.h;
 the per-bot states are tf_bot_zombie_ai_run.cpp. Only a Zombie match is touched. See TACTICAL_FORCE.md "Zombie bots (P15ci.6)".
 
 This program is free software: you can redistribute it and/or modify
@@ -32,7 +32,7 @@ using namespace tf_bot;
 namespace
 {
 constexpr float kRad2Deg = 180.0f / 3.14159265f;
-constexpr float kTick = 0.5f, kSwarmCycleMax = 25.0f, kSeenRangeU = 60.0f * kUnitsPerMeter, kSeenTtl = 1.5f;
+constexpr float kTick = 0.5f, kSeenRangeU = 60.0f * kUnitsPerMeter, kSeenTtl = 1.5f;
 
 CBasePlayer *PlayerAt( int i )
 {
@@ -41,7 +41,8 @@ CBasePlayer *PlayerAt( int i )
 }
 
 ZombiePhase g_phase = ZombiePhase::Surprise;
-int g_zombies = 0, g_living = 0, g_humans = 0, g_loggedSerial = -1, g_forced = -1;
+int g_zombies = 0, g_living = 0, g_humans = 0, g_loggedSerial = -1, g_forced = -1, g_statZombies = -1;
+float g_liveAt = -1.0f;		// P15cp.2 D2.9: the time the round went live (-1 not live): the evidence lines "TFBOTZ roundstat"
 float g_nextTick = 0.0f, g_nextPick = 0.0f;
 tf_bot_zombie_server::Swarm g_swarm;
 
@@ -129,18 +130,6 @@ bool HumanSees( CBasePlayer *h, const Vector &at )
 	return tr.flFraction >= 1.0f;
 }
 
-bool InSightOf( CBasePlayer *const *group, int n, const Vector &at )
-{
-	for( int i = 0; i < n; i++ )
-	{
-		TraceResult tr;
-		UTIL_TraceLine( group[i]->EyePosition(), at, ignore_monsters, group[i]->edict(), &tr );
-		if( tr.flFraction >= 1.0f )
-			return true;
-	}
-	return false;
-}
-
 void Count( void )
 {
 	g_zombies = g_humans = 0;
@@ -192,11 +181,11 @@ void Count( void )
 void EndCycle( const char *why, float now )
 {
 	if( g_swarm.active )
-		ALERT( at_console, "TFBOTZ swarm-end cycle=%d why=%s at-gather=%d go=%d\n", g_swarm.cycle, why, g_swarm.atGather, g_swarm.go ? 1 : 0 );
+		ALERT( at_console, "TFBOTZ swarm-end cycle=%d why=%s lasted=%.1fs\n", g_swarm.cycle, why, now - g_swarm.pickedAt );
 	const int cycle = g_swarm.cycle;
 	g_swarm = tf_bot_zombie_server::Swarm();
 	g_swarm.cycle = cycle;
-	g_nextPick = now + 1.0f;
+	g_nextPick = now + ( strcmp( why, "group-gone" ) ? 1.0f : 0.0f );		// P15cp.2 D2.1: the next pick is immediate when the group is gone
 }
 
 void PickTarget( float now )
@@ -247,46 +236,16 @@ void PickTarget( float now )
 	s.active = true;
 	s.cycle = g_swarm.cycle + 1;
 	s.centre = centre[pick];
-	CBasePlayer *members[4];
 	int nm = 0;
 	for( int i = 0; i < n; i++ )
 		if( grp[i] == pick && nm < 4 )
 		{
-			members[nm] = humans[i];
 			s.target[nm++] = humans[i]->entindex();
 		}
 	s.nTarget = nm;
-	// the gather point: the nearest node 10 to 25 m from the group that no member can see
-	if( tf_bot_nav::Available())
-	{
-		const tf_nav::Graph &gr = tf_nav_world::Graph();
-		float best = 1e9f;
-		for( int i = 0; i < gr.Count(); i++ )
-		{
-			if( !gr.NodeAllowed( i, tf_bot_nav::kMask ) || tf_bot_nav::Component( i ) < 0 )
-				continue;
-			const Vector f = tf_nav_world::ToVector( gr.At( i ).floor );
-			const float d = ( f - s.centre ).Length();
-			if( d < kGatherMinFromGroupM * kUnitsPerMeter || d > kGatherMaxFromGroupM * kUnitsPerMeter || d >= best )
-				continue;
-			if( InSightOf( members, nm, f + Vector( 0, 0, 36.0f )))
-				continue;
-			best = d;
-			s.gatherNode = i;
-			s.gatherPos = f;
-			s.haveGather = true;
-		}
-	}
+	s.pickedAt = now;
 	g_swarm = s;
-	ALERT( at_console, "TFBOTZ swarm cycle=%d target-humans=%d group-pos=%.0f,%.0f,%.0f gather-node=%d gather-pos=%.0f,%.0f,%.0f gather-dist=%.1fm zombies=%d humans=%d\n", s.cycle, nm, s.centre.x, s.centre.y, s.centre.z, s.gatherNode,
-		s.gatherPos.x, s.gatherPos.y, s.gatherPos.z, s.haveGather ? ( s.gatherPos - s.centre ).Length() / kUnitsPerMeter : 0.0f, g_zombies, g_humans );
-	if( !s.haveGather )
-	{
-		g_swarm.go = true;
-		g_swarm.goAt = now;
-		g_swarm.goWhy = "no-gather-point";
-		ALERT( at_console, "TFBOTZ swarm-go cycle=%d zombies-at-gather=0 waited=0.0 why=no-gather-point\n", s.cycle );
-	}
+	ALERT( at_console, "TFBOTZ swarm cycle=%d target-humans=%d group-pos=%.0f,%.0f,%.0f zombies=%d humans=%d\n", s.cycle, nm, s.centre.x, s.centre.y, s.centre.z, g_zombies, g_humans );
 }
 
 void SwarmTick( float now )
@@ -305,55 +264,50 @@ void SwarmTick( float now )
 			EndCycle( "group-gone", now );
 			return;
 		}
-		if( g_swarm.go && now - g_swarm.goAt > kSwarmCycleMax )
+		// every member out of every zombie's reach: the cycle ends (the next pick is a second later)
+		int reachers = 0;
+		for( int z = 1; z <= gpGlobals->maxClients && reachers == 0; z++ )
 		{
-			EndCycle( "timeout", now );
+			CBasePlayer *zp = PlayerAt( z );
+			if( !zp || !zp->IsAlive() || !tf_zombie_server::IsZombie( zp ))
+				continue;
+			const int zn = tf_bot_nav::Available() ? tf_nav_world::NearestReachableNode( zp->pev->origin + Vector( 0, 0, zp->pev->mins.z ), tf_bot_nav::kMask, zp->edict()) : -1;
+			const int zc = zn >= 0 ? tf_bot_nav::Component( zn ) : -1;
+			for( int i = 0; i < g_swarm.nTarget; i++ )
+			{
+				CBasePlayer *p = PlayerAt( g_swarm.target[i] );
+				if( p && p->IsAlive() && tf_zombie_server::IsHuman( p ) && tf_bot_zombie_server::HumanApproachable( g_swarm.target[i], zc ))
+				{
+					reachers++;
+					break;
+				}
+			}
+		}
+		if( reachers == 0 )
+		{
+			EndCycle( "unreachable", now );
 			return;
 		}
-		if( g_swarm.go && !g_swarm.tallied && now - g_swarm.goAt >= 1.0f )
+		if( !g_swarm.tallied && now - g_swarm.pickedAt >= 1.0f )
 		{
-			// one second after the go: how many bots rushed from the gather and how close together they started
+			// one second after the pick: how many bots rush the group and how close together they started
 			g_swarm.tallied = true;
-			int n = 0;
+			int n = 0, zs = 0;
 			float lo = 1e9f, hi = -1e9f;
-			for( int i = 1; i <= gpGlobals->maxClients; i++ )
-			{
-				CBasePlayer *p = PlayerAt( i );
-				CTfBot *bot = ( p && p->IsAlive() && tf_zombie_server::IsZombie( p )) ? tf_bot_manager::Find( i ) : nullptr;
-				if( !bot || bot->ZombieNow().state != ZombieState::Rush || strcmp( bot->ZombieNow().why2, "swarm-go" ) || bot->ZombieNow().prev != ZombieState::Gather )
-					continue;
-				n++;
-				lo = fminf( lo, bot->ZombieNow().since );
-				hi = fmaxf( hi, bot->ZombieNow().since );
-			}
-			ALERT( at_console, "TFBOTZ swarm-rush cycle=%d rushers-from-the-gather=%d start-spread=%.2fs\n", g_swarm.cycle, n, n ? hi - lo : 0.0f );
-		}
-		if( !g_swarm.go )
-		{
-			int at = 0;
 			for( int i = 1; i <= gpGlobals->maxClients; i++ )
 			{
 				CBasePlayer *p = PlayerAt( i );
 				if( !p || !p->IsAlive() || !tf_zombie_server::IsZombie( p ))
 					continue;
-				const Vector d = p->pev->origin - g_swarm.gatherPos;
-				if( sqrtf( d.x * d.x + d.y * d.y ) <= kGatherNearM * kUnitsPerMeter && fabsf( d.z ) < 96.0f )
-					at++;
+				zs++;
+				CTfBot *bot = tf_bot_manager::Find( i );
+				if( !bot || bot->ZombieNow().state != ZombieState::Rush || !bot->ZombieNow().swarmRush )
+					continue;
+				n++;
+				lo = fminf( lo, bot->ZombieNow().since );
+				hi = fmaxf( hi, bot->ZombieNow().since );
 			}
-			g_swarm.atGather = at;
-			if( at > 0 && g_swarm.firstArrivedAt < 0.0f )
-				g_swarm.firstArrivedAt = now;
-			// fewer zombies alive than the three the rule waits for: they all count
-			const int need = g_zombies < kSwarmMinAtGather ? g_zombies : kSwarmMinAtGather;
-			const float since = g_swarm.firstArrivedAt < 0.0f ? -1.0f : now - g_swarm.firstArrivedAt;
-			const bool byCount = need > 0 && at >= need;
-			if( byCount || SwarmGo( at, since ))
-			{
-				g_swarm.go = true;
-				g_swarm.goAt = now;
-				g_swarm.goWhy = at >= kSwarmMinAtGather || byCount ? "count" : "time";
-				ALERT( at_console, "TFBOTZ swarm-go cycle=%d zombies-at-gather=%d waited=%.1f why=%s zombies=%d\n", g_swarm.cycle, at, since < 0.0f ? 0.0f : since, g_swarm.goWhy, g_zombies );
-			}
+			ALERT( at_console, "TFBOTZ swarm-rush cycle=%d rushing=%d of-zombies=%d start-spread=%.2fs\n", g_swarm.cycle, n, zs, n ? hi - lo : 0.0f );
 		}
 		return;
 	}
@@ -371,13 +325,22 @@ void TeamFrame( void )
 		if( g_swarm.active )
 			g_swarm = Swarm();
 		g_loggedSerial = -1;
+		g_liveAt = -1.0f;
+		g_statZombies = -1;
 		return;
 	}
 	const float now = gpGlobals->time;
+	if( g_liveAt < 0.0f )
+		g_liveAt = now;
 	if( now < g_nextTick )
 		return;
 	g_nextTick = now + kTick;
 	Count();
+	if( g_zombies != g_statZombies )
+	{
+		g_statZombies = g_zombies;
+		ALERT( at_console, "TFBOTZ roundstat live-for=%.1f zombies=%d humans=%d living=%d serial=%d\n", now - g_liveAt, g_zombies, g_humans, g_living, RoundSerial());
+	}
 	const ZombiePhase before = g_phase;
 	g_phase = g_forced >= 0 ? ( g_forced ? ZombiePhase::Swarm : ZombiePhase::Surprise ) : ZombiePhaseFor( g_zombies, g_living, g_phase );
 	if( g_zombies > 0 && ( before != g_phase || g_loggedSerial != RoundSerial()))
@@ -450,6 +413,8 @@ void TeamLevelStart( void )
 	g_loggedSerial = -1;
 	g_forced = -1;
 	g_nextTick = g_nextPick = 0.0f;
+	g_liveAt = -1.0f;
+	g_statZombies = -1;
 	g_swarm = Swarm();
 	memset( g_seen, 0, sizeof( g_seen ));
 	for( int i = 0; i < 33; i++ )

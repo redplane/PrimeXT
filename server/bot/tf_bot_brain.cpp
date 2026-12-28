@@ -498,7 +498,7 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 		t.desire = ( now - m_hitAt < 1.0f ) ? 90.0f : ( health < 30.0f ? 70.0f : 85.0f );
 		m_tasks.Push( t );
 		m_tasks.Remove( TaskId::HuntEnemy );
-		if( health < 30.0f && now >= m_coverUntil && !m_tasks.Has( TaskId::SeekCover ))
+		if( health < 30.0f && now >= m_coverUntil && !m_za.on && !m_tasks.Has( TaskId::SeekCover ))		// P15cp.2 D2.5: a zombie bot never seeks cover
 			m_tasks.Push( TaskStack::Make( TaskId::SeekCover ));
 	}
 	else
@@ -1097,6 +1097,7 @@ void CTfBot::MeleeFightStep( CBasePlayer *pl, const Entry &te, float dt )
 	in.inCone = inCone;
 	in.friendInLine = in.canAim && tf_bot_perception::FriendInLine( pl, view, dist );
 	in.frozen = tf_mode::RoundFrozen();
+	in.approachUnaimed = m_za.on;		// P15cp.2 D2.6: a zombie bot closes in at once, the reaction time gates only the swing
 	in.reachDist = tf_npc_melee::ReachDistance( tf_nav::MakeVec3( eye.x, eye.y, eye.z ), tf_nav::MakeVec3( bmin.x, bmin.y, bmin.z ), tf_nav::MakeVec3( bmax.x, bmax.y, bmax.z ));
 	in.reach = reach;
 	const MeleeFireOutput out = DecideMeleeFire( in );

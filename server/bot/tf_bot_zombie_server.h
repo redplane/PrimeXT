@@ -64,16 +64,14 @@ bool SpotFree( int node, int exceptGroup );		// C2: no other group holds this hi
 void NoteTripEnd( int entIndex, tf_bot_learn::TripResult r );		// B5: the bot's trip ends (OnInfected)
 void UpgradeFrame( float now );		// C2: twice a second, the groups that hold a lower high spot look at the best free one
 
-// ---- P15ci.6: the team of the zombie bots (tf_bot_zombie_team.cpp): the phase, the swarm's target group and gather point ----
+// ---- P15ci.6: the team of the zombie bots (tf_bot_zombie_team.cpp): the phase and the swarm's target group ----
 struct Swarm
 {
-	bool active = false;		// a target group is chosen
-	bool go = false;		// the rush is on (3 at the gather point, or 10 s since the first arrived, or no gather point)
-	bool haveGather = false, tallied = false;
-	int cycle = 0, nTarget = 0, target[4] = { 0, 0, 0, 0 }, gatherNode = -1, atGather = 0;
-	Vector centre = Vector( 0, 0, 0 ), gatherPos = Vector( 0, 0, 0 );
-	float goAt = 0.0f, firstArrivedAt = -1.0f;
-	const char *goWhy = "none";
+	bool active = false;		// a target group is chosen: every zombie bot not fleeing, healing or in the last stand rushes it at once (P15cp.2 D2.1: no gather point, no wait)
+	bool tallied = false;		// the one log line a second after the pick
+	int cycle = 0, nTarget = 0, target[4] = { 0, 0, 0, 0 };
+	Vector centre = Vector( 0, 0, 0 );
+	float pickedAt = 0.0f;
 };
 void TeamFrame( void );		// the bot manager, every server frame (before the bots run): the counts, the phase, the swarm
 void TeamLevelStart( void );
@@ -84,7 +82,7 @@ const Swarm &SwarmNow( void );
 bool ComponentReaches( int fromComp, int toComp );		// a path leads from the first strongly connected part to the second (a drop out of a spawn leads one way); an unknown part (-1) reaches everything
 bool HumanApproachable( int entIndex, int fromComp );		// P15cj: a zombie in part fromComp can walk to a node near the human (his own part, or the part of a node within 22 m): the zombies climb or wait below him, they never leave him
 int ComponentOf( int entIndex );		// the strongly connected part of the graph a living human stands in (-1 unknown): a zombie never chases a human it has no path to
-bool SeenByHumans( int node );		// the node's floor (at chest height) is in a living human's view within 60 m (a 1.5 s cache per node): the stalk and the gather avoid it
+bool SeenByHumans( int node );		// the node's floor (at chest height) is in a living human's view within 60 m (a 1.5 s cache per node): the stalk avoids it
 #ifdef TF_DEV_TESTS
 void TestSetPhase( int forced );		// -1 the rules, 0 surprise, 1 swarm (the live scenes)
 #endif

@@ -51,6 +51,26 @@ void CTfBot::OnHit( int attacker, HitKind k, const Vector &point, float dmg, flo
 	HitReact &r = m_react;
 	m_lastHitAt = now;		// P15cf.5: the outmatched check reads the latest hit by the target
 	m_lastHitEnt = attacker;
+	if( m_za.on )
+	{
+		// P15cp.2 D2.5: a zombie bot never stops to turn, never answers the hit and never seeks cover, whatever the hit (bullet or blast): the hit only tells it who hit it (m_za.hitBy: the zombie plan
+		// makes him its target when it has no fight target); m_hitAt is set elsewhere and still counts
+		m_za.hitBy = attacker;
+		m_za.hitByAt = now;
+		if( now - m_hitIgnoredAt >= 1.0f )
+		{
+			m_hitIgnoredAt = now;
+			ALERT( at_console, "TFBOTZ hit-react-skip bot=%d kind=%s attacker=%d\n", m_index, k == HitKind::Blast ? "blast" : "bullet", attacker );
+		}
+		if( r.phase != ReactPhase::Idle || r.newHit )
+		{
+			r.phase = ReactPhase::Idle;		// a bot infected in the middle of a reaction
+			r.newHit = false;
+			m_tasks.Remove( TaskId::AnswerHit );
+			m_tasks.Remove( TaskId::SeekCover );
+		}
+		return;
+	}
 	// the recent damage per attacker (4 slots, the oldest is replaced)
 	int slot = -1, oldest = 0;
 	for( int i = 0; i < 4; i++ )
@@ -130,11 +150,14 @@ void CTfBot::ReactTick( CBasePlayer *pl, float now, bool haveSeen )
 	HitReact &r = m_react;
 	if( r.phase == ReactPhase::Idle && !r.newHit )
 		return;
-	if( m_za.on && r.phase == ReactPhase::Idle && r.newHit && r.kindBlast )
+	if( m_za.on )
 	{
-		// P15cp.1 (D1.5): a zombie bot hit by a blast does not stop to turn toward the thrower and does not seek cover (m_hitAt is set elsewhere and still counts)
-		ALERT( at_console, "TFBOTZ hit-react-skip bot=%d kind=blast attacker=%d\n", m_index, r.attacker );
+		// P15cp.1 (D1.5), widened by P15cp.2 (D2.5) to every hit kind: a zombie bot does not stop to turn toward the attacker and does not seek cover (OnHit already skipped the new hits; this ends a
+		// reaction that was running when the bot became a zombie)
+		r.phase = ReactPhase::Idle;
 		r.newHit = false;
+		m_tasks.Remove( TaskId::AnswerHit );
+		m_tasks.Remove( TaskId::SeekCover );
 		return;
 	}
 	const DifficultyRow &row = RowFor( m_difficulty );
@@ -236,7 +259,7 @@ void CTfBot::ReactTick( CBasePlayer *pl, float now, bool haveSeen )
 		if( !m_tasks.Has( TaskId::SeekCover ))
 			m_tasks.Push( TaskStack::Make( TaskId::SeekCover ));
 		r.covered = true;
-		ALERT( at_console, "TFBOT hit-cover slot=%d attacker=%d after=%.2f\n", m_index, r.attacker, now - r.startAt );
+		ALERT( at_console, "TFBOT hit-cover slot=%d attacker=%d kind=%s after=%.2f\n", m_index, r.attacker, r.kindBlast ? "blast" : "bullet", now - r.startAt );
 	}
 	if( out.end )
 	{
