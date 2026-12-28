@@ -92,6 +92,8 @@ tf_hostage_memory::PlayerKey KeyOf( CBasePlayer *pl );		// his name and the engi
 const tf_hostage_memory::MapMemory &Memory( void );
 // P15cq.3 (D3.7, D3.11): who controls a hostage and where it is held; for the server code and the bots (Dead / false for an entity that is not a living hostage)
 tf_hostage_control::Control ControlOf( CBaseEntity *hostage );
+tf_hostage_control::Control ControlOfIndex( int entIndex );	// P15cq.9: the same by entity index (Dead for an index that is not a living hostage)
+int ControlLeaderOf( int entIndex );				// P15cq.9: the player index a hostage follows by its control state (Led by Rebel / Special Force), 0 none
 bool HoldSpot( CBaseEntity *hostage, Vector &out );
 int FollowingDeaths( void );					// the hostages that died while following, this map
 void OnRoundBegun( void );					// the mode's OnRoundBegun (after the respawns and the bots' kit): ApplyPenalty, then RoundStartRolls

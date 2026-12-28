@@ -514,6 +514,16 @@ void CTfBot::MoveStep( CBasePlayer *pl, float dt )
 		HostageMoveStep( pl, dt );		// P15cm.6
 		return;
 	}
+	if( m_hostageActive && m_role == Role::HuntRescue )
+	{
+		HostageHunterStep( pl, dt );		// P15cq.9 (H65)
+		return;
+	}
+	if( m_hostageActive && m_role == Role::GuardHostages && m_strayEnt )
+	{
+		GuardStrayMove( pl, dt );		// P15cq.9 (H79)
+		return;
+	}
 	if( m_flankCtl && FlankStep( pl, dt ))
 		return;		// P15cm.7 (H36)
 	if( m_vipActive && ( m_role == Role::VipEscape || m_role == Role::Escort || m_role == Role::Guard ))
@@ -631,13 +641,13 @@ void CTfBot::CampStep( CBasePlayer *pl, float dt )
 		centre = m_bombPos;
 	if( m_campNode < 0 || now >= m_campUntil )
 	{
-		m_campNode = PickCamp( pl, centre );
+		m_campNode = m_role == Role::GuardHostages ? PickGuardPost( pl, centre ) : PickCamp( pl, centre );		// P15cq.9 (D9.2): a guard takes a post that sees an entrance
 		if( m_role == Role::GuardHostages && m_campNode >= 0 && ( tf_bot_map::Floor( m_campNode ) - centre ).Length() > tf_bot::kGuardRadius )
-			m_campNode = tf_nav_world::NearestReachableNode( centre, tf_bot_nav::kMask, m_edict );		// P15cm.6: never farther than 10 m from the group
+			m_campNode = tf_nav_world::NearestReachableNode( centre, tf_bot_nav::kMask, m_edict );		// P15cm.6: never farther than 15 m from the group
 		m_campUntil = now + RANDOM_FLOAT( 15.0f, 30.0f );		// SyPB camp time
 		m_scanAt = 0.0f;
 	}
-	m_campLook = centre + Vector( 0, 0, 36 );
+	m_campLook = ( m_role == Role::GuardHostages && m_guardWatchValid ? m_guardWatch : centre ) + Vector( 0, 0, 36 );
 	if( m_campNode >= 0 )
 	{
 		const Vector node = tf_bot_map::Floor( m_campNode );

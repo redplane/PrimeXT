@@ -5504,7 +5504,22 @@ void TestDecideHostageTask( void )
 
 void TestHostageLineOfFire( void )
 {
-	Check( !HoldsFireForHostage( true ) && HoldsFireForHostage( false ), "P15cm.6b H37: a Rebel bot keeps fighting with a hostage in the line, a Special Force bot holds fire and frags" );
+	{
+		// P15cq.9 (H63, D9.6): replaces the P15cm.6b rule: a Special Force shooter holds for every hostage, a Rebel for every one that is not led by Special Force
+		using namespace tf_hostage_control;
+		const Control all[] = { Control::Held, Control::GoingHome, Control::LedByRebel, Control::LedBySf, Control::Lost, Control::EscapingAlone };
+		bool sfAll = true, rebelOk = true, protectsOk = true;
+		for( Control c : all )
+		{
+			sfAll = sfAll && HoldsFireFor( false, c );
+			const bool expect = c != Control::LedBySf;
+			rebelOk = rebelOk && HoldsFireFor( true, c ) == expect;
+			protectsOk = protectsOk && RebelProtects( c ) == expect;
+		}
+		Check( sfAll, "P15cq.9 D9.6: a Special Force shooter holds fire for a hostage in every state" );
+		Check( rebelOk && protectsOk, "P15cq.9 D9.6: a Rebel holds fire and frags for Held, Going home, Led by a Rebel, Lost and Escaping alone, and not for a Special Force-led hostage" );
+		Check( !RebelProtects( Control::Rescued ) && !RebelProtects( Control::Dead ) && !HoldsFireFor( true, Control::Dead ) && !HoldsFireFor( false, Control::Rescued ), "P15cq.9 D9.6: a rescued or dead hostage protects nothing" );
+	}
 	const float muzzle[3] = { 0, 0, 64 }, target[3] = { 1000, 0, 64 };
 	float feet[1][3] = { { 500, 0, 0 } };
 	float hgt[1] = { 72.0f };
@@ -5788,8 +5803,61 @@ void TestHostageExperience( void )
 	AddEvent( s, 0, 0, ExpEvent::Explode, 1.0f );
 	AddEvent( s, 1, 0, ExpEvent::Rescue, 5.0f );
 	Check( fabsf( LossScore( s, 1, 0 ) - 3.0f ) < 1e-4f, "hostage exp: a site's Special Force loss ignores rescues (3 x 1 explosion)" );
-	Check( HostageGuardCount( 0 ) == 0 && HostageGuardCount( 1 ) == 1 && HostageGuardCount( 2 ) == 1 && HostageGuardCount( 5 ) == 4 && HostageGuardCount( 10 ) == 7 && HostageGuardCount( -3 ) == 0, "hostage guards: 70 % of the Rebel bots, at least one" );
+	Check( HostageGuardCount( 0 ) == 0 && HostageGuardCount( 1 ) == 1 && HostageGuardCount( 2 ) == 2 && HostageGuardCount( 5 ) == 5 && HostageGuardCount( 10 ) == 10 && HostageGuardCount( -3 ) == 0, "P15cq.9 D9.1 (H64): every Rebel bot guards the hostage groups" );
+	Check( fabsf( kGuardRadius - 15.0f * 39.37f ) < 0.01f && fabsf( kGuardLeash - 8.0f * 39.37f ) < 0.01f, "P15cq.9 D9.3: the guard area is 15 m, the leash 8 m beyond it" );
+	{
+		const float lim = kGuardRadius + kGuardLeash;
+		Check( LeashAllowsChase( 22.9f * 39.37f, 10.0f ) && !LeashAllowsChase( 23.1f * 39.37f, 10.0f ), "P15cq.9 D9.3: a seen enemy 22.9 m from the group is chased, 23.1 m is not" );
+		Check( LeashAllowsChase( 10.0f, 22.9f * 39.37f ) && !LeashAllowsChase( 10.0f, 23.1f * 39.37f ) && LeashAllowsChase( lim, lim ), "P15cq.9 D9.3: the guard itself may be at most 23 m from the group" );
+		const int one[] = { 1 }, two[] = { 2 }, three[] = { 1, 1, 1 }, mixed[] = { 1, 3 };
+		Check( HuntersFor( one, 0, 5 ) == 0 && HuntersFor( nullptr, 1, 5 ) == 0 && HuntersFor( one, 1, 0 ) == 0, "P15cq.9 D9.5: no rescue, no hunters" );
+		Check( HuntersFor( one, 1, 5 ) == 1 && HuntersFor( two, 1, 5 ) == 2 && HuntersFor( mixed, 2, 8 ) == 3, "P15cq.9 D9.5: one hunter per leader, two for a leader of two or more hostages" );
+		Check( HuntersFor( three, 3, 4 ) == 2 && HuntersFor( two, 1, 2 ) == 1 && HuntersFor( one, 1, 1 ) == 1, "P15cq.9 D9.5: at most half of the living Rebel bots (rounded down, at least one while a rescue runs)" );
+		int out[4], per0[] = { 3, 1 };
+		Check( DealGuards( per0, 2, 5, out ) == 5 && out[0] + out[1] == 5 && out[0] >= 3 && out[1] >= 1, "P15cq.9 D9.1: five bots over groups of 3 and 1 hostages: every group at least one, the bigger group more" );
+		const int per1[] = { 2, 0, 2 };
+		Check( DealGuards( per1, 3, 4, out ) == 4 && out[0] == 2 && out[1] == 0 && out[2] == 2, "P15cq.9 D9.1: a group with no living hostage gets no guard; the others share" );
+		const int per2[] = { 1, 1, 1, 1 };
+		Check( DealGuards( per2, 4, 2, out ) == 2 && out[0] + out[1] + out[2] + out[3] == 2, "P15cq.9 D9.1: fewer bots than groups: one each while they last" );
+		Check( DealGuards( per2, 4, 0, out ) == 0 && DealGuards( nullptr, 4, 3, out ) == 0 && DealGuards( per2, 0, 3, out ) == 0, "P15cq.9 D9.1: no bots, no table, no groups: nobody dealt" );
+		const int none[] = { 0, 0 };
+		Check( DealGuards( none, 2, 3, out ) == 0, "P15cq.9 D9.4: no living hostage in any group: nobody dealt (the bots hunt as before)" );
+	}
+	{
+		HuntPickIn in = { true, true, true, 100.0f * 39.37f };
+		Check( HunterPick( in ) == HuntPick::Hostage, "P15cq.9 D9.6b: the last hostage shootable and none rescued: the hostage, even with the leader shootable (H60)" );
+		in = { true, true, false, 1.0f };
+		Check( HunterPick( in ) == HuntPick::Leader, "P15cq.9 D9.6b: the leader shootable: the leader (a hostage next to a zone does not change it)" );
+		in = { false, true, false, 4.9f * 39.37f };
+		Check( HunterPick( in ) == HuntPick::Hostage, "P15cq.9 D9.6b: the leader not shootable and the hostage 4.9 m from a zone: the hostage" );
+		in = { false, true, false, 5.1f * 39.37f };
+		Check( HunterPick( in ) == HuntPick::None, "P15cq.9 D9.6b: the leader not shootable and the hostage 5.1 m from a zone: keep chasing" );
+		in = { false, false, true, 0.0f };
+		Check( HunterPick( in ) == HuntPick::None, "P15cq.9 D9.6b: nothing shootable: none" );
+		in = { true, false, true, 0.0f };
+		Check( HunterPick( in ) == HuntPick::Leader && !strcmp( HuntPickName( HuntPick::Hostage ), "hostage" ) && !strcmp( HuntPickName( HuntPick::Leader ), "leader" ) && !strcmp( HuntPickName( HuntPick::None ), "none" ), "P15cq.9 D9.6b: the last hostage not shootable: the leader; the pick names" );
+	}
+	{
+		// D9.2 TestEntrancesPick: two routes into a centre give two entrances, one route gives one (a route is a polyline from far to the centre)
+		float r1[5][3] = { { -2000, 0, 0 }, { -1000, 0, 0 }, { -500, 0, 0 }, { -200, 0, 0 }, { 0, 0, 0 } };		// from the west
+		float r2[5][3] = { { 0, 2000, 0 }, { 0, 1000, 0 }, { 0, 500, 0 }, { 0, 200, 0 }, { 0, 0, 0 } };		// from the north
+		float list[kMaxEntrances][3];
+		int n = 0;
+		float e[3];
+		Check( EntranceOfRoute( r1, 5, kEntranceAhead, e ) && fabsf( e[0] + 1000.0f ) < 0.01f, "P15cq.9 D9.2: the entrance is the route point 15 m (590 u) of path from the centre" );
+		n = AddEntrance( list, n, kMaxEntrances, e, kEntranceMerge );
+		Check( n == 1, "P15cq.9 D9.2: one route gives one entrance" );
+		EntranceOfRoute( r2, 5, kEntranceAhead, e );
+		n = AddEntrance( list, n, kMaxEntrances, e, kEntranceMerge );
+		Check( n == 2 && fabsf( list[1][1] - 1000.0f ) < 0.01f, "P15cq.9 D9.2: a second route from another side gives a second entrance" );
+		EntranceOfRoute( r1, 5, kEntranceAhead, e );
+		Check( AddEntrance( list, n, kMaxEntrances, e, kEntranceMerge ) == 2, "P15cq.9 D9.2: a route that enters the same way adds nothing" );
+		Check( EntranceOfRoute( r1, 1, kEntranceAhead, e ) && e[0] == -2000.0f && !EntranceOfRoute( nullptr, 5, 1.0f, e ) && !EntranceOfRoute( r1, 0, 1.0f, e ), "P15cq.9 D9.2: a one-point route is its own entrance; an empty route has none" );
+		float full[2][3] = {};
+		Check( AddEntrance( full, 2, 2, e, 1.0f ) == 2, "P15cq.9 D9.2: a full list takes no more" );
+	}
 	Check( !strcmp( RoleName( Role::Rescue ), "rescue" ) && !strcmp( RoleName( Role::LeadOut ), "lead" ) && !strcmp( RoleName( Role::GuardHostages ), "guard-hostages" ) && !strcmp( RoleName( Role::DropGuard ), "drop-guard" ), "hostage roles: the names (the old ones keep theirs)" );
+	Check( IsHostageRole( Role::HuntRescue ) && !strcmp( RoleName( Role::HuntRescue ), "hunt-rescue" ), "P15cq.9: the hunter role is a hostage role, named hunt-rescue" );
 	Check( IsHostageRole( Role::Rescue ) && IsHostageRole( Role::LeadOut ) && IsHostageRole( Role::GuardHostages ) && !IsHostageRole( Role::Guard ) && !IsHostageRole( Role::None ) && !IsHostageRole( Role::DropGuard ), "hostage roles: IsHostageRole" );
 	MissionFacts mf = { false, Phase::NoMission, 0, 0.0f, 0, 0.0f };
 	Check( !mf.hostageRound && mf.hostagesAlive == 0 && mf.hostagesRescued == 0 && !mf.vipRound, "mission facts: the old initialiser leaves the hostage fields at their defaults" );

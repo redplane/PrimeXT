@@ -776,6 +776,11 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );		// P15cf.5: stood up, the retreat to cover runs from the next tick
 		return;
 	}
+	// P15cq.9: a hunter with the led hostage as its pick shoots it (H78); a guard does not follow a seen enemy beyond its leash (D9.3)
+	if( m_role == Role::HuntRescue && m_huntPick == HuntPick::Hostage && HostageShootStep( pl, dt ))
+		return;
+	if( m_role == Role::GuardHostages && GuardLeashStep( pl, *te, dt ))
+		return;
 	// P15ba.8: the tactic against a shield holder this tick (the target must be the holder it was decided for)
 	const ShieldTactic vsTactic = ( m_vs.target > 0 && m_vs.target == m_targetEnt && now - m_vs.at < 0.5f ) ? m_vs.tactic : ShieldTactic::None;
 	const ShieldView *vsView = vsTactic != ShieldTactic::None ? ShieldViewOf( m_targetEnt ) : nullptr;
@@ -1060,7 +1065,7 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		return;
 	}
 	// stand and shoot (standing still keeps the accuracy); a far target is approached
-	if( dist > 1500.0f && !out.attack && !m_stand && !ZombieHolder())
+	if( dist > 1500.0f && !out.attack && !m_stand && !ZombieHolder() && m_role != Role::GuardHostages )
 	{
 		WalkTo( pl, Vector( te->pos.x, te->pos.y, te->pos.z ), dt, false );
 		return;
