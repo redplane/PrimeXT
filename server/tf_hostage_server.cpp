@@ -239,12 +239,7 @@ int ResetRound( void )
 		Kv( h->edict(), tf_hostage_rules::kClassname, "origin", buf );
 		snprintf( buf, sizeof( buf ), "%g %g %g", r.angles.x, r.angles.y, r.angles.z );
 		Kv( h->edict(), tf_hostage_rules::kClassname, "angles", buf );
-		snprintf( buf, sizeof( buf ), "%d", r.skin );
-		Kv( h->edict(), tf_hostage_rules::kClassname, "skin", buf );
-		snprintf( buf, sizeof( buf ), "%d", r.body );
-		Kv( h->edict(), tf_hostage_rules::kClassname, "body", buf );
-		if( r.model[0] )
-			Kv( h->edict(), tf_hostage_rules::kClassname, "model", r.model );
+		// P15cq.2 (H67): the mapper's model, skin and body keys are not replayed: a hostage always shows the model of its characteristic
 		if( r.trait[0] )
 			Kv( h->edict(), tf_hostage_rules::kClassname, "trait", r.trait );
 		if( ED_SpawnEdict( h->edict()) && !( h->pev->flags & FL_KILLME ))

@@ -30,6 +30,8 @@ public:
 	BOOL TF_MonsterAllowed( void ) override { return TRUE; }	// a hostage is part of the map, whatever the tf_npc setting says
 	void SetYawSpeed( void ) override { pev->yaw_speed = 120; }
 	Schedule_t *GetSchedule( void ) override;			// stands still while alive
+	Activity GetDeathActivity( void ) override;			// P15cq.2 (D2.9): picks the death role by hit group (DeathRoleFor); SetActivity then plays that sequence by name
+	void SetActivity( Activity NewActivity ) override;
 	void Killed( entvars_t *pevAttacker, int iGib ) override;	// every damage kills it the same; then the mode learns it
 	void MonsterThink( void ) override;				// the rescue check every 0.1 s while it follows a leader; then the pose (found by sequence name)
 	int TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType ) override;	// P15cm.2 (H12, H13): every kind, every attacker; the pain line; a concussion blinds
@@ -98,7 +100,10 @@ private:
 	void Rescue( void );
 	void SenseTick( float now );					// every living player: distance, line of sight (eye to eye), held kind, off-axis angle; the announcements and the aim timers
 	void ApplyPose( float now );					// the sequence of the state, by name (re-asserted after the idle schedule)
-	void PlayRole( tf_hostage_rules::Seq role );			// LookupSequence by name over the alternatives, resolved once at spawn; a miss logs TFHOSTAGE seq-missing once
+	void PlayRole( tf_hostage_rules::Seq role, int variant = -1 );	// a present variant of the role (random unless variant >= 0)
+	bool InRole( tf_hostage_rules::Seq role ) const;		// the current sequence is one of the role's
+	void Gesture( tf_hostage_rules::Seq role );			// P15cq.2: yes / no / wave, once
+	void KeepLeaderCrouch( void );				// P15cq.2 (H69, D2.8): it ducks while its leader ducks			// LookupSequence by name over the alternatives, resolved once at spawn; a miss logs TFHOSTAGE seq-missing once
 	bool Say( tf_hostage_rules::Voice v, bool force = false );	// a random existing file of the group(s), CHAN_VOICE, gated by VoiceAllowed (force: the reply to a call); true = it played
 	// P15cm.3
 	void ServiceLeader( float now );				// the leader died, left or changed team: it stays where it is
@@ -137,6 +142,13 @@ private:
 	State m_state = State::Idle;
 	int m_seqIdx[(int)tf_hostage_rules::Seq::Count] = {};
 	int m_curRole = -1;
+	int m_seqVar[(int)tf_hostage_rules::Seq::Count][8] = {};	// P15cq.2: every present sequence of a role (numbered variants)
+	int m_seqVarN[(int)tf_hostage_rules::Seq::Count] = {};
+	int m_cowerN = 0, m_gesture = -1, m_flinchRole = 0, m_deathRole = -1, m_bLeaderDuck = 0, m_modelVariant = 0;
+	float m_gestureUntil = 0.0f;
+	int m_devRole = -1;						// test build: DevHoldRole
+	float m_devUntil = 0.0f;
+	bool m_devLeaderFlag = false;
 	int m_voiceCount = 0;
 	char m_lastVoiceFile[64] = {};
 	EHANDLE m_hLeader;
@@ -209,6 +221,20 @@ public:
 	const char *DevLastVoice( void ) const { return m_lastVoiceFile; }
 	int DevSeqIndex( tf_hostage_rules::Seq r ) const { return m_seqIdx[(int)r]; }
 	int DevCurrentRole( void ) const { return m_curRole; }
+	int DevModelVariant( void ) const { return m_modelVariant; }
+	int DevDeathRole( void ) const { return m_deathRole; }
+	const char *DevModelInUse( void ) const { return m_szModelInUse; }
+	int DevSeqVariantCount( tf_hostage_rules::Seq r ) const { return m_seqVarN[(int)r]; }
+	bool DevLeaderDuck( void ) const { return m_bLeaderDuck != 0; }
+	bool DevHoldRole( tf_hostage_rules::Seq r, float seconds )		// P15cq.2 evidence: plays a role (a present variant) for a while, whatever the state says; true = the sequence is one of the role's
+	{
+		PlayRole( r );
+		m_devRole = (int)r;
+		m_devUntil = gpGlobals->time + seconds;
+		return InRole( r );
+	}
+	bool DevInRole( tf_hostage_rules::Seq r ) const { return InRole( r ); }
+	void DevNoLeaderDuckCheck( bool on ) { m_devLeaderFlag = on; }
 	float DevBlindLeft( void ) const { return m_blindUntil > gpGlobals->time ? m_blindUntil - gpGlobals->time : 0.0f; }
 	static void DevIgnoreHost( bool on ) { s_devIgnoreHost = on; }	// the evidence camera: a hostage does not notice the (non-bot) host while it is on
 	static bool s_devIgnoreHost;

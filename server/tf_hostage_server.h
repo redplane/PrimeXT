@@ -21,7 +21,7 @@ namespace tf_hostage_server
 {
 constexpr int kMaxRecords = 32;
 // one per hostage the map places (kept for the whole map; every round puts the hostages back from them)
-struct Record { Vector origin, angles; int skin, body; char model[64]; char trait[12]; };
+struct Record { Vector origin, angles; int skin, body; char model[64]; char trait[12]; };	// P15cq.2 (H67): skin, body and model stay empty: the mapper's keys are ignored
 
 void Clear( void );				// a new map (the hostage mode's constructor): no records, no zones
 void BeginMap( void );				// the mode's OnLevelStart: the rescue zones (func / info / the Special Force spawn fallback); logs TFHOSTAGE zones
