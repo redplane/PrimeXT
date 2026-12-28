@@ -336,7 +336,7 @@ void TestDecideHostage( void )
 	const Counts alive = { 3, 3, 0, 3, 3, 0 };	// rebels, rebelsAlive, rebelsDead, sf, sfAlive, sfDead
 	const Counts none = {};
 	const HostageKiller N = HostageKiller::None, R = HostageKiller::Rebel, S = HostageKiller::SpecialForce;
-	const HostageCounts four = { 4, 4, 0, 0, N };	// total, alive, rescued, dead, last killer
+	const HostageCounts four = { 4, 4, 0, 0, N };	// total, alive, rescued, dead, last killer (lastKilledLed defaults to false)
 
 	Check( is( DecideHostage( none, four, true, true ), Winner::None, Why::None ), "P15cm.1 DecideHostage: nobody on a team -> no decision (also with the clock out)" );
 	const Counts onlySf = { 0, 0, 0, 2, 2, 0 };
@@ -360,6 +360,17 @@ void TestDecideHostage( void )
 	const HostageCounts mixed = { 4, 0, 2, 2, R };	// 2 rescued, 2 dead: every hostage is decided, not every one is dead
 	Check( is( DecideHostage( alive, mixed, false, true ), Winner::SpecialForce, Why::HostagesRescued ), "P15cm.1 DecideHostage (b): 2 rescued and 2 dead (the last killed by a Rebel) -> Special Force / hostages-rescued, not (a)" );
 
+	// P15cq.4 (H60): the last hostage killed by a Rebel while a Special Force member led it -> the Rebels win
+	const HostageCounts deadRLed = { 4, 0, 0, 4, R, true }, deadSLed = { 4, 0, 0, 4, S, true }, deadWLed = { 4, 0, 0, 4, N, true };
+	Check( is( DecideHostage( alive, deadRLed, false, true ), Winner::Rebel, Why::LastHostageKilled ), "P15cq.4 DecideHostage (a): the last hostage killed by a Rebel while led by Special Force -> Rebel / last-hostage-killed (H60)" );
+	Check( is( DecideHostage( alive, deadRLed, true, true ), Winner::Rebel, Why::LastHostageKilled ), "P15cq.4 DecideHostage (a): the same with the clock out in that frame -> Rebel" );
+	Check( is( DecideHostage( sfDead, deadRLed, false, true ), Winner::Rebel, Why::LastHostageKilled ) && is( DecideHostage( rebelsDead, deadRLed, false, true ), Winner::Rebel, Why::LastHostageKilled ),
+		"P15cq.4 DecideHostage (a): with every Special Force dead in that frame -> Rebel; with every Rebel dead -> Rebel (row (a) before (c))" );
+	Check( is( DecideHostage( alive, deadSLed, false, true ), Winner::Rebel, Why::LastHostageKilled ), "P15cq.4 DecideHostage (a): a Special Force killer while led -> Rebel (as before)" );
+	Check( is( DecideHostage( alive, deadWLed, false, true ), Winner::Draw, Why::HostagesDead ), "P15cq.4 DecideHostage (a): the world, led -> draw / hostages-dead" );
+	Check( is( DecideHostage( alive, { 4, 0, 2, 2, R, true }, false, true ), Winner::SpecialForce, Why::HostagesRescued ), "P15cq.4 DecideHostage (b): 2 rescued and 2 dead, the last killed by a Rebel while led -> Special Force / hostages-rescued (H26, H61)" );
+	Check( is( DecideHostage( alive, { 4, 1, 0, 3, R, true }, false, true ), Winner::None, Why::None ), "P15cq.4 DecideHostage: lastKilledLed with a hostage alive -> the round goes on" );
+
 	// (b) every living hostage rescued, at least one rescued
 	const HostageCounts rescuedAll = { 4, 0, 4, 0, N }, rescuedSome = { 4, 0, 1, 3, S };
 	Check( is( DecideHostage( alive, rescuedAll, false, true ), Winner::SpecialForce, Why::HostagesRescued ) && is( DecideHostage( alive, rescuedSome, false, true ), Winner::SpecialForce, Why::HostagesRescued ),
@@ -382,11 +393,12 @@ void TestDecideHostage( void )
 	bool neverDraw = true;
 	for( int rescued = 0; rescued <= 4; rescued++ )
 		for( int k = 0; k < 3; k++ )
-		{
-			const HostageCounts h = { 4, 0, rescued, 4 - rescued, k == 0 ? N : ( k == 1 ? R : S ) };
-			const Decision d = DecideHostage( alive, h, true, true );
-			neverDraw = neverDraw && ( ( d.winner == Winner::Draw ) == ( rescued == 0 && k == 0 ));	// only the world killing every hostage (a) is a draw
-		}
+			for( int led = 0; led < 2; led++ )
+			{
+				const HostageCounts h = { 4, 0, rescued, 4 - rescued, k == 0 ? N : ( k == 1 ? R : S ), led != 0 };
+				const Decision d = DecideHostage( alive, h, true, true );
+				neverDraw = neverDraw && ( ( d.winner == Winner::Draw ) == ( rescued == 0 && k == 0 ));	// only the world killing every hostage (a) is a draw
+			}
 	Check( neverDraw, "P15cm.1 DecideHostage: the clock out with no hostage alive is decided by (a) or (b), never a time-up draw (only the world killing every hostage draws)" );
 	Check( is( DecideHostage( alive, { 4, 0, 2, 2, N }, true, true ), Winner::SpecialForce, Why::HostagesRescued ) && is( DecideHostage( alive, { 4, 0, 0, 4, S }, true, true ), Winner::Rebel, Why::LastHostageKilled ),
 		"P15cm.1 DecideHostage: 2 rescued and 2 dead at time 0 -> Special Force (b); all dead by Special Force at time 0 -> Rebel (a)" );
@@ -904,7 +916,7 @@ void TestHostageMemory( void )
 	using namespace tf_hostage_memory;
 	MapMemory m;
 	Clear( m );
-	Check( m.nSfKillers == 0 && m.followingDeaths == 0 && !m.penaltyPending, "P15cm.4 Clear: nothing remembered" );
+	Check( m.nSfKillers == 0 && m.followingDeaths == 0 && m.nPenalised == 0, "P15cm.4 Clear: nothing remembered" );
 	const PlayerKey ann = MakeKey( "Ann", "STEAM_0:1:1" ), bob = MakeKey( "Bob", "" ), cat = MakeKey( "Cat", "" );
 	NoteHostageDeath( m, &ann, true, false );
 	Check( m.nSfKillers == 1 && IsSfKiller( m, ann ) && m.followingDeaths == 0, "P15cm.4 NoteHostageDeath: a Special Force killer is added" );
@@ -929,14 +941,33 @@ void TestHostageMemory( void )
 		NoteHostageDeath( full, &k, true, false );
 	}
 	Check( full.nSfKillers == kMaxKillers, "P15cm.4 NoteHostageDeath: the table holds kMaxKillers and ignores the rest" );
-	NoteLastHostageKiller( m, &bob );
-	Check( m.penaltyPending && IsPenalised( m, bob ) && !IsPenalised( m, ann ), "P15cm.4 NoteLastHostageKiller: the killer is penalised, nobody else" );
-	NoteLastHostageKiller( m, nullptr );
-	Check( !m.penaltyPending && !IsPenalised( m, bob ), "P15cm.4 NoteLastHostageKiller: nullptr (the world) -> no pending penalty" );
-	m.penaltyPending = false;
-	Check( !IsPenalised( m, bob ), "P15cm.4 IsPenalised: not pending -> nobody" );
+	// P15cq.4 (D4.3, H80): the penalty list replaces the single H34 slot
+	Check( !IsPenalised( m, bob ) && m.nPenalised == 0, "P15cq.4 IsPenalised: nobody before a Punish" );
+	Punish( m, bob, Reason::RebelKilledHeld );
+	Check( m.nPenalised == 1 && IsPenalised( m, bob ) && !IsPenalised( m, ann ) && m.why[0] == Reason::RebelKilledHeld, "P15cq.4 Punish: the player is listed with his reason, nobody else" );
+	Punish( m, bob, Reason::LostWhileLeading );
+	Check( m.nPenalised == 1 && m.why[0] == Reason::RebelKilledHeld, "P15cq.4 Punish: the same player twice is listed once (once per round), the first reason stays" );
+	Punish( m, MakeKey( "Bob2", "" ), Reason::SfKilledHostage );
+	Check( m.nPenalised == 2 && IsPenalised( m, MakeKey( "Bob2", "" )), "P15cq.4 Punish: another player is added" );
+	MapMemory pf;
+	Clear( pf );
+	for( int i = 0; i < kMaxPenalised + 4; i++ )
+	{
+		char nm[16];
+		snprintf( nm, sizeof( nm ), "Q%d", i );
+		Punish( pf, MakeKey( nm, "" ), Reason::SfKilledHostage );
+	}
+	Check( pf.nPenalised == kMaxPenalised, "P15cq.4 Punish: the table holds kMaxPenalised and ignores the rest" );
+	PlayerKey got[4];
+	Reason why[4];
+	const int taken = TakePenalised( m, got, why, 4 );
+	Check( taken == 2 && SameKey( got[0], bob ) && why[0] == Reason::RebelKilledHeld && why[1] == Reason::SfKilledHostage && m.nPenalised == 0 && !IsPenalised( m, bob ), "P15cq.4 TakePenalised: copies the list with the reasons and clears it (next round only)" );
+	Check( TakePenalised( m, got, why, 4 ) == 0, "P15cq.4 TakePenalised: an empty list gives 0" );
+	const int cut = TakePenalised( pf, got, why, 4 );
+	Check( cut == 4 && pf.nPenalised == 0, "P15cq.4 TakePenalised: a small cap copies the first entries and still clears the whole list" );
+	Punish( m, bob, Reason::RebelKilledHeld );
 	Clear( m );
-	Check( m.nSfKillers == 0 && m.followingDeaths == 0 && !IsSfKiller( m, ann ), "P15cm.4 Clear: a map change forgets everything" );
+	Check( m.nSfKillers == 0 && m.followingDeaths == 0 && !IsSfKiller( m, ann ) && m.nPenalised == 0 && !IsPenalised( m, bob ), "P15cm.4 Clear: a map change forgets everything, the penalty list too (H31)" );
 }
 
 void TestObeyDrop( void )
@@ -961,7 +992,40 @@ void TestRolls( void )
 {
 	using namespace tf_hostage_memory;
 	Check( RollRefuses( 0.0f ) && RollRefuses( 0.49f ) && !RollRefuses( 0.50f ) && !RollRefuses( 0.99f ), "P15cm.4 RollRefuses: 0.49 refuses, 0.50 does not (50 %)" );
-	Check( RollPenalty( 0.0f ) && RollPenalty( 0.79f ) && !RollPenalty( 0.80f ) && !RollPenalty( 0.99f ), "P15cm.4 RollPenalty: 0.79 applies, 0.80 does not (80 %)" );
+}
+
+void TestPunishmentsFor( void )
+{
+	using namespace tf_hostage_memory;
+	using tf_hostage_control::Control;
+	const int R = 1, S = 2, kRb = 5, kSf = 6, kLeader = 7;
+	int who[2] = {};
+	Reason why[2] = {};
+	auto run = [&]( int team, bool player, int killer, Control c, int leader ) { const DeathFacts f = { team, player, killer, c, leader }; who[0] = who[1] = 0; why[0] = why[1] = Reason::None; return PunishmentsFor( f, who, why ); };
+
+	bool rebelAll = true;
+	const Control notRescued[5] = { Control::Held, Control::GoingHome, Control::LedByRebel, Control::Lost, Control::EscapingAlone };
+	for( Control c : notRescued )
+		rebelAll = rebelAll && run( R, true, kRb, c, 0 ) == 1 && who[0] == kRb && why[0] == Reason::RebelKilledHeld;
+	Check( rebelAll, "P15cq.4 PunishmentsFor: a Rebel who kills a Held / Going home / Led by a Rebel / Lost / Escaping alone hostage is punished (H58)" );
+	Check( run( R, true, kRb, Control::LedBySf, kLeader ) == 1 && who[0] == kLeader && why[0] == Reason::LostWhileLeading, "P15cq.4 PunishmentsFor: a Rebel who kills a Special Force-led hostage is free; the leader is punished (H58, H59)" );
+	Check( run( S, true, kSf, Control::Held, 0 ) == 1 && who[0] == kSf && why[0] == Reason::SfKilledHostage, "P15cq.4 PunishmentsFor: a Special Force player who kills a Held hostage is punished (H58)" );
+	bool sfAll = true;
+	for( int c = 0; c < (int)Control::Count; c++ )
+		if( (Control)c != Control::LedBySf )
+		{
+			const int n = run( S, true, kSf, (Control)c, 0 );
+			sfAll = sfAll && n == 1 && who[0] == kSf && why[0] == Reason::SfKilledHostage;
+		}
+	Check( sfAll, "P15cq.4 PunishmentsFor: a Special Force killer is punished whatever the state" );
+	Check( run( S, true, kSf, Control::LedBySf, kLeader ) == 2 && who[0] == kSf && why[0] == Reason::SfKilledHostage && who[1] == kLeader && why[1] == Reason::LostWhileLeading, "P15cq.4 PunishmentsFor: a Special Force player kills the hostage another leads: the killer and the leader (H58, H59)" );
+	Check( run( S, true, kLeader, Control::LedBySf, kLeader ) == 1 && who[0] == kLeader && why[0] == Reason::SfKilledHostage, "P15cq.4 PunishmentsFor: the leader kills his own hostage: listed once" );
+	Check( run( 0, false, 0, Control::LedBySf, kLeader ) == 1 && who[0] == kLeader && why[0] == Reason::LostWhileLeading, "P15cq.4 PunishmentsFor: the world kills a Special Force-led hostage: the leader only (H59)" );
+	Check( run( 0, false, 0, Control::Held, 0 ) == 0 && run( 0, false, 0, Control::Lost, 0 ) == 0, "P15cq.4 PunishmentsFor: the world kills a Held or Lost hostage: nobody" );
+	Check( run( R, true, 0, Control::Held, 0 ) == 0 && run( 3, true, kRb, Control::Held, 0 ) == 0 && run( -1, true, kRb, Control::Held, 0 ) == 0, "P15cq.4 PunishmentsFor: no player index or a team that is neither Rebel nor Special Force: nobody" );
+	Check( run( 0, false, 0, Control::LedBySf, 0 ) == 0, "P15cq.4 PunishmentsFor: a Special Force-led hostage with no leader index: nobody" );
+	Check( !strcmp( ReasonName( Reason::RebelKilledHeld ), "rebel-killed-held" ) && !strcmp( ReasonName( Reason::SfKilledHostage ), "sf-killed-hostage" ) && !strcmp( ReasonName( Reason::LostWhileLeading ), "lost-while-leading" )
+		&& ReasonName( Reason::None )[0] == 0 && ReasonName( (Reason)40 )[0] == 0, "P15cq.4 ReasonName: the three names, None and out of range are empty" );
 }
 
 void TestPenaltyLoadout( void )
@@ -1340,6 +1404,7 @@ static void HostageSelfTest_f( void )
 	TestHostageKiller();
 	TestHostageTrait();
 	TestDecideHostage();
+	TestPunishmentsFor();
 	TestHostageMode();
 	TestHostageTraits();
 	TestHostageSees();

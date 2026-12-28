@@ -112,21 +112,76 @@ void NoteHostageDeath( MapMemory &m, const PlayerKey *killer, bool killerIsSf, b
 		m.sfKillers[m.nSfKillers++] = *killer;
 }
 
-void NoteLastHostageKiller( MapMemory &m, const PlayerKey *killer )
+const char *ReasonName( Reason r )
 {
-	if( !killer )
+	switch( r )
 	{
-		m.penaltyPending = false;
-		memset( &m.penalised, 0, sizeof( m.penalised ));
-		return;
+	case Reason::RebelKilledHeld: return "rebel-killed-held";
+	case Reason::SfKilledHostage: return "sf-killed-hostage";
+	case Reason::LostWhileLeading: return "lost-while-leading";
+	default: return "";
 	}
-	m.penalised = *killer;
-	m.penaltyPending = true;
+}
+
+int PunishmentsFor( const DeathFacts &f, int outPlayer[2], Reason outWhy[2] )
+{
+	using tf_round_rules::HostageKiller;
+	int n = 0;
+	const bool player = f.killerIsPlayer && f.killer > 0;
+	if( player )
+	{
+		const HostageKiller team = tf_hostage_rules::KillerOf( f.killerTeam );
+		if( team == HostageKiller::Rebel && !tf_hostage_control::BeingRescued( f.control ))
+		{
+			outPlayer[n] = f.killer;
+			outWhy[n++] = Reason::RebelKilledHeld;
+		}
+		else if( team == HostageKiller::SpecialForce )
+		{
+			outPlayer[n] = f.killer;
+			outWhy[n++] = Reason::SfKilledHostage;
+		}
+	}
+	if( f.control == tf_hostage_control::Control::LedBySf && f.leader > 0 && !( n > 0 && outPlayer[0] == f.leader ))
+	{
+		outPlayer[n] = f.leader;
+		outWhy[n++] = Reason::LostWhileLeading;
+	}
+	return n;
+}
+
+void Punish( MapMemory &m, const PlayerKey &k, Reason r )
+{
+	if( IsPenalised( m, k ) || m.nPenalised >= kMaxPenalised )
+		return;
+	m.penalised[m.nPenalised] = k;
+	m.why[m.nPenalised] = r;
+	m.nPenalised++;
 }
 
 bool IsPenalised( const MapMemory &m, const PlayerKey &k )
 {
-	return m.penaltyPending && SameKey( m.penalised, k );
+	for( int i = 0; i < m.nPenalised; i++ )
+		if( SameKey( m.penalised[i], k ))
+			return true;
+	return false;
+}
+
+int TakePenalised( MapMemory &m, PlayerKey *out, Reason *why, int cap )
+{
+	int n = 0;
+	for( int i = 0; i < m.nPenalised; i++ )
+		if( out && n < cap )
+		{
+			out[n] = m.penalised[i];
+			if( why )
+				why[n] = m.why[i];
+			n++;
+		}
+	memset( m.penalised, 0, sizeof( m.penalised ));
+	memset( m.why, 0, sizeof( m.why ));
+	m.nPenalised = 0;
+	return n;
 }
 
 float ObeyChance( tf_hostage_rules::Trait t, int followingDeaths )
@@ -147,7 +202,6 @@ float ObeyChance( tf_hostage_rules::Trait t, int followingDeaths )
 }
 
 bool RollRefuses( float roll ) { return roll < kRefuseChance; }
-bool RollPenalty( float roll ) { return roll < kPenaltyChance; }
 
 void PenaltyLoadout( tf_loadout_choice::Loadout &l )
 {
