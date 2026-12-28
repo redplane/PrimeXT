@@ -384,7 +384,7 @@ public:
 		bool on = false, arrivedFlee = false, pathRejected = false, searching = false, swarmRush = false, wayBlocked = false, lsLogged = false, blocked = false;
 		tf_bot::ZombieState state = tf_bot::ZombieState::Roam, prev = tf_bot::ZombieState::Roam;
 		tf_bot::LastStandWhy why = tf_bot::LastStandWhy::None;
-		int target = 0, planFails = 0, dodgeGren = 0, sprints = 0, fleeTries = 0;
+		int target = 0, planFails = 0, dodgeGren = 0, dodgeAct = 0, sprints = 0, fleeTries = 0;
 		Vector planPos = Vector( 0, 0, 0 );
 		float since = 0.0f, targetAt = -100.0f, huntAt = -100.0f, nearestU = 1e9f, targetU = 1e9f, fleeRetryAt = 0.0f, spotCheckAt = 0.0f, planAt = -100.0f, stuckSince = -1.0f;
 		float dodgeUntil = 0.0f, dodgeYaw = 0.0f, logAt = -100.0f, blockedAt = 0.0f, healStartAt = 0.0f, fleeStartAt = 0.0f;
