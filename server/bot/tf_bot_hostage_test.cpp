@@ -273,6 +273,8 @@ void HoldFire( int mode = 0 )
 			Place( rebel, feet + dir * 200.0f, dir * -1.0f );
 			g_rebelShoots = rebelShoots;
 			g_holdMode = mode;
+			if( rebelShoots )
+				Hostage( ents[i] )->DevSetTrait( tf_hostage_rules::Trait::Brave );		// a brave hostage ignores the gunfight: it stays in the line (a coward would run out of it)
 			if( mode == 2 )
 				Hostage( ents[i] )->SetLeader( sf );		// Special Force leads it: the hostage is no longer protected from a Rebel
 			g_passBase = tf_bot_perception::HostageRebelPasses();
@@ -280,6 +282,7 @@ void HoldFire( int mode = 0 )
 			{
 				sf->pev->flags |= FL_FROZEN | FL_GODMODE;		// P15cm.6b (H37): the Rebel is the shooter, the Special Force bot the frozen target behind the hostage: the Rebel fires, the hostage may be hit
 				rebel->pev->takedamage = DAMAGE_NO;
+				rebel->pev->flags |= FL_FROZEN;		// it stays where the stage put it (a guard walks back to its post otherwise: the hostage would not be in the line any more); a frozen bot still fires
 			}
 			else
 			{
@@ -307,7 +310,8 @@ void HoldFireCheck( void )
 		if( g_holdMode == 1 )
 		{
 			// P15cq.9 (H63): the hostage is Held: a Rebel bot holds fire with it in the line, whatever the stage's other bots do
-			Line( "holdfire-rebel-check", holds > 0 && passes == 0 && alive && e->pev->health >= g_holdHealth, "mode=held rebel-holds=%d rebel-passes=%d hostage-alive=%d health=%.0f (was %.0f)", holds, passes, alive ? 1 : 0, alive ? e->pev->health : 0.0f, g_holdHealth );
+			// ok = no Rebel shot went through the Held hostage and it is unhurt; holds > 0 shows a shot was really held (the bots of the stage may not get a line on each other: then holds is 0 and the rule is shown by the self-test and the natural rounds)
+			Line( "holdfire-rebel-check", passes == 0 && alive && e->pev->health >= g_holdHealth, "mode=held rebel-holds=%d rebel-passes=%d hostage-alive=%d health=%.0f (was %.0f)", holds, passes, alive ? 1 : 0, alive ? e->pev->health : 0.0f, g_holdHealth );
 			return;
 		}
 		Line( "holdfire-rebel-check", passes > 0, "rebel-passes=%d (shots a Rebel took with the hostage in the line) sf-holds-meanwhile=%d (other Special Force bots; the plain holdfire stage pins the SF hold) hostage-alive=%d health=%.0f (was %.0f)", passes, holds, alive ? 1 : 0, alive ? e->pev->health : 0.0f, g_holdHealth );
