@@ -66,7 +66,7 @@ public:
 
 	void Frame( void );					// once per server frame: decide and run the user command
 	// what perception hands the brain (never an entity pointer): fresh sightings with the facts the target scoring needs, and one weapon lying in view
-	struct SeenInfo { int ent; float dist; bool facingMe, shooting, carriesC4; int shieldCarry = 0; bool frontal = false; };	// P15bb.1: shieldCarry 0 none, 1 in hand, 2 on back; frontal: his yaw within kShieldFrontalDeg of the line to the bot
+	struct SeenInfo { int ent; float dist; bool facingMe, shooting, carriesC4; int shieldCarry = 0; bool frontal = false; bool primaryInHand = false, primaryOnBack = false; };	// P15bb.1: shieldCarry 0 none, 1 in hand, 2 on back; frontal: his yaw within kShieldFrontalDeg of the line to the bot
 	struct ItemInfo { bool valid; int ent; Vector pos; int weaponClass; bool hostagePick; float route; int weaponId; };	// P15cq.1: hostagePick = a Rebel bot of a hostage round chose it (route known, not gated by tf_bot_pickup_weapons)
 	// P15ba.8 (D3): a Seen enemy that carries a shield: the box, and which body parts are damageable and visible past it (bit per tf_bot::BodyPart) with the point to aim at
 	struct ShieldView
@@ -393,6 +393,7 @@ public:
 		bool seenAny = false, seenByTarget = false, runNow = false, rushSwarm = false, allBlocked = false;
 		int comp = -1, stalkFrames = 0, hitBy = 0, straights = 0;		// stalkFrames / stalkMaxSpeed: the frames of the stalk within 20 m and the fastest step there (the stalkrun stage); hitBy (P15cp.2 D2.5): the last human that hit this bot, at hitByAt
 		float compAt = -100.0f, stalkMaxSpeed = 0.0f, stalkLogAt = -100.0f, hitByAt = -100.0f, pauseSince = -1.0f, pauseLogAt = -100.0f, pauseMax = 0.0f, pauseSum = 0.0f, stillSince = -1.0f, straightUntil = 0.0f, onAt = 0.0f;		// onAt: the time this zombie's plan first ran (the swarmrush stage skips bots infected after the pick)		// noHiddenUntil (D2.4): a stalk with no path rushes until then; pauseSince: the test build's pause metric
+		int hvEnt = 0, hvLogged = 0; float hvSeenAt = -100.0f, hvTakenAt = 0.0f; tf_bot::VisibleKit hvKit = tf_bot::VisibleKit::Light;		// P15cp.5: the lone human taken as high-value, when last seen, what he showed
 		char why2[16] = "";		// the words of the last state change
 		int stateChanges = 0, rushes = 0, flees = 0, heals = 0, resumes = 0, lastStands = 0, dodges = 0;
 	};

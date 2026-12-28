@@ -35,6 +35,10 @@ the Free Software Foundation, either version 3 of the License, or
 
 using namespace tf_bot;
 
+
+#ifdef TF_DEV_TESTS
+bool TF_BotZombieHighValueOn( void );		// tf_bot_zombie_test.cpp: the test-build switch tf_dev_zombie_highvalue
+#endif
 #ifdef TF_DEV_TESTS
 int TF_Bot_HoldMoveTarget( void );		// tf_bot_reroute_test.cpp: tf_dev_bot_hold_move (the walk command is dropped; the straight lunge below must not undo it)
 #endif
@@ -542,17 +546,90 @@ void CTfBot::ZombieThink( CBasePlayer *pl, float now )
 			in.swarmActive = sw.active;
 			in.swarmTargetReachable = best != 0;
 		}
-		const ZombiePlanOut out = ZombiePlanFor( in );
+		// ---- P15cp.5: a lone human this bot really sees (m_pc.seen[]) is a high-value target (D5.1 - D5.6) ----
+		HighValueSeen hv[kMaxH];
+		int nhv = 0;
+		float hvMate = 1e9f;
+		auto mateOf = [&]( int ent ) { float m = 1e9f; const Hum *me = nullptr; for( int j = 0; j < nh; j++ ) if( hs[j].ent == ent ) me = &hs[j];
+			for( int j = 0; me && j < nh; j++ ) if( hs[j].ent != ent ) m = fminf( m, ( hs[j].p->pev->origin - me->p->pev->origin ).Length()); return m; };
+		bool heldInList = false;
+		for( int s = 0; s < m_pc.seenCount && nhv < kMaxH; s++ )
+		{
+			const SeenInfo &si = m_pc.seen[s];
+			const Hum *h = humanById( si.ent );
+			if( !h )
+				continue;
+			const bool held = si.ent == a.hvEnt;
+			heldInList = heldInList || held;
+			hv[nhv++] = { si.ent, true, true, HumanAlone( mateOf( si.ent ), held ), KitFromVisible( si.primaryInHand, si.primaryOnBack ), h->d };
+			if( held )
+				a.hvSeenAt = now;
+		}
+		if( a.hvEnt && !heldInList && now - a.hvSeenAt < kHighValueKeepS && humanById( a.hvEnt ) && nhv < kMaxH )		// D5.6: kept for 2 s after he was last seen
+			hv[nhv++] = { a.hvEnt, true, true, HumanAlone( mateOf( a.hvEnt ), true ), a.hvKit, humanById( a.hvEnt )->d };
+		const int hvPick = PickHighValue( hv, nhv );
+		in.highValueId = hvPick > 0 ? hvPick : 0;
+		in.currentTargetU = a.target ? a.targetU : 1e9f;
+		for( int i = 0; i < nhv; i++ )
+			if( hv[i].id == hvPick )
+			{
+				in.highValueKit = hv[i].kit;
+				hvMate = mateOf( hv[i].id );
+			}
+		ZombiePlanIn in0 = in;
+		in0.highValueId = 0;
+		const char *over = ZombiePlanFor( in0 ).retargetToEngage ? "engage" : ( phase == ZombiePhase::Swarm ? "swarm" : "isolated" );
+		// the keep rule and the shadow switch (test build: tf_dev_zombie_highvalue 0 tracks and logs the pick but never acts on it: the "before" of the evidence)
+		const bool hvTaken = in.highValueId > 0 && !( in.currentTargetU > 0.0f && in.currentTargetU <= kKeepTargetM * kUnitsPerMeter );
+		bool hvActs = true;
+#ifdef TF_DEV_TESTS
+		hvActs = TF_BotZombieHighValueOn();
+#endif
+		ZombiePlanIn inPlan = in;
+		if( !hvActs )
+			inPlan.highValueId = 0;
+		const ZombiePlanOut out = ZombiePlanFor( inPlan );
 		ZombieState want = out.state;
 		const char *why = out.why;
 		bool swarmRush = out.swarmRush;
-		if( out.retargetToEngage )
+		if( a.hvEnt && in.highValueId != a.hvEnt )
+		{
+			// the taken human is no longer the pick: say why (kept target of 3 m keeps the state untouched)
+			CBasePlayer *hp2 = PlayerAt( a.hvEnt );
+			const char *w = !hp2 || !hp2->IsAlive() ? "dead" : ( !tf_zombie_server::IsHuman( hp2 ) ? "infected" : ( !humanById( a.hvEnt ) ? "unreachable" : ( !HumanAlone( mateOf( a.hvEnt ), true ) ? "mate-near" : "unseen" )));
+			ALERT( at_console, "TFBOTZ highvalue-end bot=%d human=%d why=%s after=%.1f t=%.1f\n", m_index, a.hvEnt, w, now - a.hvTakenAt, now );
+			a.hvEnt = 0;
+		}
+		if( hvTaken )
+		{
+			float hvDist = 1e9f;
+			for( int i = 0; i < nhv; i++ )
+				if( hv[i].id == in.highValueId )
+					hvDist = hv[i].distU;
+			if( hvActs )
+			{
+				a.target = in.highValueId;
+				a.targetU = hvDist;
+				a.targetAt = now;
+			}
+			if( a.hvEnt != in.highValueId )
+			{
+				ALERT( at_console, "TFBOTZ highvalue bot=%d human=%d kit=%s nearest-mate=%.1f dist=%.1f over=%s t=%.1f shadow=%d\n", m_index, in.highValueId, VisibleKitName( in.highValueKit ), hvMate / kUnitsPerMeter, hvDist / kUnitsPerMeter, over, now, hvActs ? 0 : 1 );
+				a.hvEnt = in.highValueId;
+				a.hvKit = in.highValueKit;
+				a.hvSeenAt = now;
+				a.hvTakenAt = now;
+			}
+		}
+		if( out.retargetToHighValue )
+			;		// the plan already carries the state
+		else if( out.retargetToEngage )
 		{
 			a.target = engageEnt;
 			a.targetU = in.engageU;
 			a.targetAt = now;
 		}
-		else if( now - a.hitByAt < 1.5f && a.hitBy > 0 && humanById( a.hitBy ) && !m_tasks.Has( TaskId::FightEnemy ))
+		else if( !out.retargetToHighValue && now - a.hitByAt < 1.5f && a.hitBy > 0 && humanById( a.hitBy ) && !m_tasks.Has( TaskId::FightEnemy ))
 		{
 			// D2.5: a hit from a reachable human with no fight target makes him the target; the hunt goes to his server-known position
 			const Hum *h = humanById( a.hitBy );
