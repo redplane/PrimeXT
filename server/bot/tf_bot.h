@@ -711,6 +711,10 @@ private:
 	int m_leadBackTrips = 0, m_leadGoalNode = -1;		// P15cm.7c (H50): the turn-backs of this escort; the nav node of the rescue spot the leader walks to
 	float m_leadWaitSince = -1.0f, m_leadCalmSince = -1.0f, m_leadRouteAt = -100.0f, m_leadBackAt = 0.0f;
 	bool m_leadRouteBack = true, m_leadByNode = false;
+	bool m_leadApproach = false, m_leadAppReached = false;		// P15cm.7d (H51): the spot is an approach node near a zone with no waypoint inside, then a walk off the graph; whether the leader stands at the node
+	Vector m_leadAppFloor = Vector( 0, 0, 0 );
+	int m_leadAppBan = -1;
+	float m_leadAppBanUntil = 0.0f, m_leadAppAt = 0.0f;
 	Vector m_leadPoint = Vector( 0, 0, 0 ), m_hostageCentre = Vector( 0, 0, 0 );
 	EntSet m_mine, m_refusedBy, m_unreachable;
 	struct HostagePath { int ent; float len; float at; } m_hostagePath[16] = {};

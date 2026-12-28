@@ -12,6 +12,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "parsemsg.h"
 #include "tf_spectate_client.h"
 #include "tf_spectate_rules.h"
+#include "hud_panels.h"
+#include "tf_hostage_rules.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -68,7 +70,9 @@ int CHudSpectate::Draw( float flTime )
 	const View view = tf_spectate_rules::FromObsMode( gHUD.m_iObserverMode );
 	const int target = tf_spectate_client::Target();
 	const int lineH = gHUD.m_scrinfo.iCharHeight > 0 ? gHUD.m_scrinfo.iCharHeight : 12;
-	const int y = ScreenHeight - lineH * 5;
+	// P15cm.7d (H51): above the hostage counts (ALIVE / RESCUED / DEAD) when they are shown, never over them
+	const bool counts = gEngfuncs.GetMaxClients() > 1 && gHUD.m_iIntermission == 0 && tf_hostage_rules::ShowsHostageCounts( gHUD.m_tfMode, gHUD.m_tfRoundPhase );
+	const int y = hud_panels::SpectateTextTop( HUD_PanelMetrics(), lineH, counts );
 
 	char line[160];
 	if( target > 0 && target <= MAX_PLAYERS && view != View::Roam )

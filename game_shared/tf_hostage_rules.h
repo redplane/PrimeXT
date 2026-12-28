@@ -45,6 +45,14 @@ float InsideDepth( const Zone &z, const float point[3] );
 // the depth where a leader may stop so that the hostages (1.5 to 3 m behind him) are inside too: kZoneStopDepth, at most 0.6 of the zone's half width (a small zone: nearer its middle)
 constexpr float kZoneStopDepth = 4.0f * kInchesPerMeter, kZoneStopShare = 0.6f;
 float ZoneStopDepthFor( float halfWidth );
+// P15cm.7d (H51): a zone with no waypoint inside (cs_italy: a 128 u box). The rescue spot is then an APPROACH node: a waypoint a hostage can reach and leave (the leader's hostage component) that lies within
+// kApproachReach of the zone's middle (flat), at most kApproachRise of height away, with a clear straight walk from it to the middle (the server's hull probe). The leader walks the route to it, then the last stretch off the graph.
+constexpr float kApproachReach = 10.0f * kInchesPerMeter, kApproachRise = 64.0f;
+bool ApproachNodeOk( float flatDist, float dz, bool clearWalk );
+// the waiting spot of the leader in such a zone: kApproachSpotShare of the half width from the middle (at most kApproachSpotMax), on the side AWAY from the approach, so the followers
+// (1.5 m behind him, toward the approach) are inside the box too; towardApproach = the flat direction from the middle to the approach node (any length; zero: the middle itself)
+constexpr float kApproachSpotShare = 0.45f, kApproachSpotMax = 72.0f;
+void ApproachSpot( const float middle[3], const float towardApproach[2], float halfWidth, float out[3] );
 
 // the map filter (H2, H3, H4): true = the entity is refused at spawn
 bool IsHostageClass( const char *classname );				// hostage_entity, func_hostage_rescue, info_hostage_rescue (letter case ignored)
@@ -178,6 +186,39 @@ bool YieldsTo( const BodyFacts &me, const BodyFacts &other );	// true: `me` step
 // floor under the end of the hop, at most kHopRise of height difference), and after kNoRouteCallBack s the bot that leads it goes back to it
 constexpr float kNoRouteGrace = 2.5f, kHopDist = 160.0f, kHopGap = 1.0f, kHopRise = 60.0f, kNoRouteCallBack = 5.0f;
 bool NoRouteHop( float noRouteFor, float leaderDist );	// noRouteFor >= kNoRouteGrace and the leader farther than kFollowNear
+// ---- P15cm.7d (H51): the crowd rule at a narrow link ----
+// Following hostages cross a narrow link (a doorway, a ledge, a hop, a crouch passage) one at a time: the first to ask holds the link's ticket until he is across; the others wait
+// kQueueBack behind its start, in the order they came, and go when the ticket is free. A ticket lapses when its holder is not heard from for kTurnGrace (he died, stopped following, got stuck) or
+// after kTurnHoldMax in all; a hostage that has waited kTurnWaitMax goes anyway (never a permanent wait). Shared by every hostage in single-player and multiplayer (it is per link, not per leader).
+constexpr float kNarrowWidth = 76.0f;			// a link clear of walls for less than this across cannot take two hostages side by side (a door is 64 u: the hull 32 u + a 4 u margin each side makes 76 u the width of two)
+constexpr float kNarrowRise = 18.0f;			// a step this high or higher (or any drop, jump or crouch link) is a ledge: one at a time
+constexpr float kQueueBack = 72.0f;				// the hostages that wait stand this far before the start of the link
+constexpr float kTurnGrace = 0.75f, kTurnHoldMax = 6.0f, kTurnWaitMax = 8.0f;
+struct NarrowFacts { unsigned short flags; unsigned char derived; bool crouch; float rise; float clearWidth; };	// clearWidth: the clear width across the link (kNarrowWidth or more = wide; < 0 = not measured: wide)
+bool NarrowLink( const NarrowFacts &l );		// a jump or drop link, a crouch link, a rise of kNarrowRise or more (up or down), or a measured clear width below kNarrowWidth
+constexpr int kTurnLinks = 12, kTurnQueue = 6;
+enum class Turn : unsigned char { Go = 0, Wait };
+class LinkTurns
+{
+public:
+	LinkTurns() { Clear(); }
+	void Clear( void );
+	// who (an entity index, > 0) wants to cross from -> to now; waitedFor = how long he has been waiting for this link (0 = not waiting). Go: he holds the ticket (asking again refreshes it); Wait: another holds it or
+	// is ahead in the queue and he is queued. A hostage that waited kTurnWaitMax, or a full table, is always Go (the table never blocks for good)
+	Turn Request( int from, int to, int who, float now, float waitedFor );
+	// who is across (or gave up): his ticket is free at once; he leaves the queue too
+	void Release( int from, int to, int who );
+	int Holder( int from, int to, float now ) const;		// the entity holding the ticket (not lapsed), 0 = none
+	int Queued( int from, int to, float now ) const;		// how many are waiting for it
+private:
+	struct Slot { int from, to, holder; float holderSince, holderLast; int queue[kTurnQueue]; float queueLast[kTurnQueue]; int queued; bool used; };
+	Slot m_slot[kTurnLinks];
+	Slot *Find( int from, int to );
+	const Slot *Find( int from, int to ) const;
+	bool HolderLive( const Slot &s, float now ) const;
+	void Drop( Slot &s, float now );
+};
+const char *TurnName( Turn t );	// "go", "wait"
 // H28 (voice cues): near a rescue zone (within 6 m, once per round) and an armed grenade within 6 m
 constexpr float kNearZoneDist = 6.0f * kInchesPerMeter, kGrenadeNearDist = 6.0f * kInchesPerMeter;
 

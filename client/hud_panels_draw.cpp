@@ -821,7 +821,15 @@ static void ForEachGlyph( void (*fn)( BakedGlyph &, void * ), void *arg )
 	fn( s_slash, arg ); fn( s_cross, arg ); fn( s_suit, arg ); fn( s_white, arg ); fn( s_bullet, arg ); fn( s_colon, arg ); fn( s_clockIcon, arg );
 	for( int i = 0; i < MAX_WEAPONS; i++ ) fn( s_ammoTex[i], arg );
 }
-void TF_HudPanels_TestEnsure( void ) { HUD_PanelEnsureBaked(); EnsureAlphaRamp(); }
+// The redraw path: the eager glyphs (digits, slash, cross, vest, ramp) are rebuilt by the Ensure calls. The lazy ones (the fire-mode bullet,
+// the clock colon and icon, the ammo icons) are rebuilt by their own draw function, whose first step is Live(): it nulls a handle whose slot
+// another texture took (nothing is freed). A session that has drawn the round clock holds them, so the hook runs that same first step.
+void TF_HudPanels_TestEnsure( void )
+{
+	HUD_PanelEnsureBaked();
+	EnsureAlphaRamp();
+	ForEachGlyph( []( BakedGlyph &g, void * ) { Live( g ); }, nullptr );
+}
 // what a map change does: the engine frees the texture, the HUD keeps its handle
 void TF_HudPanels_TestEngineFree( int *slots, int maxSlots, int *count )
 {
