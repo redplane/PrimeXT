@@ -32,4 +32,11 @@ float ZombieShoveMax( tf_damage_kind::Kind k );			// u/s cap along the push dire
 struct ShoveIn { tf_damage_kind::Kind kind; float damage; float vx, vy; float awayX, awayY; float now; float lastShoveAt; };	// away need not be unit; lastShoveAt < 0 = never
 struct ShoveOut { bool shoved; float vx, vy; float push; float staggerUntil; };	// vz is never part of it: the caller keeps it
 ShoveOut ZombieShove( const ShoveIn &in );	// shoved false (velocity unchanged) inside the interval, for a zero direction or a 0 push
+
+// ---- P15cp.3: no shove while a zombie climbs (human 2026-12-28, Q3.1 = b) ----
+constexpr float kClimbAirRiseU = 16.0f, kClimbAirWindowS = 1.0f;	// in the air with his feet risen this far above the take-off within this long: a jump up, not a fall
+constexpr float kNarrowLedgeU = 16.0f, kLedgeDropU = 32.0f;		// on the ground with less floor than this beside him on one side and a drop of at least this there
+bool InAirOnClimb( bool onGround, float riseSinceTakeoffU, float sinceTakeoffS );	// !onGround && rise >= kClimbAirRiseU && since <= kClimbAirWindowS; NaN false
+bool OnNarrowLedge( bool onGround, float floorBesideU, float dropBesideU );		// onGround && floorBeside < kNarrowLedgeU && drop >= kLedgeDropU; NaN false
+bool ShoveAllowedClimbing( bool inAirOnClimb, bool onClimbLedge );			// false when either is true
 }

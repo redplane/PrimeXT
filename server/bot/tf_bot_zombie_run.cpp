@@ -1651,6 +1651,21 @@ void CTfBot::ZombieHumanThink( CBasePlayer *pl, float now )
 	}
 }
 
+#ifdef TF_DEV_TESTS
+void CTfBot::TestZombieHoldHere( CBasePlayer *pl )
+{
+	m_zSerial = tf_bot_zombie_server::RoundSerial();
+	m_zRoleSerial = m_zSerial;
+	m_zRole = HumanRole::Holder;
+	m_zLateOk = false;
+	m_zHuntStartAt = -1.0f;
+	m_tasks.Remove( TaskId::HuntEnemy );
+	m_huntUntil = 0.0f;
+	ZombieSetHold( pl, FeetOf( pl ), -1 );
+	m_zArrived = true;
+}
+#endif
+
 bool CTfBot::ZombieHumanMove( CBasePlayer *pl, float dt )
 {
 	if( !m_zHasHold || m_zRole == HumanRole::Hunter || !ZombieHuman())

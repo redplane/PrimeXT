@@ -537,10 +537,10 @@ void CTfBot::HandleStuck( CBasePlayer *pl, const Steer &s )
 	const bool hostageBody = m_hostageActive && tf_hostage_server::HostageNear( pl->pev->origin, 96.0f );
 	if( s.blockedFrom >= 0 && s.blockedTo >= 0 )
 	{
-		if( !hostageBody && !( ClimbCareful() && tf_nav_climb::State( s.blockedFrom, s.blockedTo ) == tf_nav_climb::PlanState::Valid ))		// P15ci.5d (A4): a planned climb link's failures are learned, not ledgered
+		if( !hostageBody && !ZombieJumpLink( s.blockedFrom, s.blockedTo ) && !( ClimbCareful() && tf_nav_climb::State( s.blockedFrom, s.blockedTo ) == tf_nav_climb::PlanState::Valid ))		// P15ci.5d (A4): a planned climb link's failures are learned, not ledgered
 			tf_nav_world::ReportStuck( tf_bot_nav::kMask, s.blockedFrom, s.blockedTo, pl->entindex());		// P15cg.1: two different bots close a link for the map
 		// P15cm.6b: the bot's own 30 s avoid is kept next to a hostage too: a leader always has a follower within 96 u, so skipping it made a leader stuck on a bad link retry that link for ever (only the map-wide report is skipped)
-		m_blacklist.Add( s.blockedFrom, s.blockedTo, gpGlobals->time + 30.0f );
+		m_blacklist.Add( s.blockedFrom, s.blockedTo, gpGlobals->time + ZombieAvoidS( s.blockedFrom, s.blockedTo, 30.0f ));		// P15cp.3: a zombie bot tries a jump link again in 3 s
 	}
 	if( BotDebug() >= 1 )
 		ALERT( at_console, "TFBOT stuck slot=%d link %d -> %d, re-planning\n", m_index, s.blockedFrom, s.blockedTo );

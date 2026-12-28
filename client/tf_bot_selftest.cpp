@@ -5102,6 +5102,21 @@ void TestZombiePlanFor( void )
 	Check( never, "zombie plan: never returns flee, heal or last stand (those stay in the think)" );
 }
 
+// P15cp.3: a zombie bot's failed jump link is tried again in 3 s; a try lost under fire teaches nothing
+void TestZombieLinkAvoid( void )
+{
+	namespace bc = tf_bot_climb;
+	const float nan = NAN;
+	Check( bc::ZombieLinkAvoidS( true, 1, 60.0f ) == 3.0f && bc::ZombieLinkAvoidS( true, 1, 30.0f ) == 3.0f && bc::ZombieLinkAvoidS( true, 0, 1.0e9f ) == 3.0f, "zombie link avoid: a jump link is avoided 3 s (was 60 s, 30 s, the round)" );
+	Check( bc::ZombieLinkAvoidS( true, 5, 60.0f ) == 3.0f && bc::ZombieLinkAvoidS( true, 6, 60.0f ) == 20.0f && bc::ZombieLinkAvoidS( true, 9, 60.0f ) == 20.0f, "zombie link avoid: 5 fails in the window 3 s, 6 and more 20 s" );
+	Check( bc::ZombieLinkAvoidS( false, 1, 30.0f ) == 30.0f && bc::ZombieLinkAvoidS( false, 9, 60.0f ) == 60.0f && bc::ZombieLinkAvoidS( false, 1, 1.0e9f ) == 1.0e9f, "zombie link avoid: a walk link keeps today's avoid whatever the fails" );
+	Check( bc::ZombieLinkAvoidS( true, 1, nan ) != bc::ZombieLinkAvoidS( true, 1, nan ) && bc::ZombieLinkAvoidS( true, 1, -1.0f ) == -1.0f && bc::ZombieLinkAvoidS( false, 1, -5.0f ) == -5.0f, "zombie link avoid: NaN or negative today's value is returned unchanged" );
+	Check( !bc::ZombieReportsLink( true ) && bc::ZombieReportsLink( false ), "zombie reports link: a jump link is never reported map-wide, a walk link is" );
+	Check( !bc::TryCounts( 0.9f, 100.0f ) && !bc::TryCounts( 100.0f, 0.9f ) && !bc::TryCounts( 0.0f, 0.0f ), "try counts: hurt or shoved within 1 s -> the failed try does not count" );
+	Check( bc::TryCounts( 1.1f, 1.1f ) && bc::TryCounts( 1.0f, 1.0f ) && bc::TryCounts( 1.0e9f, 1.0e9f ), "try counts: 1.0 s and longer ago -> it counts" );
+	Check( bc::TryCounts( nan, nan ) && !bc::TryCounts( nan, 0.5f ) && !bc::TryCounts( 0.5f, nan ), "try counts: NaN counts as long ago, the other clock still decides" );
+}
+
 // ---- P15cp.5: lone humans are high-value targets ----
 void TestKitFromVisible( void )
 {
@@ -5949,6 +5964,7 @@ void BotSelfTest_f( void )
 	TestPickIsolatedHuman();
 	TestPickSwarmTarget();
 	TestZombiePlanFor();		// P15cp.2
+	TestZombieLinkAvoid();		// P15cp.3
 	TestZombieMayFlee();
 	TestKitFromVisible();		// P15cp.5
 	TestHumanAlone();

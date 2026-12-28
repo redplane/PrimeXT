@@ -28,6 +28,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_climb.h"
 #include "npc/tf_npc_melee.h"
 #include "nav/tf_nav_world.h"
+#include "nav/tf_nav_climb_server.h"
+#include <algorithm>
 #include "filesystem_utils.h"
 #include <vector>
 #include <string.h>
@@ -51,6 +53,24 @@ CBasePlayer *Host( void )
 {
 	CBaseEntity *e = UTIL_PlayerByIndex( 1 );
 	return ( e && e->IsPlayer() && !tf_bot_manager::Find( 1 )) ? (CBasePlayer *)e : nullptr;
+}
+
+// P15cp.3 (D3.1): holder=bot puts a godded human BOT on the spot instead of the frozen host; it holds the place and shoots as in a match
+bool g_holderBot = false;
+int g_holderIdx = 0;
+std::vector<float> g_times;		// the time to reach of every trial that reached
+int g_trials = 0;
+std::vector<int> g_cand;			// the start nodes of the spot; a zombie that cannot leave its start (an island of the file, a door) is moved to the next one
+int g_candNext = 0;
+Vector g_markPos[33];
+float g_markAt[33];
+
+CBasePlayer *Subject( void )
+{
+	if( !g_holderBot )
+		return Host();
+	CBaseEntity *e = UTIL_PlayerByIndex( g_holderIdx );
+	return ( e && e->IsPlayer() && e->IsAlive() && tf_bot_manager::Find( g_holderIdx )) ? (CBasePlayer *)e : nullptr;
 }
 
 void Dump( void )
@@ -90,18 +110,38 @@ void Load( const char *file, std::vector<Spot> &out )
 void Start( float now );
 void Place( float now )
 {
-	CBasePlayer *h = Host();
+	CBasePlayer *h = Subject();
 	const Spot &sp = g_spots[g_idx];
 	const Vector floor( sp.x, sp.y, sp.z );
 	UTIL_SetOrigin( h, floor + Vector( 0, 0, 37.0f ));
 	h->pev->velocity = g_vecZero;
-	h->pev->flags |= FL_FROZEN;
-	h->pev->takedamage = DAMAGE_NO;
+	if( g_holderBot )
+	{
+		h->pev->flags |= FL_GODMODE;		// shoots, is shot at, never dies: the trial does not end
+		h->pev->health = h->pev->max_health > 0.0f ? h->pev->max_health : 100.0f;
+		h->pev->v_angle.y = 0.0f;
+		tf_bot_manager::Find( g_holderIdx )->TestZombieHoldHere( h );
+	}
+	else
+	{
+		h->pev->flags |= FL_FROZEN;
+		h->pev->takedamage = DAMAGE_NO;
+	}
+	if( g_holderBot )
+	{
+		// every trial is fresh: no avoided link on any zombie bot, no learned climb close (a round or a map start in a match)
+		for( int i = 2; i <= gpGlobals->maxClients; i++ )
+			if( tf_bot_manager::Find( i ))
+				tf_bot_manager::Find( i )->TestClearAvoids();
+		tf_nav_climb::Reset();
+	}
 	{
 		int forgot[8], forgotNodes = 0;
 		tf_nav_world::ForgetNear( floor, 1.0e6f, forgot, 0, forgotNodes );		// every learned blocked link of the map: each spot is a fresh trial
 	}
 	const tf_nav::Graph &g = tf_nav_world::Graph();
+	const int hn0 = tf_nav_world::NearestReachableNode( floor, tf_bot_nav::kMask, h->edict());
+	const int hcomp = hn0 >= 0 ? tf_bot_nav::Component( hn0 ) : -1;		// the zombies start in the human's own part of the graph (a start in an island nobody can leave is no trial)
 	int zs[32], nz = 0;
 	const bool fixedStart = g_idx < (int)g_starts.size();
 	for( int pass = 0; pass < 2 && nz == 0 && !fixedStart; pass++ )
@@ -111,7 +151,7 @@ void Place( float now )
 		{
 			const Vector f = tf_nav_world::ToVector( g.At( i ).floor );
 			const float flat = sqrtf(( f.x - floor.x ) * ( f.x - floor.x ) + ( f.y - floor.y ) * ( f.y - floor.y )) / 39.37f;
-			if( flat < 15.0f || flat > 32.0f || tf_bot_nav::Component( i ) < 0 )
+			if( flat < 15.0f || flat > 32.0f || tf_bot_nav::Component( i ) < 0 || ( hcomp >= 0 && tf_bot_nav::Component( i ) != hcomp ))
 				continue;
 			if( pass == 0 && !g_ring && f.z > floor.z - 30.0f )
 				continue;
@@ -119,6 +159,11 @@ void Place( float now )
 		}
 		for( int k = 0; k < g_nz && !c.empty() && k < 32; k++ )
 			zs[nz++] = c[( c.size() * k ) / g_nz];
+		if( nz > 0 )
+		{
+			g_cand = c;
+			g_candNext = g_nz;
+		}
 	}
 	int placed = 0;
 	for( int i = 2; i <= gpGlobals->maxClients; i++ )
@@ -145,6 +190,8 @@ void Place( float now )
 		nd = ( floor.z - f.z ) / 39.37f;
 	}
 	g_startAt = now;
+	for( int i = 0; i < 33; i++ )
+		g_markAt[i] = now;
 	g_nextLog = now + 5.0f;
 	g_bestFlat = 1e9f;
 	g_best3 = 1e9f;
@@ -158,22 +205,51 @@ void Finish( bool reached, float now )
 {
 	ALERT( at_console, "TFZREACH spot=%d pos=(%.0f %.0f %.0f) reached=%d t=%.1f best-flat=%.1fm best-dz=%.1fm hit-flat=%.1fm hit-dz=%.1fm reach=%.0f\n", g_idx, g_spots[g_idx].x, g_spots[g_idx].y, g_spots[g_idx].z, reached ? 1 : 0, now - g_startAt, g_bestFlat / 39.37f, g_bestDz / 39.37f, reached ? g_hitFlat / 39.37f : -1.0f, reached ? g_hitDz / 39.37f : 0.0f, reached ? g_hitReach : -1.0f );
 	g_open = false;
+	g_trials++;
 	if( reached )
+	{
 		g_reached++;
+		g_times.push_back( now - g_startAt );
+	}
 }
 
 void Run_f( void )
 {
 	if( CMD_ARGC() < 3 )
 		return;
+	int argc = CMD_ARGC();
+	g_holderBot = false;
+	if( argc > 3 && !strcmp( CMD_ARGV( argc - 1 ), "holder=bot" ))
+	{
+		g_holderBot = true;
+		argc--;
+		g_holderIdx = 0;
+		for( int i = gpGlobals->maxClients; i >= 2 && !g_holderIdx; i-- )
+		{
+			CBaseEntity *e = UTIL_PlayerByIndex( i );
+			if( e && e->IsPlayer() && e->IsAlive() && tf_bot_manager::Find( i ))
+			{
+				g_holderIdx = i;
+				if( !tf_zombie_server::IsHuman( (CBasePlayer *)e ))
+					tf_zombie_server::Humanize( (CBasePlayer *)e, "test" );		// the first zombies of the round may have infected him already
+			}
+		}
+		if( !g_holderIdx )
+		{
+			ALERT( at_console, "TFZREACH holder=bot: no living human bot (add one more bot than zombies)\n" );
+			return;
+		}
+	}
 	Load( CMD_ARGV( 2 ), g_spots );
 	g_starts.clear();
-	if( CMD_ARGC() > 6 )
+	if( argc > 6 )
 		Load( CMD_ARGV( 6 ), g_starts );
-	g_limit = CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : 40.0f;
-	g_nz = CMD_ARGC() > 4 ? atoi( CMD_ARGV( 4 )) : 4;
-	g_ring = CMD_ARGC() > 5 && atoi( CMD_ARGV( 5 )) != 0;
+	g_limit = argc > 3 ? (float)atof( CMD_ARGV( 3 )) : 40.0f;
+	g_nz = argc > 4 ? atoi( CMD_ARGV( 4 )) : 4;
+	g_ring = argc > 5 && atoi( CMD_ARGV( 5 )) != 0;
 	g_reached = 0;
+	g_trials = 0;
+	g_times.clear();
 	g_idx = g_spots.empty() ? -1 : -2;
 	ALERT( at_console, "TFZREACH run spots=%d limit=%.0fs zombies=%d\n", (int)g_spots.size(), g_limit, g_nz );
 }
@@ -185,6 +261,7 @@ void Cmd_f( void )
 	else if( !strcmp( s, "run" )) Run_f();
 	else if( !strcmp( s, "stop" )) g_idx = -1;
 	else if( !strcmp( s, "shots" ) && CMD_ARGC() > 2 ) g_shots = atoi( CMD_ARGV( 2 )) != 0;
+	else if( !strcmp( s, "p3legacy" ) && CMD_ARGC() > 2 ) { tf_bot_climb::SetP3Legacy( atoi( CMD_ARGV( 2 )) != 0 ); ALERT( at_console, "TFZREACH p3legacy=%d\n", atoi( CMD_ARGV( 2 )) != 0 ? 1 : 0 ); }
 	else if( !strcmp( s, "legacy" ) && CMD_ARGC() > 2 ) { tf_bot_climb::SetLegacy( atoi( CMD_ARGV( 2 )) != 0 ); ALERT( at_console, "TFZREACH legacy=%d\n", atoi( CMD_ARGV( 2 )) != 0 ? 1 : 0 ); }
 	else ALERT( at_console, "usage: tf_test_zreach dump|run <file> [secs] [zombies] [ring]|stop\n" );
 }
@@ -194,7 +271,14 @@ void TF_Bot_ZReachFrame( float now )
 {
 	if( g_idx == -1 )
 		return;
-	CBasePlayer *h = Host();
+	if( g_holderBot )
+	{
+		// the holder was infected after a reach (his job is done): a human again for the next trial; the host stays the round's other living human
+		CBaseEntity *he = UTIL_PlayerByIndex( g_holderIdx );
+		if( he && he->IsPlayer() && he->IsAlive() && tf_zombie_server::IsZombie( (CBasePlayer *)he ) && tf_zombie_server::RoundLive())
+			tf_zombie_server::Humanize( (CBasePlayer *)he, "test" );
+	}
+	CBasePlayer *h = Subject();
 	const float dtFrame = g_lastNow > 0.0f ? now - g_lastNow : 0.0f;
 	g_lastNow = now;
 	if( !h || !h->IsAlive() || !tf_zombie_server::MatchOn() || !tf_zombie_server::RoundLive())
@@ -204,11 +288,11 @@ void TF_Bot_ZReachFrame( float now )
 	}
 	if( now >= g_zfixAt )
 	{
-		g_zfixAt = now + 1.0f;		// a new round made some bots humans again: every bot is a zombie
-		for( int i = 2; i <= gpGlobals->maxClients; i++ )
+		g_zfixAt = now + 1.0f;		// a new round made some bots humans again: every bot is a zombie (holder=bot: the host too, so the holder is the only human to go for)
+		for( int i = g_holderBot ? 1 : 2; i <= gpGlobals->maxClients; i++ )
 		{
 			CBaseEntity *e = UTIL_PlayerByIndex( i );
-			if( e && e->IsPlayer() && e->IsAlive() && tf_bot_manager::Find( i ) && tf_zombie_server::IsHuman( (CBasePlayer *)e ))
+			if( e && e->IsPlayer() && e->IsAlive() && ( tf_bot_manager::Find( i ) || ( g_holderBot && i == 1 )) && i != g_holderIdx && tf_zombie_server::IsHuman( (CBasePlayer *)e ))
 				tf_zombie_server::Zombify( (CBasePlayer *)e, tf_zombie_class::ClassId::Classic, 2500, "test" );
 		}
 	}
@@ -219,7 +303,9 @@ void TF_Bot_ZReachFrame( float now )
 		g_idx = g_idx == -2 ? 0 : g_idx + 1;
 		if( g_idx >= (int)g_spots.size())
 		{
-			ALERT( at_console, "TFZREACH summary reached=%d of=%d\n", g_reached, (int)g_spots.size());
+			std::sort( g_times.begin(), g_times.end());
+			const float med = g_times.empty() ? -1.0f : ( g_times.size() % 2 ? g_times[g_times.size() / 2] : 0.5f * ( g_times[g_times.size() / 2 - 1] + g_times[g_times.size() / 2] ));
+			ALERT( at_console, "TFZREACH summary reached=%d of=%d median=%.1f holder=%d\n", g_reached, (int)g_spots.size(), med, g_holderBot ? 1 : 0 );
 			g_idx = -1;
 			return;
 		}
@@ -303,7 +389,40 @@ void TF_Bot_ZReachFrame( float now )
 	}
 	else if( !melee && now >= g_nextLog )
 	{
-		g_nextLog = now + 5.0f;
+		g_nextLog = now + ( g_holderBot ? 1.0f : 5.0f );
+		if( g_holderBot )
+		{
+			char zp[200] = "";
+			for( int i = 2; i <= gpGlobals->maxClients; i++ )
+			{
+				CBaseEntity *e = UTIL_PlayerByIndex( i );
+				if( e && e->IsPlayer() && e->IsAlive() && tf_bot_manager::Find( i ) && i != g_holderIdx && strlen( zp ) < 150 )
+					snprintf( zp + strlen( zp ), sizeof( zp ) - strlen( zp ), " %d:(%.0f %.0f %.0f v%.0f)", i, e->pev->origin.x, e->pev->origin.y, e->pev->origin.z, e->pev->velocity.Length2D());
+			}
+			// a zombie that has not moved 40 u in 6 s and is still far from the human is stuck at its start: the next start node of the spot (the trial must have its zombies)
+			for( int i = 2; i <= gpGlobals->maxClients && g_holderBot; i++ )
+			{
+				CBaseEntity *e = UTIL_PlayerByIndex( i );
+				if( !e || !e->IsPlayer() || !e->IsAlive() || !tf_bot_manager::Find( i ) || i == g_holderIdx || tf_zombie_server::IsHuman( (CBasePlayer *)e ))
+					continue;
+				if(( e->pev->origin - g_markPos[i] ).Length() >= 40.0f )
+				{
+					g_markPos[i] = e->pev->origin;
+					g_markAt[i] = now;
+				}
+				else if( now - g_markAt[i] >= 6.0f && !g_cand.empty() && ( e->pev->origin - h->pev->origin ).Length2D() > 14.0f * 39.37f && now - g_startAt < g_limit - 8.0f )
+				{
+					const tf_nav::Graph &gg = tf_nav_world::Graph();
+					const int node = g_cand[g_candNext++ % g_cand.size()];
+					UTIL_SetOrigin( e, tf_nav_world::ToVector( gg.At( node ).floor ) + Vector( 0, 0, 37.0f ));
+					e->pev->velocity = g_vecZero;
+					g_markPos[i] = e->pev->origin;
+					g_markAt[i] = now;
+					ALERT( at_console, "TFZREACH restart zombie=%d node=%d (stuck at its start)\n", i, node );
+				}
+			}
+			ALERT( at_console, "TFZREACH zpos t=%.0f holder=(%.0f %.0f %.0f)%s\n", now - g_startAt, h->pev->origin.x, h->pev->origin.y, h->pev->origin.z, zp );
+		}
 		ALERT( at_console, "TFZREACH poll spot=%d t=%.0f best-flat=%.1fm now-flat=%.1fm dz=%.1fm\n", g_idx, now - g_startAt, g_bestFlat / 39.37f, flat / 39.37f, dzAt / 39.37f );
 	}
 }

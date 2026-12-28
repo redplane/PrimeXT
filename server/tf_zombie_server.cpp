@@ -27,6 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_registry.h"
 #include "user_messages.h"
 #include "bot/tf_bot_zombie_server.h"
+#include "bot/tf_bot_climb.h"
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
@@ -46,6 +47,9 @@ float g_lastHurt[kMaxP];
 float g_lastAttack[kMaxP];
 float g_lastShove[kMaxP];
 float g_staggerUntil[kMaxP];
+// P15cp.3: the last take-off of each player (feet height and time), for the no-shove-in-the-air-on-a-climb rule
+bool g_wasGround[kMaxP];
+float g_takeoffZ[kMaxP], g_takeoffAt[kMaxP];
 bool g_staggerLogged[kMaxP];
 int g_blockWhy[kMaxP];	// 0 none, 1 hurt, 2 attack, 3 move
 bool g_lowLogged[kMaxP];
@@ -684,6 +688,16 @@ void Frame( void )
 			SendState( pl, false );
 			continue;
 		}
+		{
+			// P15cp.3: where and when this zombie last left the ground
+			const bool ground = ( pl->pev->flags & FL_ONGROUND ) != 0;
+			if( g_wasGround[i] && !ground )
+			{
+				g_takeoffZ[i] = pl->pev->origin.z + pl->pev->mins.z;
+				g_takeoffAt[i] = gpGlobals->time;
+			}
+			g_wasGround[i] = ground;
+		}
 		const int hp = (int)pl->pev->health;
 		if( hp < g_prevHealth[i] )
 			g_lastHurt[i] = gpGlobals->time;	// hurt: the healing starts again
@@ -735,6 +749,28 @@ void Frame( void )
 }
 
 // ---- P15ci.8 ----
+// P15cp.3 (D3.4): the floor falls away 32 u or more within 16 u of his centre in front, behind or to either side: the narrow climb ledge (the facade moulding, the barrel top)
+bool OnClimbLedge( CBasePlayer *pl )
+{
+	if(( pl->pev->flags & FL_ONGROUND ) == 0 )
+		return false;
+	const float yaw = pl->pev->v_angle.y * 3.14159265f / 180.0f;
+	const float fx = cosf( yaw ), fy = sinf( yaw );
+	const float dirs[4][2] = { { fx, fy }, { -fx, -fy }, { -fy, fx }, { fy, -fx } };
+	const float feetZ = pl->pev->origin.z + pl->pev->mins.z;
+	for( int d = 0; d < 4; d++ )
+	{
+		const Vector start( pl->pev->origin.x + dirs[d][0] * tf_knockback::kNarrowLedgeU, pl->pev->origin.y + dirs[d][1] * tf_knockback::kNarrowLedgeU, feetZ + 4.0f );
+		TraceResult tr;
+		UTIL_TraceLine( start, start - Vector( 0, 0, 72.0f ), ignore_monsters, pl->edict(), &tr );
+		const float drop = tr.fStartSolid ? 0.0f : tr.flFraction * 72.0f - 4.0f;		// from his feet level down to the floor there (no floor: the whole probe)
+		const float floorBeside = drop >= tf_knockback::kLedgeDropU ? 0.0f : tf_knockback::kNarrowLedgeU;
+		if( tf_knockback::OnNarrowLedge( true, floorBeside, drop ))
+			return true;
+	}
+	return false;
+}
+
 bool Shove( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attacker, tf_damage_kind::Kind k, float damage )
 {
 	const int i = victim ? victim->entindex() : 0;
@@ -748,6 +784,19 @@ bool Shove( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attacker, tf_d
 	CBasePlayer *human = (CBasePlayer *)who;
 	if( !IsHuman( human ) || !Living( human ))
 		return false;
+	if( !tf_bot_climb::P3Legacy())
+	{
+		// P15cp.3 (Q3.1 = b, human 2026-12-28): a zombie in the air on a climb or on a narrow climb ledge is never shoved (the damage still applies, the interval does not start)
+		const bool ground = ( victim->pev->flags & FL_ONGROUND ) != 0;
+		const float rise = victim->pev->origin.z + victim->pev->mins.z - g_takeoffZ[i];
+		const bool air = tf_knockback::InAirOnClimb( ground, rise, gpGlobals->time - g_takeoffAt[i] );
+		const bool ledge = !air && OnClimbLedge( victim );
+		if( !tf_knockback::ShoveAllowedClimbing( air, ledge ))
+		{
+			ALERT( at_aiconsole, "TFZOMBIE shove-skip player=%d why=%s\n", i, air ? "air-climb" : "ledge" );
+			return false;
+		}
+	}
 	const Vector src = k == tf_damage_kind::Kind::Explosion ? inflictor->origin : attacker->origin;	// from the blast for a grenade
 	float ax = victim->pev->origin.x - src.x, ay = victim->pev->origin.y - src.y;
 	if( ax * ax + ay * ay < 1.0f )	// on top of the source: along the attacker's view
@@ -769,6 +818,14 @@ bool Shove( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attacker, tf_d
 		v.x, v.y, v.z, out.vx, out.vy, v.z );
 	ALERT( at_aiconsole, "TFZOMBIE stagger player=%d on\n", i );
 	return true;
+}
+
+void SinceHurtShove( const CBasePlayer *pl, float &sinceHurt, float &sinceShove )
+{
+	const int i = pl ? const_cast<CBasePlayer *>( pl )->entindex() : 0;
+	const bool ok = i > 0 && i < kMaxP;
+	sinceHurt = ( ok && g_lastHurt[i] >= 0.0f ) ? gpGlobals->time - g_lastHurt[i] : 1.0e9f;
+	sinceShove = ( ok && g_lastShove[i] >= 0.0f ) ? gpGlobals->time - g_lastShove[i] : 1.0e9f;
 }
 
 void NoteDamage( CBasePlayer *victim, float damage )
@@ -1042,6 +1099,15 @@ void DevClocks( const CBasePlayer *pl, float &lastHurt, float &lastAttack, float
 	lastHurt = ok ? g_lastHurt[i] : -1.0f;
 	lastAttack = ok ? g_lastAttack[i] : -1.0f;
 	lastShove = ok ? g_lastShove[i] : -1.0f;
+}
+
+void DevFakeTakeoff( CBasePlayer *pl, float riseU, float agoS )
+{
+	const int i = pl ? pl->entindex() : 0;
+	if( i <= 0 || i >= kMaxP )
+		return;
+	g_takeoffZ[i] = pl->pev->origin.z + pl->pev->mins.z - riseU;		// his feet are riseU above where he left the ground
+	g_takeoffAt[i] = gpGlobals->time - agoS;
 }
 
 void DevResetHeal( CBasePlayer *pl )

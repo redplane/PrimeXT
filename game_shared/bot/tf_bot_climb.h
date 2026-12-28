@@ -27,10 +27,13 @@ constexpr float kClimbGainU = 8.0f;				// u: the height that counts as progress
 constexpr float kLedgeApproachU = 120.0f, kLedgeApproachSpeed = 90.0f;	// italy-balcony-waypoints: the last 120 u of a crouch-jump link on the ground a zombie walks at most this fast (u/s): at 250 u/s it overshot the ledge along the wall
 constexpr float kApproachMaxU = 900.0f;				// u: a goal node is looked for within this of the target
 #ifdef TF_DEV_TESTS
+void SetP3Legacy( bool on );		// evidence only (tf_test_zreach p3legacy 1): the climb retry, the under-fire rule and the shove as of tf-base-421 (before P15cp.3)
+bool P3Legacy( void );
 void SetLegacy( bool on );		// evidence only (tf_test_zreach legacy 1): the chase as it was before P15cj
 bool Legacy( void );
 #else
 inline bool Legacy( void ) { return false; }
+inline bool P3Legacy( void ) { return false; }
 #endif
 enum class ClimbKind : unsigned char { None = 0, Jump, CrouchJump, TooHigh };
 const char *ClimbKindName( ClimbKind k );			// "none" "jump" "crouch-jump" "too-high"
@@ -51,4 +54,13 @@ struct NodeCand { float flatU; float floorZ; float distU; bool walkable; };		// 
 // The goal node for a walk to a target whose feet are at targetZ. The walkable candidates only; among them the nearest (distU) wins unless it lies more than kClimbCrouchMaxU below the
 // target's feet, in which case the nearest walkable candidate whose floor is within [targetZ - kClimbCrouchMaxU, targetZ + kDirectUpU] wins when there is one. -1: none walkable. NaN input -> -1.
 int PickApproachNode( const NodeCand *c, int n, float targetZ );
+
+// ---- P15cp.3: a zombie bot's failed climb is tried again soon (human 2026-12-28) ----
+constexpr float kZombieClimbRetryS = 3.0f, kZombieClimbFailWindowS = 60.0f, kZombieClimbLongAvoidS = 20.0f, kUnderFireS = 1.0f;
+constexpr int kZombieClimbMaxFails = 6;
+// Seconds a zombie bot avoids a failed link: a jump link -> kZombieClimbRetryS (kZombieClimbLongAvoidS once failsInWindow >= kZombieClimbMaxFails);
+// a walk link -> todayS (the caller's existing avoid); NaN / negative todayS -> todayS unchanged.
+float ZombieLinkAvoidS( bool jumpLink, int failsInWindow, float todayS );
+bool ZombieReportsLink( bool jumpLink );			// false for a jump / crouch-jump link: the failure is never reported map-wide
+bool TryCounts( float sinceHurtS, float sinceShoveS );	// false when either is within kUnderFireS (NaN counts as long ago): a try lost under fire teaches nothing
 }
