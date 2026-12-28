@@ -1443,7 +1443,7 @@ bool StartBotPickup( bool enemy )
 		}
 	rb->GiveNamedItem( "weapon_mp5navy" );
 	float yaw = rb->pev->v_angle.y;
-	static const float offsets[] = { 0.0f, 20.0f, -20.0f, 35.0f, -35.0f, 60.0f, -60.0f, 90.0f, -90.0f, 135.0f, -135.0f, 180.0f };
+	static const float offsets[] = { 0.0f, 20.0f, -20.0f, 35.0f, -35.0f };		// inside the bot's field of view (tf_bot_fov 100)
 	bool placed = false;
 	CBaseEntity *awp = nullptr, *m4 = nullptr;
 	// the bot's own spot first, then every spawn point of the map: the first spot with a clear line to two places 8 m and 12 m away
@@ -1460,9 +1460,10 @@ bool StartBotPickup( bool enemy )
 			rb->pev->v_angle.y = yaw;
 			rb->pev->angles.y = yaw;
 			rb->pev->velocity = g_vecZero;
+			b->SetView( yaw );
 		}
-		for( int i = 0; i < 12 && !placed; i++ )
-			for( int j = 0; j < 12 && !placed; j++ )
+		for( int i = 0; i < 5 && !placed; i++ )
+			for( int j = 0; j < 5 && !placed; j++ )
 			{
 				if( i == j )
 					continue;
