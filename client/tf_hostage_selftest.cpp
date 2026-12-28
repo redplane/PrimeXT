@@ -712,6 +712,55 @@ void TestGoesHome( void )
 	Check( GoHomeWhy( (Trait)9, R( 1.0f, true, true )) == nullptr && GoHomeWhy( (Trait)9, R( 1.0f, true, true, true )) != nullptr, "P15cq.5 GoesHome: an out-of-range trait only goes home by Use" );
 }
 
+// P15cq.6 (D6.1): which zone a hostage runs to: the ranges, the states and the facts it needs
+void TestSeesZone( void )
+{
+	using namespace tf_hostage_lost;
+	using tf_hostage_control::Control;
+	using tf_hostage_rules::Trait;
+	const float m = 39.37f;
+	Check( fabsf( ZoneSeeRange( Trait::Brave ) - 20.0f * m ) < 0.01f && fabsf( ZoneSeeRange( Trait::Neutral ) - 20.0f * m ) < 0.01f && fabsf( ZoneSeeRange( Trait::Coward ) - 10.0f * m ) < 0.01f, "P15cq.6 ZoneSeeRange: 20 m brave and neutral, 10 m coward" );
+	Check( fabsf( ZoneSeeRange( (Trait)9 ) - 20.0f * m ) < 0.01f, "P15cq.6 ZoneSeeRange: an out-of-range trait sees like a neutral" );
+	for( Trait t : { Trait::Brave, Trait::Neutral } )
+		Check( SeesZoneFor( t, Control::Held, false, 19.9f * m, true, true ) && !SeesZoneFor( t, Control::Held, false, 20.1f * m, true, true ), "P15cq.6 SeesZoneFor: a brave / neutral sees a zone at 19.9 m, not at 20.1 m" );
+	Check( SeesZoneFor( Trait::Coward, Control::Held, false, 9.9f * m, true, true ) && !SeesZoneFor( Trait::Coward, Control::Held, false, 10.1f * m, true, true ), "P15cq.6 SeesZoneFor: a coward sees a zone at 9.9 m, not at 10.1 m" );
+	Check( SeesZoneFor( Trait::Brave, Control::Held, false, 20.0f * m, true, true ) && SeesZoneFor( Trait::Coward, Control::Held, false, 10.0f * m, true, true ), "P15cq.6 SeesZoneFor: the range edge is inside" );
+	Check( SeesZoneFor( Trait::Brave, Control::Lost, false, 5.0f * m, true, true ) && SeesZoneFor( Trait::Coward, Control::Lost, false, 5.0f * m, true, true ), "P15cq.6 SeesZoneFor: a Lost hostage runs too" );
+	bool none = true;
+	for( Control c : { Control::LedBySf, Control::LedByRebel, Control::GoingHome, Control::EscapingAlone, Control::Rescued, Control::Dead } )
+		none = none && !SeesZoneFor( Trait::Brave, c, false, 5.0f * m, true, true );
+	Check( none, "P15cq.6 SeesZoneFor: not while led by Special Force or a Rebel, going home, already escaping, rescued or dead" );
+	Check( !SeesZoneFor( Trait::Brave, Control::Held, true, 5.0f * m, true, true ), "P15cq.6 SeesZoneFor: not while cowering" );
+	Check( !SeesZoneFor( Trait::Brave, Control::Held, false, 5.0f * m, false, true ), "P15cq.6 SeesZoneFor: not with no line of sight" );
+	Check( !SeesZoneFor( Trait::Brave, Control::Held, false, 5.0f * m, true, false ), "P15cq.6 SeesZoneFor: not with no hostage route" );
+	Check( SeesZoneFor( Trait::Brave, Control::Held, false, 0.0f, true, true ), "P15cq.6 SeesZoneFor: inside the zone (distance 0) it sees it" );
+}
+
+// P15cq.6 (D6.5): what a gunfight near the run does to it
+void TestZoneRunReaction( void )
+{
+	using namespace tf_hostage_lost;
+	using tf_hostage_rules::Trait;
+	bool quiet = true;
+	for( Trait t : { Trait::Coward, Trait::Neutral, Trait::Brave, (Trait)9 } )
+		quiet = quiet && ZoneRunReactionFor( t, false, false ) == ZoneRunReaction::Continue;
+	Check( quiet, "P15cq.6 ZoneRunReactionFor: no fight near: every trait runs on" );
+	bool cover = true;
+	for( Trait t : { Trait::Neutral, Trait::Brave } )
+		cover = cover && ZoneRunReactionFor( t, true, false ) == ZoneRunReaction::TakeCover && ZoneRunReactionFor( t, false, true ) == ZoneRunReaction::TakeCover && ZoneRunReactionFor( t, true, true ) == ZoneRunReaction::TakeCover;
+	Check( cover, "P15cq.6 ZoneRunReactionFor: a brave or neutral takes cover for a fight near itself, near the zone or both" );
+	Check( ZoneRunReactionFor( Trait::Coward, true, false ) == ZoneRunReaction::CowardScatter && ZoneRunReactionFor( Trait::Coward, false, true ) == ZoneRunReaction::CowardScatter && ZoneRunReactionFor( Trait::Coward, true, true ) == ZoneRunReaction::CowardScatter,
+		"P15cq.6 ZoneRunReactionFor: a coward scatters for a fight near itself, near the zone or both" );
+	Check( !strcmp( ZoneRunReactionName( ZoneRunReaction::Continue ), "continue" ) && !strcmp( ZoneRunReactionName( ZoneRunReaction::TakeCover ), "cover" ) && !strcmp( ZoneRunReactionName( ZoneRunReaction::CowardScatter ), "scatter" ) && !strcmp( ZoneRunReactionName( (ZoneRunReaction)9 ), "" ),
+		"P15cq.6 ZoneRunReactionName: the three names, and an empty one out of range" );
+	Check( CowardPicksTowardShooter( 0.0f ) && CowardPicksTowardShooter( 0.24f ) && !CowardPicksTowardShooter( 0.25f ) && !CowardPicksTowardShooter( 0.99f ), "P15cq.6 CowardPicksTowardShooter: 0.24 leans toward the shooter, 0.25 does not" );
+	int toward = 0;
+	for( int i = 0; i < 1000; i++ )
+		toward += CowardPicksTowardShooter( i / 1000.0f ) ? 1 : 0;
+	Check( toward == 250, "P15cq.6 CowardPicksTowardShooter: a quarter of an even spread of rolls leans toward the shooter" );
+	Check( fabsf( kScatterMin - 5.0f * 39.37f ) < 0.01f && fabsf( kScatterMax - 10.0f * 39.37f ) < 0.01f, "P15cq.6 scatter: spots 5 to 10 m away" );
+}
+
 // P15cq.3 (D3.1 to D3.4): the control state table
 void TestHostageControl( void )
 {
@@ -1457,6 +1506,8 @@ static void HostageSelfTest_f( void )
 	TestHostageControl();
 	TestLostPlan();
 	TestGoesHome();
+	TestSeesZone();
+	TestZoneRunReaction();
 	TestDecideCall();
 	TestObeyChance();
 	TestHostageKeys();

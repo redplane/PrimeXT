@@ -57,4 +57,39 @@ bool GoesHome( Trait t, const RebelNear &r )
 {
 	return GoHomeWhy( t, r ) != nullptr;
 }
+float ZoneSeeRange( Trait t )
+{
+	return t == Trait::Coward ? kZoneSeeCoward : kZoneSeeBraveNeutral;
+}
+
+bool SeesZoneFor( Trait t, tf_hostage_control::Control c, bool cowering, float dist, bool lineOfSight, bool hasRoute )
+{
+	using tf_hostage_control::Control;
+	if( c != Control::Held && c != Control::Lost )
+		return false;
+	return !cowering && lineOfSight && hasRoute && dist <= ZoneSeeRange( t );
+}
+
+ZoneRunReaction ZoneRunReactionFor( Trait t, bool fightNearSelf, bool fightNearZone )
+{
+	if( !fightNearSelf && !fightNearZone )
+		return ZoneRunReaction::Continue;
+	return t == Trait::Coward ? ZoneRunReaction::CowardScatter : ZoneRunReaction::TakeCover;
+}
+
+const char *ZoneRunReactionName( ZoneRunReaction r )
+{
+	switch( r )
+	{
+	case ZoneRunReaction::Continue: return "continue";
+	case ZoneRunReaction::TakeCover: return "cover";
+	case ZoneRunReaction::CowardScatter: return "scatter";
+	default: return "";
+	}
+}
+
+bool CowardPicksTowardShooter( float roll )
+{
+	return roll < kTowardShooterChance;
+}
 }

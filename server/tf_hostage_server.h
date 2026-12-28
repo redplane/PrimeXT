@@ -42,6 +42,10 @@ void SendKilled( int killerIndex );		// P15cm.5: TFHostage kind 1 to everybody: 
 const char *LastKillerName( void );		// P15cm.5: the name of the last player who killed a hostage this round, latched at the kill (a killer who left keeps it); "someone" when none
 int LastKillerIndex( void );			// the player index of the last killer this round (0 = the world); P15cm.4 and P15cm.5 read it
 int ZoneCount( void );
+// P15cq.6 (H73, D6.2): the nearest rescue zone within `range` (a straight line to its box) that a hostage's eye sees: a clear line to the zone's rescue point or to the middle of its box. zone, point (the floor under the middle) and dist are set
+bool ZoneSeenFrom( const Vector &eye, float range, int &zone, Vector &point, float &dist );
+// P15cq.6 (D6.3): the waypoint a hostage runs to for the zone: a node just inside it in the hostage graph of fromNode, else an approach node of that zone (the walk goes on to the zone's middle); false = none
+bool ZoneGoalNode( int zone, int fromNode, float now, int &node, bool &inside );
 bool ZoneCentre( int i, Vector &out );		// the middle of zone i (tests)
 struct RadarHostage { int ent; Vector origin; int radarTeam; };	// P15cq.7 (H75): radarTeam 0 nobody, 1 Rebels, 2 Special Force (tf_hostage_control::RadarTeamFor)
 int RadarList( RadarHostage *out, int cap );			// P15cq.7: every living, not rescued hostage with its entity index, origin and controlling team (once per radar think)

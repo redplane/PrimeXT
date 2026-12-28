@@ -1773,6 +1773,204 @@ void ControlThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 	}
 }
 
+// ---- P15cq.6: the zone-run stages ----
+//  zonerun-<coward|neutral|brave> [fight]   every other player is parked; the hostage (forced trait) is put on a clear line to a rescue zone: first out of range (brave / neutral 25 m, coward 15 m: it stays put), then in range
+//            (15 m, coward 8 m: it runs: control escaping-alone, not being rescued) until it is rescued with no leader (no frag). With "fight": a Rebel bot 8 m away fires (noted shots) for 4 s: brave and neutral take cover
+//            (zone-run cover), a coward scatters (zone-run scatter, toward=); after 3 s of quiet the run goes on and ends in the rescue. One TFHOSTAGETEST line with the checks.
+bool PlaceHostageForZone( CNpcHostage *h, CBasePlayer *who, float loDist, float hiDist, int k )
+{
+	Vector zp;
+	if( tf_hostage_server::NearestZone( h->HoldSpot(), zp ) < 0 )
+		return false;
+	const float a = k * 15.0f / kRad2Deg;
+	for( float r = 0.0f; r <= 2400.0f; r += 16.0f )
+	{
+		const Vector spot = zp + Vector( cosf( a ), sinf( a ), 0.0f ) * r;
+		const float box = tf_hostage_server::ZoneDistance( spot );
+		if( box < loDist )
+			continue;
+		if( box > hiDist )
+			return false;
+		Vector o;
+		if( !FloorSpot( spot, who, o ))
+			continue;
+		const Vector feet = o - Vector( 0, 0, 36.0f );
+		int zone = -1;
+		Vector pt;
+		float dist = 0.0f;
+		if( !tf_hostage_server::ZoneSeenFrom( feet + h->pev->view_ofs, 80.0f * tf_hostage_rules::kInchesPerMeter, zone, pt, dist ) || dist < loDist || dist > hiDist )
+			continue;
+		UTIL_SetOrigin( h, feet );
+		h->pev->velocity = g_vecZero;
+		h->DevZoneReset();
+		h->DevResetCall();
+		return true;
+	}
+	return false;
+}
+
+void ZoneRunThink( void )
+{
+	using tf_hostage_control::Control;
+	using tf_hostage_rules::Trait;
+	const float now = gpGlobals->time;
+	const float m = tf_hostage_rules::kInchesPerMeter;
+	const char *name = g_s.name;
+	CNpcHostage *h = g_s.hostage ? dynamic_cast<CNpcHostage *>( (CBaseEntity *)g_s.hostage ) : nullptr;
+	if( h && ( h->pev->deadflag != DEAD_NO || ( h->pev->flags & FL_KILLME ) || h->Rescued()))
+		h = nullptr;	// rescued (removed) or dead
+	CBasePlayer *rb = g_s.rebel ? (CBasePlayer *)(CBaseEntity *)g_s.rebel : nullptr;
+	CBasePlayer *who = rb ? rb : (CBasePlayer *)UTIL_PlayerByIndex( 1 );
+	const bool fight = g_s.which != 0;
+	Trait t = Trait::Neutral;
+	tf_hostage_rules::TraitFromName( name + 8, t );
+	const bool coward = t == Trait::Coward;
+	auto Pass = [&]( int bit, bool ok ) { if( ok ) g_s.flags |= 1 << bit; else g_s.flags &= ~( 1 << bit ); };
+	if( !h )
+	{
+		if( g_s.step == 3 && tf_hostage_server::RescuedCount() == (int)g_s.hp0 + 1 )
+			Pass( 1, true );	// a short run (a coward 1 to 9 m away) ended in the rescue before the first look: it ran by itself, the log line shows the escaping-alone start
+		if( g_s.step != 4 && !( g_s.step == 3 && ( g_s.flags & 2 )))
+		{
+			Finish( name, false, "the hostage died or is gone before the run (step %d, flags 0x%x)", g_s.step, g_s.flags );
+			return;
+		}
+		// rescued: the round count went up by one (no leader, so no frag to anybody)
+		Pass( 4, tf_hostage_server::RescuedCount() == (int)g_s.hp0 + 1 );
+		const int want = fight ? ( coward ? 0x3F : 0x1F ) : 0x13;
+		g_s.step = 4;
+		Finish( name, g_s.flags == want, "flags=0x%x (need 0x%x): out of range it stays (%s), in range it runs as escaping-alone (not being rescued), it is rescued with no leader (rescues %d -> %d)%s", g_s.flags, want, tf_hostage_rules::TraitName( t ), (int)g_s.hp0,
+			tf_hostage_server::RescuedCount(), fight ? "; the fight: cover (brave, neutral) or scatter (coward), then the run went on" : "" );
+		return;
+	}
+	switch( g_s.step )
+	{
+	case 0:	// out of range: it stays
+		if( !PlaceHostageForZone( h, who, ( coward ? 10.6f : 20.6f ) * m, ( coward ? 30.0f : 45.0f ) * m, g_s.n ))
+		{
+			if( ++g_s.n >= 24 )
+			{
+				ALERT( at_console, "TFHOSTAGETEST %s %s: no clear line out of range on this map: the out-of-range check is skipped\n", SpMp(), name );
+				Pass( 0, true );
+				g_s.n = 0;
+				g_s.step = 2;
+				g_s.at = now + 0.05f;
+				return;
+			}
+			g_s.at = now + 0.05f;
+			return;
+		}
+		g_s.n = 0;
+		g_s.step = 1;
+		g_s.at = now + 2.5f;
+		return;
+	case 1:
+		Pass( 0, h->ControlNow() == Control::Held && !h->DevZoneRunning());
+		g_s.step = 2;
+		g_s.n = 0;
+		g_s.at = now + 0.05f;
+		return;
+	case 2:	// in range: a spot from which it finds a hostage route (other angles are tried)
+		if( !PlaceHostageForZone( h, who, ( coward ? ( fight ? 7.0f : 1.0f ) : 10.0f ) * m, ( coward ? 9.4f : 19.4f ) * m, g_s.n ))
+		{
+			if( ++g_s.n >= 24 )
+			{
+				Finish( name, false, "no clear spot in range of a rescue zone with a route (flags 0x%x)", g_s.flags );
+				return;
+			}
+			g_s.at = now + 0.05f;
+			return;
+		}
+		g_s.hp0 = (float)tf_hostage_server::RescuedCount();
+		g_s.step = 3;
+		g_s.at = now + ( fight ? 1.3f : 3.0f );	// a run of 7 to 19 m is over within 4 s: the fight must reach it on the way
+		return;
+	case 3:
+		if( h->ControlNow() != Control::EscapingAlone )
+		{
+			if( ++g_s.n >= 24 )
+			{
+				Finish( name, false, "it never started a zone run (control=%s, flags 0x%x)", tf_hostage_control::ControlName( h->ControlNow()), g_s.flags );
+				return;
+			}
+			g_s.step = 2;
+			g_s.at = now + 0.05f;
+			return;
+		}
+		Pass( 1, h->DevZoneRunning() && !tf_hostage_control::BeingRescued( h->ControlNow()) && !h->Following());
+		g_s.t0 = now;
+		g_s.n = 0;
+		g_s.step = 4;
+		g_s.at = now + ( fight ? 0.05f : 0.3f );
+		return;
+	case 4:	// running; with "fight": a gunfight 8 m from it for 4 s
+		if( fight && g_s.n >= 0 )
+		{
+			if( g_s.n == 0 && rb )
+			{
+				if( !Place( rb, h, 8.0f * m, 200.0f ))
+				{
+					Finish( name, false, "no spot for the Rebel bot (fight)" );
+					return;
+				}
+				g_s.t0 = now;
+				g_s.n = 1;
+			}
+			if( g_s.n == 1 )
+			{
+				if( rb )
+					tf_hostage_server::NoteShot( rb->pev->origin + rb->pev->view_ofs );
+				if( now - g_s.t0 > 1.0f && !( g_s.flags & ( 1 << 2 )))
+				{
+					const int ph = h->DevZonePhase();
+					Pass( 2, coward ? ph == 5 : ( ph >= 2 && ph <= 4 ));
+					g_s.hp1 = ( h->pev->origin - h->DevZoneGoal()).Length() / m;
+					ALERT( at_console, "TFHOSTAGETEST %s %s: fight %.1f s: phase=%d (coward 5 = scatter, brave / neutral 2-4 = cover) control=%s %.1f m from its goal\n", SpMp(), name, now - g_s.t0, ph, tf_hostage_control::ControlName( h->ControlNow()), g_s.hp1 );
+				}
+				if( now - g_s.t0 > 4.0f )
+				{
+					g_s.n = 2;	// the shooting stops: 3 s of quiet, then the run goes on
+					g_s.t0 = now;
+				}
+				g_s.at = now + 0.3f;
+				return;
+			}
+			if( g_s.n == 2 )
+			{
+				if( h->DevZonePhase() == 1 )
+				{
+					Pass( 3, true );
+					if( coward )
+					{
+						int leaned = 0, nearest = 0, cands = 0;
+						h->DevScatterStats( 200, leaned, nearest, cands );
+						Pass( 5, cands >= 2 && leaned >= 30 && leaned <= 70 && nearest == leaned );
+						ALERT( at_console, "TFHOSTAGETEST %s %s: scatter picks over %d candidates: 200 rolls, %d leaned toward the shooter (about a quarter wanted: 30 to 70), %d of them chose the candidate nearest to his direction\n", SpMp(), name, cands, leaned, nearest );
+					}
+					ALERT( at_console, "TFHOSTAGETEST %s %s: quiet for %.1f s: the run goes on\n", SpMp(), name, now - g_s.t0 );
+					g_s.n = -1;
+				}
+				else if( now - g_s.t0 > 12.0f )
+				{
+					Finish( name, false, "the run did not go on 12 s after the fight (phase %d, flags 0x%x)", h->DevZonePhase(), g_s.flags );
+					return;
+				}
+				g_s.at = now + 0.3f;
+				return;
+			}
+		}
+		if( now - g_s.t0 > 120.0f )
+		{
+			Finish( name, false, "not rescued in 120 s (control=%s phase=%d, %.1f m from the goal, flags 0x%x)", tf_hostage_control::ControlName( h->ControlNow()), h->DevZonePhase(), ( h->pev->origin - h->DevZoneGoal()).Length() / m, g_s.flags );
+			return;
+		}
+		g_s.at = now + 0.3f;
+		return;
+	default:
+		break;
+	}
+}
+
 // ---- P15cq.5: the lost stages ----
 //  lost-<coward|neutral|brave>   a Special Force bot (knife) leads the hostage (forced trait) and is killed: it is Lost. Every other Rebel bot is parked 40 m away.
 //            coward: up to 3 random runs of 8 to 20 m (TFHOSTAGE lost run lines), then it cowers; a Rebel in sight 12 m away changes nothing, one at 4.5 m sends it home (home why=near), Held at its spot.
@@ -2221,6 +2419,11 @@ void Think( void )
 	{
 		CNpcHostage *raw = g_s.hostage ? dynamic_cast<CNpcHostage *>( (CBaseEntity *)g_s.hostage ) : nullptr;
 		ControlThink( raw && raw->pev->deadflag == DEAD_NO ? raw : nullptr, sf, rb );
+		return;
+	}
+	if( !strncmp( name, "zonerun-", 8 ))
+	{
+		ZoneRunThink();
 		return;
 	}
 	if( !strncmp( name, "lost-", 5 ))
@@ -3526,6 +3729,35 @@ bool Run( const char *what )
 		Hold( rb, "knife" );
 		if( sf2 )
 			Hold( sf2, "knife" );
+		return true;
+	}
+	if( !strncmp( what, "zonerun-", 8 ))
+	{
+		tf_hostage_rules::Trait t;
+		if( !tf_hostage_rules::TraitFromName( what + 8, t ))
+		{
+			Line( what, false, "usage: zonerun-<coward|neutral|brave> [fight]" );
+			return true;
+		}
+		CNpcHostage *h = HostageN( 0 );
+		CBasePlayer *rb = BotOfTeam( tf_teams::Team::Rebel );
+		if( !h || !rb || tf_hostage_server::ZoneCount() <= 0 )
+		{
+			Line( what, false, "needs a living hostage, a Rebel bot and a rescue zone" );
+			return true;
+		}
+		Prepare();
+		h->DevForgetAnnounced();
+		h->pev->health = h->pev->max_health;
+		h->DevSetTrait( t );
+		h->DevResetCall();
+		h->DevZoneReset();
+		Begin( what, 0.5f );
+		g_s.hostage = h;
+		g_s.rebel = rb;
+		g_s.which = CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "fight" ) ? 1 : 0;
+		Hold( rb, "knife" );
+		ParkRebels( h );
 		return true;
 	}
 	if( !strncmp( what, "lost-", 5 ))
