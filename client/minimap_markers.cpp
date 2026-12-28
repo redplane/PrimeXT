@@ -268,6 +268,7 @@ void CMinimapMarkers::Reset( void )
 	m_visible.clear();
 	m_radar.clear();
 	m_loggedBombKind = -1;
+	m_loggedHostages = -1;
 }
 
 void CMinimapMarkers::ParseWorldEntities( const char *entities, const dmodel_t *submodels, int numSubmodels )
@@ -367,10 +368,12 @@ int CMinimapMarkers::ParseRadar( const byte *data, int size )
 // P15i: one developer log line when the bomb entries of the radar list change (the evidence that a Special Force client was or was not sent the bomb)
 void CMinimapMarkers::LogBombEntries()
 {
-	int kind = 0, n = (int)m_radar.size(), mates = 0, enemies = 0;
+	int kind = 0, n = (int)m_radar.size(), mates = 0, enemies = 0, hostages = 0;
 	for( size_t i = 0; i < m_radar.size(); i++ )
 	{
-		if( FBitSet( m_radar[i].flags, 1 ))
+		if( tf_radar_rules::IsHostageEntry( m_radar[i].flags ))
+			hostages++;
+		else if( FBitSet( m_radar[i].flags, 1 ))
 			mates++;
 		else if( FBitSet( m_radar[i].flags, 2 ))
 			enemies++;
@@ -379,6 +382,11 @@ void CMinimapMarkers::LogBombEntries()
 	{
 		m_loggedPlayers = mates * 1000 + enemies;
 		gEngfuncs.Con_DPrintf( "TFRADARRX players teammates=%d enemies=%d\n", mates, enemies );
+	}
+	if( hostages != m_loggedHostages )
+	{
+		m_loggedHostages = hostages;
+		gEngfuncs.Con_DPrintf( "TFRADARRX hostages=%d\n", hostages );
 	}
 	for( size_t i = 0; i < m_radar.size(); i++ )
 	{
@@ -404,11 +412,24 @@ void CMinimapMarkers::Collect( std::vector<MinimapMarker> &out ) const
 
 	cl_entity_t *local = gEngfuncs.GetLocalPlayer();
 	std::vector<MinimapMarker> bombs;	// drawn above the others
+	std::vector<MinimapMarker> hostages;	// P15cq.7: drawn under the players (right after the objectives)
 
 	for( size_t i = 0; i < m_radar.size(); i++ )
 	{
 		const RadarEntry &e = m_radar[i];
 		const bool isLocal = local && e.entindex == local->index;
+
+		// P15cq.7 (H75): a hostage entry (bit 7, no other bit) is a hostage marker and never a teammate, enemy or bomb; the server sends it only to the team that controls it
+		if( tf_radar_rules::IsHostageEntry( e.flags ))
+		{
+			MinimapMarker h;
+			memset( &h, 0, sizeof( h ));
+			h.type = MinimapMarkerType::Hostage;
+			h.entindex = e.entindex;
+			h.origin = e.origin;
+			hostages.push_back( h );
+			continue;
+		}
 
 		// in the PVS the entity origin is interpolated at frame rate (the radar is 5 Hz)
 		Vector origin = e.origin;
@@ -447,5 +468,6 @@ void CMinimapMarkers::Collect( std::vector<MinimapMarker> &out ) const
 		}
 	}
 
+	out.insert( out.begin() + m_visible.size(), hostages.begin(), hostages.end());	// under the players, over the objectives
 	out.insert( out.end(), bombs.begin(), bombs.end());
 }

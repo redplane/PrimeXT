@@ -867,6 +867,80 @@ static void TestShareShotNews( void )
 	}
 }
 
+// P15cq.7 (H75): every radar team x client team x alive x hostage round: only the matching living team member in a hostage round
+static void TestHostageShownTo( void )
+{
+	using namespace tf_radar_rules;
+	int wrong = 0, shown = 0, combos = 0;
+	for( int rt = -1; rt <= 3; rt++ )
+		for( int ct = -1; ct <= 3; ct++ )
+			for( int alive = 0; alive < 2; alive++ )
+				for( int round = 0; round < 2; round++ )
+				{
+					const bool want = round && alive && ( rt == 1 || rt == 2 ) && rt == ct;
+					const bool got = HostageShownTo( rt, ct, alive != 0, round != 0 );
+					combos++;
+					if( got != want )
+						wrong++;
+					if( got )
+						shown++;
+				}
+	Check( wrong == 0 && combos == 100 && shown == 2, "TestHostageShownTo: of 100 combinations only a living Rebel for Rebels and a living Special Force member for Special Force, in a hostage round" );
+	Check( !HostageShownTo( 0, 1, true, true ) && !HostageShownTo( 0, 2, true, true ), "TestHostageShownTo: nobody controls it (Lost, Escaping alone): nobody is shown it" );
+	Check( HostageShownTo( 1, 1, true, true ) && !HostageShownTo( 1, 2, true, true ), "TestHostageShownTo: Rebel-controlled: the Rebels only" );
+	Check( HostageShownTo( 2, 2, true, true ) && !HostageShownTo( 2, 1, true, true ), "TestHostageShownTo: Special Force-led: Special Force only" );
+	Check( !HostageShownTo( 1, 1, false, true ) && !HostageShownTo( 2, 2, false, true ), "TestHostageShownTo: a dead player is shown none" );
+	Check( !HostageShownTo( 1, 0, true, true ) && !HostageShownTo( 1, 3, true, true ), "TestHostageShownTo: a spectator or unassigned player is shown none" );
+	Check( !HostageShownTo( 1, 1, true, false ) && !HostageShownTo( 2, 2, true, false ), "TestHostageShownTo: outside a hostage round: none" );
+}
+
+// P15cq.7: an entry with kFlagHostage is a hostage marker, never a teammate, enemy, monster or bomb; the flag collides with no other
+static void TestHostageMarkerParse( void )
+{
+	using namespace tf_radar_rules;
+	const int others[] = { kFlagTeammate, kFlagSpotted, kFlagMonster, kFlagBomb, kFlagLastKnown, 3 << 4 };
+	bool distinct = true;
+	for( size_t i = 0; i < sizeof( others ) / sizeof( others[0] ); i++ )
+		if( others[i] & kFlagHostage )
+			distinct = false;
+	Check( distinct && kFlagHostage == 128 && ( kFlagHostage & kHostageEntryOtherBits ) == 0, "TestHostageMarkerParse: kFlagHostage (bit 7) collides with no other flag" );
+	Check( IsHostageEntry( kFlagHostage ) && !IsHostageEntry( 0 ) && !IsHostageEntry( kFlagSpotted | kFlagHostage ) && !IsHostageEntry( kFlagTeammate | kFlagHostage ) && !IsHostageEntry( kFlagBomb | kFlagHostage ),
+		"TestHostageMarkerParse: bit 7 alone is a hostage entry, bit 7 with another bit is not" );
+
+	CMinimapMarkers mm;
+	byte buf[256];
+	std::vector<MinimapMarker> out;
+	int size = BuildRadar( buf, 2, 2, 150, kFlagHostage );
+	mm.ParseRadar( buf, size );
+	mm.SetBombSiteMode( 1 );
+	mm.Collect( out );
+	bool allHostage = out.size() == 2;
+	for( size_t i = 0; i < out.size(); i++ )
+		allHostage = allHostage && out[i].type == MinimapMarkerType::Hostage && out[i].entindex == 150 + (int)i && !out[i].lastKnown && !out[i].isLocal && !out[i].onEnemy && out[i].bombKind == 0;
+	Check( allHostage && Near( out[0].origin.x, 100.0f ) && Near( out[1].origin.y, 201.0f ), "TestHostageMarkerParse: two bit-7 entries -> two Hostage markers at the message origin (no teammate, enemy, monster or bomb)" );
+
+	size = BuildRadar( buf, 1, 1, 150, kFlagHostage | kFlagBomb | ( 3 << 4 ));
+	mm.ParseRadar( buf, size );
+	mm.Collect( out );
+	Check( out.size() == 1 && out[0].type == MinimapMarkerType::Bomb, "TestHostageMarkerParse: a bomb entry carrying a stray bit 7 stays a Bomb marker" );
+
+	// the hostage markers sit between the players and the bomb: players after them
+	byte two[64];
+	int n = 0;
+	two[n++] = 2;
+	for( int k = 0; k < 2; k++ )
+	{
+		const int idx = k ? 5 : 151, fl = k ? kFlagTeammate : kFlagHostage;
+		two[n++] = (byte)idx; two[n++] = 0; two[n++] = (byte)fl;
+		for( int c = 0; c < 6; c++ ) two[n++] = 0;
+	}
+	mm.ParseRadar( two, n );
+	mm.Collect( out );
+	Check( out.size() == 2 && out[0].type == MinimapMarkerType::Hostage && out[1].type == MinimapMarkerType::Teammate, "TestHostageMarkerParse: hostage markers are listed before the player markers (drawn under them)" );
+	const float *hy = MinimapMath::kHostageRgb, *t = MinimapMath::kTeammateRgb, *e = MinimapMath::kEnemyRgb;
+	Check( hy[0] > 0.8f && hy[1] > 0.8f && hy[2] < 0.6f && hy[0] + hy[1] > t[0] + t[1] + 1.0f && hy[1] > e[1] + 0.5f, "TestHostageMarkerParse: the hostage colour is light yellow, told from the blue teammate and the red enemy colour" );
+}
+
 static void Minimap_SelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -896,6 +970,8 @@ static void Minimap_SelfTest_f( void )
 	TestMarkerColours();
 	TestBotShotNews();
 	TestShareShotNews();
+	TestHostageShownTo();	// P15cq.7
+	TestHostageMarkerParse();	// P15cq.7
 
 	gEngfuncs.Con_Printf( "tf_minimap_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
