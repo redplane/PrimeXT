@@ -125,6 +125,7 @@ private:
 	// P15cq.5 (H70 to H72, H76): a hostage whose Special Force leader died or left (Lost) acts by its trait
 	void BeginLost( void );						// the plan of the trait: the cover candidates near the death spot, or the first random run
 	void ServiceLost( float now );					// the coward's random runs and cower, the brave's and neutral's cover and hold
+	int CanReturnFrom( int node, float now );			// 1 a hostage route leads from the waypoint back to its hold spot, 0 none, -1 the search budget is used
 	bool PickRunGoal( float now );					// a coward: a random reachable node 8 to 20 m of path away (at most 8 tries per think)
 	void SendHome( const char *why );				// a Rebel sent it home (near, seen, aim): the hiding and the plan end, GoingHome
 	bool LostRunning( void ) const { return m_control.now == tf_hostage_control::Control::Lost && m_lostActive && m_lostPlan == tf_hostage_lost::LostPlan::RandomRuns && !m_bCowering; }

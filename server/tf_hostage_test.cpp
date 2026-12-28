@@ -1755,10 +1755,28 @@ void LostThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 		ALERT( at_console, "TFHOSTAGE lost-test ent=%d trait=%s pose=%s at=(%.0f %.0f %.0f) death=(%.0f %.0f %.0f)\n", h->entindex(), tf_hostage_rules::TraitName( t ), tf_hostage_rules::SeqRoleName( (tf_hostage_rules::Seq)h->DevCurrentRole()),
 			h->pev->origin.x, h->pev->origin.y, h->pev->origin.z, h->DevDeathSpot().x, h->DevDeathSpot().y, h->DevDeathSpot().z );
 		Hold( rb, "knife" );
-		if( !Place( rb, h, ( t == Trait::Brave ? 3.0f : 12.0f ) * m, 20.0f ))
 		{
-			Finish( name, false, "no clear spot for the Rebel bot (%s)", t == Trait::Brave ? "3 m" : "12 m" );
-			return;
+			// brave: 3 m in sight, not aiming. coward and neutral: a clear line to the hostage from farther than 10 m (a cover spot is often in a small room: 12, 14, 17, 22 m are tried)
+			bool placed = false;
+			const float tryDist[4] = { t == Trait::Brave ? 3.0f : 12.0f, 14.0f, 17.0f, 22.0f };
+			for( int k = 0; k < ( t == Trait::Brave ? 1 : 4 ) && !placed; k++ )
+				placed = Place( rb, h, tryDist[k] * m, 20.0f );
+			for( int k = 0; k < 72 && !placed && t != Trait::Brave; k++ )
+			{
+				// no clear line at 12 to 22 m (a cover spot in a small room): a floor spot 12 m away behind the walls, which it does not see: it stays as well
+				const float r = ( 20.0f + k * 5.0f ) / kRad2Deg;
+				Vector o;
+				if( FloorSpot( h->pev->origin + Vector( cosf( r ), sinf( r ), 0 ) * ( 12.0f * m ), rb, o ))
+				{
+					PutPlayer( rb, o, h->pev->origin );
+					placed = true;
+				}
+			}
+			if( !placed )
+			{
+				Finish( name, false, "no spot for the Rebel bot (%s)", t == Trait::Brave ? "3 m" : "12 m" );
+				return;
+			}
 		}
 		g_s.step = 5;
 		g_s.at = now + 1.5f;

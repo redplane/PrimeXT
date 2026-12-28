@@ -1493,6 +1493,12 @@ void CNpcHostage::ServiceGoHome( float now )
 		RaiseControl( tf_hostage_control::Event::ArrivedHome );
 		return;
 	}
+	if( now >= m_nextHomeLog )
+	{
+		m_nextHomeLog = now + 5.0f;
+		ALERT( at_aiconsole, "TFHOSTAGE home-track ent=%d at=(%.0f %.0f %.0f) spot=(%.0f %.0f %.0f) dist=%.1fm move=%s moving=%d wait=%d nav=%d complete=%d\n", entindex(), pev->origin.x, pev->origin.y, pev->origin.z, m_holdSpot.x, m_holdSpot.y, m_holdSpot.z,
+			( GetAbsOrigin() - m_holdSpot ).Length() / 39.37f, tf_hostage_rules::FollowMoveName( m_curMove ), MovingNow() ? 1 : 0, now < m_blockWaitUntil ? 1 : 0, m_navFollower.Active() ? 1 : 0, MovementIsComplete() ? 1 : 0 );
+	}
 	if( now < m_blockWaitUntil )
 	{
 		MoveTo( FollowMove::Stand, GetAbsOrigin());
@@ -1532,6 +1538,19 @@ void CNpcHostage::BeginLost( void )
 	ALERT( at_console, "TFHOSTAGE lost ent=%d trait=%s plan=%s death=(%.0f %.0f %.0f) candidates=%d\n", entindex(), TraitName( m_trait ), LostPlanName( m_lostPlan ), m_leaderDeathSpot.x, m_leaderDeathSpot.y, m_leaderDeathSpot.z, m_candCount );
 }
 
+// P15cq.5: 1 = a hostage route leads from the waypoint back to its hold spot, 0 = none, -1 = the search budget of this frame is used (ask again at the next think)
+int CNpcHostage::CanReturnFrom( int node, float now )
+{
+	const int home = tf_nav_world::NearestReachableNode( m_holdSpot + Vector( 0, 0, pev->mins.z ), m_ability, edict());
+	if( home < 0 || home == node )
+		return 1;
+	tf_nav::Path *back = new tf_nav::Path();
+	const tf_nav::SearchResult r = tf_nav_world::FindPath( node, home, m_ability, &m_navBlacklist, now, *back, PathLinkCost(), tf_nav_danger::kNoDanger );
+	const bool found = r == tf_nav::SearchResult::Found && back->count > 0;
+	delete back;
+	return r == tf_nav::SearchResult::Busy ? -1 : ( found ? 1 : 0 );
+}
+
 // a coward: a random reachable node 8 to 20 m of path from where it stands; at most kCowardTriesPerThink candidates per think. True = the goal is set
 bool CNpcHostage::PickRunGoal( float now )
 {
@@ -1558,10 +1577,17 @@ bool CNpcHostage::PickRunGoal( float now )
 		tf_nav::Path *path = new tf_nav::Path();
 		const tf_nav::SearchResult r = tf_nav_world::FindPath( from, node, m_ability, &m_navBlacklist, now, *path, PathLinkCost(), tf_nav_danger::kNoDanger );
 		const bool busy = r == tf_nav::SearchResult::Busy;
-		const bool ok = r == tf_nav::SearchResult::Found && path->count > 0 && RunLengthOk( path->cost );
+		bool ok = r == tf_nav::SearchResult::Found && path->count > 0 && RunLengthOk( path->cost );
 		delete path;
 		if( busy )
 			return false;	// the search budget of this frame is used: the next think goes on
+		if( ok )
+		{
+			const int back = CanReturnFrom( node, now );	// a goal it could not come home from (a one-way drop) is no goal
+			if( back < 0 )
+				return false;
+			ok = back > 0;
+		}
 		pool[at] = pool.back();	// this node is judged
 		pool.pop_back();
 		if( ok )
@@ -1783,10 +1809,18 @@ void CNpcHostage::StepCoverPick( float now )
 	{
 		tf_nav::Path *path = new tf_nav::Path();
 		const tf_nav::SearchResult r = tf_nav_world::FindPath( from, m_candNode[m_candCursor], m_ability, &m_navBlacklist, now, *path, PathLinkCost(), tf_nav_danger::kNoDanger );
-		const bool busy = r == tf_nav::SearchResult::Busy;
+		bool busy = r == tf_nav::SearchResult::Busy;
+		bool reachable = r == tf_nav::SearchResult::Found && path->count > 0;
+		if( !busy && reachable && m_control.now == tf_hostage_control::Control::Lost )
+		{
+			// P15cq.5: a Lost hostage's cover must have a way back to its hold spot (a drop it takes cannot be climbed again)
+			const int back = CanReturnFrom( m_candNode[m_candCursor], now );
+			busy = back < 0;
+			reachable = back > 0;
+		}
 		if( !busy )
 		{
-			m_cand[m_candCursor].reachable = r == tf_nav::SearchResult::Found && path->count > 0;
+			m_cand[m_candCursor].reachable = reachable;
 			m_cand[m_candCursor].pathLen = path->cost;
 			m_candCursor++;
 			m_candEvaluated++;
