@@ -141,39 +141,53 @@ void CTfBot::ZombieHunt( CBasePlayer *pl, int ent, float now )
 	( void )pl;
 }
 
-// D6.6a: a live frag within its blast radius (and a metre): step out of it, unless in the last stand or within 2 m of the rush target
+// P15cp.1 (was D6.6a): a zombie bot steps out of the live frags only when the damage they can do at its position would kill it (not in the last stand,
+// not within 2 m of the rush target). A frag that cannot kill it changes nothing: no step, no turn.
 bool CTfBot::ZombieDodgeFrag( CBasePlayer *pl, float now, bool exempt )
 {
 	ZombieAi &a = m_za;
 	CPlayerGrenade *best = nullptr;
 	float bestD = 1e9f, bestR = 0.0f;
+	tf_bot::LiveFrag rows[16];
+	int n = 0;
 	for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, "grenade" )) != nullptr; )
 	{
 		CPlayerGrenade *g = dynamic_cast<CPlayerGrenade *>( e );
 		if( !g || g->pev->dmgtime <= now )
 			continue;
 		const tf_grenade::Def *def = tf_grenade::DefFor( g->m_iWeaponId );
-		if( !def || def->blastKind != tf_grenade::BlastKind::Frag )		// a flashbang is not avoided for its small damage; its blind is the blind rules' business
+		if( !def || def->blastKind != tf_grenade::BlastKind::Frag )		// a flashbang is never a reason to move (P15cp.1 D1.4)
 			continue;
 		const float d = ( g->pev->origin - pl->pev->origin ).Length();
-		if( d < def->blastRadius + kGrenadeAvoidM * kUnitsPerMeter && d < bestD )
+		if( d < def->blastRadius + kFragNearerM * kUnitsPerMeter )
 		{
-			best = g;
-			bestD = d;
-			bestR = def->blastRadius;
+			if( n < 16 )
+				rows[n++] = tf_bot::LiveFrag{ d, def->blastRadius, def->maxDamage };
+			if( d < bestD )
+			{
+				best = g;
+				bestD = d;
+				bestR = def->blastRadius;
+			}
 		}
 	}
 	if( !best )
 		return false;
+	const int hp = (int)pl->pev->health;
+	const float expected = tf_bot::FragExpectedDamage( rows, n, kFragNearerM * kUnitsPerMeter );
+	const bool lethal = tf_bot::ZombieFragLethal( hp, expected );
+	const int act = !lethal ? 1 : ( exempt ? 2 : 3 );
 	const int ent = best->entindex();
-	if( ent != a.dodgeGren )
+	if( ent != a.dodgeGren || act != a.dodgeAct )
 	{
-		ALERT( at_console, "TFBOTZ grenade bot=%d grenade=%d dist=%.1fm radius=%.1fm fuse-left=%.1fs action=%s\n", m_index, ent, bestD / kUnitsPerMeter, bestR / kUnitsPerMeter, best->pev->dmgtime - now, exempt ? "stay" : "step-out" );
-		a.dodgeGren = ent;
-		if( !exempt )
+		ALERT( at_console, "TFBOTZ grenade bot=%d grenades=%d nearest=%d dist=%.1fm radius=%.1fm fuse-left=%.1fs expected=%.0f health=%d action=%s\n", m_index, n, ent, bestD / kUnitsPerMeter, bestR / kUnitsPerMeter, best->pev->dmgtime - now, expected, hp,
+			act == 1 ? "stay-not-lethal" : ( act == 2 ? "stay-exempt" : "step-out" ));
+		if( act == 3 && ( ent != a.dodgeGren || a.dodgeAct != 3 ))
 			a.dodges++;
+		a.dodgeGren = ent;
+		a.dodgeAct = act;
 	}
-	if( exempt )
+	if( !lethal || exempt )
 		return false;
 	// the way out: the clear direction (12 around the circle) that leads farthest from the frag
 	Vector away = pl->pev->origin - best->pev->origin;

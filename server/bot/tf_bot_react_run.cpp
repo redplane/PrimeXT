@@ -130,6 +130,13 @@ void CTfBot::ReactTick( CBasePlayer *pl, float now, bool haveSeen )
 	HitReact &r = m_react;
 	if( r.phase == ReactPhase::Idle && !r.newHit )
 		return;
+	if( m_za.on && r.phase == ReactPhase::Idle && r.newHit && r.kindBlast )
+	{
+		// P15cp.1 (D1.5): a zombie bot hit by a blast does not stop to turn toward the thrower and does not seek cover (m_hitAt is set elsewhere and still counts)
+		ALERT( at_console, "TFBOTZ hit-react-skip bot=%d kind=blast attacker=%d\n", m_index, r.attacker );
+		r.newHit = false;
+		return;
+	}
 	const DifficultyRow &row = RowFor( m_difficulty );
 	const HitReactRow &hr = HitRowFor( m_difficulty );
 	const Vector eye = pl->EyePosition();

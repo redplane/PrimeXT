@@ -107,4 +107,13 @@ const char *LastStandWhyName( LastStandWhy w );			// "none" "nospot" "path" "cor
 // D6.6: the sprint (skillKind 1 = tf_zombie_class::SkillKind::Sprint, 0 = none -> never): ready, health after the cost still above the flee level (a Flee only needs 1 HP left), and a Rush within kSprintRushM
 // of the target, a swarm rush, or a Flee. NaN distance -> false.
 bool SkillUseFor( int skillKind, ZombieState s, bool swarmRush, float distToTargetU, int health, int startHealth, int cost, bool ready );
+
+// P15cp.1: a zombie bot is not afraid of a grenade unless the live frags can kill it where it stands (D1.1). Pure; both DLLs.
+constexpr float kFragNearerM = 1.0f;		// the frag counts this much nearer than it is (it may still roll toward the zombie, the zombie may still run toward it)
+struct LiveFrag { float distU; float radiusU; float maxDamage; };		// one live frag of blast kind Frag
+// the sum of the linear blast damage (same falloff as tf_grenade::BlastDamageAt) at max( 0, distU - nearerU ); a NaN or negative distance counts as the centre;
+// radius <= 0 or NaN, or a NaN or negative maxDamage -> 0 for that frag; null list or n <= 0 -> 0
+float FragExpectedDamage( const LiveFrag *f, int n, float nearerU );
+// health >= 1 and expected >= health; NaN expected -> true (unknown counts as dangerous); health < 1 -> false
+bool ZombieFragLethal( int health, float expectedDamage );
 }

@@ -128,6 +128,14 @@ void CTfBot::BlindCheck( CBasePlayer *pl, float now )
 		if( m_sightLogged >= 0 || s != Sight::Clear )
 			ALERT( at_console, "TFBOT sight slot=%d %s t=%.2f\n", m_index, s == Sight::Blind ? "blind" : ( s == Sight::Dazzled ? "dazzled" : "clear" ), now );
 		m_sightLogged = (int)s;
+		if( s == Sight::Blind && m_za.on )
+			ALERT( at_console, "TFBOTZ blind bot=%d action=press-on\n", m_index );
+	}
+	if( m_za.on )		// P15cp.1 (D1.4): a zombie bot never runs from a flash: it keeps its zombie plan (the blind itself is unchanged)
+	{
+		if( m_retreat.active && !strcmp( m_retreat.why, "blind" ))
+			EndRetreat( "zombie" );
+		return;
 	}
 	if( s == Sight::Blind )
 	{

@@ -5008,6 +5008,47 @@ void TestLastStand( void )
 	Check( !strcmp( LastStandWhyName( LastStandWhy::NoSpot ), "nospot" ) && !strcmp( LastStandWhyName( LastStandWhy::Path ), "path" ) && !strcmp( LastStandWhyName( LastStandWhy::Cornered ), "cornered" ) && !strcmp( LastStandWhyName( LastStandWhy::None ), "none" ), "last stand: the names" );
 }
 
+// P15cp.1: the expected damage of the live frags and the lethal check
+void TestFragExpectedDamage( void )
+{
+	const tf_grenade::Def *d = tf_grenade::DefFor( WEAPON_M61 );
+	Check( d != nullptr && d->maxDamage == 150.0f && d->blastRadius > 0.0f, "frag damage: the M61 row is 150 at the centre" );
+	if( !d )
+		return;
+	const float rad = d->blastRadius;
+	const float dists[5] = { 0.0f, 2.0f * kUnitsPerMeter, 4.0f * kUnitsPerMeter, rad, rad + 1.0f * kUnitsPerMeter };
+	bool same = true;
+	for( int i = 0; i < 5; i++ )
+	{
+		const LiveFrag f = { dists[i], rad, d->maxDamage };
+		const float got = FragExpectedDamage( &f, 1, 0.0f ), want = tf_grenade::BlastDamageAt( dists[i], *d );
+		same = same && fabsf( got - want ) < 0.01f;
+	}
+	Check( same, "frag damage: one frag with nearer 0 equals tf_grenade::BlastDamageAt at 0 / 2 / 4 / 8 / 9 m" );
+	const LiveFrag at2 = { 2.0f * kUnitsPerMeter, rad, 150.0f };
+	Check( fabsf( FragExpectedDamage( &at2, 1, kFragNearerM * kUnitsPerMeter ) - 131.25f ) < 0.05f, "frag damage: nearer 1 m at 2 m = 131.25" );
+	const LiveFrag two[2] = { { 0.0f, rad, 150.0f }, { 4.0f * kUnitsPerMeter, rad, 150.0f } };
+	Check( fabsf( FragExpectedDamage( two, 2, 0.0f ) - 225.0f ) < 0.05f, "frag damage: two frags add (150 + 75)" );
+	const LiveFrag neg = { -5.0f, rad, 150.0f }, nan = { NAN, rad, 150.0f };
+	Check( FragExpectedDamage( &neg, 1, 0.0f ) == 150.0f && FragExpectedDamage( &nan, 1, 0.0f ) == 150.0f, "frag damage: a negative or NaN distance is the centre" );
+	const LiveFrag noRad = { 10.0f, 0.0f, 150.0f }, nanDmg = { 10.0f, rad, NAN }, negDmg = { 10.0f, rad, -20.0f }, nanRad = { 10.0f, NAN, 150.0f };
+	Check( FragExpectedDamage( &noRad, 1, 0.0f ) == 0.0f && FragExpectedDamage( &nanDmg, 1, 0.0f ) == 0.0f && FragExpectedDamage( &negDmg, 1, 0.0f ) == 0.0f && FragExpectedDamage( &nanRad, 1, 0.0f ) == 0.0f, "frag damage: radius 0 or NaN, damage NaN or negative: 0" );
+	Check( FragExpectedDamage( &at2, 0, 0.0f ) == 0.0f && FragExpectedDamage( nullptr, 3, 0.0f ) == 0.0f && FragExpectedDamage( &at2, -1, 0.0f ) == 0.0f, "frag damage: no frags, a null list, a negative count: 0" );
+	Check( FragExpectedDamage( &at2, 1, NAN ) == FragExpectedDamage( &at2, 1, 0.0f ) && FragExpectedDamage( &at2, 1, -50.0f ) == FragExpectedDamage( &at2, 1, 0.0f ), "frag damage: a NaN or negative nearer shift is no shift" );
+	const LiveFrag edge = { kFragNearerM * kUnitsPerMeter, rad, 150.0f };
+	Check( FragExpectedDamage( &edge, 1, kFragNearerM * kUnitsPerMeter ) == 150.0f, "frag damage: a frag within the nearer shift counts as the centre" );
+}
+
+void TestZombieFragLethal( void )
+{
+	Check( !ZombieFragLethal( 2500, 150.0f ), "frag lethal: 2500 HP vs 150 is not lethal" );
+	Check( ZombieFragLethal( 150, 150.0f ) && ZombieFragLethal( 149, 150.0f ), "frag lethal: 150 and 149 HP vs 150 are lethal" );
+	Check( !ZombieFragLethal( 151, 150.0f ), "frag lethal: 151 HP vs 150 is not" );
+	Check( !ZombieFragLethal( 0, 150.0f ) && !ZombieFragLethal( -3, 150.0f ), "frag lethal: a dead zombie is never lethal" );
+	Check( ZombieFragLethal( 2500, NAN ) && !ZombieFragLethal( 0, NAN ), "frag lethal: an unknown damage counts as dangerous (a living zombie only)" );
+	Check( !ZombieFragLethal( 100, 0.0f ), "frag lethal: no damage is not lethal" );
+}
+
 void TestSkillUseFor( void )
 {
 	const float near14 = 14.0f * kUnitsPerMeter, far16 = 16.0f * kUnitsPerMeter;
@@ -5691,6 +5732,8 @@ void BotSelfTest_f( void )
 	TestZombieFleeResume();
 	TestLastStand();
 	TestSkillUseFor();
+	TestFragExpectedDamage();		// P15cp.1
+	TestZombieFragLethal();
 	TestGroupHostages();
 	TestLeaderLagAction();
 	TestDecideHostageTask();

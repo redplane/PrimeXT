@@ -59,6 +59,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_player_grenade.h"
 #include "weapons/tf_grenade.h"
 #include "weapons/m61.h"
+#include "weapons/flashbang.h"
 #include "weapons/tf_speed.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_trigger_mode.h"
@@ -467,7 +468,7 @@ void InfectNow( int bi )
 }
 
 // ================= P15ci.6: the zombie bots =================
-int g_fragEnt = 0, g_fragBot = 0;
+int g_fragEnt = 0, g_fragBot = 0, g_fragDodgeBase = 0, g_blindBot = 0;
 float g_fragRadius = 0.0f, g_healFromHp = 0.0f;
 Vector g_fragPos = Vector( 0, 0, 0 );
 
@@ -639,6 +640,7 @@ void ZFrag( int bi, int ti, float metres )
 	g_fragEnt = g ? g->entindex() : 0;
 	g_fragPos = at;
 	g_fragRadius = def->blastRadius;
+	g_fragDodgeBase = b->ZombieNow().dodges;
 	Line( "frag", g != nullptr, "grenade=%d thrower=%d %.1f m from bot %d, radius %.1f m, fuse 4 s", g_fragEnt, ti, metres, bi, def->blastRadius / tf_bot::kUnitsPerMeter );
 }
 
@@ -657,6 +659,80 @@ void ZFragCheck( int bi )
 	const Vector at = ( e && !strcmp( STRING( e->pev->classname ), "grenade" )) ? e->pev->origin : g_fragPos;
 	const float d = ( z->pev->origin - at ).Length();
 	Line( "fragcheck", d > g_fragRadius && b->ZombieNow().dodges > 0, "bot=%d dist=%.1fm radius=%.1fm dodges=%d health=%d/%d", bi, d / tf_bot::kUnitsPerMeter, g_fragRadius / tf_bot::kUnitsPerMeter, b->ZombieNow().dodges, (int)z->pev->health, (int)z->pev->max_health );
+}
+
+// P15cp.1: a full-health bot inside the radius did not step out: dodgeAct 1 (stay-not-lethal), no new dodge, still alive and inside the radius
+void ZFragStay( int bi )
+{
+	if( bi == 0 )
+		bi = g_fragBot;
+	CBasePlayer *z;
+	CTfBot *b = ZombieBotOf( bi, z );
+	if( !b )
+	{
+		Line( "fragstay", false, "no living zombie bot %d", bi );
+		return;
+	}
+	CBaseEntity *e = g_fragEnt > 0 ? CBaseEntity::Instance( INDEXENT( g_fragEnt )) : nullptr;
+	const Vector at = ( e && !strcmp( STRING( e->pev->classname ), "grenade" )) ? e->pev->origin : g_fragPos;
+	const float d = ( z->pev->origin - at ).Length();
+	Line( "fragstay", d <= g_fragRadius && b->ZombieNow().dodgeAct == 1 && b->ZombieNow().dodges == g_fragDodgeBase, "bot=%d dist=%.1fm radius=%.1fm action=%d dodges=%d (base %d) health=%d/%d", bi, d / tf_bot::kUnitsPerMeter, g_fragRadius / tf_bot::kUnitsPerMeter,
+		b->ZombieNow().dodgeAct, b->ZombieNow().dodges, g_fragDodgeBase, (int)z->pev->health, (int)z->pev->max_health );
+}
+
+// P15cp.1: after the burst a bot that had a lethal frag (it logged a step-out: dodges > 0) is still alive (it stepped out only as far as the damage stopped being lethal)
+void ZFragSurvive( int bi )
+{
+	if( bi == 0 )
+		bi = g_fragBot;
+	CBasePlayer *z;
+	CTfBot *b = ZombieBotOf( bi, z );
+	if( !b )
+	{
+		Line( "fragsurvive", false, "no living zombie bot %d (it died in the blast)", bi );
+		return;
+	}
+	CBaseEntity *e = g_fragEnt > 0 ? CBaseEntity::Instance( INDEXENT( g_fragEnt )) : nullptr;
+	const bool burst = !e || strcmp( STRING( e->pev->classname ), "grenade" ) != 0;
+	Line( "fragsurvive", burst && b->ZombieNow().dodges > g_fragDodgeBase, "bot=%d burst=%d dodges=%d (base %d) health=%d/%d", bi, burst ? 1 : 0, b->ZombieNow().dodges, g_fragDodgeBase, (int)z->pev->health, (int)z->pev->max_health );
+}
+
+// P15cp.1: a real flashbang bursts 2 m in front of the zombie bot (TF_FlashBlast runs); blindstay <bot> (about a second later) checks that it did not retreat
+void ZBlind( int bi )
+{
+	CBasePlayer *z;
+	CTfBot *b = ZombieBotOf( bi, z );
+	const tf_grenade::Def *fd = tf_grenade::DefFor( WEAPON_FLASHBANG );
+	if( !b || !fd )
+	{
+		Line( "blind", false, "no living zombie bot %d or no flashbang row", bi );
+		return;
+	}
+	const float yaw = z->pev->v_angle.y / 57.2958f;
+	const Vector at = z->EyePosition() + Vector( cosf( yaw ), sinf( yaw ), 0.0f ) * ( 2.0f * tf_bot::kUnitsPerMeter );
+	g_blindBot = bi;
+	CPlayerGrenade *gr = CPlayerGrenade::Throw( NULL, *fd, at, g_vecZero, 1.5f, "test" );
+	if( gr )
+	{
+		gr->pev->movetype = MOVETYPE_NONE;
+		gr->Detonate();
+	}
+	Line( "blind", gr != nullptr, "bot=%d flashbang burst 2 m ahead, state=%s", bi, tf_bot::ZombieStateName( b->ZombieNow().state ));
+}
+
+void ZBlindStay( int bi )
+{
+	if( bi == 0 )
+		bi = g_blindBot;
+	CBasePlayer *z;
+	CTfBot *b = ZombieBotOf( bi, z );
+	if( !b )
+	{
+		Line( "blindstay", false, "no living zombie bot %d", bi );
+		return;
+	}
+	const bool retreat = b->Retreating();
+	Line( "blindstay", !retreat, "bot=%d retreating=%d state=%s health=%d/%d", bi, retreat ? 1 : 0, tf_bot::ZombieStateName( b->ZombieNow().state ), (int)z->pev->health, (int)z->pev->max_health );
 }
 
 void ZFreezeHumans( void )
@@ -801,6 +877,10 @@ void ZombieStages( void )
 	else if( !strcmp( s, "surround" ) && CMD_ARGC() >= 4 ) ZSurround( a );
 	else if( !strcmp( s, "frag" ) && CMD_ARGC() >= 6 ) ZFrag( a, b, (float)atof( CMD_ARGV( 5 )));
 	else if( !strcmp( s, "fragcheck" ) && CMD_ARGC() >= 4 ) ZFragCheck( a );
+	else if( !strcmp( s, "fragstay" ) && CMD_ARGC() >= 4 ) ZFragStay( a );
+	else if( !strcmp( s, "fragsurvive" ) && CMD_ARGC() >= 4 ) ZFragSurvive( a );
+	else if( !strcmp( s, "blind" ) && CMD_ARGC() >= 4 ) ZBlind( a );
+	else if( !strcmp( s, "blindstay" ) && CMD_ARGC() >= 4 ) ZBlindStay( a );
 	else if( !strcmp( s, "skill" ) && CMD_ARGC() >= 4 ) ZSkill( a );
 	else if( !strcmp( s, "freezehumans" )) ZFreezeHumans();
 	else if( !strcmp( s, "hide" ) && CMD_ARGC() >= 4 ) ZHide( a );
@@ -822,7 +902,7 @@ void Cmd_TestBotZombie_f( void )
 	}
 	if( CMD_ARGC() < 3 || strcmp( CMD_ARGV( 1 ), "human" ))
 	{
-		ALERT( at_console, "usage: tf_test_botzombie zombie status|phase|force|hurt|state|rushspread|healed|surround|frag|fragcheck|skill (P15ci.6); tf_test_botzombie human status|groups|arrived|roles|highground|onhigh|trait <bot> <name>|quiet <group>|hunter <bot> <0|1>|place <bot> <zombie> <m>|huddle <bot> <mate> <mate>|beside <player> <ref> <m>|backaway <bot> <zombie>|mode <bot>|drift <bot>|infect <bot>\n" );
+		ALERT( at_console, "usage: tf_test_botzombie zombie status|phase|force|hurt|state|rushspread|healed|surround|frag|fragcheck|fragstay|fragsurvive|blind|blindstay|skill (P15ci.6, P15cp.1); tf_test_botzombie human status|groups|arrived|roles|highground|onhigh|trait <bot> <name>|quiet <group>|hunter <bot> <0|1>|place <bot> <zombie> <m>|huddle <bot> <mate> <mate>|beside <player> <ref> <m>|backaway <bot> <zombie>|mode <bot>|drift <bot>|infect <bot>\n" );
 		return;
 	}
 	if( !tf_zombie_server::MatchOn())
