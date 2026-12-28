@@ -157,8 +157,13 @@ int BotReserveRefill( int reserve, int maxClip, int maxCarry, bool enabled, int 
 MeleeFireOutput DecideMeleeFire( const MeleeFireInput &in )
 {
 	MeleeFireOutput o = { false, false };
-	if( !in.canAim || in.frozen || !( in.reachDist == in.reachDist ))
+	if( in.frozen || !( in.reachDist == in.reachDist ))
 		return o;
+	if( !in.canAim )
+	{
+		o.approach = in.approachUnaimed && in.reachDist > in.reach;		// P15cp.2 D2.6: close in at once, the reaction time gates only the swing
+		return o;
+	}
 	if( in.reachDist <= in.reach )
 		o.attack = in.inCone && !in.friendInLine;
 	else

@@ -5005,9 +5005,9 @@ void TestZombiePhase( void )
 	Check( ZombiePhaseFor( 0, 0, ZombiePhase::Swarm ) == ZombiePhase::Surprise && ZombiePhaseFor( 0, 0, ZombiePhase::Surprise ) == ZombiePhase::Surprise, "zombie phase: no living player is surprise" );
 	Check( ZombiePhaseFor( -3, 10, ZombiePhase::Surprise ) == ZombiePhase::Surprise && ZombiePhaseFor( 5, -1, ZombiePhase::Surprise ) == ZombiePhase::Surprise, "zombie phase: negative counts count as 0" );
 	Check( ZombiePhaseFor( 1, 2, ZombiePhase::Surprise ) == ZombiePhase::Swarm, "zombie phase: 1 zombie against 1 human is swarm (50 %)" );
-	Check( kStalkWalkM == kSafeRunM && kSwarmShare == 0.40f && kFleeShare == 0.30f && kHealResumeShare == 0.80f && kFleePercent == 30 && kHealResumePercent == 80 && kSwarmMinAtGather == 3 && kGatherMaxSeconds == 10.0f && kZombieRushM == 5.0f && kSprintRushM == 15.0f, "zombie phase: the design constants (the stalk walk range is the Rebel bot's safe-run range)" );
+	Check( kSwarmShare == 0.40f && kFleeShare == 0.30f && kHealResumeShare == 0.80f && kFleePercent == 30 && kHealResumePercent == 80 && kZombieRushM == 20.0f && kEngageM == 10.0f && kPackM == 15.0f && kSprintRushM == 15.0f, "zombie phase: the design constants (P15cp.2: rush from 20 m, engage 10 m, pack 15 m)" );
 	Check( !strcmp( ZombiePhaseName( ZombiePhase::Surprise ), "surprise" ) && !strcmp( ZombiePhaseName( ZombiePhase::Swarm ), "swarm" ), "zombie phase: the names" );
-	Check( !strcmp( ZombieStateName( ZombieState::Roam ), "roam" ) && !strcmp( ZombieStateName( ZombieState::Stalk ), "stalk" ) && !strcmp( ZombieStateName( ZombieState::Gather ), "gather" ) && !strcmp( ZombieStateName( ZombieState::Rush ), "rush" )
+	Check( !strcmp( ZombieStateName( ZombieState::Roam ), "roam" ) && !strcmp( ZombieStateName( ZombieState::Stalk ), "stalk" ) && !strcmp( ZombieStateName( ZombieState::Rush ), "rush" )
 		&& !strcmp( ZombieStateName( ZombieState::Flee ), "flee" ) && !strcmp( ZombieStateName( ZombieState::Heal ), "heal" ) && !strcmp( ZombieStateName( ZombieState::LastStand ), "laststand" ) && !strcmp( ZombieStateName( (ZombieState)99 ), "?" ), "zombie state: the names" );
 }
 
@@ -5041,11 +5041,96 @@ void TestPickSwarmTarget( void )
 	Check( PickSwarmTarget( e, 1 ) == -1, "swarm target: only empty groups is -1" );
 }
 
-void TestSwarmGo( void )
+void TestZombiePlanFor( void )
 {
-	Check( !SwarmGo( 2, 5.0f ) && SwarmGo( 3, 0.0f ) && SwarmGo( 4, 0.0f ), "swarm go: 2 at the point wait, 3 go" );
-	Check( !SwarmGo( 1, 9.9f ) && SwarmGo( 1, 10.0f ) && SwarmGo( 2, 10.5f ), "swarm go: 9.9 s waits, 10 s goes with whoever is there" );
-	Check( !SwarmGo( 0, 20.0f ) && !SwarmGo( 2, -1.0f ) && !SwarmGo( 2, NAN ) && !SwarmGo( -1, 20.0f ), "swarm go: nobody at the point, nobody arrived yet or NaN never go" );
+	const float m = kUnitsPerMeter;
+	auto base = []() { ZombiePlanIn in = {}; in.phase = ZombiePhase::Surprise; in.current = ZombieState::Roam; in.haveTarget = true; in.targetU = 50.0f * kUnitsPerMeter; in.hurtAgoS = 99.0f; in.engageU = 1e9f; in.stalkPathFound = true; return in; };
+	ZombiePlanIn in = base();
+	in.phase = ZombiePhase::Swarm; in.swarmActive = true; in.swarmTargetReachable = true;
+	ZombiePlanOut o = ZombiePlanFor( in );
+	Check( o.state == ZombieState::Rush && o.swarmRush && !strcmp( o.why, "swarm" ) && !o.retargetToEngage, "zombie plan: swarm with a reachable group is a swarm rush at once" );
+	in.current = ZombieState::Stalk;
+	Check( ZombiePlanFor( in ).state == ZombieState::Rush, "zombie plan: a bot that was stalking rushes the moment the swarm starts (no gather)" );
+	in = base(); in.phase = ZombiePhase::Swarm; in.swarmActive = false;
+	o = ZombiePlanFor( in );
+	Check( o.state == ZombieState::Roam && !o.swarmRush && !strcmp( o.why, "no-target-yet" ), "zombie plan: swarm with no group yet hunts (roam)" );
+	in.swarmActive = true; in.swarmTargetReachable = false;
+	Check( ZombiePlanFor( in ).state == ZombieState::Roam && !strcmp( ZombiePlanFor( in ).why, "swarm-target-unreachable" ), "zombie plan: swarm with no reachable member hunts (roam)" );
+	in = base();
+	o = ZombiePlanFor( in );
+	Check( o.state == ZombieState::Stalk && !o.swarmRush && !strcmp( o.why, "isolated" ), "zombie plan: surprise, far, unseen, a path found -> stalk" );
+	in.targetU = 19.9f * m;
+	Check( ZombiePlanFor( in ).state == ZombieState::Rush && !strcmp( ZombiePlanFor( in ).why, "within-20m" ), "zombie plan: surprise at 19.9 m rushes" );
+	in.targetU = 20.1f * m;
+	Check( ZombiePlanFor( in ).state == ZombieState::Stalk, "zombie plan: surprise at 20.1 m stalks" );
+	in = base(); in.targetSeesMe = true;
+	Check( ZombiePlanFor( in ).state == ZombieState::Rush && !strcmp( ZombiePlanFor( in ).why, "seen" ), "zombie plan: seen by the target rushes" );
+	in = base(); in.targetBusy = true;
+	Check( ZombiePlanFor( in ).state == ZombieState::Rush && !strcmp( ZombiePlanFor( in ).why, "unaware" ), "zombie plan: a busy target rushes" );
+	in = base(); in.hurtAgoS = 1.4f;
+	Check( ZombiePlanFor( in ).state == ZombieState::Rush && !strcmp( ZombiePlanFor( in ).why, "hit" ), "zombie plan: hurt 1.4 s ago rushes" );
+	in.hurtAgoS = 1.6f;
+	Check( ZombiePlanFor( in ).state == ZombieState::Stalk, "zombie plan: hurt 1.6 s ago stalks" );
+	in = base(); in.engageU = 9.9f * m;
+	o = ZombiePlanFor( in );
+	Check( o.state == ZombieState::Rush && o.retargetToEngage && !strcmp( o.why, "engage" ), "zombie plan: a human seen at 9.9 m is engaged and becomes the target" );
+	in.engageU = 10.1f * m;
+	Check( ZombiePlanFor( in ).state == ZombieState::Stalk && !ZombiePlanFor( in ).retargetToEngage, "zombie plan: a human seen at 10.1 m is not engaged" );
+	in = base(); in.phase = ZombiePhase::Swarm; in.swarmActive = true; in.swarmTargetReachable = true; in.engageU = 5.0f * m;
+	o = ZombiePlanFor( in );
+	Check( o.state == ZombieState::Rush && o.retargetToEngage && o.swarmRush, "zombie plan: in the swarm a human on the way is engaged first (still a swarm rush)" );
+	in = base(); in.current = ZombieState::Rush; in.currentRushIsSwarm = false;
+	Check( ZombiePlanFor( in ).state == ZombieState::Rush && !strcmp( ZombiePlanFor( in ).why, "rush-on" ), "zombie plan: a rush on a non-swarm target stays a rush" );
+	in.currentRushIsSwarm = true;
+	Check( ZombiePlanFor( in ).state == ZombieState::Stalk, "zombie plan: a swarm rush does not carry over into the surprise phase" );
+	in = base(); in.stalkPathFound = false;
+	Check( ZombiePlanFor( in ).state == ZombieState::Rush && !strcmp( ZombiePlanFor( in ).why, "no-hidden-path" ), "zombie plan: no stalk path rushes, never waits" );
+	in = base(); in.haveTarget = false;
+	Check( ZombiePlanFor( in ).state == ZombieState::Roam, "zombie plan: surprise with no target hunts (roam)" );
+	in = base(); in.targetU = NAN; in.engageU = NAN; in.hurtAgoS = NAN;
+	Check( ZombiePlanFor( in ).state == ZombieState::Stalk, "zombie plan: NaN distances count as far, a NaN hurt time is not recent" );
+	bool never = true;
+	for( int ph = 0; ph < 2; ph++ )
+		for( int cur = 0; cur < 6; cur++ )
+			for( int k = 0; k < 32; k++ )
+			{
+				ZombiePlanIn x = base();
+				x.phase = (ZombiePhase)ph; x.current = (ZombieState)cur; x.currentRushIsSwarm = k & 1; x.haveTarget = k & 2; x.targetSeesMe = k & 4; x.targetBusy = k & 8; x.swarmActive = k & 16; x.swarmTargetReachable = k & 1; x.stalkPathFound = k & 2;
+				const ZombieState s = ZombiePlanFor( x ).state;
+				never = never && s != ZombieState::Flee && s != ZombieState::Heal && s != ZombieState::LastStand;
+			}
+	Check( never, "zombie plan: never returns flee, heal or last stand (those stay in the think)" );
+}
+
+void TestZombieMayFlee( void )
+{
+	Check( ZombieMayFlee( 749, 2500, ZombiePhase::Surprise, 0 ), "zombie may flee: 29.96 % in the surprise phase alone" );
+	Check( !ZombieMayFlee( 749, 2500, ZombiePhase::Surprise, 1 ), "zombie may flee: not with another zombie within 15 m" );
+	Check( !ZombieMayFlee( 749, 2500, ZombiePhase::Swarm, 0 ), "zombie may flee: never in the swarm phase" );
+	Check( !ZombieMayFlee( 751, 2500, ZombiePhase::Surprise, 0 ) && !ZombieMayFlee( 750, 2500, ZombiePhase::Surprise, 0 ), "zombie may flee: 30 % and above is no flee" );
+	Check( ZombieMayFlee( 749, 2500, ZombiePhase::Surprise, -3 ), "zombie may flee: a negative count counts as 0" );
+	Check( !ZombieMayFlee( 0, 2500, ZombiePhase::Surprise, 0 ) && !ZombieMayFlee( 100, 0, ZombiePhase::Surprise, 0 ), "zombie may flee: the base rule (a dead bot, no start health) is kept" );
+}
+
+void TestDecideMeleeApproachUnaimed( void )
+{
+	MeleeFireInput in = {};
+	in.canAim = false; in.inCone = true; in.reachDist = 400.0f; in.reach = 48.0f; in.approachUnaimed = true;
+	MeleeFireOutput o = DecideMeleeFire( in );
+	Check( o.approach && !o.attack, "melee unaimed: a zombie bot out of reach closes in before its reaction time, never attacks" );
+	in.reachDist = 30.0f;
+	o = DecideMeleeFire( in );
+	Check( !o.approach && !o.attack, "melee unaimed: in reach it waits for its reaction time (no swing yet)" );
+	in.reachDist = 400.0f; in.approachUnaimed = false;
+	o = DecideMeleeFire( in );
+	Check( !o.approach && !o.attack, "melee unaimed: without the flag every other bot does as before (nothing)" );
+	in.approachUnaimed = true; in.frozen = true;
+	Check( !DecideMeleeFire( in ).approach, "melee unaimed: a frozen round never approaches" );
+	in.frozen = false; in.reachDist = NAN;
+	Check( !DecideMeleeFire( in ).approach, "melee unaimed: a NaN distance is neither" );
+	in.reachDist = 400.0f; in.canAim = true;
+	o = DecideMeleeFire( in );
+	Check( o.approach && !o.attack, "melee unaimed: with a clear aim the result is the usual approach" );
 }
 
 void TestZombieFleeResume( void )
@@ -5123,8 +5208,8 @@ void TestSkillUseFor( void )
 	Check( SkillUseFor( 1, ZombieState::Flee, false, far16, 501, 2500, 500, true ) && !SkillUseFor( 1, ZombieState::Flee, false, far16, 500, 2500, 500, true ), "skill use: a flee only needs 1 HP after the cost" );
 	Check( !SkillUseFor( 0, ZombieState::Rush, true, near14, 2500, 2500, 500, true ) && !SkillUseFor( 2, ZombieState::Rush, true, near14, 2500, 2500, 500, true ), "skill use: no skill kind never" );
 	Check( !SkillUseFor( 1, ZombieState::Rush, false, NAN, 2500, 2500, 500, true ) && SkillUseFor( 1, ZombieState::Rush, true, NAN, 2500, 2500, 500, true ), "skill use: a NaN distance is no rush range, a swarm rush needs none" );
-	Check( !SkillUseFor( 1, ZombieState::Stalk, false, near14, 2500, 2500, 500, true ) && !SkillUseFor( 1, ZombieState::Gather, true, near14, 2500, 2500, 500, true ) && !SkillUseFor( 1, ZombieState::Heal, false, near14, 2500, 2500, 500, true ) && !SkillUseFor( 1, ZombieState::Roam, false, near14, 2500, 2500, 500, true ),
-		"skill use: stalking, gathering, healing and roaming never sprint" );
+	Check( !SkillUseFor( 1, ZombieState::Stalk, false, near14, 2500, 2500, 500, true ) && !SkillUseFor( 1, ZombieState::Heal, false, near14, 2500, 2500, 500, true ) && !SkillUseFor( 1, ZombieState::Roam, false, near14, 2500, 2500, 500, true ),
+		"skill use: stalking, healing and roaming never sprint" );
 	Check( !SkillUseFor( 1, ZombieState::Rush, false, near14, 2500, 0, 500, true ) && !SkillUseFor( 1, ZombieState::Rush, false, near14, 2500, 2500, -1, true ), "skill use: no start health or a negative cost never" );
 	Check( SkillUseFor( 1, ZombieState::Rush, false, near14, 2500, 2500, 0, true ), "skill use: a free skill is allowed" );
 }
@@ -5793,7 +5878,9 @@ void BotSelfTest_f( void )
 	TestZombiePhase();		// P15ci.6
 	TestPickIsolatedHuman();
 	TestPickSwarmTarget();
-	TestSwarmGo();
+	TestZombiePlanFor();		// P15cp.2
+	TestZombieMayFlee();
+	TestDecideMeleeApproachUnaimed();
 	TestZombieFleeResume();
 	TestLastStand();
 	TestSkillUseFor();
