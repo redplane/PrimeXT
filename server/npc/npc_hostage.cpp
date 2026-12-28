@@ -405,7 +405,11 @@ void CNpcHostage::Killed( entvars_t *pevAttacker, int iGib )
 {
 	const bool first = !HasMemory( bits_MEMORY_KILLED );
 	if( first )
+	{
 		m_bWasFollowing = m_bFollowing;	// P15cm.4 (H33): the memory counts a death among the followers
+		m_deathControl = m_control.now;	// P15cq.4 (D4.1): the facts of the death, before any state change
+		m_deathLeader = m_control.leader;
+	}
 	m_bDying = 1;
 	if( first )
 		Say( tf_hostage_rules::Voice::Death );	// H7: a death line is always allowed

@@ -2691,8 +2691,8 @@ bool RunMemory( const char *what )
 	const MapMemory &mem = tf_hostage_server::Memory();
 	if( !strcmp( what, "mem-status" ) || !strcmp( what, "mem-status-empty" ))
 	{
-		const bool empty = mem.nSfKillers == 0 && mem.followingDeaths == 0 && !mem.penaltyPending;
-		Line( what, !strcmp( what, "mem-status" ) || empty, "killers=%d followingDeaths=%d penaltyPending=%d obey(neutral)=%.0f obey(brave)=%.0f", mem.nSfKillers, mem.followingDeaths, mem.penaltyPending ? 1 : 0,
+		const bool empty = mem.nSfKillers == 0 && mem.followingDeaths == 0 && mem.nPenalised == 0;
+		Line( what, !strcmp( what, "mem-status" ) || empty, "killers=%d followingDeaths=%d penalised=%d obey(neutral)=%.0f obey(brave)=%.0f", mem.nSfKillers, mem.followingDeaths, mem.nPenalised,
 			tf_hostage_memory::ObeyChance( tf_hostage_rules::Trait::Neutral, mem.followingDeaths ), tf_hostage_memory::ObeyChance( tf_hostage_rules::Trait::Brave, mem.followingDeaths ));
 		tf_hostage_server::PrintMemory();
 		return true;
@@ -2941,7 +2941,7 @@ bool RunMemory( const char *what )
 		for( int i = 0; i < kills; i++ )
 			if( CNpcHostage *h = HostageN( 0 ))
 				h->TakeDamage( k->pev, k->pev, 1000.0f, DMG_BULLET );
-		Line( what, mem.penaltyPending && tf_hostage_memory::SameKey( mem.penalised, tf_hostage_server::KeyOf( k )), "killer=%s (%s, team %d) killed the last %d hostages: frags %.0f->%.0f (-1 each), the round ends in this frame (TFHOSTAGE end why=last-hostage-killed)", STRING( k->pev->netname ),
+		Line( what, tf_hostage_memory::IsPenalised( mem, tf_hostage_server::KeyOf( k )), "killer=%s (%s, team %d) killed the last %d hostages: frags %.0f->%.0f (-1 each), the round ends in this frame (TFHOSTAGE end why=last-hostage-killed)", STRING( k->pev->netname ),
 			( k->pev->flags & FL_FAKECLIENT ) ? "bot" : "human", (int)k->m_tfTeam, kills, f0, k->pev->frags );
 		return true;
 	}
@@ -2960,6 +2960,62 @@ bool RunMemory( const char *what )
 		ItemsOf( k, items, sizeof( items ), slot );
 		const bool onlySecMelee = slot[0] == 0 && slot[3] == 0 && slot[1] >= 1 && slot[2] >= 1;
 		Line( what, penalty ? onlySecMelee : slot[0] >= 1, "player=%s (%s) items=[%s] primary=%d secondary=%d melee=%d grenades=%d", STRING( k->pev->netname ), ( k->pev->flags & FL_FAKECLIENT ) ? "bot" : "human", items, slot[0], slot[1], slot[2], slot[3] );
+		return true;
+	}
+	// P15cq.4 (D4.4): the punishment stages. mem-punish-<held|led|sf> each kill one hostage and show who is on the penalty list; mem-punish-last-<led|lost> kill every other hostage first (the world kills them: nobody is
+	// punished) and then the last one, which ends the round in its own frame (TFHOSTAGE end line). The script restarts the round (tf_test_hostage mem-end) and mem-weapons-penalty shows the kit of the player in g_memKiller.
+	if( !strncmp( what, "mem-punish-", 11 ))
+	{
+		const char *kind = what + 11;
+		const bool last = !strncmp( kind, "last-", 5 );
+		CBasePlayer *sf = BotOfTeam( tf_teams::Team::SpecialForce ), *rb = BotOfTeam( tf_teams::Team::Rebel );
+		const int alive = LivingHostages();
+		if( !sf || !rb || alive < ( last ? 1 : 2 ))
+		{
+			Line( what, false, "needs a Special Force bot, a Rebel bot and %d living hostages", last ? 1 : 2 );
+			return true;
+		}
+		if( last )
+			for( int i = alive; i > 1; i-- )
+				if( CNpcHostage *w = HostageN( 0 ))
+					w->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 1000.0f, DMG_BULLET );
+		CNpcHostage *h = HostageN( 0 );
+		if( !h )
+		{
+			Line( what, false, "no hostage left" );
+			return true;
+		}
+		const bool led = !strcmp( kind, "led" ) || !strcmp( kind, "last-led" ), lost = !strcmp( kind, "last-lost" );
+		const bool sfKills = !strcmp( kind, "sf" );
+		CBasePlayer *killer = sfKills ? sf : rb;
+		if( led || lost )
+			h->SetLeader( sf );
+		if( lost )
+			h->RaiseControl( tf_hostage_control::Event::LeaderDied );
+		const tf_hostage_control::Control ctl = h->ControlNow();
+		const int n0 = mem.nPenalised;
+		const bool killerWas = IsPenalised( mem, tf_hostage_server::KeyOf( killer )), leaderWas = IsPenalised( mem, tf_hostage_server::KeyOf( sf ));
+		h->TakeDamage( killer->pev, killer->pev, 1000.0f, DMG_BULLET );
+		const bool killerNow = IsPenalised( mem, tf_hostage_server::KeyOf( killer )), leaderNow = IsPenalised( mem, tf_hostage_server::KeyOf( sf ));
+		bool ok;
+		if( sfKills )
+			ok = killerNow && !killerWas;	// a Special Force player who kills a held hostage
+		else if( led )
+			ok = !killerNow && leaderNow && !leaderWas;	// a Rebel kills a hostage a Special Force member leads: free; the leader is punished
+		else
+			ok = killerNow && !killerWas && !leaderNow;	// held (or Lost): the Rebel is punished
+		CBasePlayer *punished = ( sfKills || led ) ? sf : rb;
+		g_memKiller = punished;
+		const tf_round_rules::HostageCounts hc = tf_hostage_server::Counts();
+		tf_round_rules::Counts pc = {};
+		pc.rebels = pc.rebelsAlive = pc.sf = pc.sfAlive = 1;
+		const tf_round_rules::Decision d = tf_round_rules::DecideHostage( pc, hc, false, true );
+		bool roundOk = true;
+		if( last )
+			roundOk = d.why == tf_round_rules::Why::LastHostageKilled && d.winner == ( led ? tf_round_rules::Winner::Rebel : tf_round_rules::Winner::SpecialForce );
+		Line( what, ok && roundOk, "killer=%s (%s) hostage control=%s: listed %d->%d, killer-punished=%d leader-punished=%d; counts dead=%d/%d lastKilledLed=%d -> decision winner=%s why=%s; memKiller=%s (TFHOSTAGE penalty / end lines)", STRING( killer->pev->netname ),
+			sfKills ? "sf" : "rebel", tf_hostage_control::ControlName( ctl ), n0, mem.nPenalised, killerNow ? 1 : 0, leaderNow ? 1 : 0, hc.dead, hc.total, hc.lastKilledLed ? 1 : 0,
+			tf_round_rules::WinnerName( d.winner ), tf_round_rules::WhyName( d.why ), STRING( punished->pev->netname ));
 		return true;
 	}
 	Line( what, false, "unknown memory stage" );
