@@ -709,7 +709,14 @@ float ObeyChance( Trait t, int followingDeaths )
 CallResult DecideCall( const CallFacts &f )
 {
 	if( !f.callerSf )
-		return CallResult::ScaredOnly;
+	{
+		// P15cq.3 (H76, H77): a Rebel's Use within 2 m always works (every trait); his second Use stops it; beyond 2 m, with no line of sight or on a Special Force-led hostage it only scares (a cowering one still follows, as for Special Force H22)
+		if( f.callerIsLeader )
+			return CallResult::StopFollow;
+		if( f.controlLedBySf || f.dist > kCloseRange || !f.lineOfSight )
+			return CallResult::ScaredOnly;
+		return CallResult::RebelLead;
+	}
 	if( f.callerIsLeader )
 		return CallResult::StopFollow;
 	if( f.dist > kCallRange || !f.lineOfSight )
@@ -740,6 +747,7 @@ const char *CallResultName( CallResult r )
 	case CallResult::Locked: return "locked";
 	case CallResult::RollFailed: return "roll-failed";
 	case CallResult::GunfightRefused: return "gunfight";
+	case CallResult::RebelLead: return "rebel-lead";
 	default: return "";
 	}
 }

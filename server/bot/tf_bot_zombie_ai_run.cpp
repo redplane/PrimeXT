@@ -1,10 +1,12 @@
 /*
 tf_bot_zombie_ai_run.cpp - Tactical Force P15ci.6: the zombie bots (CTfBot members)
-A zombie bot of a Zombie match plays by the phase of its team: Surprise (fewer than 40 % zombies): it picks the most isolated human, stalks him out of every human's sight, walks or crouches silently
-within 20 m and rushes within 5 m, when seen by him or when he is busy; Swarm (40 % or more): the team gathers out of one group's sight and rushes together. Below 30 % health it flees to a spot out of
-every human's sight and heals there to 80 % (standing still: P15ci.2 heals it); with no way out it fights to the death (last stand). It sprints (the class skill) whenever that helps and its health
-stays above the flee level, and it steps out of a live frag's radius. The Ghost Rebel bot rules (game_shared/bot/tf_bot_ghost.h, PickFleeSpot) are reused as they are.
-Priority per tick (D6.7): last stand > flee / heal > rush > gather / stalk > roam toward the nearest human. See TACTICAL_FORCE.md "Zombie bots (P15ci.6)".
+A zombie bot of a Zombie match plays by the phase of its team: Surprise (fewer than 40 % zombies): it picks the most isolated human and RUNS the route to him that no human sees, rushing within 20 m, when seen
+by him, when he is busy or after a hit; Swarm (40 % or more): the whole team rushes one target group at once, from wherever it is (P15cp.2: no gather point, no wait). A human it sees within 10 m is attacked
+on the way, in either phase. It never stands or walks still on purpose while a reachable human lives (no crouched wait, no stop-and-turn after a hit, no seek-cover). Below 30 % health it flees to a spot out of
+every human's sight and heals there to 80 % (standing still: P15ci.2 heals it), only in the Surprise phase and only with no other zombie within 15 m (Q2.1 = b); with no way out it fights to the death
+(last stand). It sprints (the class skill) whenever that helps and its health stays above the flee level, and it steps out of a live frag's radius when that would kill it (P15cp.1). The Ghost Rebel bot rules
+(game_shared/bot/tf_bot_ghost.h, PickFleeSpot) are reused as they are.
+Priority per tick (P15cp.2): last stand > flee / heal > engage / rush > stalk > roam toward the nearest human (the pure rows: tf_bot::ZombiePlanFor). See TACTICAL_FORCE.md "Zombie bots (P15ci.6, P15cp.2)".
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -33,6 +35,10 @@ the Free Software Foundation, either version 3 of the License, or
 
 using namespace tf_bot;
 
+#ifdef TF_DEV_TESTS
+int TF_Bot_HoldMoveTarget( void );		// tf_bot_reroute_test.cpp: tf_dev_bot_hold_move (the walk command is dropped; the straight lunge below must not undo it)
+#endif
+
 namespace
 {
 constexpr float kRad2Deg = 180.0f / 3.14159265f;
@@ -40,7 +46,8 @@ constexpr int kMaxH = 32;
 constexpr float kSeenRangeU = 60.0f * kUnitsPerMeter;		// a human sees a zombie this far (his view cone and a clear line)
 constexpr float kPlanRedoU = 120.0f, kPlanRedoSecs = 1.5f;	// the stalk re-plans when the target moved 3 m
 constexpr int kPlanTries = 15;
-constexpr float kBlockedRetry = 5.0f;
+constexpr float kNoHiddenRushS = 5.0f;		// P15cp.2 D2.4: a stalk with no path rushes for this long (it never waits)
+constexpr float kPauseSpeedU = 60.0f, kPauseLogS = 1.0f, kPauseReachU = 110.0f;		// the test build's pause metric: slower than this for this long with a human to reach and out of his reach
 
 CBasePlayer *PlayerAt( int i )
 {
@@ -48,7 +55,7 @@ CBasePlayer *PlayerAt( int i )
 	return ( e && e->IsPlayer()) ? (CBasePlayer *)e : nullptr;
 }
 
-struct Hum { CBasePlayer *p; int ent; float d; bool sees; float off; bool reach; };
+struct Hum { CBasePlayer *p; int ent; float d; bool sees; float off; bool reach; bool los; };
 
 float ViewOff( CBasePlayer *h, const Vector &at, bool &clear )
 {
@@ -103,8 +110,8 @@ void CTfBot::ZombieSetState( ZombieState s, const char *why, float now )
 		ZombiePhaseName( tf_bot_zombie_server::TeamPhase()), a.swarmRush ? 1 : 0 );
 	strncpy( a.why2, why, sizeof( a.why2 ) - 1 );
 	a.why2[sizeof( a.why2 ) - 1] = 0;
-	if( a.state == ZombieState::Stalk && a.stalkFrames20 > 0 )
-		ALERT( at_console, "TFBOTZ stalk-end bot=%d next=%s frames-within-20m=%d fastest-step=%.1f u/s (the walk is %.2f) why=%s\n", m_index, ZombieStateName( s ), a.stalkFrames20, a.stalkMaxSpeed20, tf_speed::kMinMaxSpeed, why );
+	if( a.state == ZombieState::Stalk && a.stalkFrames > 0 )
+		ALERT( at_console, "TFBOTZ stalk-end bot=%d next=%s frames=%d fastest-step=%.1f u/s (the run is %.1f) why=%s\n", m_index, ZombieStateName( s ), a.stalkFrames, a.stalkMaxSpeed, tf_speed::kBaseMaxSpeed, why );
 	a.prev = a.state;
 	a.state = s;
 	a.since = now;
@@ -118,9 +125,8 @@ void CTfBot::ZombieSetState( ZombieState s, const char *why, float now )
 	m_goalNode = -1;
 	m_replanAt = 0.0f;
 	a.planFails = 0;
-	a.blocked = false;
-	a.walkSince = -1.0f;
-	if( s == ZombieState::Stalk || s == ZombieState::Gather || s == ZombieState::Flee || s == ZombieState::Heal )
+	a.stillSince = -1.0f;
+	if( s == ZombieState::Stalk || s == ZombieState::Flee || s == ZombieState::Heal )
 	{
 		m_tasks.Remove( TaskId::HuntEnemy );
 		m_tasks.Remove( TaskId::FightEnemy );
@@ -238,6 +244,7 @@ void CTfBot::ZombieThink( CBasePlayer *pl, float now )
 	{
 		a = ZombieAi();
 		a.on = true;
+		a.onAt = now;
 		a.since = now;
 		m_gr = GhostRebel();
 		m_follower.Clear();
@@ -271,7 +278,7 @@ void CTfBot::ZombieThink( CBasePlayer *pl, float now )
 		bool clear;
 		const float off = ViewOff( p, chest, clear );
 		const float d = ( p->pev->origin - chest ).Length();
-		hs[nh] = { p, i, d, InSfView( off, clear ) && d <= kSeenRangeU, off, zs::HumanApproachable( i, a.comp ) };
+		hs[nh] = { p, i, d, InSfView( off, clear ) && d <= kSeenRangeU, off, zs::HumanApproachable( i, a.comp ), clear };
 		if( hs[nh].sees )
 			a.seenAny = true;
 		if( hs[nh].reach )
@@ -299,16 +306,20 @@ void CTfBot::ZombieThink( CBasePlayer *pl, float now )
 		a.allBlocked = false;
 		return;
 	}
-	// a human it has no path to (another part of the graph) is no target; with none reachable it waits (D6 edge case)
+	// a human it has no path to (another part of the graph) is no target; with none reachable it walks to the node nearest the nearest human and hops under him (P15cp.2 D2.4)
 	const bool wasBlocked = a.allBlocked;
 	a.allBlocked = reachN == 0;
 	if( a.allBlocked != wasBlocked )
-		ALERT( at_console, "TFBOTZ %s bot=%d humans=%d (%s)\n", a.allBlocked ? "blocked" : "unblocked", m_index, nh, a.allBlocked ? "no human is reachable: it waits where it stands" : "a human is reachable again" );
+		ALERT( at_console, "TFBOTZ %s bot=%d humans=%d (%s)\n", a.allBlocked ? "blocked" : "unblocked", m_index, nh, a.allBlocked ? "no human is reachable: it walks to the node nearest the nearest human and hops under him" : "a human is reachable again" );
 	const float hurtAgo = now - m_hitAt;
 	const ZombiePhase phase = zs::TeamPhase();
 	a.swarmRush = false;
 	if( a.state != ZombieState::LastStand && a.state != ZombieState::Flee && a.state != ZombieState::Heal && a.allBlocked )
-		ZombieSetState( ZombieState::Roam, "no-reachable-human", now );
+	{
+		a.target = nearestEnt;
+		a.targetU = nearestU;
+		ZombieSetState( ZombieState::Roam, "approach-under", now );
+	}
 	auto enterLastStand = [&]( LastStandWhy w )
 	{
 		a.why = w;
@@ -338,7 +349,15 @@ void CTfBot::ZombieThink( CBasePlayer *pl, float now )
 			ZombieSetState( ZombieState::Roam, hp * 100 >= kHealResumePercent * start ? "healed" : "human-near", now );
 		}
 		// ---- 3. flee ----
-		if( a.state != ZombieState::Flee && a.state != ZombieState::Heal && ZombieShouldFlee( hp, start ) && now >= a.fleeRetryAt )
+		int packNear = 0;		// P15cp.2 D2.7: the other living zombies within kPackM (a straight line)
+		if( a.state != ZombieState::Flee && a.state != ZombieState::Heal && ZombieShouldFlee( hp, start ))
+			for( int i = 1; i <= gpGlobals->maxClients; i++ )
+			{
+				CBasePlayer *zp = PlayerAt( i );
+				if( zp && zp != pl && zp->IsAlive() && tf_zombie_server::IsZombie( zp ) && ( zp->pev->origin - pl->pev->origin ).Length() <= kPackM * kUnitsPerMeter )
+					packNear++;
+			}
+		if( a.state != ZombieState::Flee && a.state != ZombieState::Heal && ZombieMayFlee( hp, start, phase, packNear ) && now >= a.fleeRetryAt )
 		{
 			m_gr.fleeNode = -1;
 			m_gr.fleeSkip = 0;
@@ -443,12 +462,24 @@ void CTfBot::ZombieThink( CBasePlayer *pl, float now )
 		}
 	}
 
-	// ---- 4. the phase plan: rush > gather / stalk > roam ----
+	// ---- 4. the plan (P15cp.2, tf_bot::ZombiePlanFor): engage > swarm rush > surprise rush / stalk > roam ----
 	if( a.state != ZombieState::Flee && a.state != ZombieState::Heal && a.state != ZombieState::LastStand && !a.allBlocked )
 	{
 		auto humanById = [&]( int ent ) -> const Hum * { for( int i = 0; i < nh; i++ ) if( hs[i].ent == ent && hs[i].reach ) return &hs[i]; return nullptr; };
-		ZombieState want = ZombieState::Roam;
-		const char *why = "plan";
+		ZombiePlanIn in = {};
+		in.phase = phase;
+		in.current = a.state;
+		in.currentRushIsSwarm = a.rushSwarm;
+		in.hurtAgoS = hurtAgo;
+		in.stalkPathFound = now >= a.noHiddenUntil;
+		in.engageU = 1e9f;
+		int engageEnt = 0;
+		for( int i = 0; i < nh; i++ )		// D2.2: the nearest reachable human it sees (a clear line)
+			if( hs[i].reach && hs[i].los && hs[i].d < in.engageU )
+			{
+				in.engageU = hs[i].d;
+				engageEnt = hs[i].ent;
+			}
 		if( phase == ZombiePhase::Surprise )
 		{
 			if( !humanById( a.target ) || ( a.state != ZombieState::Rush && now - a.targetAt >= 3.0f ))
@@ -480,99 +511,59 @@ void CTfBot::ZombieThink( CBasePlayer *pl, float now )
 			const Hum *t = humanById( a.target );
 			a.targetU = t ? t->d : 1e9f;
 			a.seenByTarget = t && t->sees;
+			in.haveTarget = t != nullptr;
 			if( t )
 			{
 				bool other = false;
 				for( int i = 0; i < nh; i++ )
 					if( hs[i].ent != t->ent && hs[i].sees )
 						other = true;
-				GhostAttackIn in = { t->d, t->sees, Reloading( t->p ), false, false, false, t->off, other };
-				const bool busy = GhostAttackSafe( in );
-				if( a.state == ZombieState::Rush && !a.rushSwarm )
-				{
-					want = ZombieState::Rush;
-					why = "rush-on";
-				}
-				else if( t->d <= kZombieRushM * kUnitsPerMeter )
-				{
-					want = ZombieState::Rush;
-					why = "within-5m";
-				}
-				else if( t->sees )
-				{
-					want = ZombieState::Rush;
-					why = "seen";
-				}
-				else if( busy )
-				{
-					want = ZombieState::Rush;
-					why = "unaware";
-				}
-				else if( hurtAgo < 1.5f )
-				{
-					want = ZombieState::Rush;
-					why = "hit";
-				}
-				else
-				{
-					want = ZombieState::Stalk;
-					why = "isolated";
-				}
+				GhostAttackIn gin = { t->d, t->sees, Reloading( t->p ), false, false, false, t->off, other };
+				in.targetU = t->d;
+				in.targetSeesMe = t->sees;
+				in.targetBusy = GhostAttackSafe( gin );
 			}
 		}
 		else
 		{
+			// D2.1: the shared group; the nearest reachable member is this bot's own target
 			const zs::Swarm &sw = zs::SwarmNow();
-			const bool gatherReach = !sw.haveGather || zs::ComponentReaches( a.comp, tf_bot_nav::Component( sw.gatherNode ));
-			int anyTarget = 0;
-			for( int i = 0; i < sw.nTarget; i++ )
-				if( humanById( sw.target[i] ))
-					anyTarget++;
-			if( !sw.active || anyTarget == 0 || !gatherReach || now < a.gatherSkipUntil )
-			{
-				a.target = reachEnt;
-				a.targetU = reachU;
-				want = ZombieState::Roam;
-				why = !sw.active ? "no-target-yet" : ( now < a.gatherSkipUntil ? "gather-blocked" : "swarm-target-unreachable" );
-			}
-			else
-			{
-				int best = 0;
-				float bestD = 1e9f;
-				for( int i = 0; i < sw.nTarget; i++ )
-					if( const Hum *h = humanById( sw.target[i] ))
-						if( h->d < bestD )
-						{
-							bestD = h->d;
-							best = h->ent;
-						}
-				a.target = best ? best : reachEnt;
-				a.targetU = best ? bestD : reachU;
-				if( sw.go )
-				{
-					want = ZombieState::Rush;
-					a.swarmRush = true;
-					why = "swarm-go";
-				}
-				else if( a.state == ZombieState::Rush && a.rushSwarm )
-				{
-					want = ZombieState::Rush;
-					why = "rush-on";
-				}
-				else if( nearestU <= kZombieRushM * kUnitsPerMeter || hurtAgo < 1.5f )
-				{
-					want = ZombieState::Rush;
-					why = nearestU <= kZombieRushM * kUnitsPerMeter ? "within-5m" : "hit";
-				}
-				else
-				{
-					want = ZombieState::Gather;
-					why = "gather";
-				}
-				if( a.state == ZombieState::Rush && sw.go )
-					a.swarmRush = true;
-			}
+			int best = 0;
+			float bestD = 1e9f;
+			for( int i = 0; sw.active && i < sw.nTarget; i++ )
+				if( const Hum *h = humanById( sw.target[i] ))
+					if( h->d < bestD )
+					{
+						bestD = h->d;
+						best = h->ent;
+					}
+			a.target = best ? best : reachEnt;
+			a.targetU = best ? bestD : reachU;
+			in.swarmActive = sw.active;
+			in.swarmTargetReachable = best != 0;
 		}
+		const ZombiePlanOut out = ZombiePlanFor( in );
+		ZombieState want = out.state;
+		const char *why = out.why;
+		bool swarmRush = out.swarmRush;
+		if( out.retargetToEngage )
+		{
+			a.target = engageEnt;
+			a.targetU = in.engageU;
+			a.targetAt = now;
+		}
+		else if( now - a.hitByAt < 1.5f && a.hitBy > 0 && humanById( a.hitBy ) && !m_tasks.Has( TaskId::FightEnemy ))
+		{
+			// D2.5: a hit from a reachable human with no fight target makes him the target; the hunt goes to his server-known position
+			const Hum *h = humanById( a.hitBy );
+			a.target = h->ent;
+			a.targetU = h->d;
+			a.targetAt = now;
+			want = ZombieState::Rush;
+			why = "hit";
+			swarmRush = phase == ZombiePhase::Swarm;
+		}
+		a.swarmRush = swarmRush && want == ZombieState::Rush;
 		ZombieSetState( want, why, now );
 		if( a.state == ZombieState::Rush || a.state == ZombieState::Roam )
 			ZombieHunt( pl, a.target, now );
@@ -591,6 +582,32 @@ void CTfBot::ZombieThink( CBasePlayer *pl, float now )
 				a.sprints++;
 		}
 	}
+
+#ifdef TF_DEV_TESTS
+	// ---- the pause metric (P15cp.2 D2.9, evidence): a living zombie bot with a reachable human that moves slower than kPauseSpeedU for more than kPauseLogS, out of reach of every human, is logged ----
+	{
+		const bool excused = m_stand || a.state == ZombieState::Heal || a.state == ZombieState::Flee || a.allBlocked || reachN == 0 || reachU <= kPauseReachU || m_triggerDown || now < a.dodgeUntil;
+		if( !excused && pl->pev->velocity.Length() < kPauseSpeedU )		// the whole speed: a zombie climbing a ledge moves
+		{
+			if( a.pauseSince < 0.0f )
+			{
+				a.pauseSince = now;
+				a.pauseLogAt = now;
+			}
+			else
+				a.pauseMax = fmaxf( a.pauseMax, now - a.pauseSince );
+			if( now - a.pauseSince > kPauseLogS && now - a.pauseLogAt >= kPauseLogS )
+			{
+				a.pauseSum += now - a.pauseLogAt;
+				ALERT( at_console, "TFBOTZ pause bot=%d what=%s s=%.1f new=%.1f target=%d dist=%.1fm phase=%s maxspeed=%.0f ground=%d pos=%.0f,%.0f,%.0f vel=%.0f,%.0f,%.0f task=%d\n", m_index, ZombieStateName( a.state ), now - a.pauseSince, now - a.pauseLogAt, a.target, reachU / kUnitsPerMeter, ZombiePhaseName( phase ),
+					pl->pev->maxspeed, ( pl->pev->flags & FL_ONGROUND ) ? 1 : 0, pl->pev->origin.x, pl->pev->origin.y, pl->pev->origin.z, pl->pev->velocity.x, pl->pev->velocity.y, pl->pev->velocity.z, m_lastTask );
+				a.pauseLogAt = now;
+			}
+		}
+		else
+			a.pauseSince = -1.0f;
+	}
+#endif
 
 	// ---- 6. a live frag: step out of its radius (not in the last stand, not within 2 m of the rush target) ----
 	ZombieDodgeFrag( pl, now, a.state == ZombieState::LastStand || ( a.state == ZombieState::Rush && a.targetU <= kGrenadeKeepM * kUnitsPerMeter ));
@@ -615,14 +632,58 @@ bool CTfBot::ZombieMove( CBasePlayer *pl, float dt )
 		Send( pl, fwd, side, 0.0f, 0, dt );
 		return true;
 	}
+	// P15cp.2 D2.4: a zombie bot with no planned path that does not move for 0.6 s although a human is to be reached (no path found, a wall in the way) goes straight at him for 3 s and hops, it never stands
+	{
+		CBasePlayer *tp = a.target > 0 ? PlayerAt( a.target ) : nullptr;
+		bool chasing = ( a.state == ZombieState::Rush || a.state == ZombieState::Roam ) && !a.allBlocked && tp && tp->IsAlive() && a.targetU > kPauseReachU && !m_triggerDown;
+#ifdef TF_DEV_TESTS
+		if( TF_Bot_HoldMoveTarget() == pl->entindex() || TF_Bot_HoldMoveTarget() == -1 )
+			chasing = false;		// tf_dev_bot_hold_move: the scene wants this bot to stay where it is
+#endif
+		if( chasing && !m_follower.Active() && pl->pev->velocity.Length() < kPauseSpeedU )		// only with no planned path: a zombie held up by its mates on a path keeps to it
+		{
+			if( a.stillSince < 0.0f )
+				a.stillSince = now;
+		}
+		else
+			a.stillSince = -1.0f;
+		if( chasing && a.stillSince >= 0.0f && now - a.stillSince > 0.6f && now >= a.straightUntil )
+		{
+			a.straightUntil = now + 3.0f;
+			a.stillSince = -1.0f;
+			a.straights++;
+			ALERT( at_console, "TFBOTZ straight bot=%d state=%s target=%d dist=%.1fm (it did not move for 0.6 s: straight at him for 3 s)\n", m_index, ZombieStateName( a.state ), a.target, a.targetU / kUnitsPerMeter );
+		}
+		if( chasing && now < a.straightUntil )
+		{
+			m_hopAt = now - 1.3f;		// hop again at every landing: a zombie pushing at a wall is airborne, never standing
+			HopUnderStep( pl, Vector( tp->pev->origin.x, tp->pev->origin.y, tp->pev->origin.z + tp->pev->mins.z ), dt );
+			return true;
+		}
+	}
 	switch( a.state )
 	{
 	case ZombieState::Roam:
+	{
 		if( !a.allBlocked )
 			return false;
+		// P15cp.2 D2.4: no reachable human: it walks to the reachable node nearest the nearest human and hops under him, it never stands crouched
+		CBasePlayer *tp = PlayerAt( a.target );
+		if( !tp || !tp->IsAlive())
+			return false;
 		m_triggerDown = false;
-		Send( pl, 0.0f, 0.0f, 0.0f, kBtnDuck, dt );		// no human to reach: it waits where it stands, crouched
+		const Vector tFeet( tp->pev->origin.x, tp->pev->origin.y, tp->pev->origin.z + tp->pev->mins.z );
+		const float flat = ( Vector( tFeet.x, tFeet.y, 0 ) - Vector( feet.x, feet.y, 0 )).Length();
+		const int goal = tf_bot_nav::Available() ? ApproachNode( tp->pev->origin, false ) : -1;
+		const int here = tf_bot_nav::Available() ? tf_nav_world::NearestReachableNode( feet, tf_bot_nav::kMask, m_edict ) : -1;
+		if( goal < 0 || goal == here || flat < 100.0f )
+		{
+			HopUnderStep( pl, tFeet, dt );
+			return true;
+		}
+		WalkTo( pl, tp->pev->origin, dt, false, true );
 		return true;
+	}
 	case ZombieState::Heal:
 		m_triggerDown = false;
 		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );		// still: the healing of P15ci.2 needs a still body
@@ -672,55 +733,13 @@ bool CTfBot::ZombieMove( CBasePlayer *pl, float dt )
 		a.arrivedFlee = true;		// no way on: it hides where it stands
 		return true;
 	}
-	case ZombieState::Gather:
-	{
-		const zs::Swarm &sw = zs::SwarmNow();
-		if( !sw.active || sw.go || !sw.haveGather )
-			return false;
-		const Vector d = sw.gatherPos - feet;
-		const float flat = sqrtf( d.x * d.x + d.y * d.y );
-		if( a.blocked && now - a.blockedAt < kBlockedRetry )
-		{
-			Send( pl, 0.0f, 0.0f, 0.0f, kBtnDuck, dt );
-			return true;
-		}
-		if( flat <= 2.0f * kUnitsPerMeter && fabsf( d.z ) < 96.0f )
-		{
-			Send( pl, 0.0f, 0.0f, 0.0f, ( m_index & 1 ) ? kBtnDuck : 0, dt );		// waits at the point, out of the group's sight
-			return true;
-		}
-		if( WalkTo( pl, sw.gatherPos, dt, false ))
-		{
-			if( flat > 3.0f * kUnitsPerMeter && ++a.planFails >= kPlanTries )
-			{
-				a.gatherSkipUntil = now + 8.0f;		// no way to the gather point (or the search budget was busy for 15 s): it hunts on its own for 8 s
-				a.planFails = 0;
-				ALERT( at_console, "TFBOTZ blocked bot=%d state=gather dist=%.1fm (no path to the gather point: it hunts on its own for 8 s)\n", m_index, flat / kUnitsPerMeter );
-			}
-		}
-		return true;
-	}
 	case ZombieState::Stalk:
 	{
 		CBasePlayer *tp = PlayerAt( a.target );
 		if( !tp || !tp->IsAlive())
 			return false;
 		const float distU = ( tp->pev->origin - pl->pev->origin ).Length();
-		const bool safe = SafeToRun( a.nearestU, a.seenAny );
-		const GhostRunWhy w = GhostStepRuns( { false, safe, true, false, false } );
-		a.runNow = Runs( w );
-		const tf_zombie_class::Def *cls = tf_zombie_server::ClassOf( pl );
-		if( !a.runNow )
-		{
-			m_moveCap = cls ? cls->walkSpeed : tf_speed::kMinMaxSpeed;		// the silent walk
-			if( m_index & 1 )
-				m_extraButtons |= kBtnDuck;		// or the silent crouch
-		}
-		if( a.blocked && now - a.blockedAt < kBlockedRetry )
-		{
-			Send( pl, 0.0f, 0.0f, 0.0f, kBtnDuck, dt );		// no way to a human: it waits out of sight
-			return true;
-		}
+		// P15cp.2 D2.3: the stalk RUNS the hidden route (no silent walk, no crouch)
 		if( m_follower.Active() && now - a.planAt > kPlanRedoSecs && ( tp->pev->origin - a.planPos ).Length() > kPlanRedoU )
 			m_follower.Clear();
 		if( !m_follower.Active())
@@ -731,28 +750,36 @@ bool CTfBot::ZombieMove( CBasePlayer *pl, float dt )
 		m_planCost = &g_stalkCost;
 		const bool done = WalkTo( pl, tp->pev->origin, dt, false, true );
 		m_planCost = nullptr;
-		if( a.runNow )
-			a.walkSince = -1.0f;
-		else if( a.walkSince < 0.0f )
-			a.walkSince = now;
-		if( distU < kStalkWalkM * kUnitsPerMeter && a.walkSince >= 0.0f && now - a.walkSince >= 0.8f )		// the step speed settles 0.8 s after the pace changes
+		if( now - a.since >= 1.0f )		// the step speed has settled one second after the stalk began
 		{
-			a.stalkFrames20++;
-			a.stalkMaxSpeed20 = fmaxf( a.stalkMaxSpeed20, pl->pev->velocity.Length2D());
+			a.stalkFrames++;
+			a.stalkMaxSpeed = fmaxf( a.stalkMaxSpeed, pl->pev->velocity.Length2D());
 		}
 		if( now - a.stalkLogAt >= 1.0f )
 		{
 			a.stalkLogAt = now;
-			ALERT( at_console, "TFBOTZ stalk bot=%d target=%d dist=%.1fm speed=%.0f pace=%s crouch=%d seen-by-a-human=%d\n", m_index, a.target, distU / kUnitsPerMeter, pl->pev->velocity.Length2D(), GhostRunWhyName( w ), ( pl->pev->flags & FL_DUCKING ) ? 1 : 0, a.seenAny ? 1 : 0 );
+			ALERT( at_console, "TFBOTZ stalk bot=%d target=%d dist=%.1fm speed=%.0f crouch=%d seen-by-a-human=%d\n", m_index, a.target, distU / kUnitsPerMeter, pl->pev->velocity.Length2D(), ( pl->pev->flags & FL_DUCKING ) ? 1 : 0, a.seenAny ? 1 : 0 );
 		}
+		if( pl->pev->velocity.Length() < kPauseSpeedU )
+		{
+			if( a.stillSince < 0.0f )
+				a.stillSince = now;
+			else if( now - a.stillSince > 0.6f )
+			{
+				a.stillSince = -1.0f;
+				a.noHiddenUntil = now + kNoHiddenRushS;		// D2.4: the hidden route does not move it: it rushes (the next think), it never waits
+				ALERT( at_console, "TFBOTZ blocked bot=%d state=stalk target=%d dist=%.1fm (the stalk does not move: it rushes for %.0f s)\n", m_index, a.target, distU / kUnitsPerMeter, kNoHiddenRushS );
+			}
+		}
+		else
+			a.stillSince = -1.0f;
 		if( done && distU > kZombieRushM * kUnitsPerMeter )
 		{
 			if( ++a.planFails >= kPlanTries )
 			{
-				a.blocked = true;
-				a.blockedAt = now;
+				a.noHiddenUntil = now + kNoHiddenRushS;		// D2.4: no hidden path: it rushes (the next think), it never waits
 				a.planFails = 0;
-				ALERT( at_console, "TFBOTZ blocked bot=%d state=stalk target=%d dist=%.1fm (no path: it waits out of sight)\n", m_index, a.target, distU / kUnitsPerMeter );
+				ALERT( at_console, "TFBOTZ blocked bot=%d state=stalk target=%d dist=%.1fm (no hidden path: it rushes for %.0f s)\n", m_index, a.target, distU / kUnitsPerMeter, kNoHiddenRushS );
 			}
 		}
 		return true;

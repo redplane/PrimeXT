@@ -498,7 +498,7 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 		t.desire = ( now - m_hitAt < 1.0f ) ? 90.0f : ( health < 30.0f ? 70.0f : 85.0f );
 		m_tasks.Push( t );
 		m_tasks.Remove( TaskId::HuntEnemy );
-		if( health < 30.0f && now >= m_coverUntil && !m_tasks.Has( TaskId::SeekCover ))
+		if( health < 30.0f && now >= m_coverUntil && !m_za.on && !m_tasks.Has( TaskId::SeekCover ))		// P15cp.2 D2.5: a zombie bot never seeks cover
 			m_tasks.Push( TaskStack::Make( TaskId::SeekCover ));
 	}
 	else
@@ -551,15 +551,39 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 
 	// a better weapon lying in view
 	const bool shieldItem = m_pc.item.valid && m_pc.item.weaponClass == kClassShield;		// P15bb.6: a shield offered by perception passed the pick-up rule (and is not gated by tf_bot_pickup_weapons)
-	const bool roleFree = m_role == Role::None || ( shieldItem && m_role != Role::Carry && m_role != Role::Rush && m_role != Role::Fetch && m_role != Role::Escape && m_role != Role::Defuse && m_role != Role::VipEscape );
-	if( !haveSeen && roleFree && m_pc.item.valid && ( shieldItem || tf_bot_perception::PickupEnabled()) && !m_tasks.Has( TaskId::PickupItem ) && ( shieldItem || !m_tasks.Has( TaskId::HuntEnemy )))
+	const bool hostageItem = m_pc.item.valid && m_pc.item.hostagePick;		// P15cq.1 (D1.8): a Rebel bot of a hostage round chose it (route measured, not gated by tf_bot_pickup_weapons); the post-holding role may leave for it
+	const bool roleFree = m_role == Role::None || ( hostageItem && HostagePickupRole()) || ( shieldItem && m_role != Role::Carry && m_role != Role::Rush && m_role != Role::Fetch && m_role != Role::Escape && m_role != Role::Defuse && m_role != Role::VipEscape );
+	if( !haveSeen && roleFree && m_pc.item.valid && ( shieldItem || hostageItem || tf_bot_perception::PickupEnabled()) && !m_tasks.Has( TaskId::PickupItem ) && ( shieldItem || hostageItem || !m_tasks.Has( TaskId::HuntEnemy )))		// P15cq.1: a hostage Rebel bot leaves a walk to unseen news for a stronger weapon (an enemy in sight still wins)
 	{
 		CBasePlayerItem *primary = pl->m_rgpPlayerItems[0];
-		if( m_pc.item.weaponClass == kClassShield || ShouldPickUp( ClassOf( primary ), m_pc.item.weaponClass, m_difficulty, m_personality, false ))		// P15bb.6 (D7): a shield perception offered passed the pick-up rule
+		if( hostageItem || m_pc.item.weaponClass == kClassShield || ShouldPickUp( ClassOf( primary ), m_pc.item.weaponClass, m_difficulty, m_personality, false ))		// P15bb.6 (D7): a shield perception offered passed the pick-up rule
 		{
 			m_itemPos = m_pc.item.pos;
 			m_itemEnt = m_pc.item.ent;
 			m_itemShield = shieldItem;
+			if( hostageItem )
+			{
+				ALERT( at_console, "TFBOTH pickup slot=%d item=%d class=%d route=%.0f\n", m_index, m_itemEnt, m_pc.item.weaponClass, m_pc.item.route );
+				// a slot holds one weapon: with a primary in hand the bot drops it at the weapon and takes the new one (the low-ammo flow of tf_bot_ammo.cpp)
+				const int wid = m_pc.item.weaponId;
+				const int tslot = ( wid > 0 && wid < MAX_WEAPONS ) ? CBaseWeaponContext::ItemInfoArray[wid].iSlot : -1;
+				const tf_weapon_registry::WeaponEntry *twe = tf_weapon_registry::FindById( wid );
+				CBasePlayerItem *own = nullptr;
+				for( int t = 0; t < MAX_ITEM_TYPES && tslot >= 0; t++ )
+					for( CBasePlayerItem *oi = pl->m_rgpPlayerItems[t]; oi; oi = oi->m_pNext )
+						if( !oi->TF_IsBomb() && oi->iWeaponID() > 0 && oi->iWeaponID() < MAX_WEAPONS && CBaseWeaponContext::ItemInfoArray[oi->iWeaponID()].iSlot == tslot )
+							own = oi;
+				if( own && twe )
+				{
+					m_lpActive = true;
+					m_lpDropped = false;
+					m_lpSlot = tslot;
+					strncpy( m_lpDropClass, STRING( own->pev->classname ), sizeof( m_lpDropClass ) - 1 );
+					strncpy( m_lpTargetClass, twe->classname, sizeof( m_lpTargetClass ) - 1 );
+					m_follower.Clear();
+					m_ammoAction = AmmoAction::Pickup;
+				}
+			}
 			m_itemUntil = now + 12.0f;
 			m_tasks.Push( TaskStack::Make( TaskId::PickupItem ));
 		}
@@ -1097,6 +1121,7 @@ void CTfBot::MeleeFightStep( CBasePlayer *pl, const Entry &te, float dt )
 	in.inCone = inCone;
 	in.friendInLine = in.canAim && tf_bot_perception::FriendInLine( pl, view, dist );
 	in.frozen = tf_mode::RoundFrozen();
+	in.approachUnaimed = m_za.on;		// P15cp.2 D2.6: a zombie bot closes in at once, the reaction time gates only the swing
 	in.reachDist = tf_npc_melee::ReachDistance( tf_nav::MakeVec3( eye.x, eye.y, eye.z ), tf_nav::MakeVec3( bmin.x, bmin.y, bmin.z ), tf_nav::MakeVec3( bmax.x, bmax.y, bmax.z ));
 	in.reach = reach;
 	const MeleeFireOutput out = DecideMeleeFire( in );

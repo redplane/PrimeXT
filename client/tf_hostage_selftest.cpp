@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "studio.h"
 #include "filesystem_utils.h"
 #include "tf_hostage_rules.h"
+#include "tf_hostage_control.h"
 #include "tf_hostage_ban.h"
 #include "weapons/tf_weapon_registry.h"
 #include "tf_hostage_memory.h"
@@ -657,12 +658,158 @@ CallFacts Facts( Trait t, float dist, float roll )
 	return f;
 }
 
+// P15cq.3 (D3.1 to D3.4): the control state table
+void TestHostageControl( void )
+{
+	using namespace tf_hostage_control;
+	const int nc = (int)Control::Count, ne = (int)Event::Count;
+	// the full table: expected[from][event]; a pair that is not listed keeps `from`
+	Control exp[(int)Control::Count][(int)Event::Count];
+	for( int c = 0; c < nc; c++ )
+		for( int e = 0; e < ne; e++ )
+			exp[c][e] = (Control)c;
+	const Control H = Control::Held, G = Control::GoingHome, R = Control::LedByRebel, S = Control::LedBySf, L = Control::Lost, E = Control::EscapingAlone, X = Control::Rescued, D = Control::Dead;
+	for( int c = 0; c < nc; c++ )
+		exp[c][(int)Event::RoundStart] = H;
+	const Control living[6] = { H, G, R, S, L, E };
+	for( Control c : living )
+	{
+		exp[(int)c][(int)Event::SfFollow] = S;
+		exp[(int)c][(int)Event::Rescued] = X;
+		exp[(int)c][(int)Event::Killed] = D;
+	}
+	for( Control c : { H, G, L, E } )
+		exp[(int)c][(int)Event::RebelFollow] = R;
+	exp[(int)S][(int)Event::LeaderDied] = L;
+	exp[(int)S][(int)Event::LeaderLeft] = L;
+	exp[(int)R][(int)Event::LeaderDied] = G;
+	exp[(int)R][(int)Event::LeaderLeft] = G;
+	for( Control c : { L, E, H } )
+		exp[(int)c][(int)Event::SentHome] = G;
+	exp[(int)G][(int)Event::ArrivedHome] = H;
+	exp[(int)R][(int)Event::ArrivedHome] = H;
+	exp[(int)R][(int)Event::StoppedByRebel] = G;
+	exp[(int)H][(int)Event::ZoneRunStart] = E;
+	exp[(int)L][(int)Event::ZoneRunStart] = E;
+	exp[(int)E][(int)Event::ZoneRunEnd] = H;
+	bool all = true;
+	int bad = 0;
+	for( int c = 0; c < nc; c++ )
+		for( int e = 0; e < ne; e++ )
+			if( Transition( (Control)c, (Event)e ) != exp[c][e] )
+			{
+				all = false;
+				bad++;
+			}
+	Check( all, "P15cq.3 Transition: every (state, event) pair of the table" );
+	if( !all )
+		gEngfuncs.Con_Printf( "  %d pairs differ\n", bad );
+	Check( Transition( Control::LedBySf, Event::RebelFollow ) == Control::LedBySf && Transition( Control::LedByRebel, Event::RebelFollow ) == Control::LedByRebel, "P15cq.3 Transition: a Rebel never takes a hostage a Special Force member leads (H76)" );
+	Check( Transition( Control::LedBySf, Event::StoppedBySf ) == Control::LedBySf, "P15cq.3 Transition: the Special Force leader's stop leaves it his (H59)" );
+	Check( Transition( Control::Rescued, Event::Killed ) == Control::Rescued && Transition( Control::Dead, Event::Rescued ) == Control::Dead && Transition( Control::Dead, Event::SfFollow ) == Control::Dead, "P15cq.3 Transition: Rescued and Dead end a hostage" );
+	Check( Transition( (Control)99, Event::SfFollow ) == (Control)99 && Transition( Control::Held, (Event)99 ) == Control::Held, "P15cq.3 Transition: out-of-range values keep the state" );
+
+	ControlState s;
+	Check( s.now == Control::Held && s.leader == 0, "P15cq.3 ControlState: starts Held with no leader" );
+	Apply( s, Event::RebelFollow, 5, 1.0f );
+	Check( s.now == Control::LedByRebel && s.leader == 5 && s.since == 1.0f, "P15cq.3 Apply: a Rebel follow keeps the leader and stamps the time" );
+	Apply( s, Event::RebelFollow, 6, 2.0f );
+	Check( s.now == Control::LedByRebel && s.leader == 6 && s.since == 1.0f, "P15cq.3 Apply: a new Rebel leader changes the leader, not the stamp" );
+	Apply( s, Event::SfFollow, 7, 3.0f );
+	Check( s.now == Control::LedBySf && s.leader == 7 && s.since == 3.0f, "P15cq.3 Apply: a Special Force take-over" );
+	Apply( s, Event::StoppedBySf, 7, 4.0f );
+	Check( s.now == Control::LedBySf && s.leader == 7, "P15cq.3 Apply: the stop keeps the Special Force leader" );
+	Apply( s, Event::RebelFollow, 9, 5.0f );
+	Check( s.now == Control::LedBySf && s.leader == 7, "P15cq.3 Apply: a refused Rebel follow changes nothing, not even the leader" );
+	Apply( s, Event::LeaderDied, 0, 6.0f );
+	Check( s.now == Control::Lost && s.leader == 0, "P15cq.3 Apply: a dead Special Force leader makes it Lost with no leader" );
+	Apply( s, Event::RebelFollow, 8, 7.0f );
+	Apply( s, Event::LeaderLeft, 0, 8.0f );
+	Check( s.now == Control::GoingHome && s.leader == 0, "P15cq.3 Apply: a Rebel leader who left sends it home" );
+	Apply( s, Event::ArrivedHome, 0, 9.0f );
+	Check( s.now == Control::Held, "P15cq.3 Apply: arrived home -> Held" );
+	// the zone run remembers what it was before
+	ControlState z;
+	Apply( z, Event::ZoneRunStart, 0, 1.0f );
+	Check( z.now == Control::EscapingAlone && z.beforeRun == Control::Held, "P15cq.3 Apply: a zone run from Held" );
+	Apply( z, Event::ZoneRunEnd, 0, 2.0f );
+	Check( z.now == Control::Held, "P15cq.3 Apply: the run that ends from Held returns to Held" );
+	ControlState lost;
+	Apply( lost, Event::SfFollow, 3, 1.0f );
+	Apply( lost, Event::LeaderDied, 0, 2.0f );
+	Apply( lost, Event::ZoneRunStart, 0, 3.0f );
+	Check( lost.now == Control::EscapingAlone && lost.beforeRun == Control::Lost, "P15cq.3 Apply: a zone run from Lost" );
+	Apply( lost, Event::ZoneRunEnd, 0, 4.0f );
+	Check( lost.now == Control::Lost, "P15cq.3 Apply: the run that ends returns to Lost" );
+	Apply( lost, Event::ZoneRunEnd, 0, 5.0f );
+	Check( lost.now == Control::Lost, "P15cq.3 Apply: a run end with no run changes nothing" );
+	Apply( lost, Event::Killed, 0, 6.0f );
+	Check( lost.now == Control::Dead && lost.leader == 0, "P15cq.3 Apply: Killed" );
+
+	// the queries, for every state
+	bool queries = true;
+	for( int c = 0; c < nc; c++ )
+	{
+		const Control k = (Control)c;
+		queries = queries && BeingRescued( k ) == ( k == S );
+		queries = queries && RescuableInZone( k ) == ( k == S || k == E );
+		queries = queries && CountsAsHeld( k ) == ( k == H || k == G || k == R );
+		const RadarTeam want = ( k == H || k == G || k == R ) ? RadarTeam::Rebels : ( k == S ? RadarTeam::SpecialForce : RadarTeam::Nobody );
+		queries = queries && RadarTeamFor( k ) == want;
+	}
+	Check( queries, "P15cq.3 BeingRescued / RescuableInZone / CountsAsHeld / RadarTeamFor: every state (H57, H75)" );
+	Check( !BeingRescued( (Control)99 ) && !RescuableInZone( (Control)99 ) && !CountsAsHeld( (Control)99 ) && RadarTeamFor( (Control)99 ) == RadarTeam::Nobody, "P15cq.3 queries: out of range is false / Nobody" );
+	bool names = true;
+	for( int c = 0; c < nc; c++ )
+		names = names && ControlName( (Control)c )[0] != 0;
+	for( int e = 0; e < ne; e++ )
+		names = names && EventName( (Event)e )[0] != 0;
+	Check( names && !strcmp( ControlName( Control::LedByRebel ), "led-rebel" ) && !strcmp( ControlName( Control::EscapingAlone ), "escaping" ) && !strcmp( EventName( Event::ArrivedHome ), "arrived-home" ), "P15cq.3 ControlName / EventName: every value has a name" );
+	Check( ControlName( Control::Count )[0] == 0 && ControlName( (Control)200 )[0] == 0 && EventName( Event::Count )[0] == 0 && EventName( (Event)200 )[0] == 0, "P15cq.3 names: out of range is empty" );
+	Check( fabsf( kHomeRadius - 118.11f ) < 0.01f, "P15cq.3 kHomeRadius: 3 m (H77)" );
+}
+
 void TestDecideCall( void )
 {
 	const float m = kInchesPerMeter;
 	CallFacts f = Facts( Trait::Brave, 1.0f * m, 0.0f );
 	f.callerSf = false;
-	Check( DecideCall( f ) == CallResult::ScaredOnly, "P15cm.3 DecideCall: a Rebel at 1 m -> ScaredOnly (H19)" );
+	Check( DecideCall( f ) == CallResult::RebelLead, "P15cq.3 DecideCall: a Rebel at 1 m with a line of sight -> RebelLead (H76, replaces H19)" );
+	for( Trait t : { Trait::Coward, Trait::Neutral, Trait::Brave } )
+	{
+		f = Facts( t, 1.9f * m, 0.99f );
+		f.callerSf = false;
+		f.lockedForCaller = true;
+		f.refusesCaller = true;
+		f.gunfightNear = true;
+		Check( DecideCall( f ) == CallResult::RebelLead, "P15cq.3 DecideCall: a Rebel at 1.9 m -> RebelLead for every trait, no roll, no lock, no refusal, a gunfight near (H76)" );
+	}
+	f = Facts( Trait::Brave, 2.1f * m, 0.0f );
+	f.callerSf = false;
+	Check( DecideCall( f ) == CallResult::ScaredOnly, "P15cq.3 DecideCall: a Rebel at 2.1 m -> ScaredOnly (H76)" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
+	f.callerSf = false;
+	f.lineOfSight = false;
+	Check( DecideCall( f ) == CallResult::ScaredOnly, "P15cq.3 DecideCall: a Rebel with no line of sight -> ScaredOnly" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
+	f.callerSf = false;
+	f.controlLedBySf = true;
+	Check( DecideCall( f ) == CallResult::ScaredOnly, "P15cq.3 DecideCall: a Rebel on a hostage a Special Force member leads -> ScaredOnly (H76)" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
+	f.callerSf = false;
+	f.cowering = true;
+	Check( DecideCall( f ) == CallResult::RebelLead, "P15cq.3 DecideCall: a Rebel within 2 m leads a cowering hostage (as Special Force, H22)" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
+	f.callerSf = false;
+	f.callerIsLeader = true;
+	Check( DecideCall( f ) == CallResult::StopFollow, "P15cq.3 DecideCall: the Rebel leader's second Use -> StopFollow (H77)" );
+	f.dist = 50.0f * m;
+	f.controlLedBySf = true;
+	Check( DecideCall( f ) == CallResult::StopFollow, "P15cq.3 DecideCall: the Rebel leader's stop comes first" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
+	f.controlLedBySf = true;
+	Check( DecideCall( f ) == CallResult::Follow, "P15cq.3 DecideCall: a Special Force call takes a hostage whoever controls it (the flag only gates Rebels)" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
 	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
 	f.callerIsLeader = true;
 	Check( DecideCall( f ) == CallResult::StopFollow, "P15cm.3 DecideCall: the leader -> StopFollow (H18)" );
@@ -712,6 +859,7 @@ void TestDecideCall( void )
 	bool names = true;
 	for( int r = 0; r < (int)CallResult::Count; r++ )
 		names = names && CallResultName( (CallResult)r )[0] != 0;
+	Check( !strcmp( CallResultName( CallResult::RebelLead ), "rebel-lead" ), "P15cq.3 CallResultName: rebel-lead" );
 	Check( names && !strcmp( CallResultName( CallResult::Follow ), "follow" ) && !strcmp( CallResultName( CallResult::StopFollow ), "stop" ) && !strcmp( CallResultName( CallResult::GunfightRefused ), "gunfight" )
 		&& !strcmp( CallResultName( CallResult::RollFailed ), "roll-failed" ) && !strcmp( CallResultName( CallResult::OutOfReach ), "out-of-reach" ), "P15cm.3 CallResultName: every result has a name" );
 	Check( CallResultName( CallResult::Count )[0] == 0 && CallResultName( (CallResult)200 )[0] == 0, "P15cm.3 CallResultName: out of range is empty" );
@@ -1070,33 +1218,63 @@ void TestShowsHostageCounts( void )
 }
 
 // P15cm.5: the three frames above the bottom clock
-// P15cm.7b (H48): a Rebel of a hostage round carries only secondaries, shotguns, sub machine guns, the knife and the shield
+// P15cm.7b (H48), P15cq.1 (H54-H56, H80): the weapon rules of a hostage round, loadout and pick-up, for every registry weapon and both teams
 void TestHostageBan( void )
 {
 	namespace hb = tf_hostage_ban;
 	using WC = tf_weapon_registry::WeaponClass;
-	Check( hb::RebelMayCarry( WC::Pistol ) && hb::RebelMayCarry( WC::Shotgun ) && hb::RebelMayCarry( WC::SubmachineGun ) && hb::RebelMayCarry( WC::Melee ) && hb::RebelMayCarry( WC::Shield ), "hostage ban: pistols, shotguns, sub machine guns, melee and the shield are allowed" );
-	Check( hb::RebelBanned( WC::Rifle ) && hb::RebelBanned( WC::MarksmanRifle ) && hb::RebelBanned( WC::SniperRifle ) && hb::RebelBanned( WC::Grenade ), "hostage ban: rifles, marksman rifles, sniper rifles and every grenade are banned" );
-	Check( hb::RebelMayCarry( WC::Equipment ) && hb::RebelMayCarry( WC::Tool ), "hostage ban: the C4 and the dev tool are not guns (allowed)" );
-	// every registry weapon: the verdict is by its class, and the named weapons of the design fall as the human said
-	int checked = 0, wrong = 0;
+	using T = hb::Team;
+	using U = hb::Use;
+	// by class: the Rebel loadout allow-list (the frag is the only grenade)
+	Check( hb::Allowed( T::Rebel, WC::Pistol, false, U::Loadout ) && hb::Allowed( T::Rebel, WC::Shotgun, false, U::Loadout ) && hb::Allowed( T::Rebel, WC::SubmachineGun, false, U::Loadout ) && hb::Allowed( T::Rebel, WC::Melee, false, U::Loadout ) && hb::Allowed( T::Rebel, WC::Shield, false, U::Loadout ), "hostage ban: a Rebel loadout allows pistols, shotguns, sub machine guns, melee and the shield" );
+	Check( hb::Banned( T::Rebel, WC::Rifle, false, U::Loadout ) && hb::Banned( T::Rebel, WC::MarksmanRifle, false, U::Loadout ) && hb::Banned( T::Rebel, WC::SniperRifle, false, U::Loadout ), "hostage ban: a Rebel loadout bans rifles, marksman rifles and sniper rifles" );
+	Check( hb::Allowed( T::Rebel, WC::Grenade, true, U::Loadout ) && hb::Banned( T::Rebel, WC::Grenade, false, U::Loadout ), "hostage ban: a Rebel loadout holds the frag, not the flashbang (H54)" );
+	Check( hb::Allowed( T::Rebel, WC::Equipment, false, U::Loadout ) && hb::Allowed( T::Rebel, WC::Tool, false, U::Loadout ), "hostage ban: the C4 and the dev tool are not guns (allowed)" );
+	Check( hb::Banned( T::SpecialForce, WC::Grenade, true, U::Loadout ) && hb::Banned( T::SpecialForce, WC::Grenade, true, U::Pickup ) && hb::Allowed( T::SpecialForce, WC::Grenade, false, U::Loadout ) && hb::Allowed( T::SpecialForce, WC::Grenade, false, U::Pickup ), "hostage ban: Special Force has no frag (loadout and pick-up), the flashbang stays (H55)" );
+	// every registry weapon, both teams, both uses
+	int checked = 0, wrong = 0, rebelPickupBanned = 0, otherBanned = 0;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
-		const bool banned = hb::RebelBanned( e.weaponClass );
-		const bool wantBanned = e.weaponClass == WC::Rifle || e.weaponClass == WC::MarksmanRifle || e.weaponClass == WC::SniperRifle || e.weaponClass == WC::Grenade;
+		const bool expl = hb::IsExplosiveGrenade( e.weaponId );
+		const bool gunBanned = e.weaponClass == WC::Rifle || e.weaponClass == WC::MarksmanRifle || e.weaponClass == WC::SniperRifle;
+		const bool rebelLoadoutBan = gunBanned || ( e.weaponClass == WC::Grenade && !expl );
+		const bool sfBan = e.weaponClass == WC::Grenade && expl;
 		checked++;
-		if( banned != wantBanned )
+		if( hb::Banned( T::Rebel, e.weaponClass, expl, U::Loadout ) != rebelLoadoutBan )
 			wrong++;
+		if( hb::Banned( T::SpecialForce, e.weaponClass, expl, U::Loadout ) != sfBan || hb::Banned( T::SpecialForce, e.weaponClass, expl, U::Pickup ) != sfBan )
+			wrong++;
+		if( hb::Banned( T::Rebel, e.weaponClass, expl, U::Pickup ))
+			rebelPickupBanned++;
+		if( hb::Banned( T::Other, e.weaponClass, expl, U::Loadout ) || hb::Banned( T::Other, e.weaponClass, expl, U::Pickup ))
+			otherBanned++;
 		const char *n = e.classname;
-		const bool banNamed = !strcmp( n, "weapon_ak47" ) || !strcmp( n, "weapon_m4a1" ) || !strcmp( n, "weapon_awp" ) || !strcmp( n, "weapon_aug" ) || !strcmp( n, "weapon_m61" ) || !strcmp( n, "weapon_flashbang" ) || !strcmp( n, "weapon_famasg2" );
-		const bool allowNamed = !strcmp( n, "weapon_hkusp" ) || !strcmp( n, "weapon_m3" ) || !strcmp( n, "weapon_xm1014" ) || !strcmp( n, "weapon_mp5navy" ) || !strcmp( n, "weapon_p90" ) || !strcmp( n, "weapon_knife" ) || !strcmp( n, "weapon_ballisticshield" ) || !strcmp( n, "weapon_serbu" ) || !strcmp( n, "weapon_deagle" );
-		if(( banNamed && !banned ) || ( allowNamed && banned ))
+		const bool banNamed = !strcmp( n, "weapon_ak47" ) || !strcmp( n, "weapon_m4a1" ) || !strcmp( n, "weapon_awp" ) || !strcmp( n, "weapon_aug" ) || !strcmp( n, "weapon_flashbang" ) || !strcmp( n, "weapon_famasg2" );
+		const bool allowNamed = !strcmp( n, "weapon_hkusp" ) || !strcmp( n, "weapon_m3" ) || !strcmp( n, "weapon_xm1014" ) || !strcmp( n, "weapon_mp5navy" ) || !strcmp( n, "weapon_p90" ) || !strcmp( n, "weapon_knife" ) || !strcmp( n, "weapon_ballisticshield" ) || !strcmp( n, "weapon_serbu" ) || !strcmp( n, "weapon_deagle" ) || !strcmp( n, "weapon_m61" );
+		const bool b = hb::Banned( T::Rebel, e.weaponClass, expl, U::Loadout );
+		if(( banNamed && !b ) || ( allowNamed && b ))
+			wrong++;
+		if( !strcmp( n, "weapon_m61" ) && !hb::Banned( T::SpecialForce, e.weaponClass, expl, U::Loadout ))
 			wrong++;
 	}
-	Check( checked == tf_weapon_registry::Count() && checked > 30 && wrong == 0, "hostage ban: every registry weapon follows its class (AK-47, M4A1, AWP, AUG, FAMAS, M61 and the flashbang banned; USP, Deagle, M3, XM1014, MP5, P90, Serbu, knife and shield allowed)" );
-	// a weapon of a class nobody listed is banned (the allow-list): the class count is pinned so a new class has to be decided here
+	Check( checked == tf_weapon_registry::Count() && checked > 30 && wrong == 0, "hostage ban: every registry weapon follows its rule (Rebel loadout: AK-47, M4A1, AWP, AUG, FAMAS and the flashbang banned, USP, Deagle, M3, XM1014, MP5, P90, Serbu, knife, shield and the M61 allowed; Special Force: only the M61 banned)" );
+	Check( rebelPickupBanned == 0, "hostage ban: a Rebel may pick up every weapon (H56)" );
+	Check( otherBanned == 0, "hostage ban: another team (and every other mode) is never banned" );
+	// a weapon of a class nobody listed is banned from the Rebel loadout (the allow-list) but may be picked up: the class count is pinned so a new class has to be decided here
 	Check( (int)WC::Shield == 10, "hostage ban: the registry has 11 weapon classes (a new one must be decided in tf_hostage_ban.h)" );
+	Check( hb::Banned( T::Rebel, (WC)50, false, U::Loadout ) && hb::Allowed( T::Rebel, (WC)50, false, U::Pickup ), "hostage ban: an unknown class is banned from the Rebel loadout, not from the pick-up" );
+}
+
+// P15cq.1 (D1.2): which grenade is the explosive one
+void TestExplosiveGrenade( void )
+{
+	auto IdOf = []( const char *cn ) { const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( cn ); return e ? e->weaponId : -2; };
+	namespace hb = tf_hostage_ban;
+	Check( hb::IsExplosiveGrenade( IdOf( "weapon_m61" )), "explosive grenade: the M61 is" );
+	Check( !hb::IsExplosiveGrenade( IdOf( "weapon_flashbang" )), "explosive grenade: the flashbang is not" );
+	Check( !hb::IsExplosiveGrenade( IdOf( "weapon_ak47" )) && !hb::IsExplosiveGrenade( IdOf( "weapon_knife" )), "explosive grenade: a gun and the knife are not" );
+	Check( !hb::IsExplosiveGrenade( 0 ) && !hb::IsExplosiveGrenade( -1 ) && !hb::IsExplosiveGrenade( 999 ), "explosive grenade: ids 0, -1 and 999 are not" );
 }
 
 // P15cm.7d (H51): the spectator text never overlaps the hostage counts, at any size, whatever the line height
@@ -1169,6 +1347,7 @@ static void HostageSelfTest_f( void )
 	TestHostageVoice();
 	TestHostageSequences();
 	TestDeathAndFlinchRoles();
+	TestHostageControl();
 	TestDecideCall();
 	TestObeyChance();
 	TestHostageKeys();
@@ -1190,6 +1369,7 @@ static void HostageSelfTest_f( void )
 	TestHostageLayout();
 	TestSpectateTextTop();
 	TestHostageBan();
+	TestExplosiveGrenade();
 	gEngfuncs.Con_Printf( "tf_hostage_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );
 }
 

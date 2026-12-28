@@ -256,7 +256,7 @@ bool SpotTaken( const TeamSpot *spots, int n, const Vec3 &p, float now )
 	return false;
 }
 
-GrenadeCounts BotGrenadeCounts( bool bannedFrag, bool meleeOnly, bool isVip, const int held[2], const int maxCarry[2], bool ghostRebel )
+GrenadeCounts BotGrenadeCounts( bool bannedFrag, bool meleeOnly, bool isVip, const int held[2], const int maxCarry[2], bool ghostRebel, bool bannedFlash )
 {
 	GrenadeCounts c = { held[0], held[1] };
 	if( isVip || meleeOnly )
@@ -269,7 +269,8 @@ GrenadeCounts BotGrenadeCounts( bool bannedFrag, bool meleeOnly, bool isVip, con
 	}
 	if( !bannedFrag )
 		c.frag = maxCarry[0] > held[0] ? maxCarry[0] : held[0];
-	c.flash = maxCarry[1] > held[1] ? maxCarry[1] : held[1];
+	if( !bannedFlash )
+		c.flash = maxCarry[1] > held[1] ? maxCarry[1] : held[1];
 	return c;
 }
 }

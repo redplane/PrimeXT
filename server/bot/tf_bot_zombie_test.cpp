@@ -25,8 +25,10 @@ tf_test_botzombie zombie <stage> [args] (P15ci.6, the zombie bots):
   phase [surprise|swarm]   the team phase and the counts; with an argument ok when it is that phase (and the rule agrees with the counts)
   force <-1|0|1>       the phase by hand (-1 the rules, 0 surprise, 1 swarm) for the live scenes
   hurt <bot> <percent> sets the zombie's health to that share of its start health
-  state <bot> <name>   ok when the bot is in that state (roam stalk gather rush flee heal laststand)
-  rushspread           ok when every swarm-rushing bot started its rush within 0.5 s of the others
+  state <bot> <name>   ok when the bot is in that state (roam stalk rush flee heal laststand)
+  swarmrush            (P15cp.2) ok when the swarm has a target group and every zombie bot not fleeing, healing or in the last stand is in rush, each within 1.0 s of the pick
+  pausecheck [<secs>|reset]   (P15cp.2) ok when no zombie bot with a reachable human moved under 60 u/s for more than <secs> (default 1.0), out of reach of every human; reset clears the counters
+  backshot <bot> <human>       (P15cp.2) the human shoots the zombie bot (a bullet, 30 damage); backshotcheck <bot> <human>: ok when the bot did not turn or seek cover (no hit reaction), a human is recorded as its last hitter and it rushes or targets him
   healed <bot> <from>  ok when the bot's health is above <from> HP (the heal worked), and it stood still while healing
   surround <bot>       puts every living human 2.5 m around the zombie (frozen): every way out passes within 5 m of one
   frag <bot> <thrower> <metres>   a live frag of the thrower's, 3 s fuse, that far from the bot
@@ -34,7 +36,7 @@ tf_test_botzombie zombie <stage> [args] (P15ci.6, the zombie bots):
   hide <bot>           puts the zombie bot on the waypoint node farthest from every living human that none of them sees (a quiet place for a scene)
   freeze <bot>|unfreeze <bot>   a zombie bot stands still (it sees and fights, never walks) / walks again
   freezehumans         every human bot stands where it is (it sees, aims and fires, it never walks): a still scene
-  stalk <bot>          ok when the bot stalked within 20 m and its fastest step there stayed at the walk (68.75 u/s, a crouch is slower)
+  stalkrun <bot>       (P15cp.2) ok when the bot stalked and its fastest step stayed a run (above 200 u/s; the old stalk walked at 68.75)
   skill <bot>          ok when the bot's sprint ran or is running (sprints > 0)
 
 This program is free software: you can redistribute it and/or modify
@@ -482,8 +484,8 @@ CTfBot *ZombieBotOf( int bi, CBasePlayer *&p )
 void ZStatus( void )
 {
 	namespace zs = tf_bot_zombie_server;
-	ALERT( at_console, "TFBOTZTEST zstatus phase=%s zombies=%d living=%d swarm-active=%d go=%d at-gather=%d target-humans=%d\n", tf_bot::ZombiePhaseName( zs::TeamPhase()), zs::ZombiesAlive(), zs::LivingPlayers(), zs::SwarmNow().active ? 1 : 0,
-		zs::SwarmNow().go ? 1 : 0, zs::SwarmNow().atGather, zs::SwarmNow().nTarget );
+	ALERT( at_console, "TFBOTZTEST zstatus phase=%s zombies=%d living=%d swarm-active=%d target-humans=%d\n", tf_bot::ZombiePhaseName( zs::TeamPhase()), zs::ZombiesAlive(), zs::LivingPlayers(), zs::SwarmNow().active ? 1 : 0,
+		zs::SwarmNow().nTarget );
 	for( int i = 1; i <= gpGlobals->maxClients; i++ )
 	{
 		CBasePlayer *p;
@@ -543,21 +545,98 @@ void ZState( int bi, const char *name )
 	Line( "state", ok, "bot=%d state=%s expected=%s health=%d/%d", bi, now, name, (int)p->pev->health, (int)p->pev->max_health );
 }
 
-void ZRushSpread( void )
+void ZSwarmRush( void )
 {
-	float lo = 1e9f, hi = -1e9f;
-	int n = 0;
+	namespace zs = tf_bot_zombie_server;
+	const zs::Swarm &sw = zs::SwarmNow();
+	int n = 0, notRush = 0, zombies = 0, late = 0;
+	float worst = -1e9f;
 	for( int i = 1; i <= gpGlobals->maxClients; i++ )
 	{
 		CBasePlayer *p;
 		CTfBot *b = ZombieBotOf( i, p );
-		if( !b || b->ZombieNow().state != tf_bot::ZombieState::Rush || !b->ZombieNow().swarmRush || strcmp( b->ZombieNow().why2, "swarm-go" ) || b->ZombieNow().prev != tf_bot::ZombieState::Gather )
+		if( !b )
 			continue;
+		const tf_bot::ZombieState st = b->ZombieNow().state;
+		if( st == tf_bot::ZombieState::Flee || st == tf_bot::ZombieState::Heal || st == tf_bot::ZombieState::LastStand )
+			continue;		// the ones that heal or make a last stand are not part of the rush
+		if( b->ZombieNow().onAt > sw.pickedAt )
+		{
+			late++;		// infected after the pick: it rushes from its first plan, not counted against the 1.0 s
+			continue;
+		}
+		zombies++;
+		if( st != tf_bot::ZombieState::Rush )
+		{
+			notRush++;
+			continue;
+		}
 		n++;
-		lo = fminf( lo, b->ZombieNow().since );
-		hi = fmaxf( hi, b->ZombieNow().since );
+		worst = fmaxf( worst, b->ZombieNow().since - sw.pickedAt );		// when it started rushing after the pick (negative: it was rushing before)
 	}
-	Line( "rushspread", n >= 2 && hi - lo <= 0.5f, "swarm-rushers-from-the-gather=%d first-rush-start-spread=%.2fs", n, n ? hi - lo : 0.0f );
+	Line( "swarmrush", sw.active && zombies >= 2 && notRush == 0 && worst <= 1.0f, "swarm-active=%d zombies=%d rushing=%d not-rushing=%d infected-after-the-pick=%d slowest-start-after-the-pick=%.2fs (limit 1.0)", sw.active ? 1 : 0, zombies, n, notRush, late, n ? worst : 0.0f );
+}
+
+void ZPauseCheck( const char *arg )
+{
+	if( arg && !strcmp( arg, "reset" ))
+	{
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CBasePlayer *p;
+			if( CTfBot *b = ZombieBotOf( i, p ))
+				b->TestZombiePauseReset();
+		}
+		Line( "pausecheck", true, "pause counters reset" );
+		return;
+	}
+	const float limit = arg && atof( arg ) > 0.0 ? (float)atof( arg ) : 1.0f;
+	int bots = 0, over = 0;
+	float worst = 0.0f, sum = 0.0f;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p;
+		CTfBot *b = ZombieBotOf( i, p );
+		if( !b )
+			continue;
+		bots++;
+		worst = fmaxf( worst, b->ZombieNow().pauseMax );
+		sum += b->ZombieNow().pauseSum;
+		if( b->ZombieNow().pauseMax > limit )
+			over++;
+	}
+	Line( "pausecheck", bots > 0 && over == 0, "zombie-bots=%d longest-pause=%.1fs (limit %.1f) bots-over-the-limit=%d pause-seconds-over-1s=%.1f", bots, worst, limit, over, sum );
+}
+
+void ZBackShot( int bi, int hi )
+{
+	CBasePlayer *p;
+	CTfBot *b = ZombieBotOf( bi, p );
+	CBasePlayer *h = PlayerAt( hi );
+	if( !b || !h || !h->IsAlive() || !tf_zombie_server::IsHuman( h ))
+	{
+		Line( "backshot", false, "no living zombie bot %d or human %d", bi, hi );
+		return;
+	}
+	const float before = p->pev->health;
+	p->TakeDamage( h->pev, h->pev, 30.0f, DMG_BULLET );
+	Line( "backshot", p->pev->health < before, "human %d shot zombie bot %d for %.0f (health %d -> %d)", hi, bi, before - p->pev->health, (int)before, (int)p->pev->health );
+}
+
+void ZBackShotCheck( int bi, int hi )
+{
+	CBasePlayer *p;
+	CTfBot *b = ZombieBotOf( bi, p );
+	if( !b )
+	{
+		Line( "backshotcheck", false, "no living zombie bot %d", bi );
+		return;
+	}
+	const CTfBot::HitReact &r = b->ReactNow();
+	const CTfBot::ZombieAi &a = b->ZombieNow();
+	const bool idle = r.phase == tf_bot::ReactPhase::Idle && !r.newHit;
+	const bool noTask = !b->HasTask( tf_bot::TaskId::AnswerHit ) && !b->HasTask( tf_bot::TaskId::SeekCover );
+	Line( "backshotcheck", idle && noTask && a.hitBy > 0 && ( a.target == a.hitBy || a.state == tf_bot::ZombieState::Rush ), "bot=%d reaction-idle=%d no-answer-or-cover-task=%d hit-by=%d target=%d state=%s why=%s", bi, idle ? 1 : 0, noTask ? 1 : 0, a.hitBy, a.target, tf_bot::ZombieStateName( a.state ), a.why2 );
 }
 
 void ZHealed( int bi, int from )
@@ -810,7 +889,7 @@ void ZFreeze( int bi, bool on )
 	Line( on ? "freeze" : "unfreeze", true, "zombie bot %d %s", bi, on ? "stands still" : "walks again" );
 }
 
-void ZStalk( int bi )
+void ZStalkRun( int bi )
 {
 	CBasePlayer *p = nullptr;
 	CTfBot *b = nullptr;
@@ -818,7 +897,7 @@ void ZStalk( int bi )
 	{
 		CBasePlayer *q;
 		CTfBot *qb = ZombieBotOf( i, q );
-		if( qb && qb->ZombieNow().stalkFrames20 > 0 )
+		if( qb && qb->ZombieNow().stalkFrames > 0 )
 		{
 			b = qb;
 			p = q;
@@ -827,11 +906,11 @@ void ZStalk( int bi )
 	}
 	if( !b )
 	{
-		Line( "stalk", false, "no zombie bot has stalked within 20 m yet (%d)", bi );
+		Line( "stalkrun", false, "no zombie bot has stalked yet (%d)", bi );
 		return;
 	}
-	const float cap = tf_speed::kMinMaxSpeed * 1.15f;		// the walk, with the slope and step speed the physics adds
-	Line( "stalk", b->ZombieNow().stalkMaxSpeed20 <= cap, "bot=%d frames-within-20m=%d fastest-step=%.1f u/s (walk %.2f)", bi, b->ZombieNow().stalkFrames20, b->ZombieNow().stalkMaxSpeed20, tf_speed::kMinMaxSpeed );
+	const float least = 200.0f;		// a run (250 u/s for the Classic zombie), never the old silent walk (68.75 u/s) or the crouch (54)
+	Line( "stalkrun", b->ZombieNow().stalkMaxSpeed > least, "bot=%d stalk-frames=%d fastest-step=%.1f u/s (must be above %.0f; the old walk was %.2f) last-state=%s why=%s", bi, b->ZombieNow().stalkFrames, b->ZombieNow().stalkMaxSpeed, least, tf_speed::kMinMaxSpeed, tf_bot::ZombieStateName( b->ZombieNow().state ), b->ZombieNow().why2 );
 	( void )p;
 }
 
@@ -872,7 +951,10 @@ void ZombieStages( void )
 	else if( !strcmp( s, "force" ) && CMD_ARGC() >= 4 ) { tf_bot_zombie_server::TestSetPhase( a ); Line( "force", true, "phase forced=%d (-1 the rules)", a ); }
 	else if( !strcmp( s, "hurt" ) && CMD_ARGC() >= 5 ) ZHurt( a, b );
 	else if( !strcmp( s, "state" ) && CMD_ARGC() >= 5 ) ZState( a, CMD_ARGV( 4 ));
-	else if( !strcmp( s, "rushspread" )) ZRushSpread();
+	else if( !strcmp( s, "swarmrush" )) ZSwarmRush();
+	else if( !strcmp( s, "pausecheck" )) ZPauseCheck( CMD_ARGC() > 3 ? CMD_ARGV( 3 ) : nullptr );
+	else if( !strcmp( s, "backshot" ) && CMD_ARGC() >= 5 ) ZBackShot( a, b );
+	else if( !strcmp( s, "backshotcheck" ) && CMD_ARGC() >= 5 ) ZBackShotCheck( a, b );
 	else if( !strcmp( s, "healed" ) && CMD_ARGC() >= 5 ) ZHealed( a, b );
 	else if( !strcmp( s, "surround" ) && CMD_ARGC() >= 4 ) ZSurround( a );
 	else if( !strcmp( s, "frag" ) && CMD_ARGC() >= 6 ) ZFrag( a, b, (float)atof( CMD_ARGV( 5 )));
@@ -886,7 +968,7 @@ void ZombieStages( void )
 	else if( !strcmp( s, "hide" ) && CMD_ARGC() >= 4 ) ZHide( a );
 	else if( !strcmp( s, "freeze" ) && CMD_ARGC() >= 4 ) ZFreeze( a, true );
 	else if( !strcmp( s, "unfreeze" ) && CMD_ARGC() >= 4 ) ZFreeze( a, false );
-	else if( !strcmp( s, "stalk" ) && CMD_ARGC() >= 4 ) ZStalk( a );
+	else if( !strcmp( s, "stalkrun" ) && CMD_ARGC() >= 4 ) ZStalkRun( a );
 	else ALERT( at_console, "tf_test_botzombie zombie: unknown stage %s\n", s );
 }
 
@@ -902,7 +984,7 @@ void Cmd_TestBotZombie_f( void )
 	}
 	if( CMD_ARGC() < 3 || strcmp( CMD_ARGV( 1 ), "human" ))
 	{
-		ALERT( at_console, "usage: tf_test_botzombie zombie status|phase|force|hurt|state|rushspread|healed|surround|frag|fragcheck|fragstay|fragsurvive|blind|blindstay|skill (P15ci.6, P15cp.1); tf_test_botzombie human status|groups|arrived|roles|highground|onhigh|trait <bot> <name>|quiet <group>|hunter <bot> <0|1>|place <bot> <zombie> <m>|huddle <bot> <mate> <mate>|beside <player> <ref> <m>|backaway <bot> <zombie>|mode <bot>|drift <bot>|infect <bot>\n" );
+		ALERT( at_console, "usage: tf_test_botzombie zombie status|phase|force|hurt|state|swarmrush|stalkrun|pausecheck|backshot|backshotcheck|healed|surround|frag|fragcheck|fragstay|fragsurvive|blind|blindstay|skill (P15ci.6, P15cp.1); tf_test_botzombie human status|groups|arrived|roles|highground|onhigh|trait <bot> <name>|quiet <group>|hunter <bot> <0|1>|place <bot> <zombie> <m>|huddle <bot> <mate> <mate>|beside <player> <ref> <m>|backaway <bot> <zombie>|mode <bot>|drift <bot>|infect <bot>\n" );
 		return;
 	}
 	if( !tf_zombie_server::MatchOn())
