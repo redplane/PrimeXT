@@ -11,6 +11,7 @@ tf_test_hostage <stage> (the stages of P15cm.1 are in gamerules/tf_hostage_mode.
   leader-duck   P15cq.2 (H69): a Special Force bot leads the first hostage and ducks: the hostage ducks too (the 36 u hull), and stands again when the bot stands
   models        P15cq.2: 12 hostages of each characteristic are spawned beside the first hostage: each shows a model of its pool (both variants seen), skin 0, body 0, and every sequence role resolved; then they are removed
   voice        the voice gap: a hostage is hurt twice within 3 s: one pain line; a death line is always played
+P15cq.1 stages: weapons (the loadout and pick-up verdicts of a Rebel and a Special Force bot for an AK-47, an M61, a flashbang, an AWP, an MP5 and a USP, through the mode hook and the real pick-up guard), weapons-check (no player carries a weapon his loadout bans: run it after a round restart), botpickup [enemy] (a Rebel bot with an MP5 and an AWP 8 m and an M4A1 12 m away takes the M4A1; with an enemy in sight it does not move)
 P15cm.3b stages (cs_office on its waypoints, a map with no .pwf on the navigation mesh): nav-source, link-crouch|drop|jump [k], link-refused [k] [ladder], blocked [k]; tf_dev_hostage_links prints the link inventory
 tf_dev_hostage_info prints one TFHOSTAGE info line per hostage; tf_dev_hostage_trait <entity index|all> <coward|neutral|brave> forces the characteristic.
 One TFHOSTAGETEST line per stage: "TFHOSTAGETEST <multiplayer|single-player> <stage>: ok|FAIL <details>".
@@ -30,6 +31,10 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules/tf_mode.h"
 #include "tf_hostage_server.h"
 #include "tf_hostage_rules.h"
+#include "tf_hostage_ban.h"
+#include "tf_game_mode.h"
+#include "tf_vip_server.h"
+#include "tf_ghost_server.h"
 #include "tf_teams.h"
 #include "tf_damage_kind.h"
 #include "npc/npc_hostage.h"
@@ -1584,6 +1589,248 @@ void Cmd_Links_f( void )
 }
 }
 
+namespace
+{
+// ---- P15cq.1: the weapon rules of a hostage round ----
+const char *const kWeaponNames[6] = { "weapon_ak47", "weapon_m61", "weapon_flashbang", "weapon_awp", "weapon_mp5navy", "weapon_hkusp" };
+// expected verdicts for Rebel / Special Force: loadout banned, pick-up banned
+const bool kRebelLoadoutBan[6] = { true, false, true, true, false, false };
+const bool kSfBan[6] = { false, true, false, false, false, false };
+
+struct BotPickup { EHANDLE rb, sf; Vector start; int awp = 0, m4 = 0; EHANDLE awpEnt, m4Ent; bool enemy = false; float began = 0.0f; } g_bp;
+
+bool Carries( CBasePlayer *p, int weaponId )
+{
+	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+		for( CBasePlayerItem *it = p->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+			if( it->iWeaponID() == weaponId )
+				return true;
+	return false;
+}
+
+// weapons: the verdicts of the active mode for one Rebel and one Special Force player
+bool RunWeapons( const char *what )
+{
+	if( !strcmp( what, "weapons-check" ))
+	{
+		int bad = 0, players = 0;
+		char list[200] = "";
+		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+		{
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( !p || !p->IsPlayer() || !p->IsAlive())
+				continue;
+			players++;
+			for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+				for( CBasePlayerItem *it = p->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+					if( tf_vip_server::Banned( p, it->iWeaponID()))
+					{
+						bad++;
+						char one[48];
+						snprintf( one, sizeof( one ), " p%d:%s", i, STRING( it->pev->classname ));
+						strncat( list, one, sizeof( list ) - strlen( list ) - 1 );
+					}
+		}
+		Line( what, players > 0 && bad == 0, "players=%d carried-but-banned=%d%s", players, bad, list );
+		return true;
+	}
+	if( !strcmp( what, "weapons-give" ))
+	{
+		// weapons-give <client#> <classname>: the primaries of the player are removed, then the weapon is given (the kit of the round does not hold it: the next round must not either)
+		CBasePlayer *p = CMD_ARGC() > 3 ? (CBasePlayer *)UTIL_PlayerByIndex( atoi( CMD_ARGV( 2 ))) : nullptr;
+		if( !p || !p->IsPlayer() || !p->IsAlive())
+		{
+			Line( what, false, "usage: tf_test_hostage weapons-give <client#> <classname>" );
+			return true;
+		}
+		for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+			for( CBasePlayerItem *it = p->m_rgpPlayerItems[t], *next; it; it = next )
+			{
+				next = it->m_pNext;
+				const int wid = it->iWeaponID();
+				if( it->TF_IsBomb() || wid <= 0 || wid >= MAX_WEAPONS || CBaseWeaponContext::ItemInfoArray[wid].iSlot != 0 )
+					continue;
+				if( p->m_pActiveItem == it && g_pGameRules )
+					g_pGameRules->GetNextBestWeapon( p, it );
+				p->RemovePlayerItem( it );
+				it->Kill();
+			}
+		p->GiveNamedItem( CMD_ARGV( 3 ));
+		const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindByClassname( CMD_ARGV( 3 ));
+		Line( what, we && Carries( p, we->weaponId ), "player=%d now carries %s", atoi( CMD_ARGV( 2 )), CMD_ARGV( 3 ));
+		return true;
+	}
+	if( strcmp( what, "weapons" ))
+		return false;
+	if( !g_pGameRules || !g_pGameRules->Mode() || g_pGameRules->Mode()->Kind() != tf_game_mode::Mode::HostageRescue )
+	{
+		Line( what, false, "needs a hostage rescue round" );
+		return true;
+	}
+	CBasePlayer *rb = BotOfTeam( tf_teams::Team::Rebel ), *sf = BotOfTeam( tf_teams::Team::SpecialForce );
+	if( !rb || !sf )
+	{
+		Line( what, false, "needs a living Rebel bot and a Special Force bot" );
+		return true;
+	}
+	const bool ghost = tf_ghost_server::IsGhostTeam( rb );
+	int wrong = 0;
+	for( int pass = 0; pass < 2; pass++ )
+	{
+		CBasePlayer *p = pass == 0 ? rb : sf;
+		for( int w = 0; w < 6; w++ )
+		{
+			const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindByClassname( kWeaponNames[w] );
+			if( !we )
+			{
+				wrong++;
+				continue;
+			}
+			const bool loadoutBan = tf_vip_server::Banned( p, we->weaponId );
+			const bool pickupBan = tf_vip_server::PickupBanned( p, we->weaponId );
+			const bool refused = tf_vip_server::RefusesBanned( p, we->weaponId, kWeaponNames[w] );		// the real pick-up guard of CanHavePlayerItem (logs the refusal)
+			const bool wantLoadout = pass == 0 ? kRebelLoadoutBan[w] : kSfBan[w];
+			const bool wantPickup = pass == 0 ? false : kSfBan[w];
+			const bool ok = ghost && pass == 0 ? true : ( loadoutBan == wantLoadout && pickupBan == wantPickup && refused == pickupBan );
+			if( !ok )
+				wrong++;
+			ALERT( at_console, "TFHOSTAGETEST weapons detail team=%s weapon=%s loadout-banned=%d pickup-banned=%d refused=%d%s\n", pass == 0 ? "rebel" : "special-force", kWeaponNames[w], loadoutBan, pickupBan, refused, ok ? "" : " WRONG" );
+		}
+	}
+	Line( what, wrong == 0, "%s wrong=%d", ghost ? "ghost match (the Rebel side follows the Ghost rule, not asserted)" : "default rules", wrong );
+	return true;
+}
+
+CBasePlayer *BpPlayer( EHANDLE &h ) { return h ? (CBasePlayer *)(CBaseEntity *)h : nullptr; }
+
+// botpickup [enemy]
+bool StartBotPickup( bool enemy )
+{
+	if( !g_pGameRules || !g_pGameRules->Mode() || g_pGameRules->Mode()->Kind() != tf_game_mode::Mode::HostageRescue )
+	{
+		Line( "botpickup", false, "needs a hostage rescue round" );
+		return true;
+	}
+	Prepare();
+	CBasePlayer *rb = BotOfTeam( tf_teams::Team::Rebel ), *sf = BotOfTeam( tf_teams::Team::SpecialForce );
+	CTfBot *b = rb ? tf_bot_manager::Find( rb->entindex()) : nullptr;
+	if( !rb || !b || ( enemy && !sf ))
+	{
+		Line( "botpickup", false, "needs a living Rebel bot%s", enemy ? " and a Special Force bot" : "" );
+		return true;
+	}
+	// the primary becomes the MP5 (rank SMG)
+	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+		for( CBasePlayerItem *it = rb->m_rgpPlayerItems[t], *next; it; it = next )
+		{
+			next = it->m_pNext;
+			const int wid = it->iWeaponID();
+			if( it->TF_IsBomb() || wid <= 0 || wid >= MAX_WEAPONS || CBaseWeaponContext::ItemInfoArray[wid].iSlot != 0 )
+				continue;
+			if( rb->m_pActiveItem == it && g_pGameRules )
+				g_pGameRules->GetNextBestWeapon( rb, it );
+			rb->RemovePlayerItem( it );
+			it->Kill();
+		}
+	rb->GiveNamedItem( "weapon_mp5navy" );
+	float yaw = rb->pev->v_angle.y;
+	static const float offsets[] = { 0.0f, 20.0f, -20.0f, 35.0f, -35.0f };		// inside the bot's field of view (tf_bot_fov 100)
+	bool placed = false;
+	CBaseEntity *awp = nullptr, *m4 = nullptr;
+	// the bot's own spot first, then every spawn point of the map: the first spot with a clear line to two places 8 m and 12 m away
+	CBaseEntity *spawn = nullptr;
+	for( int attempt = 0; attempt < 64 && !placed; attempt++ )
+	{
+		if( attempt > 0 )
+		{
+			spawn = UTIL_FindEntityByClassname( spawn, "info_player_deathmatch" );
+			if( !spawn )
+				break;
+			UTIL_SetOrigin( rb, spawn->pev->origin + Vector( 0, 0, 1 ));
+			yaw = spawn->pev->angles.y;
+			rb->pev->v_angle.y = yaw;
+			rb->pev->angles.y = yaw;
+			rb->pev->velocity = g_vecZero;
+			b->SetView( yaw );
+		}
+		for( int i = 0; i < 5 && !placed; i++ )
+			for( int j = 0; j < 5 && !placed; j++ )
+			{
+				if( i == j )
+					continue;
+				const Vector eye = rb->pev->origin + rb->pev->view_ofs;
+				Vector a, c;
+				UTIL_MakeVectors( Vector( 0, yaw + offsets[i], 0 ));
+				a = Vector( rb->pev->origin.x + gpGlobals->v_forward.x * 315.0f, rb->pev->origin.y + gpGlobals->v_forward.y * 315.0f, rb->pev->absmin.z + 6.0f );		// 8 m
+				UTIL_MakeVectors( Vector( 0, yaw + offsets[j], 0 ));
+				c = Vector( rb->pev->origin.x + gpGlobals->v_forward.x * 472.0f, rb->pev->origin.y + gpGlobals->v_forward.y * 472.0f, rb->pev->absmin.z + 6.0f );		// 12 m
+				TraceResult ta, tc, fa, fc;
+				UTIL_TraceLine( eye, a + Vector( 0, 0, 20 ), ignore_monsters, rb->edict(), &ta );
+				UTIL_TraceLine( eye, c + Vector( 0, 0, 20 ), ignore_monsters, rb->edict(), &tc );
+				UTIL_TraceLine( a + Vector( 0, 0, 20 ), a - Vector( 0, 0, 20 ), ignore_monsters, rb->edict(), &fa );		// floor under each spot
+				UTIL_TraceLine( c + Vector( 0, 0, 20 ), c - Vector( 0, 0, 20 ), ignore_monsters, rb->edict(), &fc );
+				if( ta.flFraction < 1.0f || tc.flFraction < 1.0f || fa.flFraction >= 1.0f || fc.flFraction >= 1.0f )
+					continue;
+				awp = CBaseEntity::Create( "weapon_awp", a, Vector( 0, yaw, 0 ), nullptr );
+				m4 = CBaseEntity::Create( "weapon_m4a1", c, Vector( 0, yaw, 0 ), nullptr );
+				placed = awp && m4;
+			}
+	}
+	if( !placed )
+	{
+		Line( "botpickup", false, "no spot with a clear line to two places 8 m and 12 m away on this map (bot %d)", rb->entindex());
+		return true;
+	}
+	if( enemy )
+	{
+		// a Special Force bot (paused, god mode) 14 m ahead in view: the Rebel bot sees an enemy and must not leave for the weapon
+		UTIL_MakeVectors( Vector( 0, yaw, 0 ));
+		const Vector at = rb->pev->origin + gpGlobals->v_forward * 550.0f;
+		PutPlayer( sf, at, rb->pev->origin );
+	}
+	Begin( "botpickup", 0.3f );
+	g_bp = BotPickup();
+	g_bp.rb = rb;
+	g_bp.sf = sf;
+	g_bp.start = rb->pev->origin;
+	g_bp.awpEnt = awp;
+	g_bp.m4Ent = m4;
+	g_bp.enemy = enemy;
+	g_bp.began = gpGlobals->time;
+	b->SetPaused( false );
+	b->SetStand( false );
+	Line( "botpickup", true, "started: Rebel bot %d has an MP5, an AWP lies 8 m and an M4A1 12 m ahead%s (the result line follows)", rb->entindex(), enemy ? ", an enemy stands 14 m ahead" : "" );
+	return true;
+}
+
+void BotPickupThink( void )
+{
+	CBasePlayer *rb = BpPlayer( g_bp.rb );
+	if( !rb || !rb->IsAlive())
+	{
+		Finish( "botpickup", false, "the bot is gone" );
+		return;
+	}
+	const int m4a1 = tf_weapon_registry::FindByClassname( "weapon_m4a1" )->weaponId, awp = tf_weapon_registry::FindByClassname( "weapon_awp" )->weaponId;
+	const float dt = gpGlobals->time - g_bp.began, away = ( rb->pev->origin - g_bp.start ).Length();
+	const bool gotM4 = Carries( rb, m4a1 ), gotAwp = Carries( rb, awp );
+	if( !g_bp.enemy )
+	{
+		if( gotM4 || dt > 25.0f )
+		{
+			Finish( "botpickup", gotM4 && !gotAwp, "m4a1=%d awp=%d after %.1f s, now %.0f u from where it started (it walks back to its post)", gotM4, gotAwp, dt, away );
+			return;
+		}
+	}
+	else if( dt > 8.0f )
+	{
+		Finish( "botpickup", !gotM4 && !gotAwp && away < 120.0f, "with an enemy in sight: m4a1=%d awp=%d, moved %.0f u in %.1f s", gotM4, gotAwp, away, dt );
+		return;
+	}
+	g_s.at = gpGlobals->time + 0.5f;
+}
+}
+
 namespace tf_hostage_test
 {
 void Think( void )
@@ -1592,6 +1839,11 @@ void Think( void )
 	if( !g_s.active || gpGlobals->time < g_s.at )
 		return;
 	const char *name = g_s.name;
+	if( !strcmp( name, "botpickup" ))
+	{
+		BotPickupThink();
+		return;
+	}
 	CNpcHostage *h = Live();
 	CBasePlayer *sf = g_s.sf ? (CBasePlayer *)(CBaseEntity *)g_s.sf : nullptr, *rb = g_s.rebel ? (CBasePlayer *)(CBaseEntity *)g_s.rebel : nullptr;
 	if( !strcmp( name, "control" ))
@@ -2782,6 +3034,10 @@ bool Run( const char *what )
 			Hold( sf2, "knife" );
 		return true;
 	}
+	if( RunWeapons( what ))
+		return true;
+	if( !strcmp( what, "botpickup" ) || !strcmp( what, "botpickup-enemy" ))
+		return StartBotPickup( !strcmp( what, "botpickup-enemy" ));
 	if( RunNav( what ))
 		return true;
 	if( !strncmp( what, "mem-", 4 ) && strcmp( what, "mem-end" ))

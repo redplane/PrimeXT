@@ -48,6 +48,7 @@ public:
 	virtual bool AllowsDrop( const CBasePlayer *pl ) const { return true; }	// P15ba.3: the VIP cannot drop a weapon (TF_DropItem)
 	virtual bool AllowsWorldPickup( const CBasePlayer *pl ) const { return true; }	// P15ba.3: the VIP picks nothing up from the ground, a box or an armoury
 	virtual bool WeaponBanned( const CBasePlayer *pl, int weaponId ) const { return false; }	// P15ba.4: a VIP round bans shields, sniper rifles and explosive grenades for everyone but the VIP
+	virtual bool PickupBanned( const CBasePlayer *pl, int weaponId ) const { return WeaponBanned( pl, weaponId ); }	// P15cq.1 (D1.3): the pick-up verdict; a hostage round lets a Rebel pick up what his loadout bans
 	virtual bool StripsAtSpawn( const CBasePlayer *pl ) const { return false; }	// P15ba.3: a bot of this mode that did not keep his weapons starts from nothing (the former VIP bot loses the VIP kit)
 	virtual bool SkipSpawnLoadout( CBasePlayer *pl ) { return false; }	// P15f: a survivor of a bomb-defuse round keeps what he carries (no USP top-up at the round restart)
 	// P15e: the bomb's three events (P15f turns them into round ends). planter / defuser may be null (an owner-less dev bomb, a disconnected player).

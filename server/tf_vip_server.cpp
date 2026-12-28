@@ -93,9 +93,14 @@ bool Banned( CBasePlayer *pl, int weaponId )
 	return pl && weaponId > 0 && g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->WeaponBanned( pl, weaponId );
 }
 
+bool PickupBanned( CBasePlayer *pl, int weaponId )
+{
+	return pl && weaponId > 0 && g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->PickupBanned( pl, weaponId );
+}
+
 bool RefusesBanned( CBasePlayer *pl, int weaponId, const char *classname )
 {
-	if( !Banned( pl, weaponId ))
+	if( !PickupBanned( pl, weaponId ))
 		return false;
 	if( tf_ghost_server::WeaponBanned( pl, weaponId ))	// P15cf.6 (D6.3), P15cg.4 (D4.4): a refusal by the Ghost rule has its own line
 	{
@@ -107,7 +112,7 @@ bool RefusesBanned( CBasePlayer *pl, int weaponId, const char *classname )
 	{
 		s_next = gpGlobals->time + 1.0f;
 		if( g_pGameRules->Mode()->Kind() == tf_game_mode::Mode::HostageRescue )	// P15cm.7b (H48)
-			ALERT( at_console, "TFLOADOUT hostage-ban refused player=%d weapon=%s via=pickup\n", pl->entindex(), classname ? classname : "" );
+			ALERT( at_console, "TFLOADOUT hostage-ban refused player=%d weapon=%s via=pickup team=%d\n", pl->entindex(), classname ? classname : "", (int)pl->m_tfTeam );
 		else
 			ALERT( at_console, "TFVIP ban refused player=%d weapon=%s via=pickup\n", pl->entindex(), classname ? classname : "" );
 	}
@@ -131,7 +136,7 @@ int ApplyBan( CBasePlayer *pl, tf_loadout_choice::Loadout &l )
 		const bool hostage = g_pGameRules->Mode()->Kind() == tf_game_mode::Mode::HostageRescue;	// P15cm.7b (H48)
 		ALERT( at_console, "TFLOADOUT %s player=%d slot=%s weapon=%s\n", hostage ? "hostage-ban" : "vip-ban", pl->entindex(), tf_loadout_choice::SlotName( (tf_loadout_choice::Slot)s ), c->classname );
 		if( !( pl->pev->flags & FL_FAKECLIENT ))
-			ClientPrint( pl->pev, HUD_PRINTTALK, UTIL_VarArgs( hostage ? "Rebels may not carry this in a hostage round: %s\n" : "Not allowed on as_ maps: %s\n", c->displayName ));
+			ClientPrint( pl->pev, HUD_PRINTTALK, UTIL_VarArgs( hostage ? "Not allowed in a hostage round: %s\n" : "Not allowed on as_ maps: %s\n", c->displayName ));
 	}
 	return cleared;
 }

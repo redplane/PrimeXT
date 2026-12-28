@@ -34,15 +34,27 @@ public:
 	const char *GetGameDescription() const override { return "Tactical Force - Hostage Rescue"; }
 	bool KeepsHostages() const override { return true; }
 
-	// P15cm.7b (H48): a Rebel of a hostage round carries only secondaries, shotguns, sub machine guns, the knife and the shield: no other primary, no grenade (humans and bots, spawn and pick-up)
+	// P15cm.7b (H48), P15cq.1 (H54-H56): the loadout of a Rebel holds only secondaries, shotguns, sub machine guns, the knife, the shield and the frag; Special Force carries no frag (humans and bots, spawn)
 	bool WeaponBanned( const CBasePlayer *pl, int weaponId ) const override
 	{
 		if( CTeamRoundModeBase::WeaponBanned( pl, weaponId ))	// a Ghost match's own rule
 			return true;
-		if( !pl || pl->m_tfTeam != tf_teams::Team::Rebel )
+		return HostageVerdictBans( pl, weaponId, tf_hostage_ban::Use::Loadout );
+	}
+	// P15cq.1 (H56): a Rebel picks up any weapon (the Ghost rule still applies); Special Force may not pick up a frag
+	bool PickupBanned( const CBasePlayer *pl, int weaponId ) const override
+	{
+		if( CTeamRoundModeBase::WeaponBanned( pl, weaponId ))
+			return true;
+		return HostageVerdictBans( pl, weaponId, tf_hostage_ban::Use::Pickup );
+	}
+	static bool HostageVerdictBans( const CBasePlayer *pl, int weaponId, tf_hostage_ban::Use use )
+	{
+		if( !pl )
 			return false;
+		const tf_hostage_ban::Team team = pl->m_tfTeam == tf_teams::Team::Rebel ? tf_hostage_ban::Team::Rebel : ( pl->m_tfTeam == tf_teams::Team::SpecialForce ? tf_hostage_ban::Team::SpecialForce : tf_hostage_ban::Team::Other );
 		const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( weaponId );
-		return we && tf_hostage_ban::RebelBanned( we->weaponClass );
+		return we && tf_hostage_ban::Banned( team, we->weaponClass, tf_hostage_ban::IsExplosiveGrenade( weaponId ), use );
 	}
 
 	// no bomb mission (the bots' mission code needs bomb sites), but the real phase, round and clock: the bots respect the freeze and the restart (the hostage tasks are P15cm.6)
@@ -393,7 +405,7 @@ void CHostageMode::RunStage( const char *what )
 		}
 		return;
 	}
-	ALERT( at_console, "tf_test_hostage: unknown stage %s (status zones killone reset rescue hud hud-kill hud-rescue lastkill-rebel lastkill-sf lastkill-world timeout mem-end mem-status mem-status-empty mem-sfkill mem-rebelkill mem-followkill mem-call mem-obey mem-backaway mem-crowd mem-lastkill-host mem-lastkill-sfbot mem-lastkill-rebelbot mem-weapons-penalty mem-weapons-full react aim damage frag flash voice death-floor call-coward call-neutral call-brave stop takeover rebel-use lock gunfight-coward gunfight-neutral leader-dead doorway real-shot lead cull)\n", what );
+	ALERT( at_console, "tf_test_hostage: unknown stage %s (status zones killone reset rescue hud hud-kill hud-rescue lastkill-rebel lastkill-sf lastkill-world timeout mem-end mem-status mem-status-empty mem-sfkill mem-rebelkill mem-followkill mem-call mem-obey mem-backaway mem-crowd mem-lastkill-host mem-lastkill-sfbot mem-lastkill-rebelbot mem-weapons-penalty mem-weapons-full react aim damage frag flash voice death-floor call-coward call-neutral call-brave stop takeover rebel-use lock gunfight-coward gunfight-neutral leader-dead doorway real-shot lead cull weapons weapons-check botpickup botpickup-enemy)\n", what );
 }
 #endif
 

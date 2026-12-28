@@ -50,6 +50,8 @@ public:
 	int Index( void ) const { return m_index; }
 	tf_bot::Difficulty Difficulty( void ) const { return m_difficulty; }
 	tf_bot::Personality Personality( void ) const { return m_personality; }
+	float RouteCostTo( CBasePlayer *pl, const Vector &point ) { return PathCostTo( pl, point ); }	// P15cq.1: the way to a point in u (99999 = no route); the perception measures a weapon's route with it
+	bool HostagePickupRole( void ) const { return m_role == tf_bot::Role::None || m_role == tf_bot::Role::GuardHostages; }	// P15cq.1 (D1.8): the roles that may leave to take a weapon
 	const char *TaskName( void ) const;
 	int GoalNode( void ) const { return m_goalNode; }
 	int CampArrivedNode( void ) const { return ( m_campNode >= 0 && m_campArrived == m_campNode ) ? m_campNode : -1; }		// P15cb.3: the camp node the bot stands at, or -1
@@ -65,7 +67,7 @@ public:
 	void Frame( void );					// once per server frame: decide and run the user command
 	// what perception hands the brain (never an entity pointer): fresh sightings with the facts the target scoring needs, and one weapon lying in view
 	struct SeenInfo { int ent; float dist; bool facingMe, shooting, carriesC4; int shieldCarry = 0; bool frontal = false; };	// P15bb.1: shieldCarry 0 none, 1 in hand, 2 on back; frontal: his yaw within kShieldFrontalDeg of the line to the bot
-	struct ItemInfo { bool valid; int ent; Vector pos; int weaponClass; };
+	struct ItemInfo { bool valid; int ent; Vector pos; int weaponClass; bool hostagePick; float route; int weaponId; };	// P15cq.1: hostagePick = a Rebel bot of a hostage round chose it (route known, not gated by tf_bot_pickup_weapons)
 	// P15ba.8 (D3): a Seen enemy that carries a shield: the box, and which body parts are damageable and visible past it (bit per tf_bot::BodyPart) with the point to aim at
 	struct ShieldView
 	{
@@ -381,23 +383,25 @@ public:
 	// P15ci.6: the zombie bots (tf_bot_zombie_ai_run.cpp; the pure rules game_shared/bot/tf_bot_zombie.h, the team tf_bot_zombie_team.cpp)
 	struct ZombieAi
 	{
-		bool on = false, arrivedFlee = false, pathRejected = false, searching = false, swarmRush = false, wayBlocked = false, lsLogged = false, blocked = false;
+		bool on = false, arrivedFlee = false, pathRejected = false, searching = false, swarmRush = false, wayBlocked = false, lsLogged = false;
 		tf_bot::ZombieState state = tf_bot::ZombieState::Roam, prev = tf_bot::ZombieState::Roam;
 		tf_bot::LastStandWhy why = tf_bot::LastStandWhy::None;
 		int target = 0, planFails = 0, dodgeGren = 0, dodgeAct = 0, sprints = 0, fleeTries = 0;
 		Vector planPos = Vector( 0, 0, 0 );
 		float since = 0.0f, targetAt = -100.0f, huntAt = -100.0f, nearestU = 1e9f, targetU = 1e9f, fleeRetryAt = 0.0f, spotCheckAt = 0.0f, planAt = -100.0f, stuckSince = -1.0f;
-		float dodgeUntil = 0.0f, dodgeYaw = 0.0f, logAt = -100.0f, blockedAt = 0.0f, healStartAt = 0.0f, fleeStartAt = 0.0f;
+		float dodgeUntil = 0.0f, dodgeYaw = 0.0f, logAt = -100.0f, noHiddenUntil = 0.0f, healStartAt = 0.0f, fleeStartAt = 0.0f;
 		bool seenAny = false, seenByTarget = false, runNow = false, rushSwarm = false, allBlocked = false;
-		int comp = -1, stalkFrames20 = 0;
-		float compAt = -100.0f, stalkMaxSpeed20 = 0.0f, stalkLogAt = -100.0f, walkSince = -1.0f, gatherSkipUntil = 0.0f;
+		int comp = -1, stalkFrames = 0, hitBy = 0, straights = 0;		// stalkFrames / stalkMaxSpeed: the frames of the stalk within 20 m and the fastest step there (the stalkrun stage); hitBy (P15cp.2 D2.5): the last human that hit this bot, at hitByAt
+		float compAt = -100.0f, stalkMaxSpeed = 0.0f, stalkLogAt = -100.0f, hitByAt = -100.0f, pauseSince = -1.0f, pauseLogAt = -100.0f, pauseMax = 0.0f, pauseSum = 0.0f, stillSince = -1.0f, straightUntil = 0.0f, onAt = 0.0f;		// onAt: the time this zombie's plan first ran (the swarmrush stage skips bots infected after the pick)		// noHiddenUntil (D2.4): a stalk with no path rushes until then; pauseSince: the test build's pause metric
 		char why2[16] = "";		// the words of the last state change
 		int stateChanges = 0, rushes = 0, flees = 0, heals = 0, resumes = 0, lastStands = 0, dodges = 0;
 	};
 	const ZombieAi &ZombieNow( void ) const { return m_za; }
-	void ZombieThink( CBasePlayer *pl, float now );		// 10 Hz in BrainDecide: the state of a zombie bot (D6.7: last stand > flee / heal > rush > gather / stalk > roam) and the skill
-	bool ZombieMove( CBasePlayer *pl, float dt );		// every frame: true when the dodge, the flee, the heal, the gather or the stalk took this frame's command
+	void ZombieThink( CBasePlayer *pl, float now );		// 10 Hz in BrainDecide: the state of a zombie bot (P15cp.2: last stand > flee / heal > engage / rush > stalk > roam) and the skill
+	bool ZombieMove( CBasePlayer *pl, float dt );		// every frame: true when the dodge, the flee, the heal, the blocked approach or the stalk took this frame's command
 #ifdef TF_DEV_TESTS
+	void TestZombiePauseReset( void ) { m_za.pauseMax = 0.0f; m_za.pauseSum = 0.0f; m_za.pauseSince = -1.0f; }
+	bool HasTask( tf_bot::TaskId id ) const { return m_tasks.Has( id ); }
 	void TestZombieAiReset( void ) { m_za = ZombieAi(); m_gr = GhostRebel(); }
 	void TestZombieForceState( tf_bot::ZombieState s ) { m_za.state = s; m_za.since = gpGlobals->time; }
 #endif
