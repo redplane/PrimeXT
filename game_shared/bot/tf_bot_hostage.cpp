@@ -307,10 +307,127 @@ bool LeaderWalking( float farthestFollowerLag, bool wasWalking )
 
 int HostageGuardCount( int rebelBots )
 {
-	if( rebelBots <= 0 )
+	return rebelBots > 0 ? rebelBots : 0;
+}
+
+int DealGuards( const int *livingPerGroup, int groups, int bots, int *outPerGroup )
+{
+	if( !outPerGroup || groups <= 0 )
 		return 0;
-	const int n = (int)floorf( kHostageGuardShare * (float)rebelBots + 0.5f );
-	return n < 1 ? 1 : ( n > rebelBots ? rebelBots : n );
+	for( int g = 0; g < groups; g++ )
+		outPerGroup[g] = 0;
+	if( !livingPerGroup || bots <= 0 )
+		return 0;
+	int dealt = 0;
+	for( int g = 0; g < groups && dealt < bots; g++ )
+		if( livingPerGroup[g] > 0 )
+		{
+			outPerGroup[g] = 1;
+			dealt++;
+		}
+	while( dealt < bots )
+	{
+		int best = -1;
+		float bestKey = 0.0f;
+		for( int g = 0; g < groups; g++ )
+		{
+			if( livingPerGroup[g] <= 0 )
+				continue;
+			const float key = (float)livingPerGroup[g] / (float)( outPerGroup[g] + 1 );
+			if( best < 0 || key > bestKey )
+			{
+				best = g;
+				bestKey = key;
+			}
+		}
+		if( best < 0 )
+			break;		// no group has a living hostage
+		outPerGroup[best]++;
+		dealt++;
+	}
+	return dealt;
+}
+
+bool LeashAllowsChase( float targetDistFromCentre, float myDistFromCentre )
+{
+	const float limit = kGuardRadius + kGuardLeash;
+	return targetDistFromCentre <= limit && myDistFromCentre <= limit;
+}
+
+int HuntersFor( const int *hostagesPerLeader, int leaders, int livingRebelBots )
+{
+	if( !hostagesPerLeader || leaders <= 0 || livingRebelBots <= 0 )
+		return 0;
+	int want = 0;
+	for( int i = 0; i < leaders; i++ )
+		want += hostagesPerLeader[i] >= 2 ? 2 : 1;
+	int cap = livingRebelBots / 2;
+	if( cap < 1 )
+		cap = 1;
+	return want < cap ? want : cap;
+}
+
+bool RebelProtects( tf_hostage_control::Control c )
+{
+	using tf_hostage_control::Control;
+	return c == Control::Held || c == Control::GoingHome || c == Control::LedByRebel || c == Control::Lost || c == Control::EscapingAlone;
+}
+
+bool HoldsFireFor( bool shooterIsRebel, tf_hostage_control::Control c )
+{
+	using tf_hostage_control::Control;
+	if( c == Control::Rescued || c == Control::Dead || c >= Control::Count )
+		return false;
+	return shooterIsRebel ? RebelProtects( c ) : true;
+}
+
+HuntPick HunterPick( const HuntPickIn &in )
+{
+	if( in.hostageShootable && in.lastHostageWins )
+		return HuntPick::Hostage;
+	if( in.leaderShootable )
+		return HuntPick::Leader;
+	if( in.hostageShootable && in.hostageZoneDist <= kHuntZoneShot )
+		return HuntPick::Hostage;
+	return HuntPick::None;
+}
+
+const char *HuntPickName( HuntPick p )
+{
+	switch( p )
+	{
+	case HuntPick::Leader: return "leader";
+	case HuntPick::Hostage: return "hostage";
+	default: return "none";
+	}
+}
+
+bool EntranceOfRoute( const float ( *pts )[3], int n, float ahead, float out[3] )
+{
+	if( !pts || n <= 0 || !out )
+		return false;
+	float walked = 0.0f;
+	int i = n - 1;
+	while( i > 0 && walked < ahead )
+	{
+		walked += Dist3( pts[i], pts[i - 1] );
+		i--;
+	}
+	for( int k = 0; k < 3; k++ )
+		out[k] = pts[i][k];
+	return true;
+}
+
+int AddEntrance( float ( *list )[3], int n, int max, const float p[3], float mergeRadius )
+{
+	if( !list || !p || n >= max )
+		return n;
+	for( int i = 0; i < n; i++ )
+		if( Dist3( list[i], p ) <= mergeRadius )
+			return n;
+	for( int k = 0; k < 3; k++ )
+		list[n][k] = p[k];
+	return n + 1;
 }
 
 float AimMargin( float distToTarget )

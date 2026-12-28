@@ -801,6 +801,27 @@ tf_hostage_control::Control ControlOf( CBaseEntity *hostage )
 	return h ? h->ControlNow() : tf_hostage_control::Control::Dead;
 }
 
+tf_hostage_control::Control ControlOfIndex( int entIndex )
+{
+	if( entIndex <= 0 || entIndex > gpGlobals->maxEntities )
+		return tf_hostage_control::Control::Dead;
+	edict_t *e = INDEXENT( entIndex );
+	if( FNullEnt( e ) || e->free )
+		return tf_hostage_control::Control::Dead;
+	return ControlOf( CBaseEntity::Instance( e ));
+}
+
+int ControlLeaderOf( int entIndex )
+{
+	if( entIndex <= 0 || entIndex > gpGlobals->maxEntities )
+		return 0;
+	edict_t *e = INDEXENT( entIndex );
+	if( FNullEnt( e ) || e->free )
+		return 0;
+	CNpcHostage *h = dynamic_cast<CNpcHostage *>( CBaseEntity::Instance( e ));
+	return h ? h->ControlRecord().leader : 0;
+}
+
 bool HoldSpot( CBaseEntity *hostage, Vector &out )
 {
 	CNpcHostage *h = hostage ? dynamic_cast<CNpcHostage *>( hostage ) : nullptr;

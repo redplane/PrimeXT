@@ -332,28 +332,49 @@ bool tf_bot_perception::HostageInLine( CBasePlayer *shooter, const Vector &aimDi
 	const int nh = tf_hostage_server::Snapshot( hv, tf_hostage_server::kMaxRecords, nullptr );
 	if( nh == 0 )
 		return false;
+	// P15cq.9 (H63): a Special Force shooter holds for every hostage; a Rebel only for the protected ones (not led by Special Force)
+	const bool rebel = shooter->m_tfTeam == tf_teams::Team::Rebel;
 	float feet[tf_hostage_server::kMaxRecords][3], height[tf_hostage_server::kMaxRecords];
+	int entOf[tf_hostage_server::kMaxRecords];
+	int nk = 0;
 	for( int i = 0; i < nh; i++ )
 	{
+		if( !tf_bot::HoldsFireFor( rebel, tf_hostage_server::ControlOfIndex( hv[i].ent )))
+			continue;
 		for( int a = 0; a < 3; a++ )
-			feet[i][a] = hv[i].pos[a];
-		height[i] = hv[i].height;
+			feet[nk][a] = hv[i].pos[a];
+		height[nk] = hv[i].height;
+		entOf[nk++] = hv[i].ent;
 	}
+	if( nk == 0 )
+		return false;
 	const Vector eye = shooter->EyePosition();
 	const float reach = dist + tf_bot::kHostageBeyondTarget;	// a shot that misses the target flies on: a hostage standing just behind him is in the line too
 	const Vector end = eye + aimDir * reach;
 	const float m[3] = { eye.x, eye.y, eye.z }, t[3] = { end.x, end.y, end.z };
 	int which = -1;
-	if( !tf_bot::HostageInLineOfFire( m, t, feet, height, nh, &which, tf_bot::AimMargin( reach )))
-		return false;
-	if( !tf_bot::HoldsFireForHostage( shooter->m_tfTeam == tf_teams::Team::Rebel ))
+	if( !tf_bot::HostageInLineOfFire( m, t, feet, height, nk, &which, tf_bot::AimMargin( reach )))
 	{
 #ifdef TF_DEV_TESTS
-		g_rebelPass++;
+		if( rebel && nk < nh )
+		{
+			// P15cq.9 (H63): a Special Force-led hostage stands in the line and does not stop a Rebel's fire: count it when it really is in the line
+			float f2[tf_hostage_server::kMaxRecords][3], h2[tf_hostage_server::kMaxRecords];
+			int n2 = 0;
+			for( int i = 0; i < nh; i++ )
+				if( !tf_bot::HoldsFireFor( true, tf_hostage_server::ControlOfIndex( hv[i].ent )))
+				{
+					for( int a = 0; a < 3; a++ )
+						f2[n2][a] = hv[i].pos[a];
+					h2[n2++] = hv[i].height;
+				}
+			if( n2 > 0 && tf_bot::HostageInLineOfFire( m, t, f2, h2, n2, nullptr, tf_bot::AimMargin( reach )))
+				g_rebelPass++;
+		}
 #endif
-		return false;		// P15cm.6b (H37, human 2026-12-27): a Rebel keeps fighting with a hostage in the line (the Special Force bot holds)
+		return false;
 	}
-	g_holdEnt = hv[which].ent;
+	g_holdEnt = entOf[which];
 #ifdef TF_DEV_TESTS
 	g_holdCount++;
 #endif

@@ -270,6 +270,8 @@ void CTeamRoundModeBase::PlayerKilled( CBasePlayer *victim, entvars_t *killer )
 {
 	if( victim )
 		tf_bot_team::OnPlayerKilled( (int)victim->m_tfTeam, victim->pev->origin );
+	if( victim )
+		tf_bot_team::NoteDeath( victim );
 	// P15cl.3: a Special Force player killed by a ghost is a sign of a ghost near for the bots around (probe gap and probe points)
 	if( victim && tf_ghost_server::MatchOn() && victim->m_tfTeam == tf_teams::Team::SpecialForce )
 	{

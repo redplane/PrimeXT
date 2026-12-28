@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #pragma once
 #include "tf_bot_types.h"
+#include "tf_hostage_control.h"
 
 namespace tf_bot
 {
@@ -39,8 +40,17 @@ constexpr float kHostageBodyRadius = 16.0f;				// u, the line-of-fire capsule ra
 constexpr float kHostageBeyondTarget = 100.0f;				// u: the line of fire of a bot goes this far past the target (a miss flies on)
 constexpr float kHostageAimMargin = 0.02f, kHostageAimMarginMax = 24.0f;	// the shot is not on the line exactly (weapon cone, sustained-fire spread, the bot's aim error: about 3 degrees): the capsule radius grows by this share of the distance to the target, at most this many u
 constexpr int kMaxHostageGroups = 4;						// the target tables hold kMaxSites (4) targets
-constexpr float kHostageGuardShare = 0.7f;				// the share of the Rebel bots that guard the hostage groups (the rest hunt as before)
-constexpr float kGuardRadius = 10.0f * kHostageUnitsPerMeter;	// a Rebel guard holds a camp or cover spot within 10 m of its group
+constexpr float kGuardRadius = 15.0f * kHostageUnitsPerMeter;	// P15cq.9 (H64): a Rebel guard holds a camp or cover spot within 15 m of its group
+constexpr float kGuardLeash = 8.0f * kHostageUnitsPerMeter;	// a guard follows a seen enemy at most this far beyond its guard area
+constexpr float kStrayReach = 20.0f * kHostageUnitsPerMeter;	// H79: a guard takes a Lost / Escaping-alone hostage home when it sees one within its area plus this
+constexpr float kStrayUse = 2.0f * kHostageUnitsPerMeter;	// the Use press range of the Rebel lead (H76)
+constexpr float kStrayQuietS = 3.0f;				// no enemy seen for this long before a guard leaves its post for a stray
+constexpr float kHuntMaxS = 45.0f;				// H65: a hunter returns to guarding after this long
+constexpr float kHuntCooldownS = 30.0f;				// a hunter that timed out is not picked again for this long
+constexpr float kHuntZoneShot = 5.0f * kHostageUnitsPerMeter;	// H78: a hunter shoots the hostage when it is within this of a rescue zone and the leader cannot be shot
+constexpr float kEntranceAhead = 15.0f * kHostageUnitsPerMeter;	// D9.2: an entrance is the point of a route to a hostage group this far (path length) from the group
+constexpr float kEntranceMerge = 6.0f * kHostageUnitsPerMeter;	// two entrances closer than this are one
+constexpr int kMaxEntrances = 4;
 
 struct HostageView
 {
@@ -73,8 +83,20 @@ struct HostageOut { HostageTask task; int targetEnt; int followers; };
 // within callRange of the bot -> Call (the nearest; a hostage that was mine and fled counts first); else the nearest hostage by path (the straight distance when the path is unknown) that is
 // alive, not rescued, not following, not refusing me and not unreachable -> Return when it was mine, else GoTo; none left -> Hunt. A Rebel: None.
 HostageOut DecideHostageTask( const HostageSelfIn &s, const HostageView *h, int n, float callRange );
-inline bool IsHostageRole( Role r ) { return r == Role::Rescue || r == Role::LeadOut || r == Role::GuardHostages; }
-int HostageGuardCount( int rebelBots );		// the Rebel bots dealt to the hostage groups: 0 for none, else at least 1 and round( kHostageGuardShare x n )
+inline bool IsHostageRole( Role r ) { return r == Role::Rescue || r == Role::LeadOut || r == Role::GuardHostages || r == Role::HuntRescue; }
+int HostageGuardCount( int rebelBots );		// P15cq.9 (H64): every Rebel bot guards: 0 for none, else n
+int DealGuards( const int *livingPerGroup, int groups, int bots, int *outPerGroup );	// D9.1: bots dealt over the groups by their living hostages: every group with a living hostage gets one first (while bots last), then the group with the most hostages per guard; returns the bots dealt
+bool LeashAllowsChase( float targetDistFromCentre, float myDistFromCentre );	// D9.3: both within kGuardRadius + kGuardLeash
+int HuntersFor( const int *hostagesPerLeader, int leaders, int livingRebelBots );	// D9.5: 1 per leader, 2 for a leader of 2 or more hostages, at most half of the living Rebel bots (at least 1 when a rescue runs)
+bool RebelProtects( tf_hostage_control::Control c );	// D9.6 (H63): every living state but LedBySf
+bool HoldsFireFor( bool shooterIsRebel, tf_hostage_control::Control c );	// a Special Force shooter holds for every hostage; a Rebel holds for a protected one only
+struct HuntPickIn { bool leaderShootable; bool hostageShootable; bool lastHostageWins; float hostageZoneDist; };
+enum class HuntPick : unsigned char { None = 0, Leader, Hostage };
+HuntPick HunterPick( const HuntPickIn &in );		// D9.6b (H78)
+const char *HuntPickName( HuntPick p );		// "none" "leader" "hostage"
+// D9.2: an entrance of a hostage group: the point of a route (polyline from far to the group's centre) at path distance `ahead` from the centre (the route's start when it is shorter); returns false for an empty route
+bool EntranceOfRoute( const float ( *pts )[3], int n, float ahead, float out[3] );
+int AddEntrance( float ( *list )[3], int n, int max, const float p[3], float mergeRadius );	// adds p unless one is within mergeRadius; returns the new count
 // P15cm.7c (H50): what a leader does about a lagging follower. lag = the farthest follower's distance, stranded = a follower has had no route to him for kNoRouteCallBack s,
 // routeBack = a hostage route from the leader to that follower exists, backTrips = the turn-backs made in this escort, waited = seconds he has stood waiting for it
 enum class LagAction : unsigned char { Continue = 0, Wait, GoBack };
@@ -86,9 +108,7 @@ bool LeaderWalking( float farthestFollowerLag, bool wasWalking );	// the same wi
 // the line of fire: a hostage whose body capsule (radius kHostageBodyRadius + extraRadius, from its feet to its head) comes within the shot's line from the muzzle to the target (the target's own end
 // included: a Rebel standing beside a hostage is not shot at) -> true: hold the shot. Returns the index of the first such hostage via `which` (-1 none).
 bool HostageInLineOfFire( const float muzzle[3], const float target[3], const float ( *hostageFeet )[3], const float *hostageHeights, int n, int *which = nullptr, float extraRadius = 0.0f );
-// P15cm.6b (H37, changed by the human 2026-12-27): only a Special Force bot holds a shot or a frag for a hostage (protecting them is its job); a Rebel bot keeps fighting
-// (it still never aims at a hostage on purpose, and still respects its real teammates in the line)
-inline bool HoldsFireForHostage( bool shooterIsRebel ) { return !shooterIsRebel; }
+// P15cq.9 (H63): see HoldsFireFor above (it replaces the P15cm.6b HoldsFireForHostage)
 float AimMargin( float distToTarget );		// the extra capsule radius for a shot of that length: kHostageAimMargin x distance, at most kHostageAimMarginMax
 // grenades: a hostage within `radius` of the landing point
 bool HostageNearBlast( const float landing[3], const float ( *hostageFeet )[3], int n, float radius );

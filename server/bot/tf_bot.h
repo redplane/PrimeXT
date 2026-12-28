@@ -137,6 +137,9 @@ public:
 	// P15cm.6 (the tests and the evidence read them)
 	tf_bot::HostageTask HostageTaskNow( void ) const { return m_hostageTask; }
 	int HostageEnt( void ) const { return m_hostageEnt; }
+	int StrayEnt( void ) const { return m_strayEnt; }					// P15cq.9: the Lost / Escaping-alone hostage this guard fetches or leads home (0 none)
+	tf_bot::HuntPick HuntPickNow( void ) const { return m_huntPick; }		// P15cq.9: a hunter's pick
+	int HuntLeader( void ) const { return m_huntLeader; }				// P15cq.9: the Special Force leader a hunter chases (0 none)
 	int FlankHopNow( void ) const { return m_flankHop; }		// P15cm.7 (the tests read it)
 	bool FlankControlled( void ) const { return m_flankCtl; }
 	int HostageFollowers( void ) const { return m_followers; }
@@ -521,6 +524,13 @@ private:
 	bool FlankStep( CBasePlayer *pl, float dt );
 	CTfBot *CoverLeader( void );					// P15cm.7: the teammate leading followers that this bot covers when it has nothing to rescue
 	void HostageCoverStep( CBasePlayer *pl, float dt );
+	// P15cq.9: the Rebel defence of a hostage round (tf_bot_hostage_run.cpp)
+	void GuardStrayMove( CBasePlayer *pl, float dt );					// a guard fetches a Lost / Escaping-alone hostage (Use at 2 m) and leads it to its hold spot
+	void HostageHunterStep( CBasePlayer *pl, float dt );					// a hunter walks to the Special Force leader of a rescue, or shoots his hostage when the pick says so
+	bool HostageShootStep( CBasePlayer *pl, float dt );					// the hunter aims at the led hostage and fires (true = this tick's move and fire are decided)
+	void HunterDecide( CBasePlayer *pl, float now );					// the 10 Hz hunter pick (pure tf_bot::HunterPick)
+	bool GuardLeashStep( CBasePlayer *pl, const tf_bot::Entry &te, float dt );		// D9.3: a guard that may not chase walks back to its post (true = handled)
+	int PickGuardPost( CBasePlayer *pl, const Vector &centre );				// D9.2: a cover / camp node within 15 m of the group that sees an entrance, not taken by a teammate
 	void RemoveMissionTasks( void );
 	void MoveStep( CBasePlayer *pl, float dt );
 	void CampStep( CBasePlayer *pl, float dt );
@@ -722,6 +732,12 @@ private:
 	float m_leadAppBanUntil = 0.0f, m_leadAppAt = 0.0f;
 	Vector m_leadPoint = Vector( 0, 0, 0 ), m_hostageCentre = Vector( 0, 0, 0 );
 	EntSet m_mine, m_refusedBy, m_unreachable;
+	// P15cq.9: the Rebel defence
+	int m_huntLeader = 0, m_huntHostage = 0, m_strayEnt = 0, m_strayPhase = 0;
+	tf_bot::HuntPick m_huntPick = tf_bot::HuntPick::None;
+	float m_huntTargetAt = 0.0f, m_strayStartAt = 0.0f, m_strayAt = 0.0f, m_strayWaitSince = -1.0f, m_leashLogAt = 0.0f, m_huntMoveAt = -100.0f;
+	bool m_huntTrigger = false, m_guardWatchValid = false;
+	Vector m_guardWatch = Vector( 0, 0, 0 );
 	struct HostagePath { int ent; float len; float at; } m_hostagePath[16] = {};
 	tf_nav::AbilityMask m_planMask = tf_nav::kAbilityPlayerLike;	// the ability mask a plan is made with (SetPlanMode)
 	// P15ba.6: the VIP round

@@ -27,10 +27,14 @@ int DefendSite( int idx );			// SF: the dealt site, -1 hunt
 // P15bb.4: the team split by experience (design D1-D10)
 int PlanSiteFor( int idx, bool carriesC4 );	// Rebel: the site this bot attacks: the plan site, or the second site for a bot of the split group (never the carrier or the fetcher; after the plant, the planted site)
 int HostageGuardGroup( int idx );		// P15cm.6: hostage round, Rebel bot: the hostage group he holds, -1 hunts as before
+int HostageHunt( int idx );			// P15cq.9: a Rebel hunter: the Special Force leader he chases (a player index), 0 guards
+int EntranceCount( int group );			// P15cq.9 (D9.2): the entrances of a hostage group (the Special Force routes into its 15 m area)
+bool Entrance( int group, int k, Vector &out );
 bool HostageGroupCentre( int group, Vector &out );	// the centre of a hostage group (the hostages' round-start positions)
 int HostageGroupCount( void );
 void OnHostageRescued( int hostageEntIndex );	// tf_hostage_server::OnRescued: the Special Force rescue of that hostage's group, for the experience
 int GuardZone( int idx );			// VIP round, Rebel: the escape zone this bot guards, -1 hunts as before
+void NoteDeath( CBasePlayer *victim );			// P15cq.9: a hostage round: log where a player died (TFBOTH death, the distance to the nearest hostage group)
 void OnPlayerKilled( int victimTeam, const Vector &where );	// tf_teams::Team as int: counted in the death region of a target (humans too)
 void OnRoundEnd( const tf_round_rules::Decision &d );		// EndRound: decay the experience, add the round's events, log
 const tf_bot::TargetExperience &Experience( void );
