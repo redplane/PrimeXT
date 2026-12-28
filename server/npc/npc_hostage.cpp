@@ -405,7 +405,11 @@ void CNpcHostage::Killed( entvars_t *pevAttacker, int iGib )
 {
 	const bool first = !HasMemory( bits_MEMORY_KILLED );
 	if( first )
+	{
 		m_bWasFollowing = m_bFollowing;	// P15cm.4 (H33): the memory counts a death among the followers
+		m_deathControl = m_control.now;	// P15cq.4 (D4.1): the facts of the death, before any state change
+		m_deathLeader = m_control.leader;
+	}
 	m_bDying = 1;
 	if( first )
 		Say( tf_hostage_rules::Voice::Death );	// H7: a death line is always allowed
@@ -1752,11 +1756,13 @@ void CNpcHostage::ServiceMove( float now )
 		if( BlocksLeader( flatLen, toward ) && now >= m_nextSideStep )
 		{
 			const Vector side( -flat.y, flat.x, 0.0f );
+			char why[2][64] = { "", "" };		// what blocked each side (named in the log line when neither is free)
 			for( int k = 0; k < 2; k++ )
 			{
 				const Vector dest = me + side * ( k == 0 ? kSideStep : -kSideStep );
 				TraceResult tr;
 				TRACE_MONSTER_HULL( edict(), me + Vector( 0, 0, 1 ), dest + Vector( 0, 0, 1 ), dont_ignore_monsters, edict(), &tr );
+				snprintf( why[k], sizeof( why[k] ), "frac=%.2f%s%s %s", tr.flFraction, tr.fStartSolid ? " startsolid" : "", tr.fAllSolid ? " allsolid" : "", tr.pHit ? STRING( tr.pHit->v.classname ) : "world" );
 				if( tr.flFraction >= 1.0f && !tr.fStartSolid && !tr.fAllSolid )
 				{
 					m_sideGoal = dest;
@@ -1765,6 +1771,11 @@ void CNpcHostage::ServiceMove( float now )
 					ALERT( at_console, "TFHOSTAGE sidestep ent=%d leader=%d to=(%.0f %.0f %.0f)\n", entindex(), l->entindex(), dest.x, dest.y, dest.z );
 					break;
 				}
+			}
+			if( now >= m_nextSideStep && now >= m_sideUntil )		// P15cq.2a: neither side is free (another body or a wall within 32 u): said once a second, not silent
+			{
+				m_nextSideStep = now + kSideStepGap;
+				ALERT( at_console, "TFHOSTAGE sidestep-blocked ent=%d leader=%d dist=%.0f toward=%.0f: no free side within %.0f u (left %s, right %s)\n", entindex(), l->entindex(), flatLen, toward, kSideStep, why[0], why[1] );
 			}
 		}
 	}
