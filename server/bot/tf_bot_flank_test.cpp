@@ -1,12 +1,12 @@
 /*
-tf_bot_flank_test.cpp - Tactical Force P15cm.7: the live checks of the Special Force flank / distract plan (test build only)
+tf_bot_flank_test.cpp - Tactical Force P15cm.7, P15cq.10: the live checks of the Special Force route plan (test build only)
 tf_test_bot_flank <stage> [args], every result a line "TFBOTFLANKTEST stage=<s> ... ok|FAIL" and "TFBOTFLANKTEST summary pass=<n> fail=<n>":
-  status                      the plan: objective, kind, pushed, the roles of the bots, the hops
-  check                       ok when a plan is held, the split is the rule's (flankers 1/3 to 1/2 of the bots, at least one each side; waves: both waves have a bot) and every Special Force bot has a role
+  status                      the plan: objective, kind, routes, pushed, the route (or wave) of each bot
+  check                       ok when a plan is held and the deal is the rule's (routes: every used route has a bot, the counts differ by at most 1; waves: both waves have a bot)
   push timeout|arrived        forces the push of the plan (the push line is logged with "(forced)")
   forget                      drops the plan: the next 0.5 s tick makes a new one (the round's bots and hostages as they are)
-  cam flank|distract|wave2|<slot> [dist] [up]   the host (noclip) beside the first bot with that plan role, looking at it, for the screenshots
-  arm-shots                   event-driven screenshots: one when a flanker walks its second route (hop 2 or later), one when a distractor holds, one when the plan pushes
+  cam route1|route2|route3|wave2|<slot> [dist] [up]   the host (noclip) beside the first bot with that plan role, looking at it, for the screenshots
+  arm-shots                   event-driven screenshots: one when a route bot walks (hop 2 or later), one when a group holds, one when the plan pushes
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
@@ -27,7 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <math.h>
 
 cvar_t tf_dev_shot_on_rescue_cvar = { "tf_dev_shot_on_rescue", "0", 0 };		// P15cm.7c evidence: 1 = when a bot rescues a hostage the host's camera goes behind that bot and takes a screenshot
-cvar_t tf_dev_bot_flank_draw_cvar = { "tf_dev_bot_flank_draw", "0", 0 };		// 1: the plan's main route (blue) and second route (orange) are drawn to the host
+cvar_t tf_dev_bot_flank_draw_cvar = { "tf_dev_bot_flank_draw", "0", 0 };		// 1: the routes of the plan (blue, orange, green) are drawn to the host
 
 namespace
 {
@@ -51,7 +51,7 @@ void Line( const char *stage, bool ok, const char *fmt, ... )
 		g_fail++;
 }
 
-int Count( Role r, int *aliveSf )
+int Count( Role r, int *aliveSf, int route = -1 )
 {
 	int n = 0, sf = 0;
 	for( int i = 1; i <= gpGlobals->maxClients; i++ )
@@ -60,7 +60,7 @@ int Count( Role r, int *aliveSf )
 		if( !p || !p->IsPlayer() || !p->IsAlive() || !tf_bot_manager::Find( i ) || p->m_tfTeam != tf_teams::Team::SpecialForce )
 			continue;
 		sf++;
-		if( RoleOf( i ) == r )
+		if( RoleOf( i ) == r && ( route < 0 || RouteOf( i ) == route ))
 			n++;
 	}
 	if( aliveSf )
@@ -83,7 +83,7 @@ CBasePlayer *BotWithRole( const char *who )
 			continue;
 		}
 		const Role r = RoleOf( i );
-		if(( !strcmp( who, "flank" ) && r == Role::Flank ) || ( !strcmp( who, "distract" ) && r == Role::Distract ) || ( !strcmp( who, "wave2" ) && r == Role::Wave2 ))
+		if(( !strncmp( who, "route", 5 ) && r == Role::Route && RouteOf( i ) == atoi( who + 5 ) - 1 ) || ( !strcmp( who, "wave2" ) && r == Role::Wave2 ))
 			return p;
 	}
 	return nullptr;
@@ -132,29 +132,52 @@ void Status( void )
 	char list[300] = "";
 	for( int i = 1; i <= gpGlobals->maxClients; i++ )
 		if( RoleOf( i ) != Role::None && strlen( list ) < sizeof( list ) - 24 )
-			snprintf( list + strlen( list ), sizeof( list ) - strlen( list ), "%d:%s ", i, RoleName( RoleOf( i )));
+		{
+			if( RoleOf( i ) == Role::Route )
+				snprintf( list + strlen( list ), sizeof( list ) - strlen( list ), "%d:route%d ", i, RouteOf( i ) + 1 );
+			else
+				snprintf( list + strlen( list ), sizeof( list ) - strlen( list ), "%d:%s ", i, RoleName( RoleOf( i )));
+		}
 	Count( Role::None, &sf );
-	Line( "status", Active(), "active=%d kind=%s objective=%d pushed=%d hops=%d sf-alive=%d roles=%s", Active() ? 1 : 0, tf_bot_flank::PlanKindName( Kind()), (int)ObjectiveKind(), Pushed() ? 1 : 0, HopCount(), sf, list );
+	Line( "status", Active(), "active=%d kind=%s objective=%d pushed=%d routes=%d sf-alive=%d roles=%s", Active() ? 1 : 0, tf_bot_flank::PlanKindName( Kind()), (int)ObjectiveKind(), Pushed() ? 1 : 0, RouteCount(), sf, list );
 }
 
 void Check( void )
 {
 	int sf = 0;
-	const int fl = Count( Role::Flank, &sf ), di = Count( Role::Distract, nullptr ), w1 = Count( Role::Wave1, nullptr ), w2 = Count( Role::Wave2, nullptr );
+	Count( Role::None, &sf );
 	if( !Active())
 	{
 		Line( "check", false, "no plan is held" );
 		return;
 	}
 	bool ok = false;
-	if( Kind() == tf_bot_flank::PlanKind::Flank )
+	char counts[64] = "";
+	if( Kind() == tf_bot_flank::PlanKind::Routes )
 	{
-		const int total = fl + di;		// the bots dealt a role (a bot that died keeps no count: the stage runs while they live)
-		ok = fl >= 1 && di >= 1 && total <= sf && fl <= ( total + 1 ) / 2 + 1;
+		int lo = 99, hi = 0, total = 0, used = 0;
+		for( int r = 0; r < RouteCount(); r++ )
+		{
+			const int n = Count( Role::Route, nullptr, r );
+			snprintf( counts + strlen( counts ), sizeof( counts ) - strlen( counts ), r ? "/%d" : "%d", n );
+			total += n;
+			if( n > 0 )
+			{
+				used++;
+				if( n < lo ) lo = n;
+				if( n > hi ) hi = n;
+			}
+		}
+		// the bots dealt a route (a bot that died is not counted): every used route has a bot and the counts differ by at most 1 (a route dropped for want of bots is not counted)
+		ok = RouteCount() >= 2 && used >= 2 && total <= sf && hi - lo <= 1;
 	}
 	else
+	{
+		const int w1 = Count( Role::Wave1, nullptr ), w2 = Count( Role::Wave2, nullptr );
+		snprintf( counts, sizeof( counts ), "%d/%d", w1, w2 );
 		ok = w1 >= 1 && w2 >= 1;
-	Line( "check", ok, "kind=%s flankers=%d distractors=%d wave1=%d wave2=%d sf-alive=%d hops=%d", tf_bot_flank::PlanKindName( Kind()), fl, di, w1, w2, sf, HopCount());
+	}
+	Line( "check", ok, "kind=%s routes=%d counts=%s sf-alive=%d", tf_bot_flank::PlanKindName( Kind()), RouteCount(), counts, sf );
 }
 
 void ShotsThink( void )
@@ -174,10 +197,10 @@ void ShotsThink( void )
 		{
 			CTfBot *b = tf_bot_manager::Find( i );
 			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
-			if( b && p && p->IsAlive() && RoleOf( i ) == Role::Flank && b->FlankHopNow() >= 2 && !Pushed())
+			if( b && p && p->IsAlive() && RoleOf( i ) == Role::Route && b->FlankHopNow() >= 2 && !Pushed())
 			{
 				g_shotDone[0] = true;
-				ALERT( at_console, "TFBOTFLANKTEST shot kind=flank-walk slot=%d hop=%d/%d\n", i, b->FlankHopNow(), HopCount());
+				ALERT( at_console, "TFBOTFLANKTEST shot kind=route-walk slot=%d route=%d hop=%d/%d\n", i, RouteOf( i ) + 1, b->FlankHopNow(), HopCount( i ));
 				Shot( p, 190.0f, 60.0f );
 				return;
 			}
@@ -187,10 +210,10 @@ void ShotsThink( void )
 		{
 			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
 			Vector hold;
-			if( p && p->IsAlive() && RoleOf( i ) == Role::Distract && !Pushed() && HoldPoint( hold ) && ( hold - p->pev->origin ).Length2D() < 80.0f )
+			if( p && p->IsAlive() && RoleOf( i ) == Role::Route && !Pushed() && HoldPoint( i, hold ) && ( hold - p->pev->origin ).Length2D() < 80.0f )
 			{
 				g_shotDone[1] = true;
-				ALERT( at_console, "TFBOTFLANKTEST shot kind=distract-hold slot=%d\n", i );
+				ALERT( at_console, "TFBOTFLANKTEST shot kind=route-hold slot=%d route=%d\n", i, RouteOf( i ) + 1 );
 				Shot( p, 190.0f, 60.0f );
 				return;
 			}
@@ -198,9 +221,7 @@ void ShotsThink( void )
 	if( !g_shotDone[2] && Pushed())
 	{
 		g_shotDone[2] = true;
-		CBasePlayer *p = BotWithRole( "distract" );
-		if( !p )
-			p = BotWithRole( "flank" );
+		CBasePlayer *p = BotWithRole( "route1" );
 		if( p )
 		{
 			ALERT( at_console, "TFBOTFLANKTEST shot kind=push slot=%d\n", p->entindex());
@@ -213,7 +234,7 @@ void Cmd_f( void )
 {
 	if( CMD_ARGC() < 2 )
 	{
-		ALERT( at_console, "usage: tf_test_bot_flank status | check | push timeout|arrived | forget | cam flank|distract|wave2|<slot> [dist] [up] | arm-shots\n" );
+		ALERT( at_console, "usage: tf_test_bot_flank status | check | push timeout|arrived | forget | cam route1|route2|route3|wave2|<slot> [dist] [up] | top [h] | arm-shots\n" );
 		return;
 	}
 	const char *stage = CMD_ARGV( 1 );
@@ -223,7 +244,7 @@ void Cmd_f( void )
 	{
 		const bool arrived = CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "arrived" );
 		const bool was = Active() && !Pushed();
-		DevForcePush( arrived ? tf_bot_flank::PushWhy::Arrived : tf_bot_flank::PushWhy::Timeout );
+		DevForcePush( arrived ? tf_bot_flank::PushWhy::AllInPlace : tf_bot_flank::PushWhy::Timeout );
 		Line( "push", was && Pushed(), "why=%s", arrived ? "arrived" : "timeout" );
 	}
 	else if( !strcmp( stage, "forget" ))
@@ -233,10 +254,10 @@ void Cmd_f( void )
 	}
 	else if( !strcmp( stage, "cam" ))
 	{
-		CBasePlayer *p = BotWithRole( CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "flank" );
+		CBasePlayer *p = BotWithRole( CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "route1" );
 		if( !p )
 		{
-			Line( "cam", false, "no bot for %s", CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "flank" );
+			Line( "cam", false, "no bot for %s", CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "route1" );
 			return;
 		}
 		CamAt( p, CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : 190.0f, CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 60.0f );

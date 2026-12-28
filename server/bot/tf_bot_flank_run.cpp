@@ -1,9 +1,9 @@
 /*
 tf_bot_flank_run.cpp - Tactical Force P15cm.7: the Special Force flank / distract plan (server side; design H35, H36)
-One team plan per round toward one objective: the hostage group the Special Force bots go for (hostage rescue) or the planted bomb (bomb defuse). A main route (the bots' usual
-search) and a second route found with a cost on the links of the first; when the last 15 m of the two share no link the team splits: 1/3 to 1/2 of the bots flank by the second
-route, the rest press the main route and hold at the last cover before the objective; everybody pushes in when a flanker is near the objective, a flanker is down, or the hold has
-lasted long enough. With no second route the team goes in two waves (the second 4 s behind). The plan is made on the active navigation graph (waypoints when a valid .pwf exists, else
+One team plan per round toward one objective: the hostage group the Special Force bots go for (hostage rescue) or the planted bomb (bomb defuse). P15cq.10 (H68): up to three routes
+(route 1 the bots' usual search, every other a search with the links of the routes found costing more, kept when at most 2.5 x route 1 and with a distinct last 15 m); the bots are dealt over
+the routes (at least one per route, the counts differ by at most 1), every group walks its route to its own hold spot, and the groups push in together when all are in place, 20 s after the
+first one, or a group is down. With one route only the team goes in two waves (the second 4 s behind). The plan is made on the active navigation graph (waypoints when a valid .pwf exists, else
 the mesh: tf_nav_world, P15cb). The bots' walk is CTfBot::FlankStep (tf_bot_hostage_run.cpp calls it for the hostage GoTo, tf_bot_mission_run.cpp for the retake of a planted bomb).
 
 This program is free software: you can redistribute it and/or modify
@@ -26,10 +26,12 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot_hostage.h"
+#include "bot/tf_bot_team.h"
 #include "nav/tf_nav_world.h"
 #include "weapons/tf_speed.h"
 #include "weapons.h"
 #include <vector>
+#include <unordered_map>
 #include <stdio.h>
 #include <string.h>
 
@@ -43,17 +45,17 @@ using tf_nav::SearchResult;
 constexpr float kPushWalkFactor = 1.4f;		// the bomb-clock push counts the straight walk of the nearest bot to the bomb x this (a real walk is longer than the straight line); the flank test (H47) counts the same walk for the hold spot
 constexpr float kBaseLinkExtra = 150.0f;		// the per-link cost of the bots' usual search (BotBreakCost), kept so the main route is the one the bots walk anyway
 
-// the link view of the second search: the usual per-link cost, and a main-route link costs kUsedLinkFactor x its length (H35: different routes come from the existing search with a cost on links already used)
+// the link view of the next route's search: the usual per-link cost, and a link of a route already found costs kUsedLinkFactor x its length once more for every route that uses it (H35, D10.1)
 class UsedCost : public tf_nav::ILinkCost
 {
 public:
 	explicit UsedCost( const tf_nav::Graph &g ) : m_g( g ) {}
-	void AddMain( const Path &p )
+	void AddRoute( const Path &p )
 	{
 		for( int i = 0; i + 1 < p.count; i++ )
 		{
 			const int a = p.nodes[i], b = p.nodes[i + 1];
-			m_used.push_back( a < b ? a * 8192 + b : b * 8192 + a );
+			m_used[a < b ? a * 8192 + b : b * 8192 + a]++;
 		}
 	}
 	bool Allowed( int from, int slot ) const override { ( void )from; ( void )slot; return true; }
@@ -61,17 +63,25 @@ public:
 	{
 		const tf_nav::Link &l = m_g.At( from ).links[slot];
 		const int a = from, b = l.to;
-		const int key = a < b ? a * 8192 + b : b * 8192 + a;
-		for( int k : m_used )
-			if( k == key )
-				return kBaseLinkExtra + ( tf_bot_flank::kUsedLinkFactor - 1.0f ) * l.distance;
-		return kBaseLinkExtra;
+		const auto it = m_used.find( a < b ? a * 8192 + b : b * 8192 + a );
+		if( it == m_used.end())
+			return kBaseLinkExtra;
+		return kBaseLinkExtra + (float)it->second * ( tf_bot_flank::kUsedLinkFactor - 1.0f ) * l.distance;
 	}
 private:
 	const tf_nav::Graph &m_g;
-	std::vector<int> m_used;
+	std::unordered_map<int, int> m_used;
 };
 
+struct RoutePlan
+{
+	float len = 0.0f;
+	int dealt = 0;			// the bots dealt to this route
+	Vector hops[48];		// the walk of the group: the hops, the hold spot among them
+	int hopN = 0, holdHop = -1;
+	Vector holdPoint = Vector( 0, 0, 0 );
+	float inPlaceAt = -1.0f;	// when the whole living group first stood at the hold spot
+};
 struct State
 {
 	bool made = false;		// a plan decision was taken this round (a plan, or a skip that is not retried)
@@ -80,15 +90,15 @@ struct State
 	int planId = 0;
 	Objective obj = Objective::None;
 	tf_bot_flank::PlanKind kind = tf_bot_flank::PlanKind::None;
-	float planAt = 0.0f, holdStart = -1.0f;
+	float planAt = 0.0f;
 	bool pushed = false;
 	tf_bot_flank::PushWhy why = tf_bot_flank::PushWhy::None;
-	Vector objPoint = Vector( 0, 0, 0 ), holdPoint = Vector( 0, 0, 0 );
-	bool haveHold = false;
+	Vector objPoint = Vector( 0, 0, 0 );
 	Role role[33] = {};
-	int flankersPlanned = 0;
-	Vector hops[48];
-	int hopN = 0;
+	unsigned char routeOf[33] = {};
+	float holdSeen[33] = {};
+	RoutePlan route[tf_bot_flank::kMaxRoutes];
+	int routeN = 0;
 	float nextAt = 0.0f;
 	float waveAt = 0.0f;
 	bool skipLogged = false;
@@ -96,7 +106,7 @@ struct State
 State g;
 #ifdef TF_DEV_TESTS
 struct Seg { Vector a, b; };
-std::vector<Seg> g_mainLine, g_secLine;		// the two routes of the plan (tf_dev_bot_flank_draw)
+std::vector<Seg> g_line[tf_bot_flank::kMaxRoutes];		// the routes of the plan (tf_dev_bot_flank_draw)
 size_t g_drawCursor = 0;
 float g_drawNext = 0.0f;
 #endif
@@ -268,70 +278,147 @@ bool Build( const tf_bot::MissionFacts &f, Objective obj, float now )
 			return true;
 		}
 	}
-	Path *mainP = new Path(), *secP = new Path();
+	std::vector<Path *> paths;		// the kept routes, route 1 first
+	std::vector<tf_bot_flank::Link> tails[tf_bot_flank::kMaxRoutes];
+	std::vector<float> tailLens[tf_bot_flank::kMaxRoutes];
+	float lens[tf_bot_flank::kMaxRoutes] = {};
+	float shared[tf_bot_flank::kMaxRoutes] = {};
+	auto freeAll = [&]( Path *extra )
+	{
+		for( Path *p : paths )
+			delete p;
+		paths.clear();
+		delete extra;
+	};
+	// the tail (last 15 m) of a route: its links and their lengths
+	auto tailOf = [&]( const Path &p, std::vector<tf_bot_flank::Link> &links, std::vector<float> &ls )
+	{
+		std::vector<float> flat;
+		Points( p, flat );
+		links.resize( tf_bot_flank::kMaxTail );
+		ls.resize( tf_bot_flank::kMaxTail );
+		const int n = tf_bot_flank::TailLinks( p.nodes, ( const float ( * )[3] )flat.data(), p.count, links.data(), tf_bot_flank::kMaxTail, ls.data());
+		links.resize( n );
+		ls.resize( n );
+	};
+	Path *mainP = new Path();
 	UsedCost plainCost( tf_nav_world::Graph());
-	SearchResult r1 = tf_nav_world::FindPath( from, to, tf_bot_nav::kMask, nullptr, now, *mainP, &plainCost, team, false );
+	const SearchResult r1 = tf_nav_world::FindPath( from, to, tf_bot_nav::kMask, nullptr, now, *mainP, &plainCost, team, false );
 	if( r1 == SearchResult::Busy )
 	{
-		delete mainP;
-		delete secP;
+		freeAll( mainP );
 		return false;
 	}
 	if( r1 != SearchResult::Found || mainP->count < 2 )
 	{
-		delete mainP;
-		delete secP;
+		freeAll( mainP );
 		Skip( "no-main-route", obj );
 		return true;
 	}
+	paths.push_back( mainP );
+	lens[0] = RouteLength( *mainP );
+	tailOf( *mainP, tails[0], tailLens[0] );
+	// D10.1: the next routes: every route found so far (kept or not) makes its links dearer, so the next search goes elsewhere; a candidate is kept when it is not too long and distinct
 	UsedCost usedCost( tf_nav_world::Graph());
-	usedCost.AddMain( *mainP );
-	const SearchResult r2 = tf_nav_world::FindPath( from, to, tf_bot_nav::kMask, nullptr, now, *secP, &usedCost, team, false );
-	if( r2 == SearchResult::Busy )
+	usedCost.AddRoute( *mainP );
+	int routeCount = 1, rejected = 0;
+	for( int attempt = 0; attempt < 5 && routeCount < tf_bot_flank::kMaxRoutes; attempt++ )
 	{
-		delete mainP;
-		delete secP;
-		return false;
+		Path *cand = new Path();
+		const SearchResult rk = tf_nav_world::FindPath( from, to, tf_bot_nav::kMask, nullptr, now, *cand, &usedCost, team, false );
+		if( rk == SearchResult::Busy )
+		{
+			freeAll( cand );
+			return false;
+		}
+		if( rk != SearchResult::Found || cand->count < 2 )
+		{
+			delete cand;
+			break;
+		}
+		usedCost.AddRoute( *cand );
+		std::vector<tf_bot_flank::Link> ct;
+		std::vector<float> cl;
+		tailOf( *cand, ct, cl );
+		bool distinct = true;
+		float worst = 0.0f;
+		for( int k = 0; k < routeCount; k++ )
+		{
+			const float s1 = tf_bot_flank::SharedTailShare( ct.data(), (int)ct.size(), cl.data(), tails[k].data(), (int)tails[k].size());
+			const float s2 = tf_bot_flank::SharedTailShare( tails[k].data(), (int)tails[k].size(), tailLens[k].data(), ct.data(), (int)ct.size());
+			worst = fmaxf( worst, fmaxf( s1, s2 ));
+			if( !tf_bot_flank::RoutesDistinct( ct.data(), (int)ct.size(), cl.data(), tails[k].data(), (int)tails[k].size(), tailLens[k].data()))
+				distinct = false;
+		}
+		const float len = RouteLength( *cand );
+		if( !tf_bot_flank::KeepRoute( lens[0], len, distinct ))
+		{
+			rejected++;
+			ALERT( at_console, "TFBOTFLANK candidate rejected len=%.0f main=%.0f distinct=%d shared=%.2f\n", len, lens[0], distinct ? 1 : 0, worst );
+			delete cand;
+			continue;
+		}
+		lens[routeCount] = len;
+		shared[routeCount] = worst;
+		tails[routeCount] = ct;
+		tailLens[routeCount] = cl;
+		paths.push_back( cand );
+		routeCount++;
 	}
-	const float mainLen = RouteLength( *mainP ), secLen = r2 == SearchResult::Found ? RouteLength( *secP ) : 0.0f;
-	tf_bot_flank::Link tm[tf_bot_flank::kMaxTail], ts[tf_bot_flank::kMaxTail];
-	const int nm = Tail( *mainP, tm, tf_bot_flank::kMaxTail );
-	const int ns = r2 == SearchResult::Found ? Tail( *secP, ts, tf_bot_flank::kMaxTail ) : 0;
-	const bool distinct = tf_bot_flank::TailsDistinct( tm, nm, ts, ns );
-	const bool flank = tf_bot_flank::IsFlank( r2 == SearchResult::Found, mainLen, secLen, distinct );
+	const int found = routeCount;
 	if( obj == Objective::Bomb )
 	{
-		const float travel = ( flank ? secLen : mainLen ) / tf_speed::kBaseMaxSpeed;
-		if( !tf_bot_flank::FlankFitsBomb( f.bombLeft, travel, tf_bomb_rules::kDefuseTime ))
+		// H36: the retake must still be possible by the main route; H47: a route that cannot arrive in time is dropped (one left: everyone goes straight to the P15o defuse)
+		const float holdTravel = tf_bot_flank::kHoldBefore * kPushWalkFactor / tf_speed::kBaseMaxSpeed;
+		if( !tf_bot_flank::FlankFitsBomb( f.bombLeft, lens[0] / tf_speed::kBaseMaxSpeed, tf_bomb_rules::kDefuseTime ))
 		{
-			delete mainP;
-			delete secP;
-			ALERT( at_console, "TFBOTFLANK skip objective=bomb why=bomb-time left=%.1f travel=%.1f\n", f.bombLeft, travel );
+			ALERT( at_console, "TFBOTFLANK skip objective=bomb why=bomb-time left=%.1f travel=%.1f\n", f.bombLeft, lens[0] / tf_speed::kBaseMaxSpeed );
+			freeAll( nullptr );
 			g.made = true;
 			g.active = false;
 			return true;
 		}
-		// P15cm.7b (H47): a flank that cannot arrive in time is not made: everyone goes straight to the P15o defuse (the bomb-clock push would end it before the flankers got there)
-		const float holdTravel = tf_bot_flank::kHoldBefore * kPushWalkFactor / tf_speed::kBaseMaxSpeed;
-		if( flank && !tf_bot_flank::FlankArrivesInTime( f.bombLeft, secLen / tf_speed::kBaseMaxSpeed, holdTravel, tf_bomb_rules::kDefuseTime ))
+		int keep = 1;
+		for( int k = 1; k < routeCount; k++ )
 		{
-			delete mainP;
-			delete secP;
-			ALERT( at_console, "TFBOTFLANK skip objective=bomb why=flank-too-slow left=%.1f flank=%.1f hold=%.1f\n", f.bombLeft, secLen / tf_speed::kBaseMaxSpeed, holdTravel );
+			if( !tf_bot_flank::FlankArrivesInTime( f.bombLeft, lens[k] / tf_speed::kBaseMaxSpeed, holdTravel, tf_bomb_rules::kDefuseTime ))
+			{
+				ALERT( at_console, "TFBOTFLANK route dropped objective=bomb route=%d why=too-slow left=%.1f route-time=%.1f hold=%.1f\n", k + 1, f.bombLeft, lens[k] / tf_speed::kBaseMaxSpeed, holdTravel );
+				delete paths[k];
+				paths[k] = nullptr;
+				continue;
+			}
+			if( keep != k )
+			{
+				paths[keep] = paths[k];
+				paths[k] = nullptr;
+				lens[keep] = lens[k];
+				shared[keep] = shared[k];
+				tails[keep] = tails[k];
+				tailLens[keep] = tailLens[k];
+			}
+			keep++;
+		}
+		paths.resize( keep );
+		routeCount = keep;
+		if( found >= 2 && routeCount == 1 )
+		{
+			ALERT( at_console, "TFBOTFLANK skip objective=bomb why=flank-too-slow left=%.1f routes=%d\n", f.bombLeft, found );
+			freeAll( nullptr );
 			g.made = true;
 			g.active = false;
 			return true;
 		}
 	}
 #ifdef TF_DEV_TESTS
-	g_mainLine.clear();
-	g_secLine.clear();
-	for( int i = 0; i + 1 < mainP->count; i++ )
-		g_mainLine.push_back( { FloorOf( mainP->nodes[i] ) + Vector( 0, 0, 12 ), FloorOf( mainP->nodes[i + 1] ) + Vector( 0, 0, 12 ) } );
-	for( int i = 0; r2 == SearchResult::Found && i + 1 < secP->count; i++ )
-		g_secLine.push_back( { FloorOf( secP->nodes[i] ) + Vector( 0, 0, 20 ), FloorOf( secP->nodes[i + 1] ) + Vector( 0, 0, 20 ) } );
+	for( int k = 0; k < tf_bot_flank::kMaxRoutes; k++ )
+	{
+		g_line[k].clear();
+		for( int i = 0; k < routeCount && i + 1 < paths[k]->count; i++ )
+			g_line[k].push_back( { FloorOf( paths[k]->nodes[i] ) + Vector( 0, 0, 12.0f + 8.0f * k ), FloorOf( paths[k]->nodes[i + 1] ) + Vector( 0, 0, 12.0f + 8.0f * k ) } );
+	}
 #endif
-	const tf_bot_flank::Split sp = tf_bot_flank::DecideSplit( nb, flank, RANDOM_FLOAT( 0.0f, 1.0f ));
+	const tf_bot_flank::Split sp = tf_bot_flank::DecideSplit( nb, routeCount );
 	g.made = true;
 	g.active = sp.kind != tf_bot_flank::PlanKind::None;
 	g.obj = obj;
@@ -340,58 +427,110 @@ bool Build( const tf_bot::MissionFacts &f, Objective obj, float now )
 	g.planId++;
 	g.pushed = false;
 	g.why = tf_bot_flank::PushWhy::None;
-	g.holdStart = -1.0f;
 	g.objPoint = objPoint;
-	g.haveHold = false;
-	g.hopN = 0;
-	memset( g.role, 0, sizeof( g.role ));
-	g.flankersPlanned = sp.flankers;
+	g.routeN = 0;
 	g.waveAt = now + tf_bot_flank::kWaveGap;
-	ALERT( at_console, "TFBOTFLANK plan objective=%s kind=%s bots=%d flankers=%d main=%.0f second=%.0f distinct=%d\n", obj == Objective::Bomb ? "bomb" : "hostages", tf_bot_flank::PlanKindName( sp.kind ), nb, sp.flankers, mainLen, r2 == SearchResult::Found ? secLen : -1.0f, distinct ? 1 : 0 );
-	if( sp.kind == tf_bot_flank::PlanKind::Flank )
+	memset( g.role, 0, sizeof( g.role ));
+	memset( g.routeOf, 0, sizeof( g.routeOf ));
+	for( int i = 0; i < 33; i++ )
+		g.holdSeen[i] = -100.0f;
+	for( int k = 0; k < tf_bot_flank::kMaxRoutes; k++ )
+		g.route[k] = RoutePlan();
+	if( sp.kind == tf_bot_flank::PlanKind::Routes )
 	{
-		// who flanks: the bots nearest the point where the two routes part, relative to the main route's (straight lines)
-		int div = 0;
-		while( div < mainP->count && div < secP->count && mainP->nodes[div] == secP->nodes[div] )
-			div++;
-		const int dm = div < mainP->count ? div : mainP->count - 1, ds = div < secP->count ? div : secP->count - 1;
-		const Vector pm = FloorOf( mainP->nodes[dm] ), ps = FloorOf( secP->nodes[ds] );
-		float toSecond[33], toMain[33];
-		unsigned char isFlank[33];
+		// each group's walk: hops along its route, the hold spot (12 m or more before the objective, cover preferred) one of them
+		g.routeN = sp.routes;
+		for( int k = 0; k < g.routeN; k++ )
+		{
+			RoutePlan &rp = g.route[k];
+			rp.len = lens[k];
+			std::vector<float> flat;
+			std::vector<unsigned char> cover;
+			Points( *paths[k], flat );
+			cover.resize( paths[k]->count );
+			for( int i = 0; i < paths[k]->count; i++ )
+				cover[i] = ( tf_nav_world::Graph().At( paths[k]->nodes[i] ).flags & tf_nav::kNodeCamp ) ? 1 : 0;
+			const int hi = tf_bot_flank::HoldIndex( ( const float ( * )[3] )flat.data(), cover.data(), paths[k]->count );
+			int hopIdx[48];
+			int hn = tf_bot_flank::HopIndices( ( const float ( * )[3] )flat.data(), paths[k]->count, hopIdx, 47 );
+			if( hi >= 0 )
+			{
+				// the hold node is a hop of its own: insert it in order
+				int at = 0;
+				while( at < hn && hopIdx[at] < hi )
+					at++;
+				if( at >= hn || hopIdx[at] != hi )
+				{
+					for( int m = hn; m > at; m-- )
+						hopIdx[m] = hopIdx[m - 1];
+					hopIdx[at] = hi;
+					hn++;
+				}
+				rp.holdHop = at;
+				rp.holdPoint = FloorOf( paths[k]->nodes[hi] );
+			}
+			for( int i = 0; i < hn && rp.hopN < 48; i++ )
+				rp.hops[rp.hopN++] = FloorOf( paths[k]->nodes[hopIdx[i]] );
+		}
+		int count[tf_bot_flank::kMaxRoutes] = {};
+		tf_bot_flank::DealRoutes( nb, g.routeN, lens, count );
+		// D10.3: a bot goes to the route that has a hop nearest to it (the routes share their first part: the bots there are dealt by the counts)
+		float toStart[33][tf_bot_flank::kMaxRoutes];
+		for( int k = 0; k < g.routeN; k++ )
+			for( int i = 0; i < nb; i++ )
+			{
+				float best = 1e30f;
+				for( int h = 0; h < g.route[k].hopN; h++ )
+					best = fminf( best, ( Feet( bots[i] ) - g.route[k].hops[h] ).Length());
+				toStart[i][k] = best;
+			}
+		unsigned char which[33];
+		tf_bot_flank::AssignToRoutes( toStart, nb, g.routeN, count, which );
 		for( int i = 0; i < nb; i++ )
 		{
-			toSecond[i] = ( Feet( bots[i] ) - ps ).Length();
-			toMain[i] = ( Feet( bots[i] ) - pm ).Length();
+			g.role[bots[i]->entindex()] = Role::Route;
+			g.routeOf[bots[i]->entindex()] = which[i];
+			g.route[which[i]].dealt++;
 		}
-		tf_bot_flank::AssignRoles( toSecond, toMain, nb, sp.flankers, isFlank );
+		for( int k = 0; k < g.routeN; k++ )
+			g.route[k].len = lens[k];
+		char lenText[64] = "", sharedText[64] = "", dealText[64] = "";
+		for( int k = 0; k < g.routeN; k++ )
+		{
+			snprintf( lenText + strlen( lenText ), sizeof( lenText ) - strlen( lenText ), k ? "/%.0f" : "%.0f", lens[k] );
+			snprintf( dealText + strlen( dealText ), sizeof( dealText ) - strlen( dealText ), k ? "/%d" : "%d", g.route[k].dealt );
+			if( k > 0 )
+				snprintf( sharedText + strlen( sharedText ), sizeof( sharedText ) - strlen( sharedText ), k > 1 ? "/%.2f" : "%.2f", shared[k] );
+		}
+		ALERT( at_console, "TFBOTFLANK plan id=%d objective=%s kind=routes bots=%d routes=%d found=%d rejected=%d len=%s shared=%s deal=%s\n", g.planId, obj == Objective::Bomb ? "bomb" : "hostages", nb, g.routeN, found, rejected, lenText, sharedText, dealText );
 		for( int i = 0; i < nb; i++ )
+			ALERT( at_console, "TFBOTFLANK role slot=%d route=%d pos=(%.0f %.0f %.0f)\n", bots[i]->entindex(), g.routeOf[bots[i]->entindex()] + 1, bots[i]->pev->origin.x, bots[i]->pev->origin.y, bots[i]->pev->origin.z );
+		for( int k = 0; k < g.routeN; k++ )
+			ALERT( at_console, "TFBOTFLANK route %d hops=%d hold-hop=%d hold-dist=%.0f bots=%d\n", k + 1, g.route[k].hopN, g.route[k].holdHop, g.route[k].holdHop >= 0 ? ( g.route[k].holdPoint - objPoint ).Length() : -1.0f, g.route[k].dealt );
+		// P15cq.9: the Rebel guards of this hostage group watch the entrances of these routes (the point 15 m before the group on each)
+		if( obj == Objective::Hostages )
 		{
-			g.role[bots[i]->entindex()] = isFlank[i] ? Role::Flank : Role::Distract;
-			ALERT( at_console, "TFBOTFLANK role slot=%d role=%s\n", bots[i]->entindex(), RoleName( g.role[bots[i]->entindex()] ));
+			float entr[tf_bot_flank::kMaxRoutes][3];
+			int ne = 0;
+			for( int k = 0; k < g.routeN; k++ )
+			{
+				std::vector<float> flat;
+				Points( *paths[k], flat );
+				float e[3];
+				if( tf_bot::EntranceOfRoute( ( const float ( * )[3] )flat.data(), paths[k]->count, tf_bot::kEntranceAhead, e ))
+				{
+					entr[ne][0] = e[0];
+					entr[ne][1] = e[1];
+					entr[ne][2] = e[2];
+					ne++;
+				}
+			}
+			tf_bot_team::SetRouteEntrances( objPoint, entr, ne );
 		}
-		std::vector<float> flat;
-		Points( *secP, flat );
-		int hopIdx[48];
-		const int hn = tf_bot_flank::HopIndices( ( const float ( * )[3] )flat.data(), secP->count, hopIdx, 48 );
-		for( int i = 0; i < hn; i++ )
-			g.hops[g.hopN++] = FloorOf( secP->nodes[hopIdx[i]] );
-		// the hold spot: on the main route, the last node 12 m or more from the objective, a camp node when one is near
-		std::vector<float> mflat;
-		std::vector<unsigned char> cover;
-		Points( *mainP, mflat );
-		cover.resize( mainP->count );
-		for( int i = 0; i < mainP->count; i++ )
-			cover[i] = ( tf_nav_world::Graph().At( mainP->nodes[i] ).flags & tf_nav::kNodeCamp ) ? 1 : 0;
-		const int hi = tf_bot_flank::HoldIndex( ( const float ( * )[3] )mflat.data(), cover.data(), mainP->count );
-		if( hi >= 0 )
-		{
-			g.holdPoint = FloorOf( mainP->nodes[hi] );
-			g.haveHold = true;
-		}
-		ALERT( at_console, "TFBOTFLANK route hops=%d hold=%s hold-dist=%.0f\n", g.hopN, g.haveHold ? "yes" : "no", g.haveHold ? ( g.holdPoint - objPoint ).Length() : -1.0f );
 	}
 	else if( sp.kind == tf_bot_flank::PlanKind::Waves )
 	{
+		ALERT( at_console, "TFBOTFLANK plan id=%d objective=%s kind=waves bots=%d routes=1 found=%d rejected=%d len=%.0f wave1=%d wave2=%d\n", g.planId, obj == Objective::Bomb ? "bomb" : "hostages", nb, found, rejected, lens[0], sp.wave1, sp.wave2 );
 		// the first wave: the bots nearest the objective by straight line
 		int order[33];
 		for( int i = 0; i < nb; i++ )
@@ -409,9 +548,19 @@ bool Build( const tf_bot::MissionFacts &f, Objective obj, float now )
 			g.role[bots[order[i]]->entindex()] = i < sp.wave1 ? Role::Wave1 : Role::Wave2;
 			ALERT( at_console, "TFBOTFLANK role slot=%d role=%s\n", bots[order[i]]->entindex(), RoleName( g.role[bots[order[i]]->entindex()] ));
 		}
+		if( obj == Objective::Hostages )
+		{
+			std::vector<float> flat;
+			Points( *paths[0], flat );
+			float e[3], entr[1][3];
+			if( tf_bot::EntranceOfRoute( ( const float ( * )[3] )flat.data(), paths[0]->count, tf_bot::kEntranceAhead, e ))
+			{
+				entr[0][0] = e[0]; entr[0][1] = e[1]; entr[0][2] = e[2];
+				tf_bot_team::SetRouteEntrances( objPoint, entr, 1 );
+			}
+		}
 	}
-	delete mainP;
-	delete secP;
+	freeAll( nullptr );
 	return true;
 }
 
@@ -428,8 +577,7 @@ const char *RoleName( Role r )
 {
 	switch( r )
 	{
-	case Role::Flank: return "flank";
-	case Role::Distract: return "distract";
+	case Role::Route: return "route";
 	case Role::Wave1: return "wave1";
 	case Role::Wave2: return "wave2";
 	default: break;
@@ -479,45 +627,62 @@ void Frame( void )
 	}
 	if( !g.active || g.pushed )
 		return;
-	// the push: the flankers alive, the nearest to the objective, a flanker fighting near it
+	// the push (D10.5): the groups alive, the groups in place at their hold spot (a group is in place when every living bot of it was seen holding in the last 1.5 s; it stays in place once it was)
 	CBasePlayer *bots[33];
 	const int nb = SfBots( bots, 33 );
-	int alive = 0;
 	float nearest = -1.0f;
-	bool fighting = false;
 	for( int i = 0; i < nb; i++ )
 	{
-		const int slot = bots[i]->entindex();
-		if( g.role[slot] != Role::Flank )
-			continue;
-		alive++;
 		const float d = ( Feet( bots[i] ) - g.objPoint ).Length();
 		if( nearest < 0.0f || d < nearest )
 			nearest = d;
-		CTfBot *b = tf_bot_manager::Find( slot );
-		if( b && b->Pc().seenCount > 0 && d < tf_bot_flank::kArriveDist * 2.0f )
-			fighting = true;
 	}
-	const float holdAge = g.holdStart >= 0.0f ? now - g.holdStart : -1.0f;
-	tf_bot_flank::PushWhy why = g.kind == tf_bot_flank::PlanKind::Flank ? tf_bot_flank::ShouldPush( holdAge, now - g.planAt, g.flankersPlanned, alive, nearest, fighting ) : tf_bot_flank::PushWhy::None;
+	tf_bot_flank::PushWhy why = tf_bot_flank::PushWhy::None;
+	int inPlaceN = 0, usedN = 0;
+	if( g.kind == tf_bot_flank::PlanKind::Routes )
+	{
+		int living[tf_bot_flank::kMaxRoutes] = {}, atHold[tf_bot_flank::kMaxRoutes] = {};
+		for( int i = 0; i < nb; i++ )
+		{
+			const int slot = bots[i]->entindex();
+			if( g.role[slot] != Role::Route || g.routeOf[slot] >= g.routeN )
+				continue;
+			const int r = g.routeOf[slot];
+			living[r]++;
+			if( now - g.holdSeen[slot] <= 1.5f )
+				atHold[r]++;
+		}
+		float holdAge[tf_bot_flank::kMaxRoutes];
+		bool alive[tf_bot_flank::kMaxRoutes];
+		for( int r = 0; r < g.routeN; r++ )
+		{
+			if( g.route[r].dealt <= 0 )
+				continue;		// no bot was dealt to this route: it takes no part in the push
+			RoutePlan &rp = g.route[r];
+			if( rp.inPlaceAt < 0.0f && living[r] > 0 && atHold[r] == living[r] )
+			{
+				rp.inPlaceAt = now;
+				ALERT( at_console, "TFBOTFLANK inplace route=%d bots=%d age=%.1f\n", r + 1, living[r], now - g.planAt );
+			}
+			holdAge[usedN] = rp.inPlaceAt >= 0.0f ? now - rp.inPlaceAt : -1.0f;
+			alive[usedN] = living[r] > 0;
+			if( rp.inPlaceAt >= 0.0f )
+				inPlaceN++;
+			usedN++;
+		}
+		why = tf_bot_flank::ShouldPushRoutes( holdAge, alive, usedN, now - g.planAt );
+	}
 	if( g.obj == Objective::Bomb && why == tf_bot_flank::PushWhy::None )
 	{
 		// the bomb clock: the defuse must still be possible once the nearest bot has walked to the bomb (the P15o rule plus the flank's margin)
-		float nb2 = 1e30f;
-		for( int i = 0; i < nb; i++ )
-		{
-			const float d = ( Feet( bots[i] ) - g.objPoint ).Length();
-			if( d < nb2 )
-				nb2 = d;
-		}
-		if( nb > 0 && !tf_bot_flank::FlankFitsBomb( f.bombLeft, nb2 * kPushWalkFactor / tf_speed::kBaseMaxSpeed, tf_bomb_rules::kDefuseTime ))
+		if( nb > 0 && !tf_bot_flank::FlankFitsBomb( f.bombLeft, nearest * kPushWalkFactor / tf_speed::kBaseMaxSpeed, tf_bomb_rules::kDefuseTime ))
 			why = tf_bot_flank::PushWhy::Timeout;
 	}
 	if( why != tf_bot_flank::PushWhy::None )
 	{
 		g.pushed = true;
 		g.why = why;
-		ALERT( at_console, "TFBOTFLANK push why=%s age=%.1f alive=%d nearest=%.0f\n", tf_bot_flank::PushWhyName( why ), now - g.planAt, alive, nearest );
+		ALERT( at_console, "TFBOTFLANK push why=%s age=%.1f alive=%d nearest=%.0f routes=%d inplace=%d\n", tf_bot_flank::PushWhyName( why ), now - g.planAt, nb, nearest, usedN, inPlaceN );
 	}
 }
 
@@ -526,30 +691,74 @@ Role RoleOf( int slot )
 	return g.active && slot > 0 && slot < 33 ? g.role[slot] : Role::None;
 }
 
+int RouteOf( int slot )
+{
+	return g.active && slot > 0 && slot < 33 && g.role[slot] == Role::Route ? g.routeOf[slot] : -1;
+}
+
 bool Active( void ) { return g.active; }
 bool Pushed( void ) { return g.active && g.pushed; }
 Objective ObjectiveKind( void ) { return g.active ? g.obj : Objective::None; }
 tf_bot_flank::PlanKind Kind( void ) { return g.active ? g.kind : tf_bot_flank::PlanKind::None; }
 int PlanId( void ) { return g.planId; }
-bool ObjectivePoint( Vector &out ) { out = g.objPoint; return g.active; }
-bool HoldPoint( Vector &out ) { out = g.holdPoint; return g.active && g.haveHold; }
-int HopCount( void ) { return g.active ? g.hopN : 0; }
-bool HopPoint( int hop, Vector &out )
+int RouteCount( void ) { return g.active ? g.routeN : 0; }
+// the hop of the bot's route nearest to `feet` (3D), at most the hold hop: where a bot joins its route when it first walks it (the bots may be far from the start by then: the usual task ran first)
+int NearestHop( int slot, const Vector &feet )
 {
-	if( !g.active || hop < 0 || hop >= g.hopN )
+	const int r = RouteOf( slot );
+	if( r < 0 || r >= g.routeN )
+		return 0;
+	const RoutePlan &rp = g.route[r];
+	int best = 0;
+	float bd = 1e30f;
+	for( int h = 0; h < rp.hopN; h++ )
+	{
+		const float d = ( feet - rp.hops[h] ).Length();
+		if( d < bd )
+		{
+			bd = d;
+			best = h;
+		}
+	}
+	if( rp.holdHop >= 0 && best > rp.holdHop )
+		best = rp.holdHop;
+	return best;
+}
+bool ObjectivePoint( Vector &out ) { out = g.objPoint; return g.active; }
+bool HoldPoint( int slot, Vector &out )
+{
+	const int r = RouteOf( slot );
+	if( r < 0 || r >= g.routeN || g.route[r].holdHop < 0 )
 		return false;
-	out = g.hops[hop];
+	out = g.route[r].holdPoint;
+	return true;
+}
+int HoldHop( int slot )
+{
+	const int r = RouteOf( slot );
+	return r >= 0 && r < g.routeN ? g.route[r].holdHop : -1;
+}
+int HopCount( int slot )
+{
+	const int r = RouteOf( slot );
+	return r >= 0 && r < g.routeN ? g.route[r].hopN : 0;
+}
+bool HopPoint( int slot, int hop, Vector &out )
+{
+	const int r = RouteOf( slot );
+	if( r < 0 || r >= g.routeN || hop < 0 || hop >= g.route[r].hopN )
+		return false;
+	out = g.route[r].hops[hop];
 	return true;
 }
 
 void NoteHolding( int slot )
 {
-	( void )slot;
-	if( g.active && g.holdStart < 0.0f )
-	{
-		g.holdStart = gpGlobals->time;
-		ALERT( at_console, "TFBOTFLANK hold slot=%d (the 20 s of holding start)\n", slot );
-	}
+	if( slot <= 0 || slot >= 33 )
+		return;
+	if( g.active && g.holdSeen[slot] < 0.0f )
+		ALERT( at_console, "TFBOTFLANK hold slot=%d route=%d\n", slot, g.routeOf[slot] + 1 );
+	g.holdSeen[slot] = gpGlobals->time;
 }
 
 bool WaveReleased( float now ) { return !g.active || now >= g.waveAt; }
@@ -559,8 +768,7 @@ bool Controls( int slot, float now )
 {
 	switch( RoleOf( slot ))
 	{
-	case Role::Flank: return true;			// a flanker walks the second route to its end, also after the push (the bot clears itself at the last hop)
-	case Role::Distract: return !g.pushed;
+	case Role::Route: return true;			// a route bot walks its hops to the end of its route, also after the push (FlankStep gives the bot back at the last hop)
 	case Role::Wave2: return !WaveReleased( now );
 	default: break;
 	}
@@ -584,7 +792,7 @@ void DevForgetPlan( void )
 	g.round = -1;
 }
 
-// tf_dev_bot_flank_draw 1: the main route (blue) and the second route (orange) of the plan as beams to the host, 48 per 0.2 s
+// tf_dev_bot_flank_draw 1: the routes of the plan (blue, orange, green) as beams to the host, 48 per 0.2 s
 void DevDraw( void )
 {
 	const float now = gpGlobals->time;
@@ -596,10 +804,11 @@ void DevDraw( void )
 		return;
 	std::vector<Seg> all;
 	std::vector<int> col;
-	for( const Seg &s : g_mainLine ) { all.push_back( s ); col.push_back( 0 ); }
-	for( const Seg &s : g_secLine ) { all.push_back( s ); col.push_back( 1 ); }
+	for( int k = 0; k < tf_bot_flank::kMaxRoutes; k++ )
+		for( const Seg &s : g_line[k] ) { all.push_back( s ); col.push_back( k ); }
 	if( all.empty())
 		return;
+	static const unsigned char rgb[3][3] = { { 60, 140, 255 }, { 255, 150, 0 }, { 60, 255, 90 } };
 	for( int i = 0; i < 48; i++ )
 	{
 		if( g_drawCursor >= all.size())
@@ -612,23 +821,10 @@ void DevDraw( void )
 			WRITE_COORD( s.b.x ); WRITE_COORD( s.b.y ); WRITE_COORD( s.b.z );
 			WRITE_SHORT( g_sModelIndexLaser );
 			WRITE_BYTE( 0 ); WRITE_BYTE( 10 ); WRITE_BYTE( 6 ); WRITE_BYTE( 16 ); WRITE_BYTE( 0 );
-			WRITE_BYTE( c ? 255 : 60 ); WRITE_BYTE( c ? 150 : 140 ); WRITE_BYTE( c ? 0 : 255 );
+			WRITE_BYTE( rgb[c][0] ); WRITE_BYTE( rgb[c][1] ); WRITE_BYTE( rgb[c][2] );
 			WRITE_BYTE( 255 ); WRITE_BYTE( 10 );
 		MESSAGE_END();
 	}
-}
-
-int DevFlankersAlive( void )
-{
-	int n = 0;
-	for( int i = 1; i < 33; i++ )
-		if( g.role[i] == Role::Flank )
-		{
-			CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( i );
-			if( pl && pl->IsAlive())
-				n++;
-		}
-	return n;
 }
 #endif
 }
@@ -644,7 +840,9 @@ bool CTfBot::FlankStep( CBasePlayer *pl, float dt )
 	if( m_flankPlan != PlanId())
 	{
 		m_flankPlan = PlanId();
-		m_flankHop = 0;
+		m_flankHop = NearestHop( m_index, pl->pev->origin + Vector( 0, 0, pl->pev->mins.z ));
+		m_flankBest = 1e9f;
+		ALERT( at_console, "TFBOTFLANK join slot=%d route=%d hop=%d/%d\n", m_index, RouteOf( m_index ) + 1, m_flankHop, HopCount( m_index ));
 		m_flankHopAt = now;
 		m_follower.Clear();
 	}
@@ -658,52 +856,52 @@ bool CTfBot::FlankStep( CBasePlayer *pl, float dt )
 		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );		// the second wave stands at its start until kWaveGap is over
 		return true;
 	}
-	if( role == Role::Distract )
-	{
-		Vector hold;
-		if( !HoldPoint( hold ))
-			return false;
-		const float flat = ( hold - feet ).Length2D();
-		if( flat < 96.0f && fabsf( hold.z - feet.z ) < 80.0f )
-		{
-			NoteHolding( m_index );
-			Vector obj;
-			if( ObjectivePoint( obj ))
-				Look( pl, obj + Vector( 0, 0, 40.0f ), dt, 1.0f );		// facing the objective (an enemy in view still wins: the fight task is above the walk)
-			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
-			return true;
-		}
-		WalkTo( pl, hold, dt, false, false );
-		return true;
-	}
-	if( role != Role::Flank )
+	if( role != Role::Route )
 		return false;
 	Vector hop;
-	while( HopPoint( m_flankHop, hop ))
+	while( HopPoint( m_index, m_flankHop, hop ))
 	{
 		if(( hop - feet ).Length2D() < 96.0f && fabsf( hop.z - feet.z ) < 80.0f )
 		{
+			if( m_flankHop == HoldHop( m_index ) && !Pushed())
+			{
+				// the group's hold spot: stand, face the objective, until the plan pushes (an enemy in view still wins: the fight task is above the walk)
+				NoteHolding( m_index );
+				Vector obj;
+				if( ObjectivePoint( obj ))
+					Look( pl, obj + Vector( 0, 0, 40.0f ), dt, 1.0f );
+				Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+				return true;
+			}
 			m_flankHop++;
 			m_flankHopAt = now;
+			m_flankBest = 1e9f;
 			m_follower.Clear();
 			continue;
 		}
 		break;
 	}
-	if( !HopPoint( m_flankHop, hop ))
-		return false;		// the end of the second route: the usual task (the hostage, the defuse) goes on
+	if( !HopPoint( m_index, m_flankHop, hop ))
+		return false;		// the end of the route: the usual task (the hostage, the defuse) goes on
+	const float toHop = ( hop - feet ).Length2D();
+	if( toHop + 96.0f < m_flankBest )
+	{
+		m_flankBest = toHop;		// a bot that keeps getting nearer to its hop is making progress, however far it started
+		m_flankHopAt = now;
+	}
 	if( now - m_flankHopAt > 25.0f )
 	{
 		ALERT( at_console, "TFBOTFLANK hop-skip slot=%d hop=%d (no progress for 25 s)\n", m_index, m_flankHop );
 		m_flankHop++;
 		m_flankHopAt = now;
+		m_flankBest = 1e9f;
 		m_follower.Clear();
 		return true;
 	}
 	if( now >= m_flankLogAt )
 	{
 		m_flankLogAt = now + 5.0f;
-		ALERT( at_console, "TFBOTFLANK walk slot=%d hop=%d/%d dist=%.0f dz=%.0f follower=%d pos=(%.0f %.0f %.0f)\n", m_index, m_flankHop, HopCount(), ( hop - feet ).Length2D(), hop.z - feet.z, m_follower.Active() ? 1 : 0, feet.x, feet.y, feet.z );
+		ALERT( at_console, "TFBOTFLANK walk slot=%d route=%d hop=%d/%d dist=%.0f dz=%.0f follower=%d pos=(%.0f %.0f %.0f)\n", m_index, RouteOf( m_index ) + 1, m_flankHop, HopCount( m_index ), ( hop - feet ).Length2D(), hop.z - feet.z, m_follower.Active() ? 1 : 0, feet.x, feet.y, feet.z );
 	}
 	WalkTo( pl, hop, dt, false, false );
 	return true;

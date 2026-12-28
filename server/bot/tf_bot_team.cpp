@@ -85,6 +85,11 @@ struct HostageOf { int ent, group; } g_hostageOf[tf_hostage_server::kMaxRecords]
 int g_nHostageOf = 0;
 float g_entrance[tf_bot::kMaxSites][tf_bot::kMaxEntrances][3];	// P15cq.9 (D9.2): where the Special Force routes enter a hostage group's 15 m area
 int g_entranceCount[tf_bot::kMaxSites] = {};
+// P15cq.10: the entrances of the hostage group the Special Force plan goes for come from the plan's real routes (set once per round, kept until the next one)
+bool g_routeEntrances = false;
+float g_routeObjective[3] = {};
+float g_routeEntrance[tf_bot::kMaxEntrances][3];
+int g_routeEntranceCount = 0;
 char g_skipWhy[16] = "";
 int g_recent[2] = { -1, -1 };		// the last two sites a bomb was planted at (this map), newest first
 
@@ -106,6 +111,7 @@ void ResetBoard( int round )
 	}
 	g_hostageGroups = 0;
 	g_nHostageOf = 0;
+	g_routeEntrances = false;
 	for( int k = 0; k < tf_bot::kMaxSites; k++ )
 		g_entranceCount[k] = 0;
 }
@@ -225,6 +231,46 @@ int tf_bot_team::HostageGuardGroup( int idx ) { return idx > 0 && idx < 33 ? g.h
 int tf_bot_team::HostageGroupCount( void ) { return g_hostageGroups; }
 int tf_bot_team::HostageHunt( int idx ) { return idx > 0 && idx < 33 ? g.huntLeader[idx] : 0; }
 int tf_bot_team::EntranceCount( int group ) { return group >= 0 && group < tf_bot::kMaxSites ? g_entranceCount[group] : 0; }
+namespace
+{
+void ApplyRouteEntrances( void )
+{
+	if( !g_routeEntrances )
+		return;
+	int best = -1;
+	float bd = 5.0f * tf_bot::kHostageUnitsPerMeter;
+	for( int k = 0; k < g_hostageGroups && k < tf_bot::kMaxSites; k++ )
+	{
+		const float dx = g_hostageCentre[k][0] - g_routeObjective[0], dy = g_hostageCentre[k][1] - g_routeObjective[1], dz = g_hostageCentre[k][2] - g_routeObjective[2];
+		const float d = sqrtf( dx * dx + dy * dy + dz * dz );
+		if( d < bd )
+		{
+			bd = d;
+			best = k;
+		}
+	}
+	if( best < 0 )
+		return;
+	g_entranceCount[best] = 0;
+	for( int i = 0; i < g_routeEntranceCount; i++ )
+		g_entranceCount[best] = tf_bot::AddEntrance( g_entrance[best], g_entranceCount[best], tf_bot::kMaxEntrances, g_routeEntrance[i], tf_bot::kEntranceMerge );
+	ALERT( at_console, "TFBOTH entrances group=%d count=%d sfRoutes=%d source=plan\n", best, g_entranceCount[best], g_routeEntranceCount );
+}
+}
+
+void tf_bot_team::SetRouteEntrances( const Vector &objective, const float ( *entrances )[3], int n )
+{
+	g_routeObjective[0] = objective.x;
+	g_routeObjective[1] = objective.y;
+	g_routeObjective[2] = objective.z;
+	g_routeEntranceCount = n > tf_bot::kMaxEntrances ? tf_bot::kMaxEntrances : n;
+	for( int i = 0; i < g_routeEntranceCount; i++ )
+		for( int a = 0; a < 3; a++ )
+			g_routeEntrance[i][a] = entrances[i][a];
+	g_routeEntrances = g_routeEntranceCount > 0;
+	ApplyRouteEntrances();
+}
+
 bool tf_bot_team::Entrance( int group, int k, Vector &out )
 {
 	if( k < 0 || k >= EntranceCount( group ))
@@ -431,6 +477,7 @@ void ComputeEntrances( int groups, const float ( *centres )[3] )
 		}
 		ALERT( at_console, "TFBOTH entrances group=%d count=%d sfRoutes=%d\n", k, g_entranceCount[k], ns );
 	}
+	ApplyRouteEntrances();
 }
 
 int GroupOfEnt( int ent )
