@@ -82,23 +82,37 @@ bool HuntDue( Personality p, float quietS, bool settled, float quietOverrideS = 
 bool HuntOver( bool targetAlive, bool foughtSinceStart, float sinceZombieSeenS, float huntAgeS = 0.0f );	// D8 (HG3): the target is dead, or the bot fought and has seen no zombie for kHuntOverLostS, or (huntAgeS) it never fought in kHuntGiveUpS
 
 // ---- P15ci.6: the zombie bots (D6.1 - D6.6). Server side: server/bot/tf_bot_zombie_team.cpp (the team) and tf_bot_zombie_ai_run.cpp (one bot) ----
-constexpr float kSwarmShare = 0.40f, kStalkWalkM = 20.0f, kZombieRushM = 5.0f, kSprintRushM = 15.0f;		// Z31, D6.2, D6.6 (kRushM is the weapon tactics' own)
-constexpr float kFleeShare = 0.30f, kHealResumeShare = 0.80f, kNoFleePassM = 5.0f, kCorneredM = 3.0f, kGatherMaxSeconds = 10.0f, kHealInterruptM = 10.0f;	// Z32, D6.4, D6.5, D6.3
-constexpr int kSwarmMinAtGather = 3, kFleePercent = 30, kHealResumePercent = 80;		// the same shares in whole percent (the rules compare integers)
-constexpr float kGatherNearM = 6.0f, kGatherMinFromGroupM = 10.0f, kGatherMaxFromGroupM = 25.0f, kGrenadeAvoidM = 1.0f, kGrenadeKeepM = 2.0f;	// D6.3, D6.6a (the frag's radius plus a metre; 2 m of the target)
+constexpr float kSwarmShare = 0.40f, kZombieRushM = 20.0f, kSprintRushM = 15.0f;		// Z31, D2.3 (P15cp.2: a stalking zombie runs, and rushes from 20 m, was 5), D6.6 (kRushM is the weapon tactics' own)
+constexpr float kEngageM = 10.0f, kPackM = 15.0f;						// P15cp.2 D2.2 (a human seen within this is attacked on the way), D2.7 (no flee with another zombie this near)
+constexpr float kFleeShare = 0.30f, kHealResumeShare = 0.80f, kNoFleePassM = 5.0f, kCorneredM = 3.0f, kHealInterruptM = 10.0f;	// Z32, D6.4, D6.5
+constexpr int kFleePercent = 30, kHealResumePercent = 80;		// the same shares in whole percent (the rules compare integers)
+constexpr float kGrenadeAvoidM = 1.0f, kGrenadeKeepM = 2.0f;	// D6.6a (the frag's radius plus a metre; 2 m of the target)
 enum class ZombiePhase : unsigned char { Surprise = 0, Swarm };
-enum class ZombieState : unsigned char { Roam = 0, Stalk, Gather, Rush, Flee, Heal, LastStand };
+enum class ZombieState : unsigned char { Roam = 0, Stalk, Rush, Flee, Heal, LastStand };		// P15cp.2 D2.1: no Gather
 // D6.1: Surprise below kSwarmShare of the living players (zombies and humans alive), else Swarm. A 1-player hysteresis: from Swarm back to Surprise only when the zombies are below 40 % of the living
 // minus one player; no living player -> Surprise. A negative count counts as 0.
 ZombiePhase ZombiePhaseFor( int zombiesAlive, int livingPlayers, ZombiePhase previous );
 const char *ZombiePhaseName( ZombiePhase p );			// "surprise" "swarm"
-const char *ZombieStateName( ZombieState s );			// "roam" "stalk" "gather" "rush" "flee" "heal" "laststand"
+const char *ZombieStateName( ZombieState s );			// "roam" "stalk" "rush" "flee" "heal" "laststand"
 struct HumanSeen { int id; int matesWithin6m; float pathU; };
 int PickIsolatedHuman( const HumanSeen *h, int n );		// D6.2: the id of the human with the fewest mates within 6 m, ties by the shortest path (a NaN or negative path is the longest); -1 none
 struct GroupSeen { int id; int humans; float summedPathU; };
 int PickSwarmTarget( const GroupSeen *g, int n );		// D6.3: the id of the group with the fewest humans (at least 1), ties by the smallest summed path; -1 none
-bool SwarmGo( int zombiesAtGather, float sinceFirstArrived );	// D6.3: kSwarmMinAtGather at the point, or one there and kGatherMaxSeconds since the first arrived (negative = nobody yet, NaN -> false)
 bool ZombieShouldFlee( int health, int startHealth );		// Z32: 0 < health < kFleeShare x startHealth
+// P15cp.2 D2.7 (Q2.1 = b): ZombieShouldFlee and the Surprise phase and no other living zombie within kPackM (a negative count is 0)
+bool ZombieMayFlee( int health, int startHealth, ZombiePhase phase, int zombiesWithinPackM );
+// P15cp.2 D2.1 - D2.5: the plan of one zombie bot for this tick (step 4 of ZombieThink as a pure function). The rows, first match wins: engage (a seen reachable human within kEngageM), swarm
+// (the shared group), surprise (rush-on, within kZombieRushM, seen, busy, hit, no hidden path, else stalk). A new priority row (P15cp.5: the lone human) goes above engage.
+struct ZombiePlanIn
+{
+	ZombiePhase phase; ZombieState current; bool currentRushIsSwarm;
+	bool haveTarget; float targetU; bool targetSeesMe; bool targetBusy;
+	float hurtAgoS; bool swarmActive; bool swarmTargetReachable;
+	float engageU;			// the nearest reachable human this bot sees (1e9 none)
+	bool stalkPathFound;	// false after kPlanTries failed plans
+};
+struct ZombiePlanOut { ZombieState state; bool swarmRush; const char *why; bool retargetToEngage; };
+ZombiePlanOut ZombiePlanFor( const ZombiePlanIn &in );	// NaN distances count as far; never returns Flee / Heal / LastStand (those stay in ZombieThink)
 bool ZombieResume( int health, int startHealth, float nearestHumanU );	// D6.4: the heal ends at kHealResumeShare of the start health, or when a human is within kHealInterruptM (NaN counts as near)
 enum class LastStandWhy : unsigned char { None = 0, NoSpot, Path, Cornered };
 // D6.5: no spot -> NoSpot; a spot whose way passes within kNoFleePassM of a human (pathPassesNearHumanU, the nearest approach on the way) -> Path; a human within kCorneredM and the way out blocked -> Cornered

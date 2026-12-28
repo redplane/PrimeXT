@@ -328,6 +328,9 @@ void CNpcHostage::Spawn( void )
 	pev->body = 0;			// P15cq.2 (H67): body part 0 the one model, the eyelids group 0 (blank: eyes open); skin 0
 	pev->skin = 0;
 	MonsterInit();
+	m_holdSpot = GetAbsOrigin();	// P15cq.3 (D3.7): where the map (or the round start) put it
+	m_control = tf_hostage_control::ControlState();
+	m_hCtlLeader = nullptr;
 
 	if( !( pev->flags & FL_KILLME ) && tf_map_filter::LoadingMapEntities())
 	{
@@ -342,6 +345,18 @@ Schedule_t *CNpcHostage::CombatSchedule( CBaseEntity *pEnemy )
 	return GetScheduleOfType( SCHED_IDLE_STAND );
 }
 
+void CNpcHostage::RaiseControl( tf_hostage_control::Event e, int leader )
+{
+	using namespace tf_hostage_control;
+	const ControlState before = m_control;
+	Apply( m_control, e, leader, gpGlobals->time );
+	if( before.now == m_control.now && before.leader == m_control.leader )
+		return;
+	CBaseEntity *l = m_hCtlLeader;
+	const int team = ( l && l->IsPlayer()) ? (int)( (CBasePlayer *)l )->m_tfTeam : 0;
+	ALERT( at_console, "TFHOSTAGE control ent=%d from=%s to=%s event=%s leader=%d team=%d\n", entindex(), ControlName( before.now ), ControlName( m_control.now ), EventName( e ), m_control.leader, team );
+}
+
 void CNpcHostage::SetLeader( CBaseEntity *leader )
 {
 	m_hLeader = leader;
@@ -349,6 +364,16 @@ void CNpcHostage::SetLeader( CBaseEntity *leader )
 	m_bPaused = 0;
 	m_bCowering = 0;
 	m_coverPhase = 0;
+	// P15cq.3: the control state follows the leader's team (a test or a mode sets a leader without a call)
+	m_hCtlLeader = leader;
+	m_homeArmed = false;
+	if( leader )
+	{
+		const bool rebel = leader->IsPlayer() && ( (CBasePlayer *)leader )->m_tfTeam == tf_teams::Team::Rebel;
+		RaiseControl( rebel ? tf_hostage_control::Event::RebelFollow : tf_hostage_control::Event::SfFollow, leader->entindex());
+	}
+	else
+		m_control = tf_hostage_control::ControlState();
 }
 
 // P15cq.2 (D2.9): the death sequence is found by name from the hit group (and the ducked hull): the shared corpse-settle code is untouched
@@ -387,7 +412,9 @@ void CNpcHostage::Killed( entvars_t *pevAttacker, int iGib )
 	BaseClass::Killed( pevAttacker, iGib );
 	if( !first || m_bRescued )
 		return;
+	RaiseControl( tf_hostage_control::Event::Killed );
 	m_hLeader = nullptr;
+	m_hCtlLeader = nullptr;
 	m_bFollowing = m_bPaused = m_bCowering = 0;
 	CBaseEntity *attacker = FNullEnt( pevAttacker ) ? nullptr : CBaseEntity::Instance( pevAttacker );
 	if( g_pGameRules && g_pGameRules->Mode())
@@ -399,6 +426,7 @@ void CNpcHostage::Rescue( void )
 	if( m_bRescued || pev->deadflag != DEAD_NO )
 		return;
 	m_bRescued = 1;
+	RaiseControl( tf_hostage_control::Event::Rescued );
 	CBaseEntity *leader = m_hLeader;
 	CBasePlayer *player = leader && leader->IsPlayer() ? (CBasePlayer *)leader : nullptr;
 	m_hLeader = nullptr;
@@ -426,8 +454,8 @@ void CNpcHostage::MonsterThink( void )
 		m_flMovingAt = gpGlobals->time;
 	else if( m_bDucked && !m_bLeaderDuck && gpGlobals->time - m_flMovingAt > 0.5f )
 		SetDucked( false );		// not moving any more: it stands up when the standing hull fits (in a vent it stays ducked)
-	if( !m_bFollowing )
-		return;	// H28: only a hostage that follows a leader (following or paused) is rescued by a zone
+	if( !m_bFollowing || !tf_hostage_control::RescuableInZone( m_control.now ))
+		return;	// H28, P15cq.3 (D3.10): only a hostage that follows a Special Force leader (or runs to a zone alone, P15cq.6) is rescued by a zone: a Rebel-led one never is
 	if( gpGlobals->time < m_flTfNextRescueCheck )
 		return;
 	m_flTfNextRescueCheck = gpGlobals->time + 0.1f;
@@ -472,6 +500,7 @@ void CNpcHostage::TypeThink( float dt )
 		SenseTick( now );
 	}
 	ServiceLeader( now );
+	ServiceHome( now );
 	ServiceFight( now );
 	State s = State::Idle;
 	if( now < m_blindUntil )
@@ -533,8 +562,8 @@ void CNpcHostage::SenseTick( float now )
 		if( StepAim( m_aim[i], aimed, now ))
 			scaredByAim = true;
 
-		if( m_bFollowing || m_bCowering )
-			continue;	// it follows or hides: no wave for a member it sees
+		if( m_bFollowing || m_bCowering || m_control.now == tf_hostage_control::Control::GoingHome )
+			continue;	// it follows, hides or walks home: no wave for a member it sees
 		const bool ghost = tf_ghost_server::IsGhost( pl );
 		if( !SeesFor( dist, los, true, ghost, now, m_lastSeenSay[i] ))
 			continue;
@@ -1264,6 +1293,8 @@ bool CNpcHostage::FightNearNow( Vector &markPos, float window ) const
 void CNpcHostage::StartFollowing( CBasePlayer *leader, bool takeover )
 {
 	m_hLeader = leader;
+	m_hCtlLeader = leader;
+	m_homeArmed = false;
 	m_bFollowing = 1;
 	m_bPaused = 0;
 	m_bCowering = 0;
@@ -1274,6 +1305,8 @@ void CNpcHostage::StartFollowing( CBasePlayer *leader, bool takeover )
 	m_calmedAt = gpGlobals->time;
 	ClearSchedule();
 	ALERT( at_console, "TFHOSTAGE follow ent=%d leader=%d trait=%s takeover=%d\n", entindex(), leader ? leader->entindex() : 0, tf_hostage_rules::TraitName( m_trait ), takeover ? 1 : 0 );
+	if( leader )
+		RaiseControl( leader->m_tfTeam == tf_teams::Team::Rebel ? tf_hostage_control::Event::RebelFollow : tf_hostage_control::Event::SfFollow, leader->entindex());
 }
 
 void CNpcHostage::StopFollowing( const char *why )
@@ -1302,6 +1335,7 @@ void CNpcHostage::Call( CBasePlayer *pl, bool fromCrosshair )
 	f.callerSf = pl->m_tfTeam == tf_teams::Team::SpecialForce;
 	CBaseEntity *curLeader = m_hLeader;
 	f.callerIsLeader = m_bFollowing && curLeader && curLeader == pl;
+	f.controlLedBySf = m_control.now == tf_hostage_control::Control::LedBySf;	// P15cq.3 (H76): a Rebel cannot take a hostage a Special Force member leads
 	f.dist = ( centre - eye ).Length();
 	f.lineOfSight = fromCrosshair;
 	if( !fromCrosshair )
@@ -1334,8 +1368,15 @@ void CNpcHostage::Call( CBasePlayer *pl, bool fromCrosshair )
 		Gesture( tf_hostage_rules::Seq::Yes );	// P15cq.2: it nods
 		Say( Voice::Obeyed, true );
 		break;
+	case CallResult::RebelLead:	// P15cq.3 (H76): within 2 m, every trait, no roll
+		StartFollowing( pl, m_bFollowing && curLeader && curLeader != pl );
+		Gesture( tf_hostage_rules::Seq::Yes );
+		Say( Voice::Obeyed, true );
+		break;
 	case CallResult::StopFollow:
 		StopFollowing( "called-off" );
+		// H18, H59, H77: a Special Force leader's stop leaves it his; a Rebel's stop sends it home alone
+		RaiseControl( f.callerSf ? tf_hostage_control::Event::StoppedBySf : tf_hostage_control::Event::StoppedByRebel, idx );
 		Say( Voice::Refused, true );
 		break;
 	case CallResult::ScaredOnly:
@@ -1368,24 +1409,70 @@ void CNpcHostage::Call( CBasePlayer *pl, bool fromCrosshair )
 	}
 }
 
-// H23: the leader died, left the game or is no longer on Special Force: it stays where it is
+// H23, P15cq.3 (D3.9): the leader died, left the game or changed team: a Special Force leader's hostage is Lost (it stays where it is), a Rebel's goes home. A Special Force leader who only stopped it
+// (second Use) is still its leader: his death or leaving counts the same
 void CNpcHostage::ServiceLeader( float now )
 {
-	if( !m_bFollowing )
+	using tf_hostage_control::Control;
+	using tf_hostage_control::Event;
+	const Control c = m_control.now;
+	if( c != Control::LedByRebel && c != Control::LedBySf )
 		return;
-	CBaseEntity *l = m_hLeader;
+	CBaseEntity *l = m_hCtlLeader;
+	const char *why = nullptr;
 	if( !l )
+		why = "leader-left";
+	else if( !l->IsAlive())
+		why = "leader-dead";
+	else if( l->IsPlayer() && ( (CBasePlayer *)l )->m_tfTeam != ( c == Control::LedBySf ? tf_teams::Team::SpecialForce : tf_teams::Team::Rebel ))
+		why = "leader-team";
+	if( !why )
+		return;
+	StopFollowing( why );	// nothing to do when it was only stopped
+	m_hCtlLeader = nullptr;
+	RaiseControl( !strcmp( why, "leader-dead" ) ? Event::LeaderDied : Event::LeaderLeft );
+}
+
+// H77: a Rebel-led hostage that has been taken out of its 3 m circle and is back in it is Held again (it stays there)
+void CNpcHostage::ServiceHome( float now )
+{
+	using tf_hostage_control::Control;
+	if( m_control.now != Control::LedByRebel || !m_bFollowing )
+		return;
+	Vector d = GetAbsOrigin() - m_holdSpot;
+	const float dz = fabsf( d.z );
+	d.z = 0.0f;
+	const float flat = d.Length();
+	if( flat > tf_hostage_control::kHomeRadius )
+		m_homeArmed = true;
+	else if( m_homeArmed && dz <= 72.0f )
 	{
-		StopFollowing( "leader-left" );
+		StopFollowing( "home" );
+		m_hCtlLeader = nullptr;
+		m_homeArmed = false;
+		RaiseControl( tf_hostage_control::Event::ArrivedHome );
+	}
+}
+
+// D3.6: a going-home hostage walks to its hold spot on the hostage routes and is Held on arrival; with no route it waits and plans again every second (MoveTo)
+void CNpcHostage::ServiceGoHome( float now )
+{
+	using tf_hostage_rules::FollowMove;
+	Vector d = GetAbsOrigin() - m_holdSpot;
+	const float dz = fabsf( d.z );
+	d.z = 0.0f;
+	if( d.Length() <= tf_hostage_control::kHomeRadius && dz <= 72.0f )
+	{
+		MoveTo( FollowMove::Stand, GetAbsOrigin());
+		RaiseControl( tf_hostage_control::Event::ArrivedHome );
 		return;
 	}
-	if( !l->IsAlive())
+	if( now < m_blockWaitUntil )
 	{
-		StopFollowing( "leader-dead" );
+		MoveTo( FollowMove::Stand, GetAbsOrigin());
 		return;
 	}
-	if( l->IsPlayer() && ( (CBasePlayer *)l )->m_tfTeam != tf_teams::Team::SpecialForce )
-		StopFollowing( "leader-team" );
+	MoveTo( FollowMove::Walk, m_holdSpot );
 }
 
 // H21, H22: the gunfight window
@@ -1433,6 +1520,8 @@ void CNpcHostage::StartFlee( const Vector &fightPos )
 	using namespace tf_hostage_rules;
 	if( m_bFollowing )
 		StopFollowing( "gunfight" );
+	if( m_control.now == tf_hostage_control::Control::LedByRebel )
+		RaiseControl( tf_hostage_control::Event::StoppedByRebel );	// it fled from its Rebel: it goes home when it comes out
 	m_bCowering = 1;
 	m_bHasCover = 0;
 	m_fightPos = m_fleeFrom = fightPos;
@@ -1612,6 +1701,11 @@ void CNpcHostage::ServiceMove( float now )
 		return;
 	if( !m_bFollowing && ServiceBackAway( now ))
 		return;
+	if( !m_bFollowing && m_control.now == tf_hostage_control::Control::GoingHome )
+	{
+		ServiceGoHome( now );
+		return;
+	}
 	if( !m_bFollowing || m_bPaused )
 	{
 		MoveTo( FollowMove::Stand, GetAbsOrigin());

@@ -46,8 +46,9 @@ FireOutput DecideFire( const FireInput &in );
 
 // ---- P15as.4: the knife. A bot only slashes: MeleeFireOutput has no attack2, so no code path can make a bot stab (human 2026-12-09) ----
 constexpr float kMeleeChaseDirect = 300.0f;	// u: inside this, with a clear line, the bot runs straight at the target
-struct MeleeFireInput { bool canAim, inCone, friendInLine, frozen; float reachDist, reach; };	// reachDist: the eye to the target's box (tf_npc_melee::ReachDistance)
+struct MeleeFireInput { bool canAim, inCone, friendInLine, frozen; float reachDist, reach; bool approachUnaimed = false; };	// reachDist: the eye to the target's box (tf_npc_melee::ReachDistance)
 struct MeleeFireOutput { bool attack; bool approach; };
+// P15cp.2 D2.6: approachUnaimed (a zombie bot) walks toward the target before its reaction time has passed (never attacks then)
 // attack = canAim && inCone && !friendInLine && !frozen && reachDist <= reach; approach = canAim && !frozen && reachDist > reach; a NaN reach distance -> neither
 MeleeFireOutput DecideMeleeFire( const MeleeFireInput &in );
 // may this carried weapon be chosen? A shield is never chosen by a bot (P15ba.6: the bot VIP carries it on his back); a gun with no rounds at all (clip 0 and reserve 0) is not usable while a melee weapon is carried; maxClip <= 0 (no magazine) is always usable
@@ -58,6 +59,7 @@ bool ShouldSwitchWeapon( int activeClass, float activeScore, int bestClass, floa
 float RateWeapon( int weaponClass, float dist, Difficulty d, Personality p );	// 0..100 higher is better at this distance
 // Replace the carried primary only by a better class, never while an enemy is known. carriedClass < 0: no primary.
 bool ShouldPickUp( int carriedClass, int groundClass, Difficulty d, Personality p, bool enemyKnown );
+int PickUpRank( int weaponClass, Difficulty d, Personality p );	// P15cq.1: the rank ShouldPickUp compares (Rifle 5, Marksman 4, SMG 3, Shotgun 2, Sniper 1 or 6 for a Careful bot of difficulty 2-3; other classes 0)
 
 // ---- phase D (6.9): ammo discipline, last-seen fire, unlimited reserve ----
 constexpr float kLowAmmoFraction = 0.2f;		// low = clip <= max( 1, floor( 0.2 x maxClip ))

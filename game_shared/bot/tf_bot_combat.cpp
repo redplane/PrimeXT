@@ -157,8 +157,13 @@ int BotReserveRefill( int reserve, int maxClip, int maxCarry, bool enabled, int 
 MeleeFireOutput DecideMeleeFire( const MeleeFireInput &in )
 {
 	MeleeFireOutput o = { false, false };
-	if( !in.canAim || in.frozen || !( in.reachDist == in.reachDist ))
+	if( in.frozen || !( in.reachDist == in.reachDist ))
 		return o;
+	if( !in.canAim )
+	{
+		o.approach = in.approachUnaimed && in.reachDist > in.reach;		// P15cp.2 D2.6: close in at once, the reaction time gates only the swing
+		return o;
+	}
 	if( in.reachDist <= in.reach )
 		o.attack = in.inCone && !in.friendInLine;
 	else
@@ -217,20 +222,21 @@ bool ShouldPickUp( int carriedClass, int groundClass, Difficulty d, Personality 
 {
 	if( enemyKnown || groundClass < 0 || groundClass > 5 || groundClass == kClassPistol )
 		return false;
+	return PickUpRank( groundClass, d, p ) > ( carriedClass < 0 ? 0 : PickUpRank( carriedClass, d, p ));
+}
+
+int PickUpRank( int weaponClass, Difficulty d, Personality p )
+{
 	// rank per design 6.6: Rifle > Marksman > SMG > Shotgun > Sniper; a Careful bot of difficulty 2-3 ranks the sniper rifle first
-	auto rank = [d, p]( int c ) -> int
+	switch( weaponClass )
 	{
-		switch( c )
-		{
-		case kClassRifle: return 5;
-		case kClassMarksman: return 4;
-		case kClassSmg: return 3;
-		case kClassShotgun: return 2;
-		case kClassSniper: return ( p == Personality::Careful && (int)d >= 2 ) ? 6 : 1;
-		default: return 0;
-		}
-	};
-	return rank( groundClass ) > ( carriedClass < 0 ? 0 : rank( carriedClass ));
+	case kClassRifle: return 5;
+	case kClassMarksman: return 4;
+	case kClassSmg: return 3;
+	case kClassShotgun: return 2;
+	case kClassSniper: return ( p == Personality::Careful && (int)d >= 2 ) ? 6 : 1;
+	default: return 0;
+	}
 }
 
 float AimAccuracy( const DifficultyRow &row, float timeOnTarget )

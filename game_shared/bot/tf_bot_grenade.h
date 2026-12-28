@@ -104,5 +104,5 @@ inline int GrenadeCarryFor( bool isBot, int maxCarry ) { return ( isBot && maxCa
 
 // D1: what a bot carries at a round start: the target counts (frag, flash)
 struct GrenadeCounts { int frag, flash; };
-GrenadeCounts BotGrenadeCounts( bool bannedFrag, bool meleeOnly, bool isVip, const int held[2], const int maxCarry[2], bool ghostRebel = false );	// P15cf.6: a Ghost Rebel bot carries no frag and exactly tf_ghost_rules::kGhostBotFlashbangs flashbang
+GrenadeCounts BotGrenadeCounts( bool bannedFrag, bool meleeOnly, bool isVip, const int held[2], const int maxCarry[2], bool ghostRebel = false, bool bannedFlash = false );	// P15cq.1: bannedFlash (a Rebel of a hostage round) gives no flashbang	// P15cf.6: a Ghost Rebel bot carries no frag and exactly tf_ghost_rules::kGhostBotFlashbangs flashbang
 }
