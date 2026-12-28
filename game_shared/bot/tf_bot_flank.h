@@ -1,9 +1,10 @@
 /*
 tf_bot_flank.h - Tactical Force P15cm.7: the Special Force flank / distract plan toward one objective (engine-free, pure; compiled into both DLLs)
-One objective (the hostage group the team goes for in a hostage rescue round, the planted bomb's site when Special Force retakes it, H35, H36), one main
-route and, when the map has one, a second route whose last 15 m share no link with the main one. 1/3 to 1/2 of the bots flank by the second route, the rest
-press the main route and distract (hold at the last cover before the objective, fire at what they see); everybody pushes in when the flankers are near the
-objective, when one flanker is down, or after the hold has lasted 20 s. With no second route the team goes in two waves on the main route.
+P15cq.10 (H68): One objective (the hostage group the team goes for in a hostage rescue round, the planted bomb's site when Special Force retakes it, H35, H36), up to
+kMaxRoutes (3) routes to it: route 1 is the bots' usual one, every other is a search with the links of the kept routes costing more; a route is kept when it is at most
+kMaxDetour x route 1 and its last 15 m share at most 25 % of their length with every kept route. The bots are dealt over the routes (at least one per route, the counts
+differ by at most 1: no route is crowded); every group walks its route to its own hold spot and the groups push in together when every group is in place, 20 s after the first
+group arrived, or a group is down. With one route only the team goes in two waves.
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -27,30 +28,46 @@ constexpr float kHoldBefore = 12.0f * kUnitsPerMeter;		// distractors hold at th
 constexpr float kFlankExtraTimeBomb = 5.0f;			// bomb: the flank must still leave this margin after DefuseFeasible
 constexpr float kHopLength = 12.0f * kUnitsPerMeter;		// a flanker walks the second route in hops of about this length (each hop is a short walk the usual way)
 constexpr float kFlankTravelSlack = 1.3f;			// P15cm.7b (H47): a flanker walks about this much longer than the straight run (hops, doors, fights)
+constexpr int kMaxRoutes = 3;					// P15cq.10 (H68): up to three routes to the objective
+constexpr float kMaxSharedShare = 0.25f;			// two routes are distinct when their last 15 m share at most this part of the length (both ways)
 constexpr int kMaxTail = 64;					// links kept of a route tail
 
 struct Link { int from, to; };					// undirected: (a,b) == (b,a)
 // the links of the last kTailLength of a route given as node ids and node floor points (the objective end); a link is in when the length behind it, counted from
 // the objective, is below kTailLength (so the link that crosses the 15 m mark is in). A route of one node has no links. Returns the count written (at most cap).
-int TailLinks( const int *nodes, const float ( *points )[3], int n, Link *out, int cap );
+int TailLinks( const int *nodes, const float ( *points )[3], int n, Link *out, int cap, float *outLen = nullptr );	// outLen (may be null): the length of each written link
 bool SameLink( const Link &a, const Link &b );
 bool TailsDistinct( const Link *a, int na, const Link *b, int nb );	// both tails non-empty and no shared undirected link
-bool IsFlank( bool found, float mainLen, float secondLen, bool tailsDistinct );	// found && tailsDistinct && secondLen <= kMaxDetour * mainLen
+// P15cq.10 (H68, D10.2): the length of route a's tail on links that route b's tail also holds, divided by a's tail length (lenA = the length of each of a's na links). 1 when a is empty.
+float SharedTailShare( const Link *a, int na, const float *lenA, const Link *b, int nb );
+// both tails non-empty and the share is at most kMaxSharedShare in both directions (TailsDistinct is the strict case: no shared link at all)
+bool RoutesDistinct( const Link *a, int na, const float *lenA, const Link *b, int nb, const float *lenB );
+// a candidate route is kept when it is at most kMaxDetour x route 1 (len <= kMaxDetour * mainLen) and distinct from every route kept so far
+bool KeepRoute( float mainLen, float len, bool distinctFromAllKept );
 
-enum class PlanKind : unsigned char { None = 0, Flank, Waves };
-struct Split { PlanKind kind; int flankers; int distractors; int wave1; int wave2; };
-// bots < 2 -> None (one bot goes straight); flank -> flankers = clamp( round( bots * ( kFlankShareMin + roll * ( kFlankShareMax - kFlankShareMin ))), 1, bots - 1 ), distractors the rest;
-// else Waves: wave1 = ceil( bots / 2 ), wave2 the rest (flankers 0, distractors 0)
-Split DecideSplit( int bots, bool flank, float roll );
+enum class PlanKind : unsigned char { None = 0, Flank, Waves, Routes };		// Flank is kept for the name of older log lines; a new plan is Routes or Waves
+struct Split { PlanKind kind; int routes; int wave1; int wave2; };
+// bots < 2 -> None (one bot goes straight); 2 or more routes kept -> Routes (routes = min( routes, kMaxRoutes )); else Waves: wave1 = ceil( bots / 2 ), wave2 the rest
+Split DecideSplit( int bots, int routes );
+// D10.3: the bots dealt over the routes: min( bots, routes ) routes are used (the shortest first), each gets one bot, the others go round the used routes from the shortest, so the counts differ by at most 1;
+// a dropped route gets 0. outCount has `routes` entries
+void DealRoutes( int bots, int routes, const float *routeLen, int *outCount );
+// each bot to a route by the smallest added walk to that route's start (toStart[bot][route], negative = very far), greedy by the largest regret (second best - best), respecting count[route] (the deal),
+// a tie to the lower index; outRoute[bot] = the route
+void AssignToRoutes( const float ( *toStart )[kMaxRoutes], int bots, int routes, const int *count, unsigned char *outRoute );
 // which bots flank: the ones whose path to the second route's start is shortest relative to the main route's start (toSecond - toMain, ranked, ties to the lower index);
 // a negative distance counts as very far. outFlanker[i] = 1 for a flanker
 void AssignRoles( const float *toSecond, const float *toMain, int bots, int flankers, unsigned char *outFlanker );
 
-enum class PushWhy : unsigned char { None = 0, Arrived, Timeout, FlankerDown, EnemyAtObjective };
+enum class PushWhy : unsigned char { None = 0, Arrived, Timeout, FlankerDown, EnemyAtObjective, AllInPlace, GroupDown };
 // flankersPlanned <= 0 -> None. First reason that holds: a flanker down (alive < planned) -> FlankerDown; a flanker fighting at the objective -> EnemyAtObjective;
 // the nearest living flanker within kArriveDist of the objective -> Arrived; holdAge >= kPushTimeout -> Timeout (holdAge: seconds since the first distractor stands at the hold spot, < 0 = none yet);
 // planAge >= kHardCap -> Timeout too
 PushWhy ShouldPush( float holdAge, float planAge, int flankersPlanned, int flankersAlive, float nearestFlankerToObjective, bool flankerFightingAtObjective );
+// P15cq.10 (D10.5): the joint push of the route groups. holdAge[r] = seconds since route r's group was in place at its hold (-1 = not yet), groupAlive[r] = the group has a living bot (a route
+// with no bot dealt is passed alive and in place); planAge = seconds since the plan was made. First reason that holds: a group lost its last bot -> GroupDown; every group in place -> AllInPlace;
+// the first group in place for kPushTimeout s (the largest holdAge) or planAge >= kHardCap -> Timeout; else None. routes <= 0 -> None
+PushWhy ShouldPushRoutes( const float *holdAge, const bool *groupAlive, int routes, float planAge );
 // bomb defuse (H36): the flank is used only when DefuseFeasible( bombLeft, flankTravel + kFlankExtraTimeBomb, defuseTime )
 bool FlankFitsBomb( float bombLeft, float flankTravel, float defuseTime );
 // P15cm.7b (H47): a planted-bomb retake flanks only when the flankers can still arrive and the bomb can still be defused: bombLeft > flankTravel x kFlankTravelSlack + holdTravel (the walk of the nearest bot at
@@ -61,6 +78,6 @@ int HopIndices( const float ( *points )[3], int n, int *out, int cap );
 // the index of the node of a route where a distractor holds: the last node at least kHoldBefore (straight line) from the objective (the last node of the list); -1 for an empty route.
 // `isCover[i]` (may be null) marks a camp / cover node: the nearest such node within 6 m of that index and still at least kHoldBefore from the objective is preferred
 int HoldIndex( const float ( *points )[3], const unsigned char *isCover, int n );
-const char *PlanKindName( PlanKind k );		// "none", "flank", "waves"
-const char *PushWhyName( PushWhy w );		// "", "arrived", "timeout", "flanker-down", "enemy-at-objective"
+const char *PlanKindName( PlanKind k );		// "none", "flank", "waves", "routes"
+const char *PushWhyName( PushWhy w );		// "", "arrived", "timeout", "flanker-down", "enemy-at-objective", "all-in-place", "group-down"
 }

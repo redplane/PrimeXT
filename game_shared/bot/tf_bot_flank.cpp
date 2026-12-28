@@ -1,5 +1,5 @@
 /*
-tf_bot_flank.cpp - Tactical Force P15cm.7: the Special Force flank / distract plan (engine-free, pure)
+tf_bot_flank.cpp - Tactical Force P15cm.7, P15cq.10: the Special Force route plan (engine-free, pure)
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -26,7 +26,7 @@ bool SameLink( const Link &a, const Link &b )
 	return ( a.from == b.from && a.to == b.to ) || ( a.from == b.to && a.to == b.from );
 }
 
-int TailLinks( const int *nodes, const float ( *points )[3], int n, Link *out, int cap )
+int TailLinks( const int *nodes, const float ( *points )[3], int n, Link *out, int cap, float *outLen )
 {
 	if( !nodes || !points || !out || n < 2 || cap <= 0 )
 		return 0;
@@ -38,8 +38,11 @@ int TailLinks( const int *nodes, const float ( *points )[3], int n, Link *out, i
 			break;
 		out[count].from = nodes[i - 1];
 		out[count].to = nodes[i];
+		const float len = Dist( points[i - 1], points[i] );
+		if( outLen )
+			outLen[count] = len;
 		count++;
-		behind += Dist( points[i - 1], points[i] );
+		behind += len;
 	}
 	return count;
 }
@@ -55,31 +58,141 @@ bool TailsDistinct( const Link *a, int na, const Link *b, int nb )
 	return true;
 }
 
-bool IsFlank( bool found, float mainLen, float secondLen, bool tailsDistinct )
+float SharedTailShare( const Link *a, int na, const float *lenA, const Link *b, int nb )
 {
-	return found && tailsDistinct && secondLen <= kMaxDetour * mainLen;
+	if( !a || na <= 0 || !lenA )
+		return 1.0f;
+	float total = 0.0f, shared = 0.0f;
+	for( int i = 0; i < na; i++ )
+	{
+		total += lenA[i];
+		for( int k = 0; b && k < nb; k++ )
+			if( SameLink( a[i], b[k] ))
+			{
+				shared += lenA[i];
+				break;
+			}
+	}
+	return total > 0.0f ? shared / total : 1.0f;
 }
 
-Split DecideSplit( int bots, bool flank, float roll )
+bool RoutesDistinct( const Link *a, int na, const float *lenA, const Link *b, int nb, const float *lenB )
 {
-	Split s = { PlanKind::None, 0, 0, 0, 0 };
+	if( !a || !b || na <= 0 || nb <= 0 || !lenA || !lenB )
+		return false;
+	return SharedTailShare( a, na, lenA, b, nb ) <= kMaxSharedShare && SharedTailShare( b, nb, lenB, a, na ) <= kMaxSharedShare;
+}
+
+bool KeepRoute( float mainLen, float len, bool distinctFromAllKept )
+{
+	return distinctFromAllKept && len <= kMaxDetour * mainLen;
+}
+
+Split DecideSplit( int bots, int routes )
+{
+	Split s = { PlanKind::None, 0, 0, 0 };
 	if( bots < 2 )
 		return s;
-	if( flank )
+	if( routes >= 2 )
 	{
-		const float r = roll < 0.0f ? 0.0f : ( roll > 1.0f ? 1.0f : roll );
-		int f = (int)floorf( bots * ( kFlankShareMin + r * ( kFlankShareMax - kFlankShareMin )) + 0.5f );
-		if( f < 1 ) f = 1;
-		if( f > bots - 1 ) f = bots - 1;
-		s.kind = PlanKind::Flank;
-		s.flankers = f;
-		s.distractors = bots - f;
+		s.kind = PlanKind::Routes;
+		s.routes = routes > kMaxRoutes ? kMaxRoutes : routes;
 		return s;
 	}
 	s.kind = PlanKind::Waves;
 	s.wave1 = ( bots + 1 ) / 2;
 	s.wave2 = bots - s.wave1;
 	return s;
+}
+
+void DealRoutes( int bots, int routes, const float *routeLen, int *outCount )
+{
+	if( !outCount || routes <= 0 )
+		return;
+	if( routes > kMaxRoutes )
+		routes = kMaxRoutes;
+	for( int r = 0; r < routes; r++ )
+		outCount[r] = 0;
+	if( bots <= 0 )
+		return;
+	// the order of the routes: the shortest first (a tie to the lower index)
+	int order[kMaxRoutes];
+	for( int r = 0; r < routes; r++ )
+		order[r] = r;
+	for( int i = 0; i < routes; i++ )
+		for( int k = i + 1; k < routes; k++ )
+		{
+			const float li = routeLen ? routeLen[order[i]] : 0.0f, lk = routeLen ? routeLen[order[k]] : 0.0f;
+			if( lk < li )
+			{
+				const int t = order[i];
+				order[i] = order[k];
+				order[k] = t;
+			}
+		}
+	const int used = bots < routes ? bots : routes;
+	for( int i = 0; i < bots; i++ )
+		outCount[order[i % used]]++;
+}
+
+void AssignToRoutes( const float ( *toStart )[kMaxRoutes], int bots, int routes, const int *count, unsigned char *outRoute )
+{
+	if( !outRoute || bots <= 0 )
+		return;
+	if( bots > 64 )
+		bots = 64;
+	if( routes > kMaxRoutes )
+		routes = kMaxRoutes;
+	int left[kMaxRoutes] = {};
+	for( int r = 0; r < routes; r++ )
+		left[r] = count ? count[r] : 0;
+	bool done[64] = {};
+	for( int i = 0; i < bots; i++ )
+		outRoute[i] = 0;
+	for( int step = 0; step < bots; step++ )
+	{
+		int pickBot = -1, pickRoute = 0;
+		float pickRegret = -1.0f;
+		for( int b = 0; b < bots; b++ )
+		{
+			if( done[b] )
+				continue;
+			int best = -1, second = -1;
+			float bd = 0.0f, sd = 0.0f;
+			for( int r = 0; r < routes; r++ )
+			{
+				if( left[r] <= 0 )
+					continue;
+				const float d = toStart && toStart[b][r] >= 0.0f ? toStart[b][r] : 1e6f;
+				if( best < 0 || d < bd )
+				{
+					second = best;
+					sd = bd;
+					best = r;
+					bd = d;
+				}
+				else if( second < 0 || d < sd )
+				{
+					second = r;
+					sd = d;
+				}
+			}
+			if( best < 0 )
+				continue;
+			const float regret = second >= 0 ? sd - bd : 1e9f;
+			if( pickBot < 0 || regret > pickRegret )
+			{
+				pickBot = b;
+				pickRoute = best;
+				pickRegret = regret;
+			}
+		}
+		if( pickBot < 0 )
+			break;		// the counts are used up (the deal had fewer places than bots): the rest stay on route 0
+		done[pickBot] = true;
+		outRoute[pickBot] = (unsigned char)pickRoute;
+		left[pickRoute]--;
+	}
 }
 
 void AssignRoles( const float *toSecond, const float *toMain, int bots, int flankers, unsigned char *outFlanker )
@@ -118,6 +231,28 @@ PushWhy ShouldPush( float holdAge, float planAge, int flankersPlanned, int flank
 	if( flankersAlive > 0 && nearestFlankerToObjective >= 0.0f && nearestFlankerToObjective <= kArriveDist )
 		return PushWhy::Arrived;
 	if(( holdAge >= 0.0f && holdAge >= kPushTimeout ) || planAge >= kHardCap )
+		return PushWhy::Timeout;
+	return PushWhy::None;
+}
+
+PushWhy ShouldPushRoutes( const float *holdAge, const bool *groupAlive, int routes, float planAge )
+{
+	if( routes <= 0 || !holdAge || !groupAlive )
+		return PushWhy::None;
+	bool allIn = true;
+	float firstIn = -1.0f;
+	for( int r = 0; r < routes; r++ )
+	{
+		if( !groupAlive[r] )
+			return PushWhy::GroupDown;
+		if( holdAge[r] < 0.0f )
+			allIn = false;
+		else if( holdAge[r] > firstIn )
+			firstIn = holdAge[r];
+	}
+	if( allIn )
+		return PushWhy::AllInPlace;
+	if( firstIn >= kPushTimeout || planAge >= kHardCap )
 		return PushWhy::Timeout;
 	return PushWhy::None;
 }
@@ -186,7 +321,7 @@ int HoldIndex( const float ( *points )[3], const unsigned char *isCover, int n )
 
 const char *PlanKindName( PlanKind k )
 {
-	return k == PlanKind::Flank ? "flank" : ( k == PlanKind::Waves ? "waves" : "none" );
+	return k == PlanKind::Flank ? "flank" : ( k == PlanKind::Waves ? "waves" : ( k == PlanKind::Routes ? "routes" : "none" ));
 }
 
 const char *PushWhyName( PushWhy w )
@@ -197,6 +332,8 @@ const char *PushWhyName( PushWhy w )
 	case PushWhy::Timeout: return "timeout";
 	case PushWhy::FlankerDown: return "flanker-down";
 	case PushWhy::EnemyAtObjective: return "enemy-at-objective";
+	case PushWhy::AllInPlace: return "all-in-place";
+	case PushWhy::GroupDown: return "group-down";
 	default: break;
 	}
 	return "";

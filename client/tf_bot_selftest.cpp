@@ -5645,42 +5645,173 @@ void TestFlankDistinct( void )
 	Check( fl::TailsDistinct( t1, 1, t2, 1 ), "flank distinct: links shared before the tail do not count (they are not in the tails)" );
 }
 
+// P15cq.10 (H68, D10.1): the keep rule of a candidate route (it replaces the P15cm.7 IsFlank: 2.5 x and distinct)
 void TestIsFlank( void )
 {
 	namespace fl = tf_bot_flank;
-	Check( !fl::IsFlank( false, 100.0f, 100.0f, true ), "is flank: not found is no flank" );
-	Check( fl::IsFlank( true, 1000.0f, 2500.0f, true ) && !fl::IsFlank( true, 1000.0f, 2510.0f, true ), "is flank: 2.5 x the main length is the edge (2.51 x is not)" );
-	Check( !fl::IsFlank( true, 1000.0f, 1500.0f, false ), "is flank: shared tails are no flank" );
+	Check( !fl::KeepRoute( 1000.0f, 1500.0f, false ), "keep route: a route that is not distinct from a kept one is dropped" );
+	Check( fl::KeepRoute( 1000.0f, 2500.0f, true ) && !fl::KeepRoute( 1000.0f, 2510.0f, true ), "keep route: 2.5 x the main length is the edge (2.51 x is not)" );
+	Check( fl::KeepRoute( 1000.0f, 1000.0f, true ) && fl::KeepRoute( 1000.0f, 400.0f, true ), "keep route: a route as short as the main one (or shorter) is kept when distinct" );
+	Check( fl::kMaxRoutes == 3 && fl::kMaxSharedShare == 0.25f && fl::kMaxDetour == 2.5f, "keep route: the constants (3 routes, 25 % shared, 2.5 x)" );
+}
+
+void TestRoutesDistinct( void )
+{
+	namespace fl = tf_bot_flank;
+	// a tail of 4 links of 10 m (1 -> 5)
+	const fl::Link a[4] = { { 1, 2 }, { 2, 3 }, { 3, 4 }, { 4, 5 } };
+	const float la[4] = { 10.0f, 10.0f, 10.0f, 10.0f };
+	const fl::Link same[4] = { { 5, 4 }, { 4, 3 }, { 3, 2 }, { 2, 1 } };
+	Check( !fl::RoutesDistinct( a, 4, la, same, 4, la ) && fl::SharedTailShare( a, 4, la, same, 4 ) == 1.0f, "routes distinct: identical tails (reversed): share 1, not distinct" );
+	// shares one link of four (25 %): distinct (the edge); two of four (50 %): not
+	const fl::Link s1[4] = { { 9, 8 }, { 8, 7 }, { 7, 6 }, { 4, 5 } };
+	const fl::Link s2[4] = { { 9, 8 }, { 8, 7 }, { 3, 4 }, { 4, 5 } };
+	Check( fl::SharedTailShare( a, 4, la, s1, 4 ) == 0.25f && fl::RoutesDistinct( a, 4, la, s1, 4, la ), "routes distinct: 25 % shared is distinct (the edge)" );
+	Check( fl::SharedTailShare( a, 4, la, s2, 4 ) == 0.5f && !fl::RoutesDistinct( a, 4, la, s2, 4, la ), "routes distinct: 50 % shared is not" );
+	// 30 %: lengths 10 / 10 / 10 / 10 in a, the shared link is 12 of 40 in a (30 %): not distinct
+	const float lb[4] = { 10.0f, 10.0f, 10.0f, 10.0f }, la30[4] = { 12.0f, 14.0f, 14.0f, 0.0f + 0.01f };
+	const fl::Link t30[1] = { { 1, 2 } };
+	Check( fl::SharedTailShare( a, 4, la30, t30, 1 ) > 0.25f && !fl::RoutesDistinct( a, 4, la30, t30, 1, lb ), "routes distinct: 30 % of a's length shared: not distinct" );
+	// the share is computed both ways: a short tail b entirely inside a long tail a is 100 % of b
+	Check( fl::SharedTailShare( t30, 1, lb, a, 4 ) == 1.0f && !fl::RoutesDistinct( a, 4, la, t30, 1, lb ), "routes distinct: both directions count (b is all shared)" );
+	// shared only before the tail: the tails hold different links: distinct (share 0)
+	const fl::Link t1[1] = { { 5, 6 } }, t2[1] = { { 7, 6 } };
+	const float l1[1] = { 10.0f };
+	Check( fl::SharedTailShare( t1, 1, l1, t2, 1 ) == 0.0f && fl::RoutesDistinct( t1, 1, l1, t2, 1, l1 ), "routes distinct: links shared only before the tail do not count" );
+	Check( !fl::RoutesDistinct( a, 0, la, s1, 4, la ) && !fl::RoutesDistinct( a, 4, la, s1, 0, la ) && !fl::RoutesDistinct( nullptr, 4, la, s1, 4, la ) && !fl::RoutesDistinct( a, 4, nullptr, s1, 4, la ), "routes distinct: an empty or missing tail is not distinct" );
+	Check( fl::SharedTailShare( a, 0, la, s1, 4 ) == 1.0f && fl::SharedTailShare( a, 4, la, nullptr, 0 ) == 0.0f, "routes distinct: an empty a is share 1, no b is share 0" );
+	// the lengths of a tail come from TailLinks
+	int nodes[3] = { 1, 2, 3 };
+	float pts[3][3] = { { 0, 0, 0 }, { 100, 0, 0 }, { 100, 50, 0 } };
+	fl::Link out[4];
+	float ln[4];
+	const int n = fl::TailLinks( nodes, pts, 3, out, 4, ln );
+	Check( n == 2 && ln[0] == 50.0f && ln[1] == 100.0f, "routes distinct: TailLinks gives each link's length (from the objective end)" );
 }
 
 void TestDecideSplit( void )
 {
 	namespace fl = tf_bot_flank;
-	Check( fl::DecideSplit( 0, true, 0.5f ).kind == fl::PlanKind::None && fl::DecideSplit( 1, true, 0.5f ).kind == fl::PlanKind::None && fl::DecideSplit( 1, false, 0.5f ).kind == fl::PlanKind::None, "split: 0 or 1 bot: no plan" );
-	fl::Split s = fl::DecideSplit( 2, true, 0.0f );
-	Check( s.kind == fl::PlanKind::Flank && s.flankers == 1 && s.distractors == 1, "split: 2 bots flank 1 / 1" );
-	s = fl::DecideSplit( 2, true, 1.0f );
-	Check( s.flankers == 1 && s.distractors == 1, "split: 2 bots at roll 1 is still 1 / 1 (at least 1 each side)" );
-	s = fl::DecideSplit( 5, true, 0.0f );
-	Check( s.flankers == 2 && s.distractors == 3, "split: 5 bots at roll 0: 2 / 3" );
-	s = fl::DecideSplit( 5, true, 1.0f );
-	Check( s.flankers == 3 && s.distractors == 2, "split: 5 bots at roll 1: 3 / 2 (rounding to nearest)" );
-	bool six = true;
-	for( float r = 0.0f; r <= 1.0f; r += 0.1f )
-	{
-		s = fl::DecideSplit( 6, true, r );
-		six = six && s.flankers >= 2 && s.flankers <= 3 && s.flankers + s.distractors == 6;
-	}
-	Check( six, "split: 6 bots flank 2 to 3" );
-	s = fl::DecideSplit( 4, true, 5.0f );
-	Check( s.flankers == 2 && s.distractors == 2, "split: a roll above 1 is clamped" );
-	s = fl::DecideSplit( 5, false, 0.5f );
-	Check( s.kind == fl::PlanKind::Waves && s.wave1 == 3 && s.wave2 == 2 && s.flankers == 0, "split: no second route: two waves, ceil( n / 2 ) first (5: 3 + 2)" );
-	s = fl::DecideSplit( 4, false, 0.5f );
-	Check( s.wave1 == 2 && s.wave2 == 2, "split: 4 bots in two waves of 2" );
-	s = fl::DecideSplit( 2, false, 0.5f );
+	Check( fl::DecideSplit( 0, 3 ).kind == fl::PlanKind::None && fl::DecideSplit( 1, 3 ).kind == fl::PlanKind::None && fl::DecideSplit( 1, 1 ).kind == fl::PlanKind::None, "split: 0 or 1 bot: no plan" );
+	fl::Split s = fl::DecideSplit( 5, 3 );
+	Check( s.kind == fl::PlanKind::Routes && s.routes == 3 && s.wave1 == 0 && s.wave2 == 0, "split: 3 routes: a Routes plan with 3 routes" );
+	s = fl::DecideSplit( 2, 2 );
+	Check( s.kind == fl::PlanKind::Routes && s.routes == 2, "split: 2 bots, 2 routes: Routes" );
+	s = fl::DecideSplit( 5, 9 );
+	Check( s.routes == fl::kMaxRoutes, "split: more routes than kMaxRoutes is clamped" );
+	s = fl::DecideSplit( 5, 1 );
+	Check( s.kind == fl::PlanKind::Waves && s.wave1 == 3 && s.wave2 == 2 && s.routes == 0, "split: one route: two waves, ceil( n / 2 ) first (5: 3 + 2)" );
+	s = fl::DecideSplit( 4, 0 );
+	Check( s.kind == fl::PlanKind::Waves && s.wave1 == 2 && s.wave2 == 2, "split: 4 bots in two waves of 2" );
+	s = fl::DecideSplit( 2, 1 );
 	Check( s.wave1 == 1 && s.wave2 == 1, "split: 2 bots in two waves of 1" );
-	Check( !strcmp( fl::PlanKindName( fl::PlanKind::None ), "none" ) && !strcmp( fl::PlanKindName( fl::PlanKind::Flank ), "flank" ) && !strcmp( fl::PlanKindName( fl::PlanKind::Waves ), "waves" ), "split: the plan kind names" );
+	Check( !strcmp( fl::PlanKindName( fl::PlanKind::None ), "none" ) && !strcmp( fl::PlanKindName( fl::PlanKind::Flank ), "flank" ) && !strcmp( fl::PlanKindName( fl::PlanKind::Waves ), "waves" ) && !strcmp( fl::PlanKindName( fl::PlanKind::Routes ), "routes" ), "split: the plan kind names" );
+}
+
+void TestDealRoutes( void )
+{
+	namespace fl = tf_bot_flank;
+	int cnt[3];
+	const float len[3] = { 1000.0f, 1500.0f, 2000.0f };
+	fl::DealRoutes( 5, 3, len, cnt );
+	Check( cnt[0] == 2 && cnt[1] == 2 && cnt[2] == 1, "deal: 5 bots on 3 routes: 2 / 2 / 1 (the extra bots to the shorter routes)" );
+	const float longFirst[3] = { 2000.0f, 1000.0f, 1500.0f };
+	fl::DealRoutes( 5, 3, longFirst, cnt );
+	Check( cnt[0] == 1 && cnt[1] == 2 && cnt[2] == 2, "deal: the shorter routes get the extra bots whatever their index (2000 / 1000 / 1500: 1 / 2 / 2)" );
+	fl::DealRoutes( 2, 3, len, cnt );
+	Check( cnt[0] == 1 && cnt[1] == 1 && cnt[2] == 0, "deal: 2 bots on 3 routes: only 2 routes are used (the longest is dropped)" );
+	fl::DealRoutes( 2, 3, longFirst, cnt );
+	Check( cnt[0] == 0 && cnt[1] == 1 && cnt[2] == 1, "deal: 2 bots on 3 routes: the dropped one is the longest (index 0 here)" );
+	fl::DealRoutes( 6, 2, len, cnt );
+	Check( cnt[0] == 3 && cnt[1] == 3, "deal: 6 bots on 2 routes: 3 / 3" );
+	fl::DealRoutes( 1, 2, len, cnt );
+	Check( cnt[0] == 1 && cnt[1] == 0, "deal: 1 bot: route 1 (the shortest)" );
+	fl::DealRoutes( 0, 3, len, cnt );
+	Check( cnt[0] == 0 && cnt[1] == 0 && cnt[2] == 0, "deal: no bots: nothing dealt" );
+	bool spread = true, sum = true;
+	for( int bots = 1; bots <= 12; bots++ )
+		for( int routes = 1; routes <= 3; routes++ )
+		{
+			fl::DealRoutes( bots, routes, len, cnt );
+			int lo = 99, hi = 0, total = 0, used = 0;
+			for( int r = 0; r < routes; r++ )
+			{
+				total += cnt[r];
+				if( cnt[r] > 0 )
+				{
+					used++;
+					lo = cnt[r] < lo ? cnt[r] : lo;
+					hi = cnt[r] > hi ? cnt[r] : hi;
+				}
+			}
+			spread = spread && hi - lo <= 1 && used == ( bots < routes ? bots : routes );
+			sum = sum && total == bots;
+		}
+	Check( spread && sum, "deal: for 1 to 12 bots on 1 to 3 routes every used route has a bot, the counts differ by at most 1 and add up to the bots" );
+	fl::DealRoutes( 3, 0, len, cnt );
+	fl::DealRoutes( 3, 2, nullptr, cnt );
+	Check( cnt[0] == 2 && cnt[1] == 1, "deal: no lengths: the routes in order (2 / 1)" );
+}
+
+void TestAssignToRoutes( void )
+{
+	namespace fl = tf_bot_flank;
+	unsigned char out[6];
+	// 3 bots, 3 routes, one each: every bot nearest a different start
+	const float near3[3][3] = { { 10, 500, 500 }, { 500, 10, 500 }, { 500, 500, 10 } };
+	const int one[3] = { 1, 1, 1 };
+	fl::AssignToRoutes( near3, 3, 3, one, out );
+	Check( out[0] == 0 && out[1] == 1 && out[2] == 2, "assign routes: bots nearer to a route's start go there" );
+	// counts respected: 4 bots all nearest route 0, counts 2 / 1 / 1: two of them go elsewhere (the ones that lose least)
+	const float crowd[4][3] = { { 10, 20, 900 }, { 12, 400, 30 }, { 14, 500, 600 }, { 16, 700, 800 } };
+	const int c211[3] = { 2, 1, 1 };
+	fl::AssignToRoutes( crowd, 4, 3, c211, out );
+	int got[3] = {};
+	for( int i = 0; i < 4; i++ )
+		got[out[i]]++;
+	Check( got[0] == 2 && got[1] == 1 && got[2] == 1, "assign routes: the counts of the deal are respected (2 / 1 / 1)" );
+	Check( out[0] == 1 && out[1] == 2, "assign routes: the bots with the largest regret get their own route (bot 0 -> route 2, bot 1 -> route 3)" );
+	// a tie goes to the lower index
+	const float tie[2][3] = { { 100, 100, 100 }, { 100, 100, 100 } };
+	const int c11[3] = { 1, 1, 0 };
+	fl::AssignToRoutes( tie, 2, 3, c11, out );
+	Check( out[0] == 0 && out[1] == 1, "assign routes: a tie goes to the lower bot and the lower route" );
+	// one bot: route 1; negative distance = very far
+	const float one1[1][3] = { { 50, 10, 10 } };
+	const int c1[3] = { 1, 0, 0 };
+	fl::AssignToRoutes( one1, 1, 3, c1, out );
+	Check( out[0] == 0, "assign routes: one bot takes the one route that has a place" );
+	const float neg[2][3] = { { -1, 50, 0 }, { 40, 30, 0 } };
+	const int c20[3] = { 1, 1, 0 };
+	fl::AssignToRoutes( neg, 2, 2, c20, out );
+	Check( out[0] == 1 && out[1] == 0, "assign routes: an unknown (negative) distance counts as very far (bot 0 goes to route 2)" );
+	fl::AssignToRoutes( near3, 0, 3, one, out );
+	fl::AssignToRoutes( nullptr, 3, 3, one, out );
+	Check( out[0] == 0 && out[1] == 1 && out[2] == 2, "assign routes: no distances: the places in order" );
+}
+
+void TestShouldPushRoutes( void )
+{
+	namespace fl = tf_bot_flank;
+	using W = fl::PushWhy;
+	const bool alive[3] = { true, true, true };
+	const float none3[3] = { -1.0f, -1.0f, -1.0f };
+	Check( fl::ShouldPushRoutes( none3, alive, 3, 5.0f ) == W::None, "push routes: nobody in place yet: none" );
+	const float two[3] = { 8.0f, -1.0f, 2.0f };
+	Check( fl::ShouldPushRoutes( two, alive, 3, 30.0f ) == W::None, "push routes: two of three in place, 8 s after the first: none" );
+	const float t20[3] = { 20.0f, -1.0f, 2.0f };
+	const float t199[3] = { 19.9f, -1.0f, 2.0f };
+	Check( fl::ShouldPushRoutes( t20, alive, 3, 40.0f ) == W::Timeout && fl::ShouldPushRoutes( t199, alive, 3, 40.0f ) == W::None, "push routes: 20 s after the first group was in place is the timeout (19.9 s none)" );
+	const float all[3] = { 0.0f, 3.0f, 1.0f };
+	Check( fl::ShouldPushRoutes( all, alive, 3, 30.0f ) == W::AllInPlace, "push routes: every group in place: push" );
+	const bool down[3] = { true, false, true };
+	Check( fl::ShouldPushRoutes( none3, down, 3, 5.0f ) == W::GroupDown && fl::ShouldPushRoutes( all, down, 3, 5.0f ) == W::GroupDown, "push routes: a group that lost its last bot pushes at once (before all-in-place)" );
+	Check( fl::ShouldPushRoutes( none3, alive, 3, 149.0f ) == W::None && fl::ShouldPushRoutes( none3, alive, 3, 150.0f ) == W::Timeout, "push routes: nobody in place: the hard cap of 150 s" );
+	const float one[1] = { 0.0f };
+	const bool alive1[1] = { true };
+	Check( fl::ShouldPushRoutes( one, alive1, 1, 1.0f ) == W::AllInPlace, "push routes: one group in place is all in place" );
+	Check( fl::ShouldPushRoutes( none3, alive, 0, 500.0f ) == W::None && fl::ShouldPushRoutes( nullptr, alive, 3, 500.0f ) == W::None && fl::ShouldPushRoutes( none3, nullptr, 3, 500.0f ) == W::None, "push routes: no routes or no data: none" );
+	Check( !strcmp( fl::PushWhyName( W::AllInPlace ), "all-in-place" ) && !strcmp( fl::PushWhyName( W::GroupDown ), "group-down" ), "push routes: the reason names" );
 }
 
 void TestAssignRoles( void )
@@ -6053,9 +6184,13 @@ void BotSelfTest_f( void )
 	TestFlankTail();
 	TestFlankDistinct();
 	TestIsFlank();
+	TestRoutesDistinct();
 	TestDecideSplit();
+	TestDealRoutes();
+	TestAssignToRoutes();
 	TestAssignRoles();
 	TestShouldPush();
+	TestShouldPushRoutes();
 	TestFlankFitsBomb();
 	TestFlankHops();
 	TestFlankArrivesInTime();
