@@ -323,33 +323,83 @@ void CNpcBase::SettleCorpse( bool instant, float dt )
 			pev->flags |= FL_ONGROUND;
 		tf_npc_spawner::NoteCorpse( GetAbsOrigin() - Vector( 0, 0, m_flTfFeetDepth ));		// P14r: the floor point under the body (the origin itself for a feet origin)
 		float restBefore = 0.0f, restAfter = 0.0f, rdz = 0.0f;
-		if( enabled )
+		// the rest move: the lowest bone onto what is under it (the P14o move, repeated up to 4 passes for a centred-origin body); run after the ground and again after a relocation
+		auto restMove = [&]( bool first )
 		{
-			restBefore = BodyRestClearance();
-			if( restBefore < 9000.0f )
+			const float before = BodyRestClearance();
+			if( first )
+				restBefore = before;
+			if( before >= 9000.0f )
+				return;
+			float move = tf_npc::CorpseRestMove( before );
+			if( move != 0.0f )
 			{
-				rdz = tf_npc::CorpseRestMove( restBefore );
-				if( rdz != 0.0f )
-				{
-					UTIL_SetOrigin( this, GetAbsOrigin() - Vector( 0, 0, rdz ));
-					pev->velocity = g_vecZero;
-				}
+				UTIL_SetOrigin( this, GetAbsOrigin() - Vector( 0, 0, move ));
+				pev->velocity = g_vecZero;
+			}
+			rdz += move;
+			restAfter = BodyRestClearance();
+			// P14r: raising the body can bring another bone over a higher step (a stair, a ramp): the move is repeated (at most 4 passes) until no bone is below the surface under it
+			for( int pass = 0; pass < 4 && restAfter < -0.5f && ( m_flTfFeetDepth > 0.0f || !first ); pass++ )		// only a centred-origin body (the Black Ops keeps the single P14o move), and every body after a relocation
+			{
+				const float rdz2 = tf_npc::CorpseRestMove( restAfter );
+				if( rdz2 == 0.0f )
+					break;
+				UTIL_SetOrigin( this, GetAbsOrigin() - Vector( 0, 0, rdz2 ));
+				pev->velocity = g_vecZero;
+				rdz += rdz2;
 				restAfter = BodyRestClearance();
-				// P14r: raising the body can bring another bone over a higher step (a stair, a ramp): the move is repeated (at most 4 passes) until no bone is below the surface under it
-				for( int pass = 0; pass < 4 && restAfter < -0.5f && m_flTfFeetDepth > 0.0f; pass++ )		// only a centred-origin body (the Black Ops keeps the single P14o move)
-				{
-					const float rdz2 = tf_npc::CorpseRestMove( restAfter );
-					if( rdz2 == 0.0f )
-						break;
-					UTIL_SetOrigin( this, GetAbsOrigin() - Vector( 0, 0, rdz2 ));
-					pev->velocity = g_vecZero;
-					rdz += rdz2;
-					restAfter = BodyRestClearance();
-				}
+			}
+		};
+		if( enabled )
+			restMove( true );
+		// P15o phase B: a corpse on a support too thin for it (a narrow ledge) goes to the floor below. P15cq.2a: so does one whose box is supported but whose lying bones all hang over a drop
+		// (the rest move is capped, it left such a body in the air): it is moved off along the way its bones lie.
+		bool relocated = enabled && tf_corpse_support::Relocate( this );
+		if( enabled && !relocated && restAfter > 2.0f && restAfter < 9000.0f )
+		{
+			Vector mean = g_vecZero;
+			const int bones = BoneScanCount();
+			for( int bone = 0; bone < bones; bone++ )
+			{
+				Vector bo, ba;
+				GetBonePosition( bone, bo, ba );
+				mean = mean + bo;
+			}
+			Vector dir = mean * ( 1.0f / bones ) - GetAbsOrigin();
+			dir.z = 0.0f;
+			if( dir.Length() > 8.0f )
+			{
+				dir = dir.Normalize();
+				relocated = tf_corpse_support::Relocate( this, &dir );
 			}
 		}
-		if( enabled )
-			tf_corpse_support::Relocate( this );		// P15o phase B: a corpse on a support too thin for it (a narrow ledge) goes to the floor below
+		if( relocated )
+		{
+			// the body now stands on another floor; put it on THAT floor (origin at floor + the feet depth) and let it rest there as well. Before, nothing re-grounded it and a body
+			// relocated off a ledge hung 14 u or more above the lower floor (the hull used to find the floor is not the body's box).
+			const Vector at = GetAbsOrigin();
+			TraceResult t2;
+			UTIL_TraceLine( at + Vector( 0, 0, 24.0f ), at - Vector( 0, 0, tf_npc::kCorpseMaxDrop ), ignore_monsters, edict(), &t2 );
+			if( !t2.fAllSolid && !t2.fStartSolid && t2.flFraction < 1.0f )
+			{
+				const float groundZ = t2.vecEndPos.z + m_flTfFeetDepth;
+				if( !tf_npc::CorpseGrounded( at.z - groundZ ))
+				{
+					UTIL_SetOrigin( this, Vector( at.x, at.y, groundZ ));
+					pev->velocity = g_vecZero;
+				}
+				restMove( false );
+			}
+		}
+		// still in the air (the 48 u cap of one rest move, no floor to move off to): the body falls to what is under its bones, whatever the distance, never left hanging
+		if( enabled && restAfter > 0.5f && restAfter < 9000.0f )
+		{
+			UTIL_SetOrigin( this, GetAbsOrigin() - Vector( 0, 0, restAfter < tf_npc::kCorpseMaxDrop ? restAfter : tf_npc::kCorpseMaxDrop ));
+			pev->velocity = g_vecZero;
+			rdz += restAfter;
+			restAfter = BodyRestClearance();
+		}
 		float lowBone = 9999.0f;		// the lowest of all bone origins (a lying body: about the thickness of the body above the floor)
 		const int boneCount = BoneScanCount();
 		for( int bone = 0; bone < boneCount; bone++ )

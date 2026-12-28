@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "studio.h"
 #include "filesystem_utils.h"
 #include "tf_hostage_rules.h"
+#include "tf_hostage_control.h"
 #include "tf_hostage_ban.h"
 #include "weapons/tf_weapon_registry.h"
 #include "tf_hostage_memory.h"
@@ -335,7 +336,7 @@ void TestDecideHostage( void )
 	const Counts alive = { 3, 3, 0, 3, 3, 0 };	// rebels, rebelsAlive, rebelsDead, sf, sfAlive, sfDead
 	const Counts none = {};
 	const HostageKiller N = HostageKiller::None, R = HostageKiller::Rebel, S = HostageKiller::SpecialForce;
-	const HostageCounts four = { 4, 4, 0, 0, N };	// total, alive, rescued, dead, last killer
+	const HostageCounts four = { 4, 4, 0, 0, N };	// total, alive, rescued, dead, last killer (lastKilledLed defaults to false)
 
 	Check( is( DecideHostage( none, four, true, true ), Winner::None, Why::None ), "P15cm.1 DecideHostage: nobody on a team -> no decision (also with the clock out)" );
 	const Counts onlySf = { 0, 0, 0, 2, 2, 0 };
@@ -359,6 +360,17 @@ void TestDecideHostage( void )
 	const HostageCounts mixed = { 4, 0, 2, 2, R };	// 2 rescued, 2 dead: every hostage is decided, not every one is dead
 	Check( is( DecideHostage( alive, mixed, false, true ), Winner::SpecialForce, Why::HostagesRescued ), "P15cm.1 DecideHostage (b): 2 rescued and 2 dead (the last killed by a Rebel) -> Special Force / hostages-rescued, not (a)" );
 
+	// P15cq.4 (H60): the last hostage killed by a Rebel while a Special Force member led it -> the Rebels win
+	const HostageCounts deadRLed = { 4, 0, 0, 4, R, true }, deadSLed = { 4, 0, 0, 4, S, true }, deadWLed = { 4, 0, 0, 4, N, true };
+	Check( is( DecideHostage( alive, deadRLed, false, true ), Winner::Rebel, Why::LastHostageKilled ), "P15cq.4 DecideHostage (a): the last hostage killed by a Rebel while led by Special Force -> Rebel / last-hostage-killed (H60)" );
+	Check( is( DecideHostage( alive, deadRLed, true, true ), Winner::Rebel, Why::LastHostageKilled ), "P15cq.4 DecideHostage (a): the same with the clock out in that frame -> Rebel" );
+	Check( is( DecideHostage( sfDead, deadRLed, false, true ), Winner::Rebel, Why::LastHostageKilled ) && is( DecideHostage( rebelsDead, deadRLed, false, true ), Winner::Rebel, Why::LastHostageKilled ),
+		"P15cq.4 DecideHostage (a): with every Special Force dead in that frame -> Rebel; with every Rebel dead -> Rebel (row (a) before (c))" );
+	Check( is( DecideHostage( alive, deadSLed, false, true ), Winner::Rebel, Why::LastHostageKilled ), "P15cq.4 DecideHostage (a): a Special Force killer while led -> Rebel (as before)" );
+	Check( is( DecideHostage( alive, deadWLed, false, true ), Winner::Draw, Why::HostagesDead ), "P15cq.4 DecideHostage (a): the world, led -> draw / hostages-dead" );
+	Check( is( DecideHostage( alive, { 4, 0, 2, 2, R, true }, false, true ), Winner::SpecialForce, Why::HostagesRescued ), "P15cq.4 DecideHostage (b): 2 rescued and 2 dead, the last killed by a Rebel while led -> Special Force / hostages-rescued (H26, H61)" );
+	Check( is( DecideHostage( alive, { 4, 1, 0, 3, R, true }, false, true ), Winner::None, Why::None ), "P15cq.4 DecideHostage: lastKilledLed with a hostage alive -> the round goes on" );
+
 	// (b) every living hostage rescued, at least one rescued
 	const HostageCounts rescuedAll = { 4, 0, 4, 0, N }, rescuedSome = { 4, 0, 1, 3, S };
 	Check( is( DecideHostage( alive, rescuedAll, false, true ), Winner::SpecialForce, Why::HostagesRescued ) && is( DecideHostage( alive, rescuedSome, false, true ), Winner::SpecialForce, Why::HostagesRescued ),
@@ -381,11 +393,12 @@ void TestDecideHostage( void )
 	bool neverDraw = true;
 	for( int rescued = 0; rescued <= 4; rescued++ )
 		for( int k = 0; k < 3; k++ )
-		{
-			const HostageCounts h = { 4, 0, rescued, 4 - rescued, k == 0 ? N : ( k == 1 ? R : S ) };
-			const Decision d = DecideHostage( alive, h, true, true );
-			neverDraw = neverDraw && ( ( d.winner == Winner::Draw ) == ( rescued == 0 && k == 0 ));	// only the world killing every hostage (a) is a draw
-		}
+			for( int led = 0; led < 2; led++ )
+			{
+				const HostageCounts h = { 4, 0, rescued, 4 - rescued, k == 0 ? N : ( k == 1 ? R : S ), led != 0 };
+				const Decision d = DecideHostage( alive, h, true, true );
+				neverDraw = neverDraw && ( ( d.winner == Winner::Draw ) == ( rescued == 0 && k == 0 ));	// only the world killing every hostage (a) is a draw
+			}
 	Check( neverDraw, "P15cm.1 DecideHostage: the clock out with no hostage alive is decided by (a) or (b), never a time-up draw (only the world killing every hostage draws)" );
 	Check( is( DecideHostage( alive, { 4, 0, 2, 2, N }, true, true ), Winner::SpecialForce, Why::HostagesRescued ) && is( DecideHostage( alive, { 4, 0, 0, 4, S }, true, true ), Winner::Rebel, Why::LastHostageKilled ),
 		"P15cm.1 DecideHostage: 2 rescued and 2 dead at time 0 -> Special Force (b); all dead by Special Force at time 0 -> Rebel (a)" );
@@ -657,12 +670,158 @@ CallFacts Facts( Trait t, float dist, float roll )
 	return f;
 }
 
+// P15cq.3 (D3.1 to D3.4): the control state table
+void TestHostageControl( void )
+{
+	using namespace tf_hostage_control;
+	const int nc = (int)Control::Count, ne = (int)Event::Count;
+	// the full table: expected[from][event]; a pair that is not listed keeps `from`
+	Control exp[(int)Control::Count][(int)Event::Count];
+	for( int c = 0; c < nc; c++ )
+		for( int e = 0; e < ne; e++ )
+			exp[c][e] = (Control)c;
+	const Control H = Control::Held, G = Control::GoingHome, R = Control::LedByRebel, S = Control::LedBySf, L = Control::Lost, E = Control::EscapingAlone, X = Control::Rescued, D = Control::Dead;
+	for( int c = 0; c < nc; c++ )
+		exp[c][(int)Event::RoundStart] = H;
+	const Control living[6] = { H, G, R, S, L, E };
+	for( Control c : living )
+	{
+		exp[(int)c][(int)Event::SfFollow] = S;
+		exp[(int)c][(int)Event::Rescued] = X;
+		exp[(int)c][(int)Event::Killed] = D;
+	}
+	for( Control c : { H, G, L, E } )
+		exp[(int)c][(int)Event::RebelFollow] = R;
+	exp[(int)S][(int)Event::LeaderDied] = L;
+	exp[(int)S][(int)Event::LeaderLeft] = L;
+	exp[(int)R][(int)Event::LeaderDied] = G;
+	exp[(int)R][(int)Event::LeaderLeft] = G;
+	for( Control c : { L, E, H } )
+		exp[(int)c][(int)Event::SentHome] = G;
+	exp[(int)G][(int)Event::ArrivedHome] = H;
+	exp[(int)R][(int)Event::ArrivedHome] = H;
+	exp[(int)R][(int)Event::StoppedByRebel] = G;
+	exp[(int)H][(int)Event::ZoneRunStart] = E;
+	exp[(int)L][(int)Event::ZoneRunStart] = E;
+	exp[(int)E][(int)Event::ZoneRunEnd] = H;
+	bool all = true;
+	int bad = 0;
+	for( int c = 0; c < nc; c++ )
+		for( int e = 0; e < ne; e++ )
+			if( Transition( (Control)c, (Event)e ) != exp[c][e] )
+			{
+				all = false;
+				bad++;
+			}
+	Check( all, "P15cq.3 Transition: every (state, event) pair of the table" );
+	if( !all )
+		gEngfuncs.Con_Printf( "  %d pairs differ\n", bad );
+	Check( Transition( Control::LedBySf, Event::RebelFollow ) == Control::LedBySf && Transition( Control::LedByRebel, Event::RebelFollow ) == Control::LedByRebel, "P15cq.3 Transition: a Rebel never takes a hostage a Special Force member leads (H76)" );
+	Check( Transition( Control::LedBySf, Event::StoppedBySf ) == Control::LedBySf, "P15cq.3 Transition: the Special Force leader's stop leaves it his (H59)" );
+	Check( Transition( Control::Rescued, Event::Killed ) == Control::Rescued && Transition( Control::Dead, Event::Rescued ) == Control::Dead && Transition( Control::Dead, Event::SfFollow ) == Control::Dead, "P15cq.3 Transition: Rescued and Dead end a hostage" );
+	Check( Transition( (Control)99, Event::SfFollow ) == (Control)99 && Transition( Control::Held, (Event)99 ) == Control::Held, "P15cq.3 Transition: out-of-range values keep the state" );
+
+	ControlState s;
+	Check( s.now == Control::Held && s.leader == 0, "P15cq.3 ControlState: starts Held with no leader" );
+	Apply( s, Event::RebelFollow, 5, 1.0f );
+	Check( s.now == Control::LedByRebel && s.leader == 5 && s.since == 1.0f, "P15cq.3 Apply: a Rebel follow keeps the leader and stamps the time" );
+	Apply( s, Event::RebelFollow, 6, 2.0f );
+	Check( s.now == Control::LedByRebel && s.leader == 6 && s.since == 1.0f, "P15cq.3 Apply: a new Rebel leader changes the leader, not the stamp" );
+	Apply( s, Event::SfFollow, 7, 3.0f );
+	Check( s.now == Control::LedBySf && s.leader == 7 && s.since == 3.0f, "P15cq.3 Apply: a Special Force take-over" );
+	Apply( s, Event::StoppedBySf, 7, 4.0f );
+	Check( s.now == Control::LedBySf && s.leader == 7, "P15cq.3 Apply: the stop keeps the Special Force leader" );
+	Apply( s, Event::RebelFollow, 9, 5.0f );
+	Check( s.now == Control::LedBySf && s.leader == 7, "P15cq.3 Apply: a refused Rebel follow changes nothing, not even the leader" );
+	Apply( s, Event::LeaderDied, 0, 6.0f );
+	Check( s.now == Control::Lost && s.leader == 0, "P15cq.3 Apply: a dead Special Force leader makes it Lost with no leader" );
+	Apply( s, Event::RebelFollow, 8, 7.0f );
+	Apply( s, Event::LeaderLeft, 0, 8.0f );
+	Check( s.now == Control::GoingHome && s.leader == 0, "P15cq.3 Apply: a Rebel leader who left sends it home" );
+	Apply( s, Event::ArrivedHome, 0, 9.0f );
+	Check( s.now == Control::Held, "P15cq.3 Apply: arrived home -> Held" );
+	// the zone run remembers what it was before
+	ControlState z;
+	Apply( z, Event::ZoneRunStart, 0, 1.0f );
+	Check( z.now == Control::EscapingAlone && z.beforeRun == Control::Held, "P15cq.3 Apply: a zone run from Held" );
+	Apply( z, Event::ZoneRunEnd, 0, 2.0f );
+	Check( z.now == Control::Held, "P15cq.3 Apply: the run that ends from Held returns to Held" );
+	ControlState lost;
+	Apply( lost, Event::SfFollow, 3, 1.0f );
+	Apply( lost, Event::LeaderDied, 0, 2.0f );
+	Apply( lost, Event::ZoneRunStart, 0, 3.0f );
+	Check( lost.now == Control::EscapingAlone && lost.beforeRun == Control::Lost, "P15cq.3 Apply: a zone run from Lost" );
+	Apply( lost, Event::ZoneRunEnd, 0, 4.0f );
+	Check( lost.now == Control::Lost, "P15cq.3 Apply: the run that ends returns to Lost" );
+	Apply( lost, Event::ZoneRunEnd, 0, 5.0f );
+	Check( lost.now == Control::Lost, "P15cq.3 Apply: a run end with no run changes nothing" );
+	Apply( lost, Event::Killed, 0, 6.0f );
+	Check( lost.now == Control::Dead && lost.leader == 0, "P15cq.3 Apply: Killed" );
+
+	// the queries, for every state
+	bool queries = true;
+	for( int c = 0; c < nc; c++ )
+	{
+		const Control k = (Control)c;
+		queries = queries && BeingRescued( k ) == ( k == S );
+		queries = queries && RescuableInZone( k ) == ( k == S || k == E );
+		queries = queries && CountsAsHeld( k ) == ( k == H || k == G || k == R );
+		const RadarTeam want = ( k == H || k == G || k == R ) ? RadarTeam::Rebels : ( k == S ? RadarTeam::SpecialForce : RadarTeam::Nobody );
+		queries = queries && RadarTeamFor( k ) == want;
+	}
+	Check( queries, "P15cq.3 BeingRescued / RescuableInZone / CountsAsHeld / RadarTeamFor: every state (H57, H75)" );
+	Check( !BeingRescued( (Control)99 ) && !RescuableInZone( (Control)99 ) && !CountsAsHeld( (Control)99 ) && RadarTeamFor( (Control)99 ) == RadarTeam::Nobody, "P15cq.3 queries: out of range is false / Nobody" );
+	bool names = true;
+	for( int c = 0; c < nc; c++ )
+		names = names && ControlName( (Control)c )[0] != 0;
+	for( int e = 0; e < ne; e++ )
+		names = names && EventName( (Event)e )[0] != 0;
+	Check( names && !strcmp( ControlName( Control::LedByRebel ), "led-rebel" ) && !strcmp( ControlName( Control::EscapingAlone ), "escaping" ) && !strcmp( EventName( Event::ArrivedHome ), "arrived-home" ), "P15cq.3 ControlName / EventName: every value has a name" );
+	Check( ControlName( Control::Count )[0] == 0 && ControlName( (Control)200 )[0] == 0 && EventName( Event::Count )[0] == 0 && EventName( (Event)200 )[0] == 0, "P15cq.3 names: out of range is empty" );
+	Check( fabsf( kHomeRadius - 118.11f ) < 0.01f, "P15cq.3 kHomeRadius: 3 m (H77)" );
+}
+
 void TestDecideCall( void )
 {
 	const float m = kInchesPerMeter;
 	CallFacts f = Facts( Trait::Brave, 1.0f * m, 0.0f );
 	f.callerSf = false;
-	Check( DecideCall( f ) == CallResult::ScaredOnly, "P15cm.3 DecideCall: a Rebel at 1 m -> ScaredOnly (H19)" );
+	Check( DecideCall( f ) == CallResult::RebelLead, "P15cq.3 DecideCall: a Rebel at 1 m with a line of sight -> RebelLead (H76, replaces H19)" );
+	for( Trait t : { Trait::Coward, Trait::Neutral, Trait::Brave } )
+	{
+		f = Facts( t, 1.9f * m, 0.99f );
+		f.callerSf = false;
+		f.lockedForCaller = true;
+		f.refusesCaller = true;
+		f.gunfightNear = true;
+		Check( DecideCall( f ) == CallResult::RebelLead, "P15cq.3 DecideCall: a Rebel at 1.9 m -> RebelLead for every trait, no roll, no lock, no refusal, a gunfight near (H76)" );
+	}
+	f = Facts( Trait::Brave, 2.1f * m, 0.0f );
+	f.callerSf = false;
+	Check( DecideCall( f ) == CallResult::ScaredOnly, "P15cq.3 DecideCall: a Rebel at 2.1 m -> ScaredOnly (H76)" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
+	f.callerSf = false;
+	f.lineOfSight = false;
+	Check( DecideCall( f ) == CallResult::ScaredOnly, "P15cq.3 DecideCall: a Rebel with no line of sight -> ScaredOnly" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
+	f.callerSf = false;
+	f.controlLedBySf = true;
+	Check( DecideCall( f ) == CallResult::ScaredOnly, "P15cq.3 DecideCall: a Rebel on a hostage a Special Force member leads -> ScaredOnly (H76)" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
+	f.callerSf = false;
+	f.cowering = true;
+	Check( DecideCall( f ) == CallResult::RebelLead, "P15cq.3 DecideCall: a Rebel within 2 m leads a cowering hostage (as Special Force, H22)" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
+	f.callerSf = false;
+	f.callerIsLeader = true;
+	Check( DecideCall( f ) == CallResult::StopFollow, "P15cq.3 DecideCall: the Rebel leader's second Use -> StopFollow (H77)" );
+	f.dist = 50.0f * m;
+	f.controlLedBySf = true;
+	Check( DecideCall( f ) == CallResult::StopFollow, "P15cq.3 DecideCall: the Rebel leader's stop comes first" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
+	f.controlLedBySf = true;
+	Check( DecideCall( f ) == CallResult::Follow, "P15cq.3 DecideCall: a Special Force call takes a hostage whoever controls it (the flag only gates Rebels)" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
 	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
 	f.callerIsLeader = true;
 	Check( DecideCall( f ) == CallResult::StopFollow, "P15cm.3 DecideCall: the leader -> StopFollow (H18)" );
@@ -712,6 +871,7 @@ void TestDecideCall( void )
 	bool names = true;
 	for( int r = 0; r < (int)CallResult::Count; r++ )
 		names = names && CallResultName( (CallResult)r )[0] != 0;
+	Check( !strcmp( CallResultName( CallResult::RebelLead ), "rebel-lead" ), "P15cq.3 CallResultName: rebel-lead" );
 	Check( names && !strcmp( CallResultName( CallResult::Follow ), "follow" ) && !strcmp( CallResultName( CallResult::StopFollow ), "stop" ) && !strcmp( CallResultName( CallResult::GunfightRefused ), "gunfight" )
 		&& !strcmp( CallResultName( CallResult::RollFailed ), "roll-failed" ) && !strcmp( CallResultName( CallResult::OutOfReach ), "out-of-reach" ), "P15cm.3 CallResultName: every result has a name" );
 	Check( CallResultName( CallResult::Count )[0] == 0 && CallResultName( (CallResult)200 )[0] == 0, "P15cm.3 CallResultName: out of range is empty" );
@@ -756,7 +916,7 @@ void TestHostageMemory( void )
 	using namespace tf_hostage_memory;
 	MapMemory m;
 	Clear( m );
-	Check( m.nSfKillers == 0 && m.followingDeaths == 0 && !m.penaltyPending, "P15cm.4 Clear: nothing remembered" );
+	Check( m.nSfKillers == 0 && m.followingDeaths == 0 && m.nPenalised == 0, "P15cm.4 Clear: nothing remembered" );
 	const PlayerKey ann = MakeKey( "Ann", "STEAM_0:1:1" ), bob = MakeKey( "Bob", "" ), cat = MakeKey( "Cat", "" );
 	NoteHostageDeath( m, &ann, true, false );
 	Check( m.nSfKillers == 1 && IsSfKiller( m, ann ) && m.followingDeaths == 0, "P15cm.4 NoteHostageDeath: a Special Force killer is added" );
@@ -781,14 +941,33 @@ void TestHostageMemory( void )
 		NoteHostageDeath( full, &k, true, false );
 	}
 	Check( full.nSfKillers == kMaxKillers, "P15cm.4 NoteHostageDeath: the table holds kMaxKillers and ignores the rest" );
-	NoteLastHostageKiller( m, &bob );
-	Check( m.penaltyPending && IsPenalised( m, bob ) && !IsPenalised( m, ann ), "P15cm.4 NoteLastHostageKiller: the killer is penalised, nobody else" );
-	NoteLastHostageKiller( m, nullptr );
-	Check( !m.penaltyPending && !IsPenalised( m, bob ), "P15cm.4 NoteLastHostageKiller: nullptr (the world) -> no pending penalty" );
-	m.penaltyPending = false;
-	Check( !IsPenalised( m, bob ), "P15cm.4 IsPenalised: not pending -> nobody" );
+	// P15cq.4 (D4.3, H80): the penalty list replaces the single H34 slot
+	Check( !IsPenalised( m, bob ) && m.nPenalised == 0, "P15cq.4 IsPenalised: nobody before a Punish" );
+	Punish( m, bob, Reason::RebelKilledHeld );
+	Check( m.nPenalised == 1 && IsPenalised( m, bob ) && !IsPenalised( m, ann ) && m.why[0] == Reason::RebelKilledHeld, "P15cq.4 Punish: the player is listed with his reason, nobody else" );
+	Punish( m, bob, Reason::LostWhileLeading );
+	Check( m.nPenalised == 1 && m.why[0] == Reason::RebelKilledHeld, "P15cq.4 Punish: the same player twice is listed once (once per round), the first reason stays" );
+	Punish( m, MakeKey( "Bob2", "" ), Reason::SfKilledHostage );
+	Check( m.nPenalised == 2 && IsPenalised( m, MakeKey( "Bob2", "" )), "P15cq.4 Punish: another player is added" );
+	MapMemory pf;
+	Clear( pf );
+	for( int i = 0; i < kMaxPenalised + 4; i++ )
+	{
+		char nm[16];
+		snprintf( nm, sizeof( nm ), "Q%d", i );
+		Punish( pf, MakeKey( nm, "" ), Reason::SfKilledHostage );
+	}
+	Check( pf.nPenalised == kMaxPenalised, "P15cq.4 Punish: the table holds kMaxPenalised and ignores the rest" );
+	PlayerKey got[4];
+	Reason why[4];
+	const int taken = TakePenalised( m, got, why, 4 );
+	Check( taken == 2 && SameKey( got[0], bob ) && why[0] == Reason::RebelKilledHeld && why[1] == Reason::SfKilledHostage && m.nPenalised == 0 && !IsPenalised( m, bob ), "P15cq.4 TakePenalised: copies the list with the reasons and clears it (next round only)" );
+	Check( TakePenalised( m, got, why, 4 ) == 0, "P15cq.4 TakePenalised: an empty list gives 0" );
+	const int cut = TakePenalised( pf, got, why, 4 );
+	Check( cut == 4 && pf.nPenalised == 0, "P15cq.4 TakePenalised: a small cap copies the first entries and still clears the whole list" );
+	Punish( m, bob, Reason::RebelKilledHeld );
 	Clear( m );
-	Check( m.nSfKillers == 0 && m.followingDeaths == 0 && !IsSfKiller( m, ann ), "P15cm.4 Clear: a map change forgets everything" );
+	Check( m.nSfKillers == 0 && m.followingDeaths == 0 && !IsSfKiller( m, ann ) && m.nPenalised == 0 && !IsPenalised( m, bob ), "P15cm.4 Clear: a map change forgets everything, the penalty list too (H31)" );
 }
 
 void TestObeyDrop( void )
@@ -813,7 +992,40 @@ void TestRolls( void )
 {
 	using namespace tf_hostage_memory;
 	Check( RollRefuses( 0.0f ) && RollRefuses( 0.49f ) && !RollRefuses( 0.50f ) && !RollRefuses( 0.99f ), "P15cm.4 RollRefuses: 0.49 refuses, 0.50 does not (50 %)" );
-	Check( RollPenalty( 0.0f ) && RollPenalty( 0.79f ) && !RollPenalty( 0.80f ) && !RollPenalty( 0.99f ), "P15cm.4 RollPenalty: 0.79 applies, 0.80 does not (80 %)" );
+}
+
+void TestPunishmentsFor( void )
+{
+	using namespace tf_hostage_memory;
+	using tf_hostage_control::Control;
+	const int R = 1, S = 2, kRb = 5, kSf = 6, kLeader = 7;
+	int who[2] = {};
+	Reason why[2] = {};
+	auto run = [&]( int team, bool player, int killer, Control c, int leader ) { const DeathFacts f = { team, player, killer, c, leader }; who[0] = who[1] = 0; why[0] = why[1] = Reason::None; return PunishmentsFor( f, who, why ); };
+
+	bool rebelAll = true;
+	const Control notRescued[5] = { Control::Held, Control::GoingHome, Control::LedByRebel, Control::Lost, Control::EscapingAlone };
+	for( Control c : notRescued )
+		rebelAll = rebelAll && run( R, true, kRb, c, 0 ) == 1 && who[0] == kRb && why[0] == Reason::RebelKilledHeld;
+	Check( rebelAll, "P15cq.4 PunishmentsFor: a Rebel who kills a Held / Going home / Led by a Rebel / Lost / Escaping alone hostage is punished (H58)" );
+	Check( run( R, true, kRb, Control::LedBySf, kLeader ) == 1 && who[0] == kLeader && why[0] == Reason::LostWhileLeading, "P15cq.4 PunishmentsFor: a Rebel who kills a Special Force-led hostage is free; the leader is punished (H58, H59)" );
+	Check( run( S, true, kSf, Control::Held, 0 ) == 1 && who[0] == kSf && why[0] == Reason::SfKilledHostage, "P15cq.4 PunishmentsFor: a Special Force player who kills a Held hostage is punished (H58)" );
+	bool sfAll = true;
+	for( int c = 0; c < (int)Control::Count; c++ )
+		if( (Control)c != Control::LedBySf )
+		{
+			const int n = run( S, true, kSf, (Control)c, 0 );
+			sfAll = sfAll && n == 1 && who[0] == kSf && why[0] == Reason::SfKilledHostage;
+		}
+	Check( sfAll, "P15cq.4 PunishmentsFor: a Special Force killer is punished whatever the state" );
+	Check( run( S, true, kSf, Control::LedBySf, kLeader ) == 2 && who[0] == kSf && why[0] == Reason::SfKilledHostage && who[1] == kLeader && why[1] == Reason::LostWhileLeading, "P15cq.4 PunishmentsFor: a Special Force player kills the hostage another leads: the killer and the leader (H58, H59)" );
+	Check( run( S, true, kLeader, Control::LedBySf, kLeader ) == 1 && who[0] == kLeader && why[0] == Reason::SfKilledHostage, "P15cq.4 PunishmentsFor: the leader kills his own hostage: listed once" );
+	Check( run( 0, false, 0, Control::LedBySf, kLeader ) == 1 && who[0] == kLeader && why[0] == Reason::LostWhileLeading, "P15cq.4 PunishmentsFor: the world kills a Special Force-led hostage: the leader only (H59)" );
+	Check( run( 0, false, 0, Control::Held, 0 ) == 0 && run( 0, false, 0, Control::Lost, 0 ) == 0, "P15cq.4 PunishmentsFor: the world kills a Held or Lost hostage: nobody" );
+	Check( run( R, true, 0, Control::Held, 0 ) == 0 && run( 3, true, kRb, Control::Held, 0 ) == 0 && run( -1, true, kRb, Control::Held, 0 ) == 0, "P15cq.4 PunishmentsFor: no player index or a team that is neither Rebel nor Special Force: nobody" );
+	Check( run( 0, false, 0, Control::LedBySf, 0 ) == 0, "P15cq.4 PunishmentsFor: a Special Force-led hostage with no leader index: nobody" );
+	Check( !strcmp( ReasonName( Reason::RebelKilledHeld ), "rebel-killed-held" ) && !strcmp( ReasonName( Reason::SfKilledHostage ), "sf-killed-hostage" ) && !strcmp( ReasonName( Reason::LostWhileLeading ), "lost-while-leading" )
+		&& ReasonName( Reason::None )[0] == 0 && ReasonName( (Reason)40 )[0] == 0, "P15cq.4 ReasonName: the three names, None and out of range are empty" );
 }
 
 void TestPenaltyLoadout( void )
@@ -1192,6 +1404,7 @@ static void HostageSelfTest_f( void )
 	TestHostageKiller();
 	TestHostageTrait();
 	TestDecideHostage();
+	TestPunishmentsFor();
 	TestHostageMode();
 	TestHostageTraits();
 	TestHostageSees();
@@ -1199,6 +1412,7 @@ static void HostageSelfTest_f( void )
 	TestHostageVoice();
 	TestHostageSequences();
 	TestDeathAndFlinchRoles();
+	TestHostageControl();
 	TestDecideCall();
 	TestObeyChance();
 	TestHostageKeys();

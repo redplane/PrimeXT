@@ -107,11 +107,12 @@ constexpr float kCallLock = 5.0f;				// H16: after a failed roll the calls of th
 constexpr float kNeutralObey = 50.0f, kBraveObey = 80.0f;	// percent, before the P15cm.4 braveness drop
 float ObeyChance( Trait t, int followingDeaths );		// Coward 0; Neutral 50; Brave 80, minus 10 points per hostage that died while following down to 10 / 30 (P15cm.4, tf_hostage_memory::ObeyChance)
 
-enum class CallResult : unsigned char { Follow = 0, StopFollow, ScaredOnly, OutOfReach, Refused, Yield, Locked, RollFailed, GunfightRefused, Count };
+enum class CallResult : unsigned char { Follow = 0, StopFollow, ScaredOnly, OutOfReach, Refused, Yield, Locked, RollFailed, GunfightRefused, RebelLead, Count };
 struct CallFacts
 {
-	bool callerSf = false;		// a Special Force member (a Rebel: ScaredOnly, H19)
-	bool callerIsLeader = false;	// he leads it now: StopFollow (H18)
+	bool callerSf = false;		// a Special Force member (a Rebel: RebelLead within 2 m, else ScaredOnly, H76)
+	bool callerIsLeader = false;	// he leads it now: StopFollow (H18; a Rebel leader too, H77)
+	bool controlLedBySf = false;	// P15cq.3 (H76): a living Special Force member leads it (control state LedBySf): a Rebel cannot take it
 	float dist = 0.0f;		// eye to body centre, u
 	bool lineOfSight = false;	// the crosshair trace hit the hostage (or the short Use search found it and nothing is between)
 	Trait trait = Trait::Neutral;
@@ -122,11 +123,12 @@ struct CallFacts
 	bool cowering = false;		// the coward hid after a gunfight (H22)
 	float roll = 0.0f;		// [0,1)
 };
-// first match wins: !callerSf -> ScaredOnly; callerIsLeader -> StopFollow; dist > kCallRange || !lineOfSight -> OutOfReach; refusesCaller -> Refused;
+// first match wins: a Rebel (P15cq.3, H76, no roll, no lock, no refusal, every trait): callerIsLeader -> StopFollow; controlLedBySf, dist > kCloseRange or no line of sight -> ScaredOnly; else RebelLead;
+// then for Special Force: callerIsLeader -> StopFollow; dist > kCallRange || !lineOfSight -> OutOfReach; refusesCaller -> Refused;
 // dist <= kCloseRange -> Follow (every trait, cowering or not, gunfight or not: H17, H22); cowering -> Yield; trait Coward -> Yield;
 // lockedForCaller -> Locked; gunfightNear && trait Neutral -> GunfightRefused; roll * 100 < obeyChance -> Follow; else RollFailed (the caller is locked kCallLock)
 CallResult DecideCall( const CallFacts &f );
-const char *CallResultName( CallResult r );	// "follow", "stop", "scared", "out-of-reach", "refused", "yield", "locked", "roll-failed", "gunfight"; "" out of range
+const char *CallResultName( CallResult r );	// "follow", "stop", "scared", "out-of-reach", "refused", "yield", "locked", "roll-failed", "gunfight", "rebel-lead"; "" out of range
 
 // H21: a gunfight near the hostage: a gunshot fired, a bullet impact or an explosion within 10 m in the last 3 s
 constexpr float kGunfightRadius = 10.0f * kInchesPerMeter, kGunfightWindow = 3.0f, kQuietToResume = 3.0f;

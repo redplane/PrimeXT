@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "bot/tf_bot_team.h"
+#include "tf_chat_server.h"
 #include <math.h>
 #include <string.h>
 #include <vector>
@@ -88,6 +89,7 @@ int g_zoneCount = 0, g_funcZones = 0, g_infoZones = 0, g_fallbackZones = 0;
 int g_rescued = 0;
 tf_round_rules::HostageKiller g_lastKiller = tf_round_rules::HostageKiller::None;
 int g_lastKillerIndex = 0;
+bool g_lastKilledLed = false;	// P15cq.4 (H60): the last hostage killed was led by a Special Force member at its death
 int g_round = 0;
 tf_hostage_rules::FightLog g_fight;	// P15cm.3
 tf_hostage_memory::MapMemory g_memory;	// P15cm.4: for the whole map
@@ -134,7 +136,7 @@ void Kv( edict_t *ent, const char *cls, const char *key, const char *value )
 
 void Clear( void )
 {
-	ALERT( at_console, "TFHOSTAGE memory clear killers=%d followingDeaths=%d penaltyPending=%d\n", g_memory.nSfKillers, g_memory.followingDeaths, g_memory.penaltyPending ? 1 : 0 );
+	ALERT( at_console, "TFHOSTAGE memory clear killers=%d followingDeaths=%d penalised=%d\n", g_memory.nSfKillers, g_memory.followingDeaths, g_memory.nPenalised );
 	tf_hostage_memory::Clear( g_memory );
 	g_haveLastKey = false;
 	g_recordCount = 0;
@@ -143,6 +145,7 @@ void Clear( void )
 	g_rescued = 0;
 	g_lastKiller = tf_round_rules::HostageKiller::None;
 	g_lastKillerIndex = 0;
+	g_lastKilledLed = false;
 	g_round = 0;
 	g_fight = tf_hostage_rules::FightLog();
 	Turns().Clear();
@@ -223,6 +226,7 @@ int ResetRound( void )
 	g_listAt = -1.0f;
 	g_lastKiller = tf_round_rules::HostageKiller::None;
 	g_lastKillerIndex = 0;
+	g_lastKilledLed = false;
 	g_haveLastKey = false;
 	g_fight = tf_hostage_rules::FightLog();	// the shots of the last round do not frighten the new one
 	Turns().Clear();
@@ -254,7 +258,7 @@ int ResetRound( void )
 
 tf_round_rules::HostageCounts Counts( void )
 {
-	tf_round_rules::HostageCounts c = { g_recordCount, 0, g_rescued, 0, g_lastKiller };
+	tf_round_rules::HostageCounts c = { g_recordCount, 0, g_rescued, 0, g_lastKiller, g_lastKilledLed };
 	CBaseEntity *e = nullptr;
 	while(( e = UTIL_FindEntityByClassname( e, tf_hostage_rules::kClassname )) != nullptr )
 		if( LiveHostage( e ))
@@ -673,6 +677,24 @@ void OnKilled( CBaseEntity *hostage, CBaseEntity *attacker )
 	if( g_haveLastKey )
 		g_lastKey = key;
 	tf_hostage_memory::NoteHostageDeath( g_memory, killer ? &key : nullptr, killerSf, wasFollowing );
+	// P15cq.4: the facts taken at the kill (CNpcHostage::Killed, before any state change) decide who is punished next round and how the last hostage's death decides the round
+	tf_hostage_memory::DeathFacts facts = { team, killer != nullptr, killer ? killer->entindex() : 0, h ? h->ControlAtDeath() : tf_hostage_control::Control::Held, h ? h->LeaderAtDeath() : 0 };
+	g_lastKilledLed = facts.control == tf_hostage_control::Control::LedBySf;
+	int who[2];
+	tf_hostage_memory::Reason why[2];
+	const int nPun = tf_hostage_memory::PunishmentsFor( facts, who, why );
+	for( int i = 0; i < nPun; i++ )
+	{
+		CBasePlayer *pp = (CBasePlayer *)UTIL_PlayerByIndex( who[i] );
+		if( !pp || !pp->IsPlayer())
+			continue;
+		const tf_hostage_memory::PlayerKey pk = KeyOf( pp );
+		tf_hostage_memory::Punish( g_memory, pk, why[i] );
+		ALERT( at_console, "TFHOSTAGE penalty player=%d name=%s team=%d reason=%s control=%s listed=%d\n", who[i], pk.name, (int)pp->m_tfTeam, tf_hostage_memory::ReasonName( why[i] ),
+			tf_hostage_control::ControlName( facts.control ), g_memory.nPenalised );
+	}
+	if( !nPun )
+		ALERT( at_console, "TFHOSTAGE penalty none control=%s killer-team=%d\n", tf_hostage_control::ControlName( facts.control ), team );
 	if( killer )
 		killer->AddPoints( -1, TRUE );	// H28: a hostage kill costs 1 frag (the score message goes with it)
 	ALERT( at_console, "TFHOSTAGE memory killer=%s sf=%d following=%d followingDeaths=%d killers=%d frag=%d\n", killer ? key.name : "world", killerSf ? 1 : 0, wasFollowing ? 1 : 0, g_memory.followingDeaths,
@@ -773,12 +795,19 @@ tf_hostage_memory::PlayerKey KeyOf( CBasePlayer *pl )
 const tf_hostage_memory::MapMemory &Memory( void ) { return g_memory; }
 int FollowingDeaths( void ) { return g_memory.followingDeaths; }
 
-void OnRoundEnded( tf_round_rules::Why why )
+tf_hostage_control::Control ControlOf( CBaseEntity *hostage )
 {
-	if( why != tf_round_rules::Why::LastHostageKilled )
-		return;
-	tf_hostage_memory::NoteLastHostageKiller( g_memory, g_haveLastKey ? &g_lastKey : nullptr );
-	ALERT( at_console, "TFHOSTAGE memory last-hostage-killer=%s penalty-pending=%d\n", g_haveLastKey ? g_lastKey.name : "none", g_memory.penaltyPending ? 1 : 0 );
+	CNpcHostage *h = hostage ? dynamic_cast<CNpcHostage *>( hostage ) : nullptr;
+	return h ? h->ControlNow() : tf_hostage_control::Control::Dead;
+}
+
+bool HoldSpot( CBaseEntity *hostage, Vector &out )
+{
+	CNpcHostage *h = hostage ? dynamic_cast<CNpcHostage *>( hostage ) : nullptr;
+	if( !h )
+		return false;
+	out = h->HoldSpot();
+	return true;
 }
 
 namespace
@@ -795,26 +824,43 @@ float MemoryRoll( void )
 
 void ApplyPenalty( void )
 {
-	if( !g_memory.penaltyPending )
+	if( g_memory.nPenalised <= 0 )
 		return;
-	g_memory.penaltyPending = false;	// next round only
-	bool found = false;
-	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	tf_hostage_memory::PlayerKey keys[tf_hostage_memory::kMaxPenalised];
+	tf_hostage_memory::Reason why[tf_hostage_memory::kMaxPenalised];
+	const int n = tf_hostage_memory::TakePenalised( g_memory, keys, why, tf_hostage_memory::kMaxPenalised );	// next round only
+	for( int k = 0; k < n; k++ )
 	{
-		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
-		if( !p || !p->IsPlayer() || p->m_tfTeam == tf_teams::Team::Unassigned || !tf_hostage_memory::SameKey( g_memory.penalised, KeyOf( p )))
-			continue;
-		found = true;
-		const float roll = MemoryRoll();
-		const bool applied = tf_hostage_memory::RollPenalty( roll );
-		char kept[256] = "";
-		const int removed = applied && p->IsAlive() ? tf_loadout_server::ApplyHostagePenalty( p, kept, sizeof( kept )) : 0;
-		g_penaltyLines++;
-		ALERT( at_console, "TFLOADOUT hostage-penalty player=%d name=%s bot=%d team=%d roll=%.2f applied=%d removed=%d kept=%s\n", i, STRING( p->pev->netname ), ( p->pev->flags & FL_FAKECLIENT ) ? 1 : 0, (int)p->m_tfTeam,
-			roll, applied ? 1 : 0, removed, applied ? kept : "all" );
+		bool found = false;
+		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+		{
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( !p || !p->IsPlayer() || p->m_tfTeam == tf_teams::Team::Unassigned || !tf_hostage_memory::SameKey( keys[k], KeyOf( p )))
+				continue;
+			found = true;
+			char kept[256] = "";
+			const bool bot = ( p->pev->flags & FL_FAKECLIENT ) != 0;
+			const int removed = p->IsAlive() ? tf_loadout_server::ApplyHostagePenalty( p, kept, sizeof( kept )) : 0;
+			g_penaltyLines++;
+			ALERT( at_console, "TFLOADOUT hostage-penalty player=%d name=%s bot=%d team=%d reason=%s removed=%d kept=%s\n", i, STRING( p->pev->netname ), bot ? 1 : 0, (int)p->m_tfTeam,
+				tf_hostage_memory::ReasonName( why[k] ), removed, p->IsAlive() ? kept : "dead" );
+			if( !bot && p->IsAlive())
+			{
+				// D4.5: told at his spawn, to him only: a centre text (5 s) and a chat note
+				const char *text = why[k] == tf_hostage_memory::Reason::LostWhileLeading ? "Punished: a hostage you led was killed. Secondary weapon only this round."
+					: "Punished: you killed a hostage. Secondary weapon only this round.";
+				hudtextparms_t tp = {};
+				tp.x = -1.0f; tp.y = 0.30f; tp.effect = 0;
+				tp.r1 = tp.r2 = 255; tp.g1 = tp.g2 = 120; tp.b1 = tp.b2 = 60; tp.a1 = tp.a2 = 255;
+				tp.fadeinTime = 0.2f; tp.fadeoutTime = 0.5f; tp.holdTime = 5.0f; tp.fxTime = 0.0f; tp.channel = 1;
+				UTIL_HudMessage( p, tp, text );
+				tf_chat_server::Note( tf_chat::Audience::One( i ), text );
+				ALERT( at_console, "TFHOSTAGE penalty-told player=%d reason=%s\n", i, tf_hostage_memory::ReasonName( why[k] ));
+			}
+		}
+		if( !found )
+			ALERT( at_console, "TFLOADOUT hostage-penalty player=%s not in the game: nothing to do\n", keys[k].name );
 	}
-	if( !found )
-		ALERT( at_console, "TFLOADOUT hostage-penalty player=%s not in the game: nothing to do\n", g_memory.penalised.name );
 }
 
 void RoundStartRolls( void )
@@ -851,20 +897,16 @@ void OnRoundBegun( void )
 #ifdef TF_DEV_TESTS
 void SetForcedMemoryRoll( float roll ) { g_forcedMemRoll = roll; }
 int PenaltyLines( void ) { return g_penaltyLines; }
-void DevNoteLastKiller( CBasePlayer *pl )
+void DevPunish( CBasePlayer *pl, tf_hostage_memory::Reason r )
 {
 	if( pl )
-	{
-		const tf_hostage_memory::PlayerKey k = KeyOf( pl );
-		tf_hostage_memory::NoteLastHostageKiller( g_memory, &k );
-	}
-	else
-		tf_hostage_memory::NoteLastHostageKiller( g_memory, nullptr );
+		tf_hostage_memory::Punish( g_memory, KeyOf( pl ), r );
 }
 void PrintMemory( void )
 {
-	ALERT( at_console, "TFHOSTAGE memory killers=%d followingDeaths=%d penaltyPending=%d penalised=%s\n", g_memory.nSfKillers, g_memory.followingDeaths, g_memory.penaltyPending ? 1 : 0,
-		g_memory.penaltyPending ? g_memory.penalised.name : "none" );
+	ALERT( at_console, "TFHOSTAGE memory killers=%d followingDeaths=%d penalised=%d\n", g_memory.nSfKillers, g_memory.followingDeaths, g_memory.nPenalised );
+	for( int i = 0; i < g_memory.nPenalised; i++ )
+		ALERT( at_console, "TFHOSTAGE memory penalised[%d]=%s reason=%s\n", i, g_memory.penalised[i].name, tf_hostage_memory::ReasonName( g_memory.why[i] ));
 	for( int i = 0; i < g_memory.nSfKillers; i++ )
 		ALERT( at_console, "TFHOSTAGE memory killer[%d]=%s id=%s\n", i, g_memory.sfKillers[i].name, g_memory.sfKillers[i].id[0] ? g_memory.sfKillers[i].id : "(none)" );
 }
