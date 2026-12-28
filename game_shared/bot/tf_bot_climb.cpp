@@ -14,6 +14,9 @@ namespace tf_bot_climb
 {
 #ifdef TF_DEV_TESTS
 static bool g_legacy = false;
+static bool g_p3Legacy = false;
+void SetP3Legacy( bool on ) { g_p3Legacy = on; }
+bool P3Legacy( void ) { return g_p3Legacy; }
 void SetLegacy( bool on ) { g_legacy = on; }
 bool Legacy( void ) { return g_legacy; }
 #endif
@@ -83,5 +86,26 @@ int PickApproachNode( const NodeCand *c, int n, float targetZ )
 	if( c[nearest].floorZ < targetZ - kClimbCrouchMaxU && nearestHigh >= 0 )
 		return nearestHigh;
 	return nearest;
+}
+
+float ZombieLinkAvoidS( bool jumpLink, int failsInWindow, float todayS )
+{
+	if( !jumpLink || !( todayS == todayS ) || todayS < 0.0f )
+		return todayS;
+	return failsInWindow >= kZombieClimbMaxFails ? kZombieClimbLongAvoidS : kZombieClimbRetryS;
+}
+
+bool ZombieReportsLink( bool jumpLink )
+{
+	return !jumpLink;
+}
+
+bool TryCounts( float sinceHurtS, float sinceShoveS )
+{
+	if( sinceHurtS == sinceHurtS && sinceHurtS < kUnderFireS )
+		return false;
+	if( sinceShoveS == sinceShoveS && sinceShoveS < kUnderFireS )
+		return false;
+	return true;
 }
 }

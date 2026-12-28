@@ -44,6 +44,8 @@ namespace MinimapMath
 	// P15by.1: marker colours (RGB 0..1): teammates blue, enemies red
 	constexpr float	kTeammateRgb[3] = { 0.25f, 0.55f, 1.0f };
 	constexpr float	kEnemyRgb[3] = { 0.95f, 0.18f, 0.15f };
+	// P15cq.7 (H75): a hostage is a light-yellow square with a white outline and a dark figure: team neutral, unlike the blue dot, the red diamond and the red-orange C4 square
+	constexpr float	kHostageRgb[3] = { 1.0f, 0.92f, 0.45f };
 	constexpr int	kRadarBgR = 10, kRadarBgG = 15, kRadarBgB = 23;	// = the compose shader VOID_COLOR
 	constexpr int	kRadarBgAlpha = 255;		// opaque
 
@@ -59,7 +61,7 @@ namespace MinimapMath
 
 #include <vector>
 
-enum class MinimapMarkerType { Teammate, SpottedEnemy, Objective, Bomb };	// Bomb (P15i): the C4, carried (on the carrier's marker), dropped or planted
+enum class MinimapMarkerType { Teammate, SpottedEnemy, Objective, Bomb, Hostage };	// Bomb (P15i): the C4, carried (on the carrier's marker), dropped or planted
 
 struct MinimapMarker
 {
@@ -101,6 +103,7 @@ private:
 	void RefreshVisible( bool log );
 	void LogBombEntries();
 	int m_loggedBombKind = -1;
+	int m_loggedHostages = -1;	// P15cq.7: hostage entries of the last logged list
 	int m_loggedPlayers = -1;	// P15by.1: teammates * 1000 + enemies of the last logged list
 	bool m_showBombSites = true;
 	bool m_showBombRadar = false;

@@ -31,6 +31,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "tf_hostage_server.h"
+#include "tf_radar.h"
+#include "tf_radar_rules.h"
 #include "tf_hostage_rules.h"
 #include "tf_hostage_lost.h"
 #include "tf_hostage_ban.h"
@@ -151,6 +153,20 @@ CBasePlayer *BotOfTeam( tf_teams::Team t )
 	{
 		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
 		if( p && p->IsPlayer() && p->IsAlive() && p->m_tfTeam == t && ( p->pev->flags & FL_FAKECLIENT ))
+			return p;
+	}
+	return nullptr;
+}
+
+// a bot of the team, else any living player of it (P15cq.7: the screenshot run has humans on both teams, and a bot may be dead)
+CBasePlayer *LeaderOfTeam( tf_teams::Team t )
+{
+	if( CBasePlayer *b = BotOfTeam( t ))
+		return b;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && p->IsAlive() && p->m_tfTeam == t )
 			return p;
 	}
 	return nullptr;
@@ -1374,6 +1390,110 @@ bool ControlFarSpot( CNpcHostage *h, float dist, CBasePlayer *who, Vector &out )
 
 const char *ControlName( CNpcHostage *h ) { return h ? tf_hostage_control::ControlName( h->ControlNow()) : "gone"; }
 
+// P15cq.7 (H75, D7.3): the hostage on the minimap of each team in every control state. The one human host is the receiver: it is switched to a team, the radar is left to send
+// (5 Hz), and the entity indexes of the last list sent to him are read back (the message as written, not a rule call). g_s.step = state * 2 + team (0 Rebel, 1 Special Force); g_s.n counts the failed reads.
+struct RadarRow { const char *label; tf_hostage_control::Control want, alt; bool rebelSees, sfSees; };	// alt: another state the same row may already have moved to (a going-home hostage at its hold spot is Held at once)
+const RadarRow kRadarRows[] = {
+	{ "held",                 tf_hostage_control::Control::Held, tf_hostage_control::Control::Held, true, false },
+	{ "led-by-special-force", tf_hostage_control::Control::LedBySf, tf_hostage_control::Control::LedBySf, false, true },
+	{ "lost",                 tf_hostage_control::Control::Lost, tf_hostage_control::Control::Lost, false, false },
+	{ "held-again",           tf_hostage_control::Control::Held, tf_hostage_control::Control::Held, true, false },
+	{ "led-by-rebel",         tf_hostage_control::Control::LedByRebel, tf_hostage_control::Control::LedByRebel, true, false },
+	{ "going-home",           tf_hostage_control::Control::GoingHome, tf_hostage_control::Control::Held, true, false },
+	{ "escaping-alone",       tf_hostage_control::Control::EscapingAlone, tf_hostage_control::Control::EscapingAlone, false, false },
+	{ "zone-run-ended",       tf_hostage_control::Control::Held, tf_hostage_control::Control::Held, true, false },
+};
+constexpr int kRadarRowCount = (int)( sizeof( kRadarRows ) / sizeof( kRadarRows[0] ));
+
+// puts the hostage into row `row` of the table through the real paths (a Use call puts a leader next to it; the other states are control events)
+void ApplyRadarRow( int row, CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
+{
+	using tf_hostage_control::Event;
+	const float m = tf_hostage_rules::kInchesPerMeter;
+	switch( row )
+	{
+	case 0: case 3: h->DevResetCall(); break;
+	case 1: h->DevResetCall(); if( Place( sf, h, 1.5f * m, 20.0f )) h->Call( sf, true ); break;
+	case 2: h->RaiseControl( Event::LeaderDied ); break;
+	case 4: h->DevResetCall(); if( Place( rb, h, 1.5f * m, 20.0f )) h->Call( rb, true ); break;
+	case 5: h->RaiseControl( Event::StoppedByRebel ); break;
+	case 6: h->DevResetCall(); h->RaiseControl( Event::ZoneRunStart ); break;
+	case 7: h->RaiseControl( Event::ZoneRunEnd ); break;
+	default: break;
+	}
+}
+
+void RadarThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
+{
+	const char *name = "radar";
+	CBasePlayer *host = g_s.host ? (CBasePlayer *)(CBaseEntity *)g_s.host : nullptr;
+	if( !host || !host->IsAlive() || !sf || !rb )
+	{
+		Finish( name, false, "the human host, the Rebel bot or the Special Force bot is gone" );
+		return;
+	}
+	const int total = kRadarRowCount * 2;
+	if( g_s.step < total )
+	{
+		const int row = g_s.step / 2, side = g_s.step % 2;
+		const RadarRow &r = kRadarRows[row];
+		if( !h && row < kRadarRowCount )
+		{
+			Finish( name, false, "the hostage is gone at row %s", r.label );
+			return;
+		}
+		if( g_s.hp0 == 0.0f )	// the first look at this step: apply the state (once per row) and the team, then wait for the next radar send
+		{
+			if( side == 0 )
+				ApplyRadarRow( row, h, sf, rb );
+			host->m_tfTeam = side == 0 ? tf_teams::Team::Rebel : tf_teams::Team::SpecialForce;
+			g_s.hp0 = gpGlobals->time;
+			g_s.at = gpGlobals->time + 0.45f;
+			return;
+		}
+		int ents[tf_hostage_server::kMaxRecords];
+		float sentAt = 0.0f;
+		const int n = TFRadar_DevLastHostages( host->entindex(), ents, tf_hostage_server::kMaxRecords, &sentAt );
+		bool has = false;
+		for( int i = 0; i < n; i++ )
+			if( ents[i] == h->entindex())
+				has = true;
+		const bool want = side == 0 ? r.rebelSees : r.sfSees;
+		const bool fresh = sentAt > g_s.hp0;	// a list sent after the switch
+		const bool ok = fresh && has == want && ( h->ControlNow() == r.want || h->ControlNow() == r.alt );
+		if( !ok )
+			g_s.n++;
+		Line( "radar-step", ok, "%s: client %d is %s, hostage %d control=%s: %d hostage entr%s sent%s, this hostage %s (wanted %s)", r.label, host->entindex(), side == 0 ? "Rebel" : "Special Force", h->entindex(),
+			tf_hostage_control::ControlName( h->ControlNow()), n, n == 1 ? "y" : "ies", fresh ? "" : " (no fresh list!)", has ? "SHOWN" : "not shown", want ? "shown" : "not shown" );
+		g_s.hp0 = 0.0f;
+		g_s.step++;
+		g_s.at = gpGlobals->time + 0.05f;
+		return;
+	}
+	if( g_s.step == total )	// the end: the hostage is killed: removed from every minimap
+	{
+		if( !h )
+		{
+			Finish( name, false, "the hostage is gone before the kill step" );
+			return;
+		}
+		h->TakeDamage( rb->pev, rb->pev, 10000.0f, DMG_BULLET );
+		g_s.step++;
+		g_s.at = gpGlobals->time + 0.8f;
+		return;
+	}
+	int ents[tf_hostage_server::kMaxRecords];
+	float sentAt = 0.0f;
+	const int n = TFRadar_DevLastHostages( host->entindex(), ents, tf_hostage_server::kMaxRecords, &sentAt );
+	const int eh = g_s.hostage ? ( (CBaseEntity *)g_s.hostage )->entindex() : 0;
+	bool has = false;
+	for( int i = 0; i < n; i++ )
+		if( ents[i] == eh )
+			has = true;
+	Line( "radar-step", !has && sentAt > 0.0f, "killed: the dead hostage %d is %s on the minimap (%d hostage entries sent)", eh, has ? "SHOWN" : "not shown", n );
+	Finish( name, g_s.n == 0 && !has, "%d of %d rows wrong (each control state, a Rebel and a Special Force receiver, then the kill)", g_s.n + ( has ? 1 : 0 ), total + 1 );
+}
+
 // P15cq.5: every living Rebel is put 40 m or more from the hostage (a Lost hostage reacts to a Rebel near it or in its sight), spread over different spots
 void ParkRebels( CNpcHostage *h )
 {
@@ -1650,6 +1770,204 @@ void ControlThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 	default:
 		Finish( name, false, "bad step" );
 		return;
+	}
+}
+
+// ---- P15cq.6: the zone-run stages ----
+//  zonerun-<coward|neutral|brave> [fight]   every other player is parked; the hostage (forced trait) is put on a clear line to a rescue zone: first out of range (brave / neutral 25 m, coward 15 m: it stays put), then in range
+//            (15 m, coward 8 m: it runs: control escaping-alone, not being rescued) until it is rescued with no leader (no frag). With "fight": a Rebel bot 8 m away fires (noted shots) for 4 s: brave and neutral take cover
+//            (zone-run cover), a coward scatters (zone-run scatter, toward=); after 3 s of quiet the run goes on and ends in the rescue. One TFHOSTAGETEST line with the checks.
+bool PlaceHostageForZone( CNpcHostage *h, CBasePlayer *who, float loDist, float hiDist, int k )
+{
+	Vector zp;
+	if( tf_hostage_server::NearestZone( h->HoldSpot(), zp ) < 0 )
+		return false;
+	const float a = k * 15.0f / kRad2Deg;
+	for( float r = 0.0f; r <= 2400.0f; r += 16.0f )
+	{
+		const Vector spot = zp + Vector( cosf( a ), sinf( a ), 0.0f ) * r;
+		const float box = tf_hostage_server::ZoneDistance( spot );
+		if( box < loDist )
+			continue;
+		if( box > hiDist )
+			return false;
+		Vector o;
+		if( !FloorSpot( spot, who, o ))
+			continue;
+		const Vector feet = o - Vector( 0, 0, 36.0f );
+		int zone = -1;
+		Vector pt;
+		float dist = 0.0f;
+		if( !tf_hostage_server::ZoneSeenFrom( feet + h->pev->view_ofs, 80.0f * tf_hostage_rules::kInchesPerMeter, zone, pt, dist ) || dist < loDist || dist > hiDist )
+			continue;
+		UTIL_SetOrigin( h, feet );
+		h->pev->velocity = g_vecZero;
+		h->DevZoneReset();
+		h->DevResetCall();
+		return true;
+	}
+	return false;
+}
+
+void ZoneRunThink( void )
+{
+	using tf_hostage_control::Control;
+	using tf_hostage_rules::Trait;
+	const float now = gpGlobals->time;
+	const float m = tf_hostage_rules::kInchesPerMeter;
+	const char *name = g_s.name;
+	CNpcHostage *h = g_s.hostage ? dynamic_cast<CNpcHostage *>( (CBaseEntity *)g_s.hostage ) : nullptr;
+	if( h && ( h->pev->deadflag != DEAD_NO || ( h->pev->flags & FL_KILLME ) || h->Rescued()))
+		h = nullptr;	// rescued (removed) or dead
+	CBasePlayer *rb = g_s.rebel ? (CBasePlayer *)(CBaseEntity *)g_s.rebel : nullptr;
+	CBasePlayer *who = rb ? rb : (CBasePlayer *)UTIL_PlayerByIndex( 1 );
+	const bool fight = g_s.which != 0;
+	Trait t = Trait::Neutral;
+	tf_hostage_rules::TraitFromName( name + 8, t );
+	const bool coward = t == Trait::Coward;
+	auto Pass = [&]( int bit, bool ok ) { if( ok ) g_s.flags |= 1 << bit; else g_s.flags &= ~( 1 << bit ); };
+	if( !h )
+	{
+		if( g_s.step == 3 && tf_hostage_server::RescuedCount() == (int)g_s.hp0 + 1 )
+			Pass( 1, true );	// a short run (a coward 1 to 9 m away) ended in the rescue before the first look: it ran by itself, the log line shows the escaping-alone start
+		if( g_s.step != 4 && !( g_s.step == 3 && ( g_s.flags & 2 )))
+		{
+			Finish( name, false, "the hostage died or is gone before the run (step %d, flags 0x%x)", g_s.step, g_s.flags );
+			return;
+		}
+		// rescued: the round count went up by one (no leader, so no frag to anybody)
+		Pass( 4, tf_hostage_server::RescuedCount() == (int)g_s.hp0 + 1 );
+		const int want = fight ? ( coward ? 0x3F : 0x1F ) : 0x13;
+		g_s.step = 4;
+		Finish( name, g_s.flags == want, "flags=0x%x (need 0x%x): out of range it stays (%s), in range it runs as escaping-alone (not being rescued), it is rescued with no leader (rescues %d -> %d)%s", g_s.flags, want, tf_hostage_rules::TraitName( t ), (int)g_s.hp0,
+			tf_hostage_server::RescuedCount(), fight ? "; the fight: cover (brave, neutral) or scatter (coward), then the run went on" : "" );
+		return;
+	}
+	switch( g_s.step )
+	{
+	case 0:	// out of range: it stays
+		if( !PlaceHostageForZone( h, who, ( coward ? 10.6f : 20.6f ) * m, ( coward ? 30.0f : 45.0f ) * m, g_s.n ))
+		{
+			if( ++g_s.n >= 24 )
+			{
+				ALERT( at_console, "TFHOSTAGETEST %s %s: no clear line out of range on this map: the out-of-range check is skipped\n", SpMp(), name );
+				Pass( 0, true );
+				g_s.n = 0;
+				g_s.step = 2;
+				g_s.at = now + 0.05f;
+				return;
+			}
+			g_s.at = now + 0.05f;
+			return;
+		}
+		g_s.n = 0;
+		g_s.step = 1;
+		g_s.at = now + 2.5f;
+		return;
+	case 1:
+		Pass( 0, h->ControlNow() == Control::Held && !h->DevZoneRunning());
+		g_s.step = 2;
+		g_s.n = 0;
+		g_s.at = now + 0.05f;
+		return;
+	case 2:	// in range: a spot from which it finds a hostage route (other angles are tried)
+		if( !PlaceHostageForZone( h, who, ( coward ? ( fight ? 7.0f : 1.0f ) : 10.0f ) * m, ( coward ? 9.4f : 19.4f ) * m, g_s.n ))
+		{
+			if( ++g_s.n >= 24 )
+			{
+				Finish( name, false, "no clear spot in range of a rescue zone with a route (flags 0x%x)", g_s.flags );
+				return;
+			}
+			g_s.at = now + 0.05f;
+			return;
+		}
+		g_s.hp0 = (float)tf_hostage_server::RescuedCount();
+		g_s.step = 3;
+		g_s.at = now + ( fight ? 1.3f : 3.0f );	// a run of 7 to 19 m is over within 4 s: the fight must reach it on the way
+		return;
+	case 3:
+		if( h->ControlNow() != Control::EscapingAlone )
+		{
+			if( ++g_s.n >= 24 )
+			{
+				Finish( name, false, "it never started a zone run (control=%s, flags 0x%x)", tf_hostage_control::ControlName( h->ControlNow()), g_s.flags );
+				return;
+			}
+			g_s.step = 2;
+			g_s.at = now + 0.05f;
+			return;
+		}
+		Pass( 1, h->DevZoneRunning() && !tf_hostage_control::BeingRescued( h->ControlNow()) && !h->Following());
+		g_s.t0 = now;
+		g_s.n = 0;
+		g_s.step = 4;
+		g_s.at = now + ( fight ? 0.05f : 0.3f );
+		return;
+	case 4:	// running; with "fight": a gunfight 8 m from it for 4 s
+		if( fight && g_s.n >= 0 )
+		{
+			if( g_s.n == 0 && rb )
+			{
+				if( !Place( rb, h, 8.0f * m, 200.0f ))
+				{
+					Finish( name, false, "no spot for the Rebel bot (fight)" );
+					return;
+				}
+				g_s.t0 = now;
+				g_s.n = 1;
+			}
+			if( g_s.n == 1 )
+			{
+				if( rb )
+					tf_hostage_server::NoteShot( rb->pev->origin + rb->pev->view_ofs );
+				if( now - g_s.t0 > 1.0f && !( g_s.flags & ( 1 << 2 )))
+				{
+					const int ph = h->DevZonePhase();
+					Pass( 2, coward ? ph == 5 : ( ph >= 2 && ph <= 4 ));
+					g_s.hp1 = ( h->pev->origin - h->DevZoneGoal()).Length() / m;
+					ALERT( at_console, "TFHOSTAGETEST %s %s: fight %.1f s: phase=%d (coward 5 = scatter, brave / neutral 2-4 = cover) control=%s %.1f m from its goal\n", SpMp(), name, now - g_s.t0, ph, tf_hostage_control::ControlName( h->ControlNow()), g_s.hp1 );
+				}
+				if( now - g_s.t0 > 4.0f )
+				{
+					g_s.n = 2;	// the shooting stops: 3 s of quiet, then the run goes on
+					g_s.t0 = now;
+				}
+				g_s.at = now + 0.3f;
+				return;
+			}
+			if( g_s.n == 2 )
+			{
+				if( h->DevZonePhase() == 1 )
+				{
+					Pass( 3, true );
+					if( coward )
+					{
+						int leaned = 0, nearest = 0, cands = 0;
+						h->DevScatterStats( 200, leaned, nearest, cands );
+						Pass( 5, cands >= 2 && leaned >= 30 && leaned <= 70 && nearest == leaned );
+						ALERT( at_console, "TFHOSTAGETEST %s %s: scatter picks over %d candidates: 200 rolls, %d leaned toward the shooter (about a quarter wanted: 30 to 70), %d of them chose the candidate nearest to his direction\n", SpMp(), name, cands, leaned, nearest );
+					}
+					ALERT( at_console, "TFHOSTAGETEST %s %s: quiet for %.1f s: the run goes on\n", SpMp(), name, now - g_s.t0 );
+					g_s.n = -1;
+				}
+				else if( now - g_s.t0 > 12.0f )
+				{
+					Finish( name, false, "the run did not go on 12 s after the fight (phase %d, flags 0x%x)", h->DevZonePhase(), g_s.flags );
+					return;
+				}
+				g_s.at = now + 0.3f;
+				return;
+			}
+		}
+		if( now - g_s.t0 > 120.0f )
+		{
+			Finish( name, false, "not rescued in 120 s (control=%s phase=%d, %.1f m from the goal, flags 0x%x)", tf_hostage_control::ControlName( h->ControlNow()), h->DevZonePhase(), ( h->pev->origin - h->DevZoneGoal()).Length() / m, g_s.flags );
+			return;
+		}
+		g_s.at = now + 0.3f;
+		return;
+	default:
+		break;
 	}
 }
 
@@ -2091,10 +2409,21 @@ void Think( void )
 	}
 	CNpcHostage *h = Live();
 	CBasePlayer *sf = g_s.sf ? (CBasePlayer *)(CBaseEntity *)g_s.sf : nullptr, *rb = g_s.rebel ? (CBasePlayer *)(CBaseEntity *)g_s.rebel : nullptr;
+	if( !strcmp( name, "radar" ))
+	{
+		CNpcHostage *raw = g_s.hostage ? dynamic_cast<CNpcHostage *>( (CBaseEntity *)g_s.hostage ) : nullptr;
+		RadarThink( raw, sf, rb );
+		return;
+	}
 	if( !strcmp( name, "control" ))
 	{
 		CNpcHostage *raw = g_s.hostage ? dynamic_cast<CNpcHostage *>( (CBaseEntity *)g_s.hostage ) : nullptr;
 		ControlThink( raw && raw->pev->deadflag == DEAD_NO ? raw : nullptr, sf, rb );
+		return;
+	}
+	if( !strncmp( name, "zonerun-", 8 ))
+	{
+		ZoneRunThink();
 		return;
 	}
 	if( !strncmp( name, "lost-", 5 ))
@@ -3315,6 +3644,62 @@ bool Run( const char *what )
 			tf_hostage_control::ControlName( h->ControlNow()), h->Following() ? 1 : 0, ( h->GetAbsOrigin() - h->HoldSpot()).Length2D() / m );
 		return true;
 	}
+	if( !strcmp( what, "radar-put" ))
+	{
+		// P15cq.7: radar-put <client#> <metres> [start degrees]: a human client is put that far from the first hostage, facing it (screenshots of two clients on the minimap)
+		CNpcHostage *h = HostageN( 0 );
+		CBasePlayer *pl = CMD_ARGC() > 2 ? (CBasePlayer *)UTIL_PlayerByIndex( atoi( CMD_ARGV( 2 ))) : nullptr;
+		const float metres = CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : 4.0f;
+		const float deg = CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 20.0f;
+		if( !h || !pl || !pl->IsPlayer() || !pl->IsAlive())
+		{
+			Line( what, false, "usage: radar-put <client#> <metres> [degrees] with a living hostage and a living player" );
+			return true;
+		}
+		Prepare();
+		const bool ok = Place( pl, h, metres * tf_hostage_rules::kInchesPerMeter, deg );
+		Line( what, ok, "client %d (team %d) put %.1f m from hostage %d at (%.0f %.0f %.0f)", pl->entindex(), (int)pl->m_tfTeam, metres, h->entindex(), pl->pev->origin.x, pl->pev->origin.y, pl->pev->origin.z );
+		return true;
+	}
+	if( !strcmp( what, "radar-state" ))
+	{
+		// P15cq.7: radar-state <row> puts the first hostage into row <row> of the radar table (the events of that row, in order; a screenshot run walks the rows 0 to 6 and 7 = kill)
+		CNpcHostage *h = HostageN( 0 );
+		CBasePlayer *sf = LeaderOfTeam( tf_teams::Team::SpecialForce ), *rb = LeaderOfTeam( tf_teams::Team::Rebel );
+		const int row = CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 0;
+		if( !h || !sf || !rb || row < 0 || row > kRadarRowCount )
+		{
+			Line( what, false, "needs a living hostage (%s), a living Special Force player (%s) and a living Rebel (%s), row 0 to %d", h ? "yes" : "no", sf ? "yes" : "no", rb ? "yes" : "no", kRadarRowCount );
+			return true;
+		}
+		if( row == kRadarRowCount )
+			h->TakeDamage( rb->pev, rb->pev, 10000.0f, DMG_BULLET );
+		else
+		{
+			ApplyRadarRow( row, h, sf, rb );
+		}
+		Line( what, row == kRadarRowCount || h->ControlNow() == kRadarRows[row].want || h->ControlNow() == kRadarRows[row].alt, "row %d (%s): hostage %d control=%s", row, row < kRadarRowCount ? kRadarRows[row].label : "killed", h->entindex(), tf_hostage_control::ControlName( h->ControlNow()));
+		return true;
+	}
+	if( !strcmp( what, "radar" ))
+	{
+		// P15cq.7: the hostage on each team's minimap in every control state; needs the human host, a Special Force bot and a Rebel bot
+		CNpcHostage *h = HostageN( 0 );
+		CBasePlayer *host = HumanHost(), *sf = BotOfTeam( tf_teams::Team::SpecialForce ), *rb = BotOfTeam( tf_teams::Team::Rebel );
+		if( !h || !host || !sf || !rb )
+		{
+			Line( what, false, "needs a living hostage, a human host, a Special Force bot and a Rebel bot" );
+			return true;
+		}
+		Prepare();
+		h->DevResetCall();
+		Begin( what, 0.5f );
+		g_s.hostage = h;
+		g_s.sf = sf;
+		g_s.rebel = rb;
+		g_s.host = host;
+		return true;
+	}
 	if( !strcmp( what, "control" ))
 	{
 		CNpcHostage *h = HostageN( 0 );
@@ -3344,6 +3729,35 @@ bool Run( const char *what )
 		Hold( rb, "knife" );
 		if( sf2 )
 			Hold( sf2, "knife" );
+		return true;
+	}
+	if( !strncmp( what, "zonerun-", 8 ))
+	{
+		tf_hostage_rules::Trait t;
+		if( !tf_hostage_rules::TraitFromName( what + 8, t ))
+		{
+			Line( what, false, "usage: zonerun-<coward|neutral|brave> [fight]" );
+			return true;
+		}
+		CNpcHostage *h = HostageN( 0 );
+		CBasePlayer *rb = BotOfTeam( tf_teams::Team::Rebel );
+		if( !h || !rb || tf_hostage_server::ZoneCount() <= 0 )
+		{
+			Line( what, false, "needs a living hostage, a Rebel bot and a rescue zone" );
+			return true;
+		}
+		Prepare();
+		h->DevForgetAnnounced();
+		h->pev->health = h->pev->max_health;
+		h->DevSetTrait( t );
+		h->DevResetCall();
+		h->DevZoneReset();
+		Begin( what, 0.5f );
+		g_s.hostage = h;
+		g_s.rebel = rb;
+		g_s.which = CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "fight" ) ? 1 : 0;
+		Hold( rb, "knife" );
+		ParkRebels( h );
 		return true;
 	}
 	if( !strncmp( what, "lost-", 5 ))

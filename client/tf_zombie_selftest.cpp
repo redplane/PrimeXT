@@ -877,6 +877,19 @@ void TestZombieShove( void )
 	}
 }
 
+// P15cp.3 (Q3.1 = b): no shove while a zombie is in the air on a climb or stands on a narrow climb ledge
+void TestShoveAllowedClimbing( void )
+{
+	namespace kb = tf_knockback;
+	const float nan = NAN;
+	Check( kb::ShoveAllowedClimbing( false, false ) && !kb::ShoveAllowedClimbing( true, false ) && !kb::ShoveAllowedClimbing( false, true ) && !kb::ShoveAllowedClimbing( true, true ), "ShoveAllowedClimbing: shoved only when neither in the air on a climb nor on a ledge" );
+	Check( !kb::InAirOnClimb( false, 15.9f, 0.5f ) && kb::InAirOnClimb( false, 16.0f, 0.5f ) && kb::InAirOnClimb( false, 61.0f, 0.1f ), "InAirOnClimb: the feet must have risen 16 u" );
+	Check( kb::InAirOnClimb( false, 20.0f, 1.0f ) && !kb::InAirOnClimb( false, 20.0f, 1.1f ) && !kb::InAirOnClimb( false, -40.0f, 0.3f ), "InAirOnClimb: within 1.0 s of the take-off; a fall (feet below) is no climb" );
+	Check( !kb::InAirOnClimb( true, 30.0f, 0.2f ) && !kb::InAirOnClimb( false, nan, 0.2f ) && !kb::InAirOnClimb( false, 30.0f, nan ), "InAirOnClimb: on the ground and NaN are false" );
+	Check( kb::OnNarrowLedge( true, 15.9f, 32.0f ) && !kb::OnNarrowLedge( true, 16.0f, 40.0f ) && !kb::OnNarrowLedge( true, 4.0f, 31.9f ) && kb::OnNarrowLedge( true, 0.0f, 90.0f ), "OnNarrowLedge: floor beside below 16 u and a drop of 32 u or more" );
+	Check( !kb::OnNarrowLedge( false, 0.0f, 90.0f ) && !kb::OnNarrowLedge( true, nan, 90.0f ) && !kb::OnNarrowLedge( true, 0.0f, nan ), "OnNarrowLedge: in the air and NaN are false" );
+}
+
 void TestStaggerKey( void )
 {
 	namespace sp = tf_speed;
@@ -1023,6 +1036,7 @@ void ZombieSelfTest_f( void )
 	TestRoundDecisions();
 	TestZombieAssets();
 	TestZombieShove();
+	TestShoveAllowedClimbing();		// P15cp.3
 	TestStaggerKey();
 	TestHealInputs();
 	TestLowHealth();

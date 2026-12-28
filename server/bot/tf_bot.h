@@ -354,6 +354,12 @@ public:
 	float ZombieContactAt( void ) const;		// P15ci.5c (D6): the newest time this bot saw, heard or was hit by a living zombie (m_mem: Seen / LastSeen of a zombie, a Heard / Hit entry near one; the server's Server entries never count), -1 none
 	float ZombieSeenAt( void ) const;		// the newest Seen / LastSeen of a living zombie (-1 none)
 	float ZombieQuietS( float now ) const;		// the quiet time of this bot's group (its own clock when it has no group)
+	// P15cp.3: a zombie bot's failed jump link is tried again soon (the fail ring is per bot, 8 entries)
+	bool ZombieJumpLink( int from, int to ) const;		// a zombie bot and the link is a jump / crouch-jump link (the retry rule, never a map-wide report)
+	float ZombieAvoidS( int from, int to, float todayS );	// the avoid of a failed link in seconds: records the fail; todayS for anything but a zombie bot's jump link
+	struct ZLinkFail { int from = -1, to = -1; float at = -1000.0f; };
+	ZLinkFail m_zLinkFail[8];
+	int m_zLinkFailNext = 0;
 	bool ClimbCareful( void ) const;		// P15ci.5c (D9): the careful climb of the balcony route (land on the ledge, slow approach, 4 s stuck window, no strafe on a jump link): a zombie bot or a human bot of a Zombie match
 	float ZombieHuntStartAt( void ) const { return m_zHuntStartAt; }
 	// P15ci.5d: a careful climber on a tight jump link takes off from the planned run-up (tf_bot_climb_run.cpp) and the human bots learn their high-ground trips (B5, C3)
@@ -408,6 +414,8 @@ public:
 	bool HasTask( tf_bot::TaskId id ) const { return m_tasks.Has( id ); }
 	void TestZombieAiReset( void ) { m_za = ZombieAi(); m_gr = GhostRebel(); }
 	void TestZombieForceState( tf_bot::ZombieState s ) { m_za.state = s; m_za.since = gpGlobals->time; }
+	void TestClearAvoids( void ) { m_blacklist.Clear(); for( int i = 0; i < 8; i++ ) m_zLinkFail[i] = ZLinkFail(); }	// P15cp.3 (tf_test_zreach): every trial starts with no avoided link
+	void TestZombieHoldHere( CBasePlayer *pl );		// P15cp.3 (tf_test_zreach holder=bot): a human bot holds where it stands, as a holder, for the whole trial
 #endif
 #ifdef TF_DEV_TESTS
 	void TestZombieReset( void ) { m_zBackSteps = 0; }

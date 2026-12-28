@@ -22,6 +22,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_radar_order.h"
 #include "tf_radar_rules.h"
 #include "tf_teams.h"
+#include "tf_hostage_server.h"
+#include "tf_hostage_control.h"
 #include "tf_game_mode.h"
 #include "tf_ghost_server.h"
 #include "gamerules/tf_mode.h"
@@ -37,6 +39,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 static_assert( tf_radar_rules::kInchesPerMeter == tf_grenade::kInchesPerMeter, "the radar hearing range uses the world scale" );
 static_assert( tf_radar_rules::kMaxPlayers == TFRADAR_MAX_PLAYERS, "one client slot limit" );
+static_assert( tf_radar_rules::kFlagHostage == TFRADAR_FLAG_HOSTAGE, "one hostage flag" );
 
 CTFRadar g_TFRadar;
 
@@ -86,6 +89,12 @@ static void WriteEntry( int entindex, int flags, const Vector &pos )
 	WRITE_SHORT( ClampCoord( pos.z ));
 }
 
+// P15cq.7: the hostages of this radar think (filled once in Think, read by SendTo) and, per client, the hostage entities he was sent last time (the TFRADARHOSTAGE log)
+static tf_hostage_server::RadarHostage g_radarHostages[tf_hostage_server::kMaxRecords];
+static int g_numRadarHostages = 0;
+static bool g_hostageRound = false;
+static std::vector<int> g_hostageShown[TFRADAR_MAX_PLAYERS + 1];
+
 static int g_lastBombState[TFRADAR_MAX_PLAYERS + 1];	// per client: -1 no bomb exists, 0 it exists and the client got no entry, else the BombKind sent (log on change)
 static const char *BombKindName( int k ) { return k == 1 ? "carried" : ( k == 2 ? "dropped" : ( k == 3 ? "planted" : "none" )); }
 
@@ -106,6 +115,10 @@ void CTFRadar::Reset( void )
 	m_iTraces = 0;
 	m_flLogTime = 0.0f;
 	m_book.Reset();
+	g_numRadarHostages = 0;
+	g_hostageRound = false;
+	for( auto &v : g_hostageShown )
+		v.clear();
 	memset( m_state, 0, sizeof( m_state ));
 	m_lastPolicy = -1;
 #ifdef TF_DEV_TESTS
@@ -422,6 +435,34 @@ void CTFRadar::SendTo( CBasePlayer *client, const std::vector<CBaseEntity *> &te
 
 	tf_radar_order::Order( order, TFRADAR_MAX_ENTRIES );
 
+	// P15cq.7 (H75, D7.3, D7.4): the hostages this player's team controls, after the players and the bomb (the first to go at the entry limit). The position of a hostage
+	// is added only here, only for a living member of the controlling team: no other team's message ever holds it (anti-wallhack).
+	{
+		std::vector<int> now;
+		for( int i = 0; i < g_numRadarHostages; i++ )
+		{
+			const tf_hostage_server::RadarHostage &h = g_radarHostages[i];
+			if( !tf_radar_rules::HostageShownTo( h.radarTeam, team, alive, g_hostageRound ) || (int)order.size() >= TFRADAR_MAX_ENTRIES )
+				continue;
+			Entry e = { h.ent, TFRADAR_FLAG_HOSTAGE, h.origin };
+			entries.push_back( e );
+			tf_radar_order::Item it = { ( h.origin - client->pev->origin ).Length(), false, (int)entries.size() - 1 };
+			order.push_back( it );
+			now.push_back( h.ent );
+		}
+		if( self >= 1 && self <= TFRADAR_MAX_PLAYERS )
+		{
+			std::vector<int> &prev = g_hostageShown[self];
+			for( size_t i = 0; i < now.size(); i++ )
+				if( std::find( prev.begin(), prev.end(), now[i] ) == prev.end())
+					ALERT( at_aiconsole, "TFRADARHOSTAGE client=%d team=%d ent=%d shown=1\n", self, team, now[i] );
+			for( size_t i = 0; i < prev.size(); i++ )
+				if( std::find( now.begin(), now.end(), prev[i] ) == now.end())
+					ALERT( at_aiconsole, "TFRADARHOSTAGE client=%d team=%d ent=%d shown=0\n", self, team, prev[i] );
+			prev = now;
+		}
+	}
+
 	if( self >= 1 && self <= TFRADAR_MAX_PLAYERS && g_lastBombState[self] != bombSent )
 	{
 		g_lastBombState[self] = bombSent;
@@ -489,6 +530,10 @@ void CTFRadar::Think( void )
 				monsters.push_back( ent );
 		}
 	}
+
+	// P15cq.7 (H75): the hostages and the controlling team of each, once per think; only a hostage round has any
+	g_hostageRound = g_pGameRules->Mode() && g_pGameRules->Mode()->Kind() == tf_game_mode::Mode::HostageRescue;
+	g_numRadarHostages = g_hostageRound ? tf_hostage_server::RadarList( g_radarHostages, tf_hostage_server::kMaxRecords ) : 0;
 
 	// results are shared by the clients of one side
 	BombNow bomb;
@@ -727,6 +772,21 @@ static void Cmd_TestRadarShot_f( void )
 	ALERT( at_console, "tf_test_radar_shot: shot of player %s at (%.0f %.0f %.0f)\n", CMD_ARGV( 1 ), p->pev->origin.x, p->pev->origin.y, p->pev->origin.z );
 }
 
+int TFRadar_DevLastHostages( int client, int *ents, int cap, float *sentAt )
+{
+	if( sentAt )
+		*sentAt = 0.0f;
+	if( client < 1 || client > TFRADAR_MAX_PLAYERS )
+		return 0;
+	if( sentAt )
+		*sentAt = g_lastSentAt[client];
+	int n = 0;
+	for( size_t i = 0; i < g_lastSent[client].size() && n < cap; i++ )
+		if( tf_radar_rules::IsHostageEntry( g_lastSent[client][i].flags ))
+			ents[n++] = g_lastSent[client][i].entindex;
+	return n;
+}
+
 /*
 =================
 tf_test_radar_audit
@@ -769,10 +829,24 @@ static void Cmd_TestRadarAudit_f( void )
 		const int team = (int)rc->m_tfTeam;
 		const bool teamed = tf_radar_rules::RelationOf( team, team ) == tf_radar_rules::Relation::Teammate;
 		int teammateEntries = 0, playerEntries = 0;
-		bool okTeammates = true, okEnemies = true, okAlive = true;
+		bool okTeammates = true, okEnemies = true, okAlive = true, okHostages = true;
+		int hostageEntries = 0;
 		for( size_t i = 0; i < sent.size(); i++ )
 		{
 			const SentEntry &e = sent[i];
+			if( tf_radar_rules::IsHostageEntry( e.flags ))
+			{
+				// P15cq.7: a hostage entry is a living hostage of the controlling team's own radar only (anti-wallhack)
+				hostageEntries++;
+				CBaseEntity *he = e.entindex > gpGlobals->maxClients ? CBaseEntity::Instance( INDEXENT( e.entindex )) : nullptr;
+				bool known = false;
+				for( int k = 0; k < g_numRadarHostages; k++ )
+					if( g_radarHostages[k].ent == e.entindex && tf_radar_rules::HostageShownTo( g_radarHostages[k].radarTeam, team, rc->IsAlive(), g_hostageRound ))
+						known = true;
+				if( !he || !he->IsAlive() || !rc->IsAlive() || !g_hostageRound || e.flags != TFRADAR_FLAG_HOSTAGE || !known )
+					okHostages = false;
+				continue;
+			}
 			if( e.entindex < 1 || e.entindex > gpGlobals->maxClients || ( e.flags & TFRADAR_FLAG_BOMB ))
 				continue;
 			playerEntries++;
@@ -802,6 +876,7 @@ static void Cmd_TestRadarAudit_f( void )
 			okAlive = playerEntries == 0;
 		check( okAlive, ri, "no player entry for a dead receiver" );
 		check( okTeammates, ri, "every teammate entry is a living same-team member" );
+		check( okHostages, ri, UTIL_VarArgs( "every hostage entry (%d) is a living hostage of the team that controls it, for a living member of that team", hostageEntries ));
 		check( okEnemies, ri, "every enemy entry is a shooter heard within the hold, range, alive and unflashed" );
 		if( pol.teammates && teamed && rc->IsAlive() && sent.size() < TFRADAR_MAX_ENTRIES )
 		{

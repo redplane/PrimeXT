@@ -20,7 +20,8 @@ the Free Software Foundation, either version 3 of the License, or
 #define TFRADAR_FLAG_MONSTER	(1 << 2)
 #define TFRADAR_FLAG_BOMB	(1 << 3)	// P15i: this entry carries the bomb (carried: on the carrier's entry; dropped / planted: an entry of its own)
 #define TFRADAR_BOMB_KIND_SHIFT	4		// P15i: 2 bits, 1 carried, 2 dropped, 3 planted (tf_bomb_rules::BombKind)
-#define TFRADAR_FLAG_LASTKNOWN	(1 << 6)	// P15by.1: an enemy entry at a position from the past (the shot he was heard firing), frozen
+#define TFRADAR_FLAG_LASTKNOWN	(1 << 6)
+#define TFRADAR_FLAG_HOSTAGE	(1 << 7)	// P15cq.7 (H75): a hostage entry (tf_radar_rules::kFlagHostage), sent only to the living members of the team that controls it	// P15by.1: an enemy entry at a position from the past (the shot he was heard firing), frozen
 
 class CBaseEntity;
 class CBasePlayer;
@@ -67,6 +68,11 @@ namespace tf_radar_server
 {
 bool IsFlashed( CBasePlayer *pl, float now );		// P15by.1 D8: the afterimage blinds him (Blind) or his ears ring
 }
+
+#ifdef TF_DEV_TESTS
+// P15cq.7 (test build): the hostage entity indexes in the last list sent to this client (the message as written); returns how many (at most cap); sentAt = the game time of that list (0 = none sent yet)
+int TFRadar_DevLastHostages( int client, int *ents, int cap, float *sentAt );
+#endif
 
 // registers the tf_radar* cvars (and the dev-only tf_test_radar commands), called from GameDLLInit
 void TFRadar_RegisterCvars( void );

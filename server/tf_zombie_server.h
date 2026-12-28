@@ -108,6 +108,8 @@ bool Shove( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attacker, tf_d
 bool Staggered( const CBasePlayer *pl );	// a living zombie inside the 0.15 s after a shove (his run is a fifth)
 // D8.11: damage the server accepted (final amount above 0) on a living zombie: the 3 s of healing start again. D8.12: a zombie's slash or stab started: the same
 void NoteDamage( CBasePlayer *victim, float damage );
+bool OnClimbLedge( CBasePlayer *pl );	// P15cp.3: on the ground with the floor falling away 32 u or more within 16 u of his centre (front, back or a side): the narrow climb ledge
+void SinceHurtShove( const CBasePlayer *pl, float &sinceHurt, float &sinceShove );	// P15cp.3: seconds since he was hurt / shoved (1e9 = never), for the climb try rule
 void OnStrike( CBasePlayer *pl );
 // D8.6: does this viewer see this target blink (AddToFullPack: renderfx kRenderFxTfLowHealth)? A viewer may be null (no side)
 bool LowHealthFor( const CBasePlayer *target, const CBasePlayer *viewer );
@@ -119,6 +121,7 @@ float DevSkillTimeLeft( const CBasePlayer *pl );	// test build: seconds left of 
 int DevHealCount( const CBasePlayer *pl );
 float DevFirstHealAt( const CBasePlayer *pl );
 void DevClocks( const CBasePlayer *pl, float &lastHurt, float &lastAttack, float &lastShove );	// P15ci.8: the three clocks (-1 never), for tf_test_zombie regen
+void DevFakeTakeoff( CBasePlayer *pl, float riseU, float agoS );	// P15cp.3: his last take-off was agoS seconds ago and his feet are riseU above it (tf_test_zombie knock climb)
 void DevResetHeal( CBasePlayer *pl );	// the clock and the counters start again (the next Frame counts the still stretch from now)
 #endif
 }

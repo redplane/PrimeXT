@@ -232,7 +232,10 @@ void CTfBot::OnNoProgress( CBasePlayer *pl, bool again )
 #endif
 		for( int i = 0; i < m_rrNFail; i++ )
 		{
-			m_blacklist.Add( m_rrFail[i].from, m_rrFail[i].to, kRoundAvoid );
+			const float zAvoid = ZombieAvoidS( m_rrFail[i].from, m_rrFail[i].to, kRoundAvoid );		// P15cp.3: a zombie bot's jump link is shut for 3 s, not for the round
+			m_blacklist.Add( m_rrFail[i].from, m_rrFail[i].to, zAvoid < 1.0e8f ? now + zAvoid : kRoundAvoid );
+			if( ZombieJumpLink( m_rrFail[i].from, m_rrFail[i].to ))
+				continue;		// P15cp.3: no map-wide report of a zombie's jump link
 			if( ClimbCareful() && tf_nav_climb::State( m_rrFail[i].from, m_rrFail[i].to ) == tf_nav_climb::PlanState::Valid )
 				continue;		// P15ci.5d (A4): a planned climb link's failures are learned (TFCLIMB try), not ledgered for the map
 			tf_nav_world::ReportNoProgress( tf_bot_nav::kMask, m_rrFail[i].from, m_rrFail[i].to, pl->entindex(), tf_bot_manager::RoundEpoch());

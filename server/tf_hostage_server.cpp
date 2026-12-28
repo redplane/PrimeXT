@@ -620,6 +620,85 @@ bool HostageNear( const Vector &p, float radius )
 	return false;
 }
 
+bool ZoneSeenFrom( const Vector &eye, float range, int &zone, Vector &point, float &dist )
+{
+	float bestD = 1e30f;
+	int best = -1;
+	Vector bestPoint;
+	for( int i = 0; i < g_zoneCount; i++ )
+	{
+		const tf_hostage_rules::Zone &z = g_zones[i];
+		const float pt[3] = { eye.x, eye.y, eye.z };
+		float sum = 0.0f;
+		for( int a = 0; a < 3; a++ )
+		{
+			const float d = pt[a] < z.mins[a] ? z.mins[a] - pt[a] : ( pt[a] > z.maxs[a] ? pt[a] - z.maxs[a] : 0.0f );
+			sum += d * d;
+		}
+		const float d = sqrtf( sum );
+		if( d > range || d >= bestD )
+			continue;
+		Vector floorPt, centre;
+		if( !ZonePoint( i, floorPt ) || !ZoneCentre( i, centre ))
+			continue;
+		bool clear = false;
+		const Vector targets[2] = { RescuePoint( floorPt ), centre };	// at most two traces per zone
+		for( int k = 0; k < 2 && !clear; k++ )
+		{
+			TraceResult tr;
+			UTIL_TraceLine( eye, targets[k], ignore_monsters, ignore_glass, nullptr, &tr );
+			clear = tr.flFraction >= 1.0f;
+		}
+		if( !clear )
+			continue;
+		bestD = d;
+		best = i;
+		bestPoint = floorPt;
+	}
+	if( best < 0 )
+		return false;
+	zone = best;
+	point = bestPoint;
+	dist = bestD;
+	return true;
+}
+
+bool ZoneGoalNode( int zone, int fromNode, float now, int &node, bool &inside )
+{
+	static unsigned char goal[tf_nav::kMaxNodes];
+	static int zoneOf[tf_nav::kMaxNodes];
+	if( zone < 0 || zone >= g_zoneCount || fromNode < 0 || !tf_nav_world::Loaded())
+		return false;
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	const Vector from = tf_nav_world::ToVector( g.At( fromNode ).floor );
+	for( int pass = 0; pass < 2; pass++ )
+	{
+		const int stage = pass == 0 ? kStageInside : kStageApproach;
+		if( MarkZoneGoals( goal, zoneOf, tf_nav::kMaxNodes, fromNode, stage, now ) <= 0 )
+			continue;
+		float bestD = 1e30f;
+		int best = -1;
+		for( int i = 0; i < g.Count() && i < tf_nav::kMaxNodes; i++ )
+		{
+			if( !goal[i] || zoneOf[i] != zone )
+				continue;
+			const float d = ( tf_nav_world::ToVector( g.At( i ).floor ) - from ).Length();
+			if( d < bestD )
+			{
+				bestD = d;
+				best = i;
+			}
+		}
+		if( best >= 0 )
+		{
+			node = best;
+			inside = pass == 0;
+			return true;
+		}
+	}
+	return false;
+}
+
 int NearestZone( const Vector &from, Vector &point )
 {
 	int best = -1;
@@ -820,6 +899,22 @@ int ControlLeaderOf( int entIndex )
 		return 0;
 	CNpcHostage *h = dynamic_cast<CNpcHostage *>( CBaseEntity::Instance( e ));
 	return h ? h->ControlRecord().leader : 0;
+}
+
+int RadarList( RadarHostage *out, int cap )
+{
+	CBaseEntity *ents[kMaxRecords];
+	const int n = HostageEntitiesFrame( ents, kMaxRecords );
+	int k = 0;
+	for( int i = 0; i < n && k < cap; i++ )
+	{
+		RadarHostage r;
+		r.ent = ents[i]->entindex();
+		r.origin = ents[i]->pev->origin;
+		r.radarTeam = (int)tf_hostage_control::RadarTeamFor( ControlOf( ents[i] ));
+		out[k++] = r;
+	}
+	return k;
 }
 
 bool HoldSpot( CBaseEntity *hostage, Vector &out )
