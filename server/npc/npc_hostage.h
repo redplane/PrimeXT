@@ -130,6 +130,15 @@ private:
 	void SendHome( const char *why );				// a Rebel sent it home (near, seen, aim): the hiding and the plan end, GoingHome
 	bool LostRunning( void ) const { return m_control.now == tf_hostage_control::Control::Lost && m_lostActive && m_lostPlan == tf_hostage_lost::LostPlan::RandomRuns && !m_bCowering; }
 	bool LostSneaking( void ) const { return m_control.now == tf_hostage_control::Control::Lost && m_lostActive && m_lostPlan == tf_hostage_lost::LostPlan::CoverNearDeath && m_coverPhase == 2; }
+	// P15cq.6 (H73, H74): a hostage that follows nobody runs to a rescue zone it sees; a gunfight near the run sends it to cover (brave, neutral) or scattering (coward)
+	enum class ZrPhase : unsigned char { Off = 0, Run, CoverPick, CoverGo, CoverHold, Scatter };
+	bool ZoneRunning( void ) const { return m_zrPhase != ZrPhase::Off && m_control.now == tf_hostage_control::Control::EscapingAlone; }
+	bool ServiceZoneRun( float now );				// true = the zone run handled the movement of this think
+	bool TryStartZoneRun( float now );				// eligible (Held or Lost, not following, not cowering), a zone seen within its range, a hostage route: starts (ZoneRunStart)
+	void EndZoneRun( const char *why, float retryIn );		// ZoneRunEnd: back to Held or Lost; no new run for retryIn seconds
+	bool GatherScatter( float now );				// a coward: a few reachable nodes 5 to 10 m of path away (at most 8 tries per think); true = it has enough
+	bool ZoneSneaking( void ) const { return ZoneRunning() && m_zrPhase == ZrPhase::CoverGo; }
+	bool ZoneHolding( void ) const { return ZoneRunning() && m_zrPhase == ZrPhase::CoverHold; }
 	bool LostHolding( void ) const { return m_control.now == tf_hostage_control::Control::Lost && m_lostActive && m_lostPlan == tf_hostage_lost::LostPlan::CoverNearDeath && m_coverPhase == 3; }
 	void BuildCoverCandidates( const Vector &fightPos, const Vector &centre, float radius );	// the waypoints within radius of centre, hostage-allowed, out of sight of the fight, nearest to its feet first (StepCoverPick evaluates them)
 	bool ServiceBodyYield( float now );				// P15cm.6b: stepping aside for a body that blocked it (the tie-break), then holding
@@ -185,6 +194,12 @@ private:
 	Vector m_leaderDeathSpot, m_lostGoal;
 	int m_lostRuns = 0;
 	float m_lostPickStart = 0.0f, m_lostRunStart = 0.0f;
+	// P15cq.6 (not saved): the zone run
+	ZrPhase m_zrPhase = ZrPhase::Off;
+	int m_zrZone = -1, m_zrCandN = 0, m_zrLastN = 0, m_zrCand[6] = {}, m_zrDeepNode = -1;
+	Vector m_zrGoal, m_zrPoint, m_zrFight, m_zrScatterGoal, m_zrShooter, m_zrLast[6];
+	bool m_zrInside = true, m_zrScatterSet = false, m_zrToward = false;
+	float m_zrNextCheck = 0.0f, m_zrNoRoute = -1.0f, m_zrBestDist = 1e9f, m_zrBestAt = 0.0f, m_zrScatterStart = 0.0f, m_zrScatterRunStart = 0.0f, m_zrStart = 0.0f;
 	float m_lockUntil[33] = {};					// per caller: the 5 s lock after a failed roll (H16)
 	float m_nextTrack = 0.0f, m_lastPathFail = -100.0f, m_lastFightSeen = -100.0f, m_nextReplan = 0.0f, m_nextSideStep = 0.0f, m_sideUntil = 0.0f, m_moveSince = 0.0f, m_nextGrenadeCheck = 0.0f, m_noPathLogged = -100.0f;
 	Vector m_fightPos, m_fleeFrom, m_coverGoal, m_moveGoal, m_sideGoal;
@@ -263,6 +278,12 @@ public:
 	int DevDeathRole( void ) const { return m_deathRole; }
 	const char *DevModelInUse( void ) const { return m_szModelInUse; }
 	int DevSeqVariantCount( tf_hostage_rules::Seq r ) const { return m_seqVarN[(int)r]; }
+	int DevZonePhase( void ) const { return (int)m_zrPhase; }		// P15cq.6: 0 off, 1 run, 2 cover pick, 3 cover go, 4 cover hold, 5 scatter
+	bool DevZoneRunning( void ) const { return ZoneRunning(); }
+	Vector DevZoneGoal( void ) const { return m_zrGoal; }
+	void DevZoneReset( void ) { m_zrPhase = ZrPhase::Off; m_zrNextCheck = 0.0f; }
+	// the scatter pick rule over the candidates of the last pick: picks rolls (the engine's random), how many leaned toward the shooter, how many chose the candidate nearest to his direction
+	void DevScatterStats( int picks, int &leaned, int &nearest, int &cands );
 	int DevLostRuns( void ) const { return m_lostRuns; }
 	bool DevLostActive( void ) const { return m_lostActive; }
 	Vector DevLostGoal( void ) const { return m_lostGoal; }

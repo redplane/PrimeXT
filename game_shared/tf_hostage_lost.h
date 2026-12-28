@@ -10,6 +10,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #pragma once
 #include "tf_hostage_rules.h"
+#include "tf_hostage_control.h"
 
 namespace tf_hostage_lost
 {
@@ -29,4 +30,15 @@ bool RunLengthOk( float pathLen );					// kCowardRunMin <= pathLen <= kCowardRun
 struct RebelNear { float dist; bool seen; bool aimedLongEnough; bool used; };
 const char *GoHomeWhy( tf_hostage_rules::Trait t, const RebelNear &r );	// "used" (every trait), "near" (coward), "seen" (coward, neutral), "aim" (brave); nullptr = it stays
 bool GoesHome( tf_hostage_rules::Trait t, const RebelNear &r );		// GoHomeWhy != nullptr
+// P15cq.6 (H73, H74): a hostage that follows nobody runs to a rescue zone it sees; a gunfight near the run sends it to cover (brave, neutral) or scattering (coward)
+constexpr float kZoneSeeBraveNeutral = 20.0f * 39.37f, kZoneSeeCoward = 10.0f * 39.37f;	// how far it sees a zone (a straight line to the zone's box)
+constexpr float kScatterMin = 5.0f * 39.37f, kScatterMax = 10.0f * 39.37f, kTowardShooterChance = 0.25f;	// a scared coward's random spots, and the chance a pick leans toward the shooter
+float ZoneSeeRange( tf_hostage_rules::Trait t );			// Coward 10 m; Neutral, Brave and anything out of range 20 m
+// Held or Lost, not cowering, a line of sight and a hostage route to the zone, and dist <= ZoneSeeRange (the edge is inside)
+bool SeesZoneFor( tf_hostage_rules::Trait t, tf_hostage_control::Control c, bool cowering, float dist, bool lineOfSight, bool hasRoute );
+enum class ZoneRunReaction : unsigned char { Continue = 0, TakeCover, CowardScatter };
+// no fight near the hostage or the zone: Continue; a fight: a brave or neutral takes cover, a coward scatters
+ZoneRunReaction ZoneRunReactionFor( tf_hostage_rules::Trait t, bool fightNearSelf, bool fightNearZone );
+const char *ZoneRunReactionName( ZoneRunReaction r );			// "continue" "cover" "scatter"; "" out of range
+bool CowardPicksTowardShooter( float roll );				// roll in [0,1): true when roll < kTowardShooterChance
 }
