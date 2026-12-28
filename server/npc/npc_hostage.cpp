@@ -60,7 +60,7 @@ constexpr float kRad2Deg = 180.0f / 3.14159265f;
 constexpr int kMaxGroups = 16, kMaxFiles = 16;
 bool g_voiceHave[kMaxGroups][kMaxFiles];
 bool g_voiceChecked = false;
-unsigned g_missingSeqLogged = 0;	// one bit per Seq role: the log line of a role the model lacks is printed once
+unsigned long long g_missingSeqLogged = 0;	// one bit per Seq role: the log line of a role the model lacks is printed once
 
 int GroupIndex( const char *group )
 {
@@ -129,7 +129,7 @@ void CNpcHostage::SetState( State s )
 	m_state = s;
 }
 
-// the engine loads the animation file of a sequence group from <model dir>/<model name>NN.mdl and stops the game when it is missing
+// the engine loads the animation file of a sequence group from <model dir>/<model name>NN.mdl and stops the game when it is missing; P15cq.2 (D2.5): only a group that a sequence uses counts
 bool CNpcHostage::SequenceGroupsPresent( const char *model )
 {
 	const studiohdr_t *hdr = (const studiohdr_t *)GET_MODEL_PTR( ENT( pev ));
@@ -141,9 +141,16 @@ bool CNpcHostage::SequenceGroupsPresent( const char *model )
 	char *dot = strrchr( stem, '.' );
 	if( dot )
 		*dot = 0;
+	bool used[32] = {};
+	const mstudioseqdesc_t *seq = (const mstudioseqdesc_t *)( (const byte *)hdr + hdr->seqindex );
+	for( int i = 0; i < hdr->numseq; i++ )
+		if( seq[i].seqgroup > 0 && seq[i].seqgroup < 32 )
+			used[seq[i].seqgroup] = true;
 	bool ok = true;
-	for( int g = 1; g < hdr->numseqgroups; g++ )
+	for( int g = 1; g < hdr->numseqgroups && g < 32; g++ )
 	{
+		if( !used[g] )
+			continue;
 		char path[128];
 		snprintf( path, sizeof( path ), "%s%i%i.mdl", stem, g / 10, g % 10 );
 		if( !tf_npc_spawner::ModelPresent( path ))
@@ -161,12 +168,19 @@ void CNpcHostage::ResolveSequences( void )
 	for( int r = 0; r < (int)Seq::Count; r++ )
 	{
 		m_seqIdx[r] = -1;
+		m_seqVarN[r] = 0;
 		for( int a = 0; const char *name = tf_hostage_rules::SeqName( (Seq)r, a ); a++ )
-			if(( m_seqIdx[r] = LookupSequence( name )) >= 0 )
-				break;
-		if( m_seqIdx[r] < 0 && !( g_missingSeqLogged & ( 1u << r )))
 		{
-			g_missingSeqLogged |= 1u << r;
+			const int idx = LookupSequence( name );
+			if( idx < 0 || m_seqVarN[r] >= 8 )
+				continue;
+			m_seqVar[r][m_seqVarN[r]++] = idx;
+			if( m_seqIdx[r] < 0 )
+				m_seqIdx[r] = idx;
+		}
+		if( m_seqIdx[r] < 0 && !( g_missingSeqLogged & ( 1ull << r )))
+		{
+			g_missingSeqLogged |= 1ull << r;
 			ALERT( at_console, "TFHOSTAGE seq-missing role=%s model=%s (the idle is used)\n", tf_hostage_rules::SeqRoleName( (Seq)r ), m_szModelInUse );
 		}
 	}
@@ -242,10 +256,12 @@ void CNpcHostage::KeyValue( KeyValueData *pkvd )
 
 void CNpcHostage::Precache( void )
 {
-	// the model of the hostage: the mapper's "model" key when the file exists, else the one of its characteristic (tf_hostage_rules::ModelFor)
-	const char *want = pev->model ? STRING( pev->model ) : "";
-	const char *model = ( want[0] && tf_npc_spawner::ModelPresent( want )) ? want : tf_hostage_rules::ModelFor( m_trait );
-	PRECACHE_MODEL( (char *)model );
+	// the model of the hostage: the one of its characteristic and variant (tf_hostage_rules::ModelFor)
+	// P15cq.2 (H66, H67): every model of every characteristic is precached (the trait and variant are drawn at every round start); the mapper's model key is ignored
+	for( int i = 0; i < tf_hostage_rules::ModelPathCount(); i++ )
+		if( tf_npc_spawner::ModelPresent( tf_hostage_rules::ModelPathAt( i )))
+			PRECACHE_MODEL( (char *)tf_hostage_rules::ModelPathAt( i ));
+	const char *model = tf_hostage_rules::ModelFor( m_trait, m_modelVariant );
 	PRECACHE_SOUND( "common/npc_step1.wav" );
 	PRECACHE_SOUND( "common/bodydrop1.wav" );
 	PRECACHE_SOUND( "common/bodydrop2.wav" );
@@ -259,14 +275,6 @@ void CNpcHostage::Spawn( void )
 	tf_hostage_server::Record rec = {};
 	rec.origin = pev->origin;
 	rec.angles = pev->angles;
-	rec.skin = pev->skin;
-	rec.body = pev->body;
-	if( pev->model )
-	{
-		strncpy( rec.model, STRING( pev->model ), sizeof( rec.model ) - 1 );
-		if( rec.model[0] == '*' )
-			rec.model[0] = 0;	// a brush model is never a hostage model
-	}
 	strncpy( rec.trait, m_traitText, sizeof( rec.trait ) - 1 );
 
 	// H14: the characteristic stays hidden from players; a mapper's "trait" names it, anything else (random, none) is drawn at every round start
@@ -279,9 +287,10 @@ void CNpcHostage::Spawn( void )
 	if( randomTrait )
 		m_trait = tf_hostage_rules::DrawTrait( RANDOM_FLOAT( 0.0f, 0.99999f ));
 
-	if( rec.model[0] && !tf_npc_spawner::ModelPresent( rec.model ))
-		rec.model[0] = 0;
-	pev->model = rec.model[0] ? MAKE_STRING( rec.model ) : 0;
+	m_modelVariant = RANDOM_LONG( 0, tf_hostage_rules::ModelVariants( m_trait ) - 1 );	// P15cq.2 (D2.3): a variant of the characteristic's pool at every round start
+	pev->model = 0;		// the mapper's model key is ignored
+	pev->skin = 0;
+	pev->body = 0;
 	Precache();
 	if( !tf_npc_spawner::ModelPresent( m_szModelInUse ))
 	{
@@ -316,9 +325,8 @@ void CNpcHostage::Spawn( void )
 	m_flTfLastContact = gpGlobals->time;
 	if( !AnchorWasSet())
 		SetAnchor( GetAbsOrigin());
-	if( pev->body < 0 )	// a monster_scientist replaced by a hostage keeps its body key: -1 is a random one of the four scientists
-		pev->body = !strcmp( m_szModelInUse, tf_hostage_rules::kScientistModel ) ? RANDOM_LONG( 1, 4 ) : 0;
-	SetBodygroup( 0, pev->body );	// the mapper's body (hostage.mdl: the sub-model) and skin stay as set
+	pev->body = 0;			// P15cq.2 (H67): body part 0 the one model, the eyelids group 0 (blank: eyes open); skin 0
+	pev->skin = 0;
 	MonsterInit();
 
 	if( !( pev->flags & FL_KILLME ) && tf_map_filter::LoadingMapEntities())
@@ -326,7 +334,7 @@ void CNpcHostage::Spawn( void )
 		tf_hostage_server::NoteMapHostage( rec );
 	}
 	if( !( pev->flags & FL_KILLME ))
-		ALERT( at_aiconsole, "TFHOSTAGE spawn ent=%d origin=(%.0f %.0f %.0f) model=%s trait=%s\n", entindex(), pev->origin.x, pev->origin.y, pev->origin.z, m_szModelInUse, tf_hostage_rules::TraitName( m_trait ));
+		ALERT( at_aiconsole, "TFHOSTAGE spawn ent=%d origin=(%.0f %.0f %.0f) model=%s variant=%d trait=%s\n", entindex(), pev->origin.x, pev->origin.y, pev->origin.z, m_szModelInUse, m_modelVariant, tf_hostage_rules::TraitName( m_trait ));
 }
 
 Schedule_t *CNpcHostage::CombatSchedule( CBaseEntity *pEnemy )
@@ -341,6 +349,31 @@ void CNpcHostage::SetLeader( CBaseEntity *leader )
 	m_bPaused = 0;
 	m_bCowering = 0;
 	m_coverPhase = 0;
+}
+
+// P15cq.2 (D2.9): the death sequence is found by name from the hit group (and the ducked hull): the shared corpse-settle code is untouched
+Activity CNpcHostage::GetDeathActivity( void )
+{
+	m_deathRole = (int)tf_hostage_rules::DeathRoleFor( m_LastHitGroup, m_bDucked != 0 );
+	ALERT( at_aiconsole, "TFHOSTAGE death ent=%d role=%s hitgroup=%d ducked=%d\n", entindex(), tf_hostage_rules::SeqRoleName( (tf_hostage_rules::Seq)m_deathRole ), m_LastHitGroup, m_bDucked ? 1 : 0 );
+	return BaseClass::GetDeathActivity();
+}
+
+void CNpcHostage::SetActivity( Activity NewActivity )
+{
+	if( pev->deadflag == DEAD_DYING && m_deathRole >= 0 && m_seqVarN[m_deathRole] > 0 )
+	{
+		const int n = m_seqVarN[m_deathRole];
+		pev->sequence = m_seqVar[m_deathRole][n > 1 ? RANDOM_LONG( 0, n - 1 ) : 0];
+		pev->frame = 0;
+		ResetSequenceInfo();
+		SetYawSpeed();
+		m_curRole = m_deathRole;
+		m_Activity = NewActivity;
+		m_IdealActivity = m_Activity;
+		return;
+	}
+	BaseClass::SetActivity( NewActivity );
 }
 
 void CNpcHostage::Killed( entvars_t *pevAttacker, int iGib )
@@ -387,10 +420,11 @@ void CNpcHostage::MonsterThink( void )
 	BaseClass::MonsterThink();
 	if( pev->deadflag != DEAD_NO || ( pev->flags & FL_KILLME ) || m_bRescued )
 		return;
+	KeepLeaderCrouch();		// P15cq.2 (H69): it ducks while its leader ducks
 	ApplyPose( gpGlobals->time );	// after the base think: the idle schedule may have picked its own sequence
 	if( MovingNow())
 		m_flMovingAt = gpGlobals->time;
-	else if( m_bDucked && gpGlobals->time - m_flMovingAt > 0.5f )
+	else if( m_bDucked && !m_bLeaderDuck && gpGlobals->time - m_flMovingAt > 0.5f )
 		SetDucked( false );		// not moving any more: it stands up when the standing hull fits (in a vent it stays ducked)
 	if( !m_bFollowing )
 		return;	// H28: only a hostage that follows a leader (following or paused) is rescued by a zone
@@ -528,11 +562,27 @@ void CNpcHostage::SenseTick( float now )
 	m_aimScared = scaredByAim;
 }
 
-void CNpcHostage::PlayRole( tf_hostage_rules::Seq role )
+bool CNpcHostage::InRole( tf_hostage_rules::Seq role ) const
 {
-	int idx = m_seqIdx[(int)role];
-	if( idx < 0 )
-		idx = m_seqIdx[(int)tf_hostage_rules::Seq::Idle];	// a role the model lacks: the next named alternative was tried at spawn, now the idle
+	for( int k = 0; k < m_seqVarN[(int)role]; k++ )
+		if( m_seqVar[(int)role][k] == pev->sequence )
+			return true;
+	return false;
+}
+
+void CNpcHostage::PlayRole( tf_hostage_rules::Seq role, int variant )
+{
+	using tf_hostage_rules::Seq;
+	int idx = -1;
+	const int n = m_seqVarN[(int)role];
+	if( n > 0 )
+	{
+		if( variant < 0 )
+			variant = n > 1 ? RANDOM_LONG( 0, n - 1 ) : 0;
+		idx = m_seqVar[(int)role][variant % n];
+	}
+	else
+		idx = m_seqIdx[(int)Seq::Idle];	// a role the model lacks: the idle
 	m_curRole = (int)role;
 	if( idx < 0 )
 		return;
@@ -541,28 +591,107 @@ void CNpcHostage::PlayRole( tf_hostage_rules::Seq role )
 	ResetSequenceInfo();
 }
 
+void CNpcHostage::Gesture( tf_hostage_rules::Seq role )
+{
+	if( m_seqVarN[(int)role] <= 0 )
+		return;
+	m_gesture = (int)role;
+	m_gestureUntil = gpGlobals->time + 3.0f;
+	PlayRole( role );
+}
+
+// P15cq.2 (H69, D2.8): a following hostage ducks while its leader ducks, and stands again when he stands
+void CNpcHostage::KeepLeaderCrouch( void )
+{
+	CBaseEntity *l = m_hLeader;
+	const bool leaderDucked = m_bFollowing && l && l->IsPlayer() && FBitSet( l->pev->flags, FL_DUCKING );
+	if( leaderDucked )
+	{
+		if( !m_bDucked )
+			SetDucked( true );
+		m_bLeaderDuck = m_bDucked ? 1 : 0;
+	}
+	else if( m_bLeaderDuck )
+	{
+		m_bLeaderDuck = 0;
+		if( m_bDucked )
+			SetDucked( false );		// the standing hull must fit; if not it stays ducked and the idle rule stands it up later
+	}
+}
+
 void CNpcHostage::ApplyPose( float now )
 {
 	using tf_hostage_rules::Seq;
+#ifdef TF_DEV_TESTS
+	if( m_devRole >= 0 && now < m_devUntil )
+	{
+		if( !InRole( (Seq)m_devRole ) || m_fSequenceFinished )
+			PlayRole( (Seq)m_devRole );
+		return;
+	}
+#endif
 	Seq want = Seq::Idle;
-	bool restarts = true;	// a sequence that does not loop starts again when it ends (the fear, the blinded rubbing of the eyes)
+	bool restarts = true;	// a sequence that does not loop starts again when it ends (the models flag the idles as play-once: a new variant is picked)
+	const bool fleeing = m_coverPhase == 2 && !m_bCowering;
+	const bool scaredNow = m_state == State::Scared || fleeing;
+	const bool fighting = m_bFollowing && now - m_lastFightSeen < tf_hostage_rules::kGunfightWindow;
+	const bool backing = m_backUntil > now;
+	// cower: into, loop, exit (the same N of 1..3)
+	const bool inCower = m_curRole == (int)Seq::CowerInto || m_curRole == (int)Seq::CowerLoop;
+	int variant = -1;
 	if( m_state == State::Blinded )
 		want = Seq::Blinded;
 	else if( now < m_flinchUntil )
 	{
-		want = Seq::Flinch;
+		want = (Seq)m_flinchRole;
 		restarts = false;
 	}
 	else if( m_bAir && !FBitSet( pev->flags, FL_ONGROUND ) && pev->waterlevel < 2 )
 		want = ( m_bAirJump && pev->velocity.z > 0.0f ) ? Seq::Jump : Seq::Fall;	// P15cm.3b: a jump up, then the fall; a drop is the fall
-	else if( m_bDucked )
-		want = Seq::CrouchIdle;		// P15cm.3b: the model has no crouch walk: it keeps its crouch idle while it moves ducked
+	else if( m_gesture >= 0 && now < m_gestureUntil && !( m_curRole == m_gesture && m_fSequenceFinished && InRole( (Seq)m_gesture )))
+	{
+		want = (Seq)m_gesture;
+		restarts = false;
+	}
+	else if( m_bDucked && MovingNow())
+		want = scaredNow ? Seq::CrouchWalkScared : Seq::CrouchWalk;
 	else if( MovingNow())
-		want = m_movementActivity == ACT_RUN ? Seq::Run : Seq::Walk;
+	{
+		if( backing )
+			want = Seq::WalkBack;
+		else if( m_movementActivity == ACT_RUN )
+			want = scaredNow ? Seq::RunScared : Seq::Run;
+		else
+			want = scaredNow ? Seq::WalkScared : Seq::Walk;
+	}
 	else if( m_state == State::Cowering )
-		want = Seq::Cower;
+	{
+		// into -> loop (the loop keeps its N)
+		if( !inCower )
+		{
+			m_cowerN = RANDOM_LONG( 0, 2 );
+			want = Seq::CowerInto;
+			restarts = false;
+		}
+		else if( m_curRole == (int)Seq::CowerInto && !m_fSequenceFinished )
+		{
+			want = Seq::CowerInto;
+			restarts = false;
+		}
+		else
+			want = Seq::CowerLoop;
+		variant = m_cowerN;
+	}
+	else if( m_curRole == (int)Seq::CowerLoop || m_curRole == (int)Seq::CowerInto || ( m_curRole == (int)Seq::CowerExit && !m_fSequenceFinished ))
+	{
+		want = Seq::CowerExit;	// it came out of hiding: the exit plays once, then the pose of the state
+		restarts = false;
+		variant = m_cowerN;
+	}
+	else if( m_bDucked )
+		want = ( m_state == State::Paused || scaredNow ) ? Seq::CrouchScared : Seq::CrouchIdle;
 	else if( m_state == State::Paused )
-		want = Seq::CrouchIdle;
+		want = Seq::CrouchScared;
 	else if( m_state == State::Scared )
 		want = Seq::Scared;
 	else if( m_state == State::Yielding && !m_waveDone )
@@ -576,9 +705,13 @@ void CNpcHostage::ApplyPose( float now )
 			restarts = true;
 		}
 	}
-	const int idx = m_seqIdx[(int)want] >= 0 ? m_seqIdx[(int)want] : m_seqIdx[(int)Seq::Idle];
-	if( m_curRole != (int)want || pev->sequence != idx || ( restarts && m_fSequenceFinished ))
-		PlayRole( want );
+	else if( m_bFollowing )
+		want = fighting ? Seq::ScaredFollow : Seq::IdleFollow;
+	if( m_state == State::Cowering && want == Seq::CowerLoop )
+		restarts = true;
+	const bool inRole = m_seqVarN[(int)want] > 0 ? InRole( want ) : pev->sequence == m_seqIdx[(int)Seq::Idle];
+	if( m_curRole != (int)want || !inRole || ( restarts && m_fSequenceFinished ))
+		PlayRole( want, variant );
 
 	// H8: while it yields it turns to the member it saw (it never moves)
 	if( m_state == State::Yielding )
@@ -619,6 +752,7 @@ int CNpcHostage::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, fl
 	else
 	{
 		m_flinchUntil = gpGlobals->time + kFlinchTime;
+		m_flinchRole = (int)tf_hostage_rules::FlinchRoleFor( m_LastHitGroup );	// P15cq.2 (D2.9): a limb has its own flinch
 		Say( Voice::Pain );
 	}
 	return took;
@@ -1197,6 +1331,7 @@ void CNpcHostage::Call( CBasePlayer *pl, bool fromCrosshair )
 	{
 	case CallResult::Follow:
 		StartFollowing( pl, m_bFollowing && curLeader && curLeader != pl );
+		Gesture( tf_hostage_rules::Seq::Yes );	// P15cq.2: it nods
 		Say( Voice::Obeyed, true );
 		break;
 	case CallResult::StopFollow:
@@ -1215,10 +1350,20 @@ void CNpcHostage::Call( CBasePlayer *pl, bool fromCrosshair )
 	case CallResult::GunfightRefused:
 		m_hYieldTo = pl;
 		m_yieldUntil = now + kYieldTime;
-		m_waveDone = false;	// the P15cm.2 yield: it turns to him and waves
+		// the P15cm.2 yield: it turns to him and waves (H8); a refusal, a failed roll and a gunfight refusal shake its head instead (P15cq.2)
+		if( res == CallResult::Yield )
+			m_waveDone = false;
+		else
+		{
+			m_waveDone = true;
+			Gesture( tf_hostage_rules::Seq::No );
+		}
 		Say( Voice::Refused, true );
 		break;
-	default:	// Locked, OutOfReach: nothing
+	case CallResult::Locked:
+		Gesture( tf_hostage_rules::Seq::No );	// P15cq.2: a locked caller sees it shake its head
+		break;
+	default:	// OutOfReach: nothing
 		break;
 	}
 }

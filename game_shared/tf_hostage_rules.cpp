@@ -88,12 +88,28 @@ Trait DrawTrait( float roll )
 	return Trait::Brave;
 }
 
-const char *ModelFor( Trait t )
+namespace
 {
-	// the one place that maps a characteristic to a model: every characteristic shares the model for now (H14: hidden from players)
-	(void)t;
-	return kFallbackModel;
+const char *const kModelPaths[] = { "models/npc/hostage/coward_a.mdl", "models/npc/hostage/coward_c.mdl", "models/npc/hostage/calm_a.mdl", "models/npc/hostage/calm_b.mdl" };
 }
+
+int ModelVariants( Trait t )
+{
+	return (int)t >= 0 && t < Trait::Count ? 2 : 0;
+}
+
+const char *ModelFor( Trait t, int variant )
+{
+	// the one place that maps a characteristic to a model (H14, H66): the file names never say the characteristic beyond the stem
+	if( variant < 0 )
+		variant = 0;
+	if( variant > 1 )
+		variant = 1;
+	return kModelPaths[( t == Trait::Coward ? 0 : 2 ) + variant];
+}
+
+int ModelPathCount( void ) { return (int)( sizeof( kModelPaths ) / sizeof( kModelPaths[0] )); }
+const char *ModelPathAt( int i ) { return i >= 0 && i < ModelPathCount() ? kModelPaths[i] : nullptr; }
 
 Zone BrushZone( const float mins[3], const float maxs[3] )
 {
@@ -539,12 +555,78 @@ const char *VoiceGroupAt( int i ) { return i >= 0 && i < kGroupCount ? kGroups[i
 
 const char *SeqName( Seq s, int alternative )
 {
-	static const char *const kIdle[] = { "idle1", "idle3", "idle4" }, *const kWave[] = { "wave" }, *const kScared[] = { "fear1", "fear2", "panic" }, *const kBlind[] = { "eye_wipe", "fear2" },
-		*const kWalk[] = { "walk" }, *const kRun[] = { "run", "run1" }, *const kWalkScared[] = { "walk_scared", "walk" }, *const kCrouch[] = { "crouch_idle", "crouch_idle2" },
-		*const kCower[] = { "cowering_in_corner", "crouch_idle" }, *const kFlinch[] = { "flinch", "flinch1" }, *const kJump[] = { "ickyjump_sci", "run" }, *const kFall[] = { "fallingloop", "fall", "run" };
 	struct Row { const char *const *names; int count; };
+	static const char *const kIdle[] = { "idle_1", "idle_2", "idle_3", "idle_4", "idle_5", "idle_6", "idle_7", "idle_8" };
+	static const char *const kIdleFollow[] = { "idle_following_1", "idle_following_2", "idle_following_3", "idle_following_4", "idle_following_5" };
+	static const char *const kScared[] = { "afraid_idle_scared_1", "afraid_idle_scared_2", "afraid_idle_scared_3" };
+	static const char *const kScaredFollow[] = { "afraid_idle_following_1", "afraid_idle_following_2", "afraid_idle_following_3" };
+	static const char *const kBlinded[] = { "afraid_idle_scared_2" };
+	static const char *const kWalk[] = { "walk" };
+	static const char *const kRun[] = { "run" };
+	static const char *const kWalkScared[] = { "afraid_walk" };
+	static const char *const kRunScared[] = { "afraid_run_1", "afraid_run_2", "afraid_run_3", "afraid_run_4" };
+	static const char *const kWalkBack[] = { "walk_back" };
+	static const char *const kCrouchIdle[] = { "crouch_idle_1" };
+	static const char *const kCrouchWalk[] = { "crouch_walk" };
+	static const char *const kCrouchScared[] = { "afraid_crouch_idle_1", "afraid_crouch_idle_2" };
+	static const char *const kCrouchWalkScared[] = { "afraid_crouch_walk" };
+	static const char *const kCowerInto[] = { "cower_into_1", "cower_into_2", "cower_into_3" };
+	static const char *const kCowerLoop[] = { "cower_loop_1", "cower_loop_2", "cower_loop_3" };
+	static const char *const kCowerExit[] = { "cower_exit_1", "cower_exit_2", "cower_exit_3" };
+	static const char *const kSneakIdle[] = { "sneak_idle_1", "sneak_idle_2", "sneak_idle_3" };
+	static const char *const kSneakWalk[] = { "sneak_walk" };
+	static const char *const kWave[] = { "wave" };
+	static const char *const kYes[] = { "yes" };
+	static const char *const kNo[] = { "no" };
+	static const char *const kFlinch[] = { "flinch_1", "flinch_2", "flinch_3" };
+	static const char *const kFlinchLeftArm[] = { "flinch_left_arm" };
+	static const char *const kFlinchRightArm[] = { "flinch_right_arm" };
+	static const char *const kFlinchLeftLeg[] = { "flinch_left_leg" };
+	static const char *const kFlinchRightLeg[] = { "flinch_right_leg" };
+	static const char *const kDie[] = { "die_1", "die_2", "die_3" };
+	static const char *const kDieHead[] = { "die_1_head", "die_2_head" };
+	static const char *const kDieChest[] = { "die_1_chest" };
+	static const char *const kDieGut[] = { "die_1_gut", "die_2_gut" };
+	static const char *const kDieCrouch[] = { "crouch_die_1", "crouch_die_2" };
+	static const char *const kJump[] = { "jump" };
+	static const char *const kFall[] = { "fall" };
 #define ROW( a ) { a, (int)( sizeof( a ) / sizeof( a[0] )) }
-	static const Row kRows[(int)Seq::Count] = { ROW( kIdle ), ROW( kWave ), ROW( kScared ), ROW( kBlind ), ROW( kWalk ), ROW( kRun ), ROW( kWalkScared ), ROW( kCrouch ), ROW( kCower ), ROW( kFlinch ), ROW( kJump ), ROW( kFall ) };
+	static const Row kRows[(int)Seq::Count] = {
+		ROW( kIdle ),
+		ROW( kIdleFollow ),
+		ROW( kScared ),
+		ROW( kScaredFollow ),
+		ROW( kBlinded ),
+		ROW( kWalk ),
+		ROW( kRun ),
+		ROW( kWalkScared ),
+		ROW( kRunScared ),
+		ROW( kWalkBack ),
+		ROW( kCrouchIdle ),
+		ROW( kCrouchWalk ),
+		ROW( kCrouchScared ),
+		ROW( kCrouchWalkScared ),
+		ROW( kCowerInto ),
+		ROW( kCowerLoop ),
+		ROW( kCowerExit ),
+		ROW( kSneakIdle ),
+		ROW( kSneakWalk ),
+		ROW( kWave ),
+		ROW( kYes ),
+		ROW( kNo ),
+		ROW( kFlinch ),
+		ROW( kFlinchLeftArm ),
+		ROW( kFlinchRightArm ),
+		ROW( kFlinchLeftLeg ),
+		ROW( kFlinchRightLeg ),
+		ROW( kDie ),
+		ROW( kDieHead ),
+		ROW( kDieChest ),
+		ROW( kDieGut ),
+		ROW( kDieCrouch ),
+		ROW( kJump ),
+		ROW( kFall ),
+	};
 #undef ROW
 	if( (int)s < 0 || s >= Seq::Count || alternative < 0 || alternative >= kRows[(int)s].count )
 		return nullptr;
@@ -553,8 +635,68 @@ const char *SeqName( Seq s, int alternative )
 
 const char *SeqRoleName( Seq s )
 {
-	static const char *const kNames[(int)Seq::Count] = { "idle", "wave", "scared", "blinded", "walk", "run", "walk-scared", "crouch-idle", "cower", "flinch", "jump", "fall" };
+	static const char *const kNames[(int)Seq::Count] = {
+		"idle",
+		"idle-follow",
+		"scared",
+		"scared-follow",
+		"blinded",
+		"walk",
+		"run",
+		"walk-scared",
+		"run-scared",
+		"walk-back",
+		"crouch-idle",
+		"crouch-walk",
+		"crouch-scared",
+		"crouch-walk-scared",
+		"cower-into",
+		"cower-loop",
+		"cower-exit",
+		"sneak-idle",
+		"sneak-walk",
+		"wave",
+		"yes",
+		"no",
+		"flinch",
+		"flinch-left-arm",
+		"flinch-right-arm",
+		"flinch-left-leg",
+		"flinch-right-leg",
+		"die",
+		"die-head",
+		"die-chest",
+		"die-gut",
+		"die-crouch",
+		"jump",
+		"fall",
+	};
 	return (int)s >= 0 && s < Seq::Count ? kNames[(int)s] : "";
+}
+
+Seq DeathRoleFor( int hitgroup, bool ducked )
+{
+	if( ducked )
+		return Seq::DieCrouch;
+	switch( hitgroup )
+	{
+	case 1: return Seq::DieHead;
+	case 2: return Seq::DieChest;
+	case 3: return Seq::DieGut;
+	default: return Seq::Die;
+	}
+}
+
+Seq FlinchRoleFor( int hitgroup )
+{
+	switch( hitgroup )
+	{
+	case 4: return Seq::FlinchLeftArm;
+	case 5: return Seq::FlinchRightArm;
+	case 6: return Seq::FlinchLeftLeg;
+	case 7: return Seq::FlinchRightLeg;
+	default: return Seq::Flinch;
+	}
 }
 //=========================================================
 // P15cm.3: calling, the gunfight, the cover spot and following
