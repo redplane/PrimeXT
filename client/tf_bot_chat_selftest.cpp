@@ -286,6 +286,158 @@ void TestConstants()
 	Check( kMaxLineChars == 100 && kVersion == 1 && kLuckyHealth == 20, "numbers: 100 characters, version 1, lucky at 20 health" );
 }
 
+// ---- P15co.6: the team plan lines ----
+PlanFacts Good( void )
+{
+	PlanFacts f;
+	f.now = 100.0f; f.spawnAt = 50.0f; f.lastPlanAt = 10.0f;
+	return f;
+}
+
+void TestPlanAllowed()
+{
+	PlanFacts f = Good();
+	Check( PlanAllowed( f ) == PlanRefusal::None, "plan: the plain case is allowed" );
+	f = Good(); f.setting = Setting::PlansOnly;
+	Check( PlanAllowed( f ) == PlanRefusal::None, "plan: Team plans only allows" );
+	f = Good(); f.setting = Setting::Off;
+	Check( PlanAllowed( f ) == PlanRefusal::Setting, "plan: setting off refused" );
+	f = Good(); f.multiplayer = false;
+	Check( PlanAllowed( f ) == PlanRefusal::Setting, "plan: single-player refused" );
+	f = Good(); f.modeHasTeams = false;
+	Check( PlanAllowed( f ) == PlanRefusal::NoTeam, "plan: a mode with no teams (Free For All, classic) refused" );
+	f = Good(); f.onTeam = false;
+	Check( PlanAllowed( f ) == PlanRefusal::NoTeam, "plan: a bot with no team refused" );
+	f = Good(); f.zombieSide = true;
+	Check( PlanAllowed( f ) == PlanRefusal::Zombie, "plan: a zombie-side bot refused" );
+	f = Good(); f.alive = false;
+	Check( PlanAllowed( f ) == PlanRefusal::Dead, "plan: a dead bot refused" );
+	f = Good(); f.spawnAt = 95.01f;
+	Check( PlanAllowed( f ) == PlanRefusal::SpawnQuiet, "plan: 4.99 s after the spawn refused" );
+	f = Good(); f.spawnAt = 95.0f;
+	Check( PlanAllowed( f ) == PlanRefusal::None, "plan: exactly 5.0 s after the spawn allowed" );
+	f = Good(); f.lastPlanAt = 80.1f;
+	Check( PlanAllowed( f ) == PlanRefusal::BotGap, "plan: 19.9 s after its last plan refused" );
+	f = Good(); f.lastPlanAt = 80.0f;
+	Check( PlanAllowed( f ) == PlanRefusal::None, "plan: exactly 20.0 s after its last plan allowed" );
+	f = Good(); f.teamLinesInWindow = 4;
+	Check( PlanAllowed( f ) == PlanRefusal::TeamWindow, "plan: the team's window full refused" );
+	f = Good(); f.teamLinesInWindow = 3;
+	Check( PlanAllowed( f ) == PlanRefusal::None, "plan: 3 team lines in the window still allowed" );
+	f = Good(); f.setting = Setting::Off; f.alive = false; f.zombieSide = true;
+	Check( PlanAllowed( f ) == PlanRefusal::Setting, "plan: the first refusal is reported (setting before zombie before dead)" );
+	Check( !strcmp( PlanRefusalName( PlanRefusal::BotGap ), "bot-gap" ) && !strcmp( PlanRefusalName( PlanRefusal::TeamWindow ), "team-window" ) && !strcmp( PlanRefusalName( PlanRefusal::SpawnQuiet ), "spawn-quiet" )
+		&& !strcmp( PlanRefusalName( PlanRefusal::NoTeam ), "no-team" ) && !PlanRefusalName( PlanRefusal::None )[0], "plan: refusal names" );
+	f = Good(); f.lastPlanAt = 500.0f;
+	Check( PlanAllowed( f ) == PlanRefusal::None, "plan: a last plan time from before a clock reset does not block" );
+}
+
+void TestTeamPlanWindow()
+{
+	TeamPlanWindow w;
+	bool ok = true;
+	for( int i = 0; i < 4; i++ ) ok = ok && w.Reserve( 10.0f + (float)i );
+	Check( ok && w.InWindow( 20.0f ) == 4, "team window: 4 lines in 60 s allowed" );
+	Check( !w.Reserve( 30.0f ), "team window: the 5th refused" );
+	Check( !w.Reserve( 69.9f ) && w.Reserve( 70.0f ), "team window: refused at 59.9 s, allowed when the first is 60 s old" );
+	TeamPlanWindow a, b;
+	for( int i = 0; i < 4; i++ ) a.Reserve( 1.0f );
+	Check( !a.Reserve( 2.0f ) && b.Reserve( 2.0f ), "team window: the two teams are separate" );
+	a.Reset();
+	Check( a.InWindow( 2.0f ) == 0 && a.Reserve( 2.0f ), "team window: reset clears" );
+	TeamPlanWindow c;
+	c.Reserve( 500.0f ); c.Reserve( 501.0f ); c.Reserve( 502.0f ); c.Reserve( 503.0f );
+	Check( c.Reserve( 3.0f ), "team window: a clock that went back resets" );
+	TeamPlanWindow d;
+	int granted = 0;
+	for( int i = 0; i < 2400; i++ )
+		if( d.Reserve( (float)i * 0.25f )) granted++;
+	Check( granted == 40, "team window: 4 per minute over 10 minutes (40)" );
+}
+
+void TestNearestLandmark()
+{
+	const Landmark l[3] = { { "at bombsite A", 0, 0, 0 }, { "at bombsite B", 1000, 0, 0 }, { "at our spawn", 500, 0, 0 } };
+	Check( !strcmp( NearestLandmark( l, 3, 100, 0, 0, kLandmarkRadius ), "at bombsite A" ), "landmark: the nearest wins" );
+	Check( !strcmp( NearestLandmark( l, 3, 900, 0, 0, kLandmarkRadius ), "at bombsite B" ), "landmark: the nearest wins (B)" );
+	Check( !strcmp( NearestLandmark( l, 3, 0, 787, 0, kLandmarkRadius ), "at bombsite A" ), "landmark: exactly 787 u is still named" );
+	Check( !strcmp( NearestLandmark( l, 3, 0, 788, 0, kLandmarkRadius ), kNearMe ) || !strcmp( NearestLandmark( l, 3, 0, 788, 0, kLandmarkRadius ), "at our spawn" ), "landmark: beyond 787 u from A is not A" );
+	Check( !strcmp( NearestLandmark( l, 3, 0, 2000, 0, kLandmarkRadius ), kNearMe ), "landmark: nothing within 787 u is near me" );
+	Check( !strcmp( NearestLandmark( nullptr, 0, 0, 0, 0, kLandmarkRadius ), kNearMe ) && !strcmp( NearestLandmark( l, 0, 0, 0, 0, kLandmarkRadius ), kNearMe ), "landmark: no landmarks is near me" );
+	const Landmark sp[2] = { { "at our spawn", 0, 0, 0 }, { "at their spawn", 5000, 0, 0 } };
+	Check( !strcmp( NearestLandmark( sp, 2, 100, 0, 0, kLandmarkRadius ), "at our spawn" ) && !strcmp( NearestLandmark( sp, 2, 2500, 0, 0, kLandmarkRadius ), kNearMe ), "landmark: only spawns: a spawn or near me" );
+	const Landmark tie[2] = { { "at bombsite A", -100, 0, 0 }, { "at bombsite B", 100, 0, 0 } };
+	Check( !strcmp( NearestLandmark( tie, 2, 0, 0, 0, kLandmarkRadius ), "at bombsite A" ), "landmark: equal distance -> the first in the list" );
+	Check( !strcmp( kNearMe, "near me" ), "landmark: the fallback text" );
+}
+
+void TestNeedsBackup()
+{
+	Check( NeedsBackup( 2, 0, 50 ), "backup: 2 seen, no mates, 50 % -> true" );
+	Check( !NeedsBackup( 1, 0, 50 ), "backup: 1 seen -> false" );
+	Check( !NeedsBackup( 2, 2, 50 ), "backup: 2 seen, 2 mates -> false" );
+	Check( NeedsBackup( 3, 2, 10 ), "backup: 3 seen, 2 mates -> true" );
+	Check( !NeedsBackup( 2, 0, 51 ), "backup: 51 % -> false" );
+	Check( !NeedsBackup( 0, 0, 10 ), "backup: nothing seen -> false" );
+}
+
+void TestSpotEdge()
+{
+	Check( SpotEdge( 3, 100.0f, 108.0f ), "spot: 0 -> 3 after 8.0 s quiet -> an event" );
+	Check( !SpotEdge( 3, 100.0f, 107.9f ), "spot: after 7.9 s -> none" );
+	Check( !SpotEdge( 3, 100.0f, 100.05f ), "spot: staying at 3 (seen a moment ago) -> no new event" );
+	Check( !SpotEdge( 0, -100.0f, 100.0f ), "spot: nobody in view -> none" );
+	Check( SpotEdge( 1, -100.0f, 5.0f ), "spot: the first sighting of a life -> an event" );
+	Check( SpotEdge( 2, 500.0f, 5.0f ), "spot: a clock that went back -> an event" );
+}
+
+void TestDirectionWords()
+{
+	Check( HasDirectionWord( "Flank on the left" ) && HasDirectionWord( "Enemy behind you" ) && HasDirectionWord( "They're NORTH" ) && HasDirectionWord( "Go right" ) && HasDirectionWord( "in front of me" ), "direction: left, behind, north, right, in front found" );
+	Check( !HasDirectionWord( "Enemy spotted at bombsite B, 3 of them." ) && !HasDirectionWord( "Copyright" ) && !HasDirectionWord( "Bright idea, leftovers" ) && !HasDirectionWord( nullptr ), "direction: whole words only, none in a plain line" );
+}
+
+// the shipped lines file: every plans group exists with at least 3 lines, spotted lines carry the count, no direction words
+void TestPlanLines()
+{
+	int len = 0;
+	byte *file = gEngfuncs.COM_LoadFile( "data/bots/chat.json", 5, &len );
+	if( !file ) { Check( false, "plan lines: data/bots/chat.json is installed" ); return; }
+	ChatFile f;
+	std::string err;
+	const bool parsed = ParseFile( (const char *)file, (size_t)len, f, err );
+	gEngfuncs.COM_FreeFile( file );
+	Check( parsed && f.dropped == 0, "plan lines: the shipped chat.json parses with no dropped line" );
+	bool all3 = true, noDir = true, countInSpotted = true, small = true;
+	for( int i = (int)Event::PlanFlank; i < (int)Event::Count; i++ )
+	{
+		const std::vector<std::string> &g = f.group[i];
+		if( g.size() < 3 ) { all3 = false; gEngfuncs.Con_Printf( "  plan group %s has %d lines\n", EventName( (Event)i ), (int)g.size()); }
+		for( const std::string &l : g )
+		{
+			if( HasDirectionWord( l.c_str())) { noDir = false; gEngfuncs.Con_Printf( "  direction word in: %s\n", l.c_str()); }
+			if(( (Event)i == Event::PlanSpotted ) && l.find( "{count}" ) == std::string::npos && l.find( "{them}" ) == std::string::npos ) countInSpotted = false;
+			if( l.size() > 100 ) small = false;
+		}
+	}
+	Check( all3, "plan lines: every plans group has at least 3 lines" );
+	Check( noDir, "plan lines: no compass word and no relative direction in any plan line" );
+	Check( countInSpotted, "plan lines: every spotted line gives the count" );
+	Check( small, "plan lines: every plan line fits 100 characters" );
+	Fill fl; fl.count = 3; fl.place = "at bombsite B"; fl.site = "B";
+	std::string out;
+	bool spottedOk = true;
+	for( const std::string &l : f.group[(int)Event::PlanSpotted] )
+		if( !Expand( l, fl, out ) || out.find( "bombsite B" ) == std::string::npos ) spottedOk = false;
+	Check( spottedOk, "plan lines: every spotted line fills with a count and a place" );
+	fl.count = 1;
+	Check( Expand( "Enemy spotted {place}, {them}.", fl, out ) && out == "Enemy spotted at bombsite B, just 1.", "plan lines: {them} for one enemy" );
+	fl.count = 3;
+	Check( Expand( "Enemy spotted {place}, {them}.", fl, out ) && out == "Enemy spotted at bombsite B, 3 of them.", "plan lines: {them} for 3 enemies" );
+	fl.count = -1;
+	Check( !Expand( "{them}", fl, out ), "plan lines: {them} without a count cannot be filled" );
+}
+
 void TestBotChatSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -299,6 +451,13 @@ void TestBotChatSelfTest_f( void )
 	TestExpandAndPick();
 	TestTypingDelay();
 	TestConstants();
+	TestPlanAllowed();
+	TestTeamPlanWindow();
+	TestNearestLandmark();
+	TestNeedsBackup();
+	TestSpotEdge();
+	TestDirectionWords();
+	TestPlanLines();
 	gEngfuncs.Con_Printf( "TFBOTCHATTEST tf_bot_chat_selftest: passed=%d failed=%d\n", g_passed, g_failed );
 }
 }

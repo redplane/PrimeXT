@@ -90,7 +90,52 @@ struct ChatFile
 // false with `error` when the text is empty, not JSON, not an object, or the version is missing / not 1.
 bool ParseFile( const char *json, size_t len, ChatFile &out, std::string &error );
 
-// the names a line may carry: {victim} {killer} {me} {place} {site} {count}; a null one cannot be filled
+// ---- P15co.6: the team plan lines ----
+constexpr float kPlanBotGap = 20.0f;		// a bot says at most one plan line per 20 s
+constexpr float kPlanTeamWindow = 60.0f;	// a team gets at most kPlanTeamPerMinute plan lines in any 60 s
+constexpr int kPlanTeamPerMinute = 4;
+constexpr float kSpotQuiet = 8.0f;		// "enemy spotted" again only after 8 s without seeing one
+constexpr float kLandmarkRadius = 787.0f;	// 20 m: a landmark is named only when the seen enemies are within this of it
+constexpr float kInFightSeconds = 3.0f;	// "reloading, cover me" only when the bot saw a target in the last 3 s
+constexpr float kBackupMateRadius = 1500.0f;	// the teammates that count for "need backup"
+constexpr int kBackupMinEnemies = 2, kBackupMaxHealthPct = 50;
+extern const char *const kNearMe;		// "near me": teammates see the bot on the minimap
+
+struct PlanFacts
+{
+	Setting setting = Setting::On;
+	bool multiplayer = true, modeHasTeams = true, onTeam = true, zombieSide = false, alive = true;
+	float now = 0.0f, spawnAt = -1000.0f, lastPlanAt = -1000.0f;
+	int teamLinesInWindow = 0;
+};
+enum class PlanRefusal : unsigned char { None = 0, Setting, NoTeam, Zombie, Dead, SpawnQuiet, BotGap, TeamWindow };
+PlanRefusal PlanAllowed( const PlanFacts &f );	// the first refusal in the order of the enum, None = allowed (no chance roll: a plan is said whenever it is allowed)
+const char *PlanRefusalName( PlanRefusal r );	// "setting", "no-team", "zombie", "dead", "spawn-quiet", "bot-gap", "team-window"; "" for None
+
+// at most kPlanTeamPerMinute reservations in any kPlanTeamWindow seconds (one per team); a clock that went back resets it
+class TeamPlanWindow
+{
+public:
+	TeamPlanWindow() { Reset(); }
+	bool Reserve( float now );
+	int InWindow( float now ) const;
+	void Reset();
+private:
+	float m_t[kPlanTeamPerMinute];
+	int m_n;
+};
+
+struct Landmark { const char *name; float x, y, z; };
+// the name of the nearest landmark within `radius` of the point, else kNearMe (a tie: the first in the list)
+const char *NearestLandmark( const Landmark *l, int n, float x, float y, float z, float radius );
+// at least kBackupMinEnemies seen, more than the living teammates near, health at most kBackupMaxHealthPct
+bool NeedsBackup( int seenEnemies, int matesNear, int healthPercent );
+// enemies are in view now and none was seen for kSpotQuiet s
+bool SpotEdge( int seenNow, float lastSeenAt, float now );
+// a compass word (north, south, east, west) or a relative direction (left, right, behind, ahead, in front) in a text: plan lines never have one
+bool HasDirectionWord( const char *text );
+
+// the names a line may carry: {victim} {killer} {me} {place} {site} {count} {them} ({them} = "just 1" / "3 of them" from the count); a null one cannot be filled
 struct Fill
 {
 	const char *victim = nullptr, *killer = nullptr, *me = nullptr, *place = nullptr, *site = nullptr;

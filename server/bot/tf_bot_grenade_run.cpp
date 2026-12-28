@@ -27,6 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m61.h"
 #include "weapons/flashbang.h"
 #include "bot/tf_bot.h"
+#include "bot/tf_bot_chat_server.h"
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot_steer.h"
 #include "bot/tf_bot_perception.h"
@@ -987,7 +988,10 @@ void CTfBot::StartPush( CBasePlayer *pl, float now )
 	{
 		// P15ba.8: against a shield holder the fight goes on (the flash opens a flank window: the bot walks round to his side while he is blind), no hunt to a point
 		if( flash )
+		{
 			m_flankUntil = now + fmaxf( 1.5f, 0.7f * DefOfKind( GrenadeKind::Flash ).effectTime );
+			tf_bot_chat_server::PlanDetail pd; pd.why = "flash-flank"; tf_bot_chat_server::Plan( pl, tf_bot_chat::Event::PlanFlank, pd );		// P15co.6
+		}
 		ALERT( at_console, "TFBOT push slot=%d after=%s until=%.1f note=shield-flank\n", m_index, GrenadeKindName( m_throw.kind ), m_flankUntil );
 		return;
 	}

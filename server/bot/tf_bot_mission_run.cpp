@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_registry.h"
 #include "npc/tf_npc_break_server.h"
 #include "bot/tf_bot.h"
+#include "bot/tf_bot_chat_server.h"
 #include "bot/tf_bot_map.h"
 #include "bot/tf_bot_team.h"
 #include "bot/tf_bot_flank_run.h"
@@ -392,6 +393,11 @@ void CTfBot::VipMissionStep( CBasePlayer *pl, float now, const MissionFacts &f )
 		ALERT( at_aiconsole, "TFBOT mission slot=%d role=%s goal=%s vip=%d\n", m_index, tf_bot::RoleName( applied ), GoalName( o.goal ), f.vipEnt );
 		if( m_isVip && applied == Role::VipEscape )
 			ALERT( at_console, "TFBOT vip slot=%d heads for the escape zone nodes=%d\n", m_index, tf_bot_map::VipZoneNodes( nullptr, 0 ));
+	}
+	if( applied == Role::Escort && m_role != Role::Escort && m_vipActive )
+	{
+		tf_bot_chat_server::PlanDetail pd; pd.why = "escort-vip";
+		tf_bot_chat_server::Plan( pl, tf_bot_chat::Event::PlanFollowVip, pd );		// P15co.6
 	}
 	RemoveMissionTasks();
 	if( m_role == Role::Hunt && applied != Role::Hunt )
@@ -828,6 +834,7 @@ void CTfBot::PlantStep( CBasePlayer *pl, float dt )
 		m_plantLogged = true;
 		m_plantStartAt = now;
 		ALERT( at_console, "TFBOT plant start slot=%d site=%s\n", m_index, tf_bot_map::SiteName( m_missionSite ));
+		{ tf_bot_chat_server::PlanDetail pd; pd.site = tf_bot_map::SiteName( m_missionSite ); pd.why = "plant-start"; tf_bot_chat_server::Plan( pl, tf_bot_chat::Event::PlanPlanting, pd ); }		// P15co.6
 	}
 	else if( !pl->m_tfPlant.arming && m_plantLogged && now - m_plantStartAt > 0.5f )
 	{
@@ -836,6 +843,10 @@ void CTfBot::PlantStep( CBasePlayer *pl, float dt )
 		if( tf_mode::Active())
 			tf_mode::Active()->GetMissionFacts( f );
 		ALERT( at_console, "TFBOT plant %s slot=%d site=%s\n", f.bombState == 1 ? "done" : "abort", m_index, tf_bot_map::SiteName( m_missionSite ));
+		if( f.bombState == 1 )
+		{
+			tf_bot_chat_server::PlanDetail pd; pd.site = tf_bot_map::SiteName( m_missionSite ); pd.why = "plant-done"; tf_bot_chat_server::Plan( pl, tf_bot_chat::Event::PlanPlanted, pd );		// P15co.6
+		}
 	}
 	Send( pl, 0.0f, 0.0f, 0.0f, kBtnAttack, dt );
 }
@@ -867,6 +878,7 @@ void CTfBot::DefuseStep( CBasePlayer *pl, float dt )
 		m_defuseLogged = true;
 		m_defuseStartAt = now;
 		ALERT( at_console, "TFBOT defuse start slot=%d left=%.1f\n", m_index, 0.0f );
+		{ tf_bot_chat_server::PlanDetail pd; pd.why = "defuse-start"; tf_bot_chat_server::Plan( pl, tf_bot_chat::Event::PlanDefusing, pd ); }		// P15co.6
 	}
 	Send( pl, fwd, 0.0f, 0.0f, kBtnUse, dt );
 }

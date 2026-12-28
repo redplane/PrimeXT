@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_flashbang.h"
 #include "weapons/tf_speed.h"
 #include "bot/tf_bot.h"
+#include "bot/tf_bot_chat_server.h"
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot_steer.h"
 #include "bot/tf_bot_combat.h"
@@ -173,7 +174,6 @@ void CTfBot::BlindCheck( CBasePlayer *pl, float now )
 
 void CTfBot::BeginRetreat( CBasePlayer *pl, const Vector &threat, int threatEnt, const char *why )
 {
-	( void )pl;
 	const float now = gpGlobals->time;
 	m_retreat = RetreatState();
 	m_retreat.active = true;
@@ -186,6 +186,7 @@ void CTfBot::BeginRetreat( CBasePlayer *pl, const Vector &threat, int threatEnt,
 	m_tasks.Push( TaskStack::Make( TaskId::Retreat, threatEnt, m_retreat.until ));
 	SetFace( true, threatEnt, threat );
 	m_triggerDown = false;
+	{ tf_bot_chat_server::PlanDetail pd; pd.why = why; tf_bot_chat_server::Plan( pl, !strcmp( why, "blind" ) ? tf_bot_chat::Event::PlanRetreatBlind : tf_bot_chat::Event::PlanRetreat, pd ); }		// P15co.6
 }
 
 void CTfBot::EndRetreat( const char *why )

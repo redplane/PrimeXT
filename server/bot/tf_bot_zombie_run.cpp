@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_learn.h"
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot.h"
+#include "bot/tf_bot_chat_server.h"
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_zombie_server.h"
 #include "bot/tf_bot_steer.h"
@@ -1342,6 +1343,12 @@ void CTfBot::ZombieSetHold( CBasePlayer *pl, const Vector &pos, int node )
 	m_replanAt = 0.0f;
 	m_tasks.Remove( TaskId::HuntEnemy );		// a news hunt of the first moments does not pull it off its place
 	m_huntUntil = 0.0f;
+	float hiDrop = 0.0f, hiWays = 0.0f;
+	if( node >= 0 && !m_zArrived && tf_bot_zombie_server::HighInfo( node, hiDrop, hiWays ))		// P15co.6: the human side walks to a high spot of its group
+	{
+		tf_bot_chat_server::PlanDetail pd; pd.why = "high-spot";
+		tf_bot_chat_server::Plan( pl, tf_bot_chat::Event::PlanHighGround, pd );
+	}
 }
 
 // P15ci.5c (D6): the newest news of a living zombie in this bot's memory: a Seen / LastSeen entry of one, or (seenOnly false) a Heard / Hit entry within kNewsNearM of one; the server's knowledge never counts

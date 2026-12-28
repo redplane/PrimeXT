@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m61.h"
 #include "weapons/flashbang.h"
 #include "bot/tf_bot.h"
+#include "bot/tf_bot_chat_server.h"
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot_steer.h"
 #include "bot/tf_bot_combat.h"
@@ -568,6 +569,7 @@ bool CTfBot::FlankStep( CBasePlayer *pl, float dt, const ShieldView *sv, const V
 				m_flankNode = nodeOf[pick];
 				m_follower.Clear();
 				ALERT( at_console, "TFBOT flank slot=%d node=%d off-facing=%.0f dist=%.0f press=%d\n", m_index, m_flankNode, fc[pick].offFacingDeg, fc[pick].dist, press ? 1 : 0 );
+				{ tf_bot_chat_server::PlanDetail pd; pd.why = "shield-flank"; tf_bot_chat_server::Plan( pl, tf_bot_chat::Event::PlanFlank, pd ); }		// P15co.6
 				break;
 			}
 			fc[pick].reachable = false;
