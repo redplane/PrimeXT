@@ -264,6 +264,49 @@ float FloorZ( const Vector &p )
 	return tr.flFraction >= 1.0f ? -99999.0f : tr.vecEndPos.z;
 }
 
+// P15cq.2a: the nearest floor spot within 8 m of the hostage with 40 u of free room on all four sides (the standing hull) and no other body within 80 u. The doorway stage needs it: a hostage
+// in a cell (cs_office keeps them in a closet) has no side to step to, which is the rule's "no free side" case, not what the stage tests.
+bool FindRoomySpot( CNpcHostage *h, Vector &out )
+{
+	const Vector c = h->pev->origin;
+	float best = 1e9f;
+	bool found = false;
+	for( float dx = -320.0f; dx <= 320.0f; dx += 16.0f )
+		for( float dy = -320.0f; dy <= 320.0f; dy += 16.0f )
+		{
+			const float d2 = dx * dx + dy * dy;
+			if( d2 >= best )
+				continue;
+			const Vector p = c + Vector( dx, dy, 0 );
+			const float z = FloorZ( p + Vector( 0, 0, 40 ));
+			if( z < -90000.0f || fabsf( z - c.z ) > 40.0f )
+				continue;
+			const Vector mid( p.x, p.y, z + 37.0f );
+			bool clear = true;
+			const float off[4][2] = { { 40, 0 }, { -40, 0 }, { 0, 40 }, { 0, -40 } };
+			TraceResult tr;
+			UTIL_TraceHull( mid, mid, ignore_monsters, human_hull, nullptr, &tr );
+			clear = !tr.fStartSolid && !tr.fAllSolid;
+			for( int k = 0; clear && k < 4; k++ )
+			{
+				UTIL_TraceHull( mid, mid + Vector( off[k][0], off[k][1], 0 ), ignore_monsters, human_hull, nullptr, &tr );
+				clear = tr.flFraction >= 1.0f && !tr.fStartSolid && !tr.fAllSolid;
+				if( clear && fabsf( FloorZ( mid + Vector( off[k][0], off[k][1], 0 )) - z ) > 4.0f )
+					clear = false;		// a step or a drop beside it is no flat floor
+			}
+			CBaseEntity *nb = nullptr;
+			while( clear && ( nb = UTIL_FindEntityInSphere( nb, mid, 80.0f )) != nullptr )
+				if( nb != h && ( nb->pev->flags & ( FL_MONSTER | FL_CLIENT )))
+					clear = false;
+			if( !clear )
+				continue;
+			best = d2;
+			out = Vector( p.x, p.y, z + 1.0f );
+			found = true;
+		}
+	return found;
+}
+
 // a floor spot within 12 m of the hostage that is a stair (the floor rises and falls in small steps around it) or a ledge edge (a drop of 40 u or more within 24 u)
 bool FindSurface( CNpcHostage *h, bool ledge, Vector &out )
 {
@@ -2702,6 +2745,8 @@ void Think( void )
 			if( dir.Length() < 1.0f )
 				dir = Vector( 1, 0, 0 );
 			dir = dir.Normalize();
+			// P15cq.2a: along an axis, so the two standing hulls (32 u wide, 30 u apart) never overlap on a diagonal: the hostage's side trace would start inside the leader and find no free side
+			dir = fabsf( dir.x ) >= fabsf( dir.y ) ? Vector( dir.x < 0.0f ? -1.0f : 1.0f, 0, 0 ) : Vector( 0, dir.y < 0.0f ? -1.0f : 1.0f, 0 );
 			if( g_s.n == 0 )
 			{
 				g_s.sx = h->pev->origin;
@@ -2722,7 +2767,7 @@ void Think( void )
 		const float moved = ( h->pev->origin - g_s.sx ).Length();
 		const Vector side = h->pev->origin - g_s.sx;
 		const float lateral = fabsf( side.x * -g_s.spot.y + side.y * g_s.spot.x );	// along the direction at right angles to the leader's line
-		Finish( name, g_s.which == 1 && lateral >= 20.0f, "followed=%d, the leader walked into it: it moved %.0f u, %.0f u of it to the side (a 32 u step-aside)", g_s.which, moved, lateral );
+		Finish( name, g_s.which == 1 && lateral >= 20.0f, "followed=%d, the leader walked into it: it moved %.0f u, %.0f u of it to the side (a 32 u step-aside); leader speed (%.0f %.0f) at (%.0f %.0f) hostage at (%.0f %.0f)", g_s.which, moved, lateral, sf->pev->velocity.x, sf->pev->velocity.y, sf->pev->origin.x, sf->pev->origin.y, h->pev->origin.x, h->pev->origin.y );
 		return;
 	}
 	if( !strcmp( name, "real-shot" ))
@@ -2817,8 +2862,8 @@ bool RunMemory( const char *what )
 	const MapMemory &mem = tf_hostage_server::Memory();
 	if( !strcmp( what, "mem-status" ) || !strcmp( what, "mem-status-empty" ))
 	{
-		const bool empty = mem.nSfKillers == 0 && mem.followingDeaths == 0 && !mem.penaltyPending;
-		Line( what, !strcmp( what, "mem-status" ) || empty, "killers=%d followingDeaths=%d penaltyPending=%d obey(neutral)=%.0f obey(brave)=%.0f", mem.nSfKillers, mem.followingDeaths, mem.penaltyPending ? 1 : 0,
+		const bool empty = mem.nSfKillers == 0 && mem.followingDeaths == 0 && mem.nPenalised == 0;
+		Line( what, !strcmp( what, "mem-status" ) || empty, "killers=%d followingDeaths=%d penalised=%d obey(neutral)=%.0f obey(brave)=%.0f", mem.nSfKillers, mem.followingDeaths, mem.nPenalised,
 			tf_hostage_memory::ObeyChance( tf_hostage_rules::Trait::Neutral, mem.followingDeaths ), tf_hostage_memory::ObeyChance( tf_hostage_rules::Trait::Brave, mem.followingDeaths ));
 		tf_hostage_server::PrintMemory();
 		return true;
@@ -3067,7 +3112,7 @@ bool RunMemory( const char *what )
 		for( int i = 0; i < kills; i++ )
 			if( CNpcHostage *h = HostageN( 0 ))
 				h->TakeDamage( k->pev, k->pev, 1000.0f, DMG_BULLET );
-		Line( what, mem.penaltyPending && tf_hostage_memory::SameKey( mem.penalised, tf_hostage_server::KeyOf( k )), "killer=%s (%s, team %d) killed the last %d hostages: frags %.0f->%.0f (-1 each), the round ends in this frame (TFHOSTAGE end why=last-hostage-killed)", STRING( k->pev->netname ),
+		Line( what, tf_hostage_memory::IsPenalised( mem, tf_hostage_server::KeyOf( k )), "killer=%s (%s, team %d) killed the last %d hostages: frags %.0f->%.0f (-1 each), the round ends in this frame (TFHOSTAGE end why=last-hostage-killed)", STRING( k->pev->netname ),
 			( k->pev->flags & FL_FAKECLIENT ) ? "bot" : "human", (int)k->m_tfTeam, kills, f0, k->pev->frags );
 		return true;
 	}
@@ -3086,6 +3131,62 @@ bool RunMemory( const char *what )
 		ItemsOf( k, items, sizeof( items ), slot );
 		const bool onlySecMelee = slot[0] == 0 && slot[3] == 0 && slot[1] >= 1 && slot[2] >= 1;
 		Line( what, penalty ? onlySecMelee : slot[0] >= 1, "player=%s (%s) items=[%s] primary=%d secondary=%d melee=%d grenades=%d", STRING( k->pev->netname ), ( k->pev->flags & FL_FAKECLIENT ) ? "bot" : "human", items, slot[0], slot[1], slot[2], slot[3] );
+		return true;
+	}
+	// P15cq.4 (D4.4): the punishment stages. mem-punish-<held|led|sf> each kill one hostage and show who is on the penalty list; mem-punish-last-<led|lost> kill every other hostage first (the world kills them: nobody is
+	// punished) and then the last one, which ends the round in its own frame (TFHOSTAGE end line). The script restarts the round (tf_test_hostage mem-end) and mem-weapons-penalty shows the kit of the player in g_memKiller.
+	if( !strncmp( what, "mem-punish-", 11 ))
+	{
+		const char *kind = what + 11;
+		const bool last = !strncmp( kind, "last-", 5 );
+		CBasePlayer *sf = BotOfTeam( tf_teams::Team::SpecialForce ), *rb = BotOfTeam( tf_teams::Team::Rebel );
+		const int alive = LivingHostages();
+		if( !sf || !rb || alive < ( last ? 1 : 2 ))
+		{
+			Line( what, false, "needs a Special Force bot, a Rebel bot and %d living hostages", last ? 1 : 2 );
+			return true;
+		}
+		if( last )
+			for( int i = alive; i > 1; i-- )
+				if( CNpcHostage *w = HostageN( 0 ))
+					w->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 1000.0f, DMG_BULLET );
+		CNpcHostage *h = HostageN( 0 );
+		if( !h )
+		{
+			Line( what, false, "no hostage left" );
+			return true;
+		}
+		const bool led = !strcmp( kind, "led" ) || !strcmp( kind, "last-led" ), lost = !strcmp( kind, "last-lost" );
+		const bool sfKills = !strcmp( kind, "sf" );
+		CBasePlayer *killer = sfKills ? sf : rb;
+		if( led || lost )
+			h->SetLeader( sf );
+		if( lost )
+			h->RaiseControl( tf_hostage_control::Event::LeaderDied );
+		const tf_hostage_control::Control ctl = h->ControlNow();
+		const int n0 = mem.nPenalised;
+		const bool killerWas = IsPenalised( mem, tf_hostage_server::KeyOf( killer )), leaderWas = IsPenalised( mem, tf_hostage_server::KeyOf( sf ));
+		h->TakeDamage( killer->pev, killer->pev, 1000.0f, DMG_BULLET );
+		const bool killerNow = IsPenalised( mem, tf_hostage_server::KeyOf( killer )), leaderNow = IsPenalised( mem, tf_hostage_server::KeyOf( sf ));
+		bool ok;
+		if( sfKills )
+			ok = killerNow && !killerWas;	// a Special Force player who kills a held hostage
+		else if( led )
+			ok = !killerNow && leaderNow && !leaderWas;	// a Rebel kills a hostage a Special Force member leads: free; the leader is punished
+		else
+			ok = killerNow && !killerWas && !leaderNow;	// held (or Lost): the Rebel is punished
+		CBasePlayer *punished = ( sfKills || led ) ? sf : rb;
+		g_memKiller = punished;
+		const tf_round_rules::HostageCounts hc = tf_hostage_server::Counts();
+		tf_round_rules::Counts pc = {};
+		pc.rebels = pc.rebelsAlive = pc.sf = pc.sfAlive = 1;
+		const tf_round_rules::Decision d = tf_round_rules::DecideHostage( pc, hc, false, true );
+		bool roundOk = true;
+		if( last )
+			roundOk = d.why == tf_round_rules::Why::LastHostageKilled && d.winner == ( led ? tf_round_rules::Winner::Rebel : tf_round_rules::Winner::SpecialForce );
+		Line( what, ok && roundOk, "killer=%s (%s) hostage control=%s: listed %d->%d, killer-punished=%d leader-punished=%d; counts dead=%d/%d lastKilledLed=%d -> decision winner=%s why=%s; memKiller=%s (TFHOSTAGE penalty / end lines)", STRING( killer->pev->netname ),
+			sfKills ? "sf" : "rebel", tf_hostage_control::ControlName( ctl ), n0, mem.nPenalised, killerNow ? 1 : 0, leaderNow ? 1 : 0, hc.dead, hc.total, hc.lastKilledLed ? 1 : 0,
+			tf_round_rules::WinnerName( d.winner ), tf_round_rules::WhyName( d.why ), STRING( punished->pev->netname ));
 		return true;
 	}
 	Line( what, false, "unknown memory stage" );
@@ -3459,6 +3560,15 @@ bool Run( const char *what )
 		h->pev->health = h->pev->max_health;
 		h->DevSetTrait( t );
 		h->DevResetCall();
+		if( doorway )
+		{
+			Vector roomy;
+			if( FindRoomySpot( h, roomy ))
+			{
+				UTIL_SetOrigin( h, roomy );
+				h->pev->velocity = g_vecZero;
+			}
+		}
 		// the other hostages stay out of it (they do not follow, they hear nothing of the stage)
 		Begin( what, 0.5f );
 		g_s.hostage = h;
@@ -3625,7 +3735,9 @@ bool Run( const char *what )
 		Line( what, false, "unknown case %s (stand air stairs ledge)", which );
 		return true;
 	}
-	if( strcmp( which, "stand" ))
+	if( CMD_ARGC() > 8 )		// P15cq.2a: an explicit spot (x y z of the origin) for any case, so one named ledge spot can be re-run
+		spot = Vector( (float)atof( CMD_ARGV( 6 )), (float)atof( CMD_ARGV( 7 )), (float)atof( CMD_ARGV( 8 )));
+	if( strcmp( which, "stand" ) || CMD_ARGC() > 8 )
 	{
 		UTIL_SetOrigin( h, spot );
 		h->pev->velocity = g_vecZero;
