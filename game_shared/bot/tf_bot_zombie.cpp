@@ -471,7 +471,6 @@ const char *ZombieStateName( ZombieState s )
 	{
 	case ZombieState::Roam: return "roam";
 	case ZombieState::Stalk: return "stalk";
-	case ZombieState::Gather: return "gather";
 	case ZombieState::Rush: return "rush";
 	case ZombieState::Flee: return "flee";
 	case ZombieState::Heal: return "heal";
@@ -512,16 +511,45 @@ int PickSwarmTarget( const GroupSeen *g, int n )
 	return best < 0 ? -1 : g[best].id;
 }
 
-bool SwarmGo( int zombiesAtGather, float sinceFirstArrived )
-{
-	if( zombiesAtGather <= 0 || !( sinceFirstArrived == sinceFirstArrived ) || sinceFirstArrived < 0.0f )
-		return false;
-	return zombiesAtGather >= kSwarmMinAtGather || sinceFirstArrived >= kGatherMaxSeconds;
-}
-
 bool ZombieShouldFlee( int health, int startHealth )
 {
 	return startHealth > 0 && health > 0 && (long long)health * 100 < (long long)kFleePercent * startHealth;		// whole percent: no float edge at exactly 30 %
+}
+
+bool ZombieMayFlee( int health, int startHealth, ZombiePhase phase, int zombiesWithinPackM )
+{
+	return ZombieShouldFlee( health, startHealth ) && phase == ZombiePhase::Surprise && zombiesWithinPackM <= 0;
+}
+
+ZombiePlanOut ZombiePlanFor( const ZombiePlanIn &in )
+{
+	const bool swarm = in.phase == ZombiePhase::Swarm;
+	auto within = []( float u, float m ) { return u == u && u <= m * kUnitsPerMeter; };
+	// D2.2: a seen reachable human within kEngageM is attacked on the way, in either phase
+	if( within( in.engageU, kEngageM ))
+		return { ZombieState::Rush, swarm, "engage", true };
+	if( swarm )
+	{
+		// D2.1: the whole team rushes the shared group at once; no group yet (or none reachable) -> it hunts the nearest human meanwhile
+		if( in.swarmActive && in.swarmTargetReachable )
+			return { ZombieState::Rush, true, "swarm", false };
+		return { ZombieState::Roam, false, in.swarmActive ? "swarm-target-unreachable" : "no-target-yet", false };
+	}
+	if( !in.haveTarget )
+		return { ZombieState::Roam, false, "no-target", false };
+	if( in.current == ZombieState::Rush && !in.currentRushIsSwarm )
+		return { ZombieState::Rush, false, "rush-on", false };
+	if( within( in.targetU, kZombieRushM ))
+		return { ZombieState::Rush, false, "within-20m", false };
+	if( in.targetSeesMe )
+		return { ZombieState::Rush, false, "seen", false };
+	if( in.targetBusy )
+		return { ZombieState::Rush, false, "unaware", false };
+	if( in.hurtAgoS == in.hurtAgoS && in.hurtAgoS < 1.5f )
+		return { ZombieState::Rush, false, "hit", false };
+	if( !in.stalkPathFound )
+		return { ZombieState::Rush, false, "no-hidden-path", false };
+	return { ZombieState::Stalk, false, "isolated", false };
 }
 
 bool ZombieResume( int health, int startHealth, float nearestHumanU )
