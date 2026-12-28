@@ -141,8 +141,7 @@ protected:
 
 	void OnRoundEnded( const tf_round_rules::Decision &d ) override
 	{
-		tf_hostage_server::OnRoundEnded( d.why );
-		EndText( d );	// P15cm.4: the last-hostage killer is the penalised player of the next round
+		EndText( d );
 		const tf_round_rules::HostageCounts h = tf_hostage_server::Counts();
 		ALERT( at_console, "TFHOSTAGE end why=%s winner=%s hostages=%d alive=%d rescued=%d dead=%d killer=%d\n", tf_round_rules::WhyName( d.why ), tf_round_rules::WinnerName( d.winner ),
 			h.total, h.alive, h.rescued, h.dead, tf_hostage_server::LastKillerIndex());

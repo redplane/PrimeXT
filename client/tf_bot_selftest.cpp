@@ -5117,6 +5117,76 @@ void TestZombieLinkAvoid( void )
 	Check( bc::TryCounts( nan, nan ) && !bc::TryCounts( nan, 0.5f ) && !bc::TryCounts( 0.5f, nan ), "try counts: NaN counts as long ago, the other clock still decides" );
 }
 
+// ---- P15cp.5: lone humans are high-value targets ----
+void TestKitFromVisible( void )
+{
+	Check( KitFromVisible( false, false ) == VisibleKit::Light, "visible kit: nothing in the primary slot shown is Light" );
+	Check( KitFromVisible( true, false ) == VisibleKit::Armed && KitFromVisible( false, true ) == VisibleKit::Armed && KitFromVisible( true, true ) == VisibleKit::Armed, "visible kit: a primary in hand or on the back is Armed" );
+	Check( !strcmp( VisibleKitName( VisibleKit::Light ), "light" ) && !strcmp( VisibleKitName( VisibleKit::Armed ), "armed" ), "visible kit: the names" );
+}
+
+void TestHumanAlone( void )
+{
+	const float m = kUnitsPerMeter;
+	Check( !HumanAlone( 9.9f * m, false ) && HumanAlone( 10.1f * m, false ), "human alone: 10 m for a new target" );
+	Check( !HumanAlone( 5.9f * m, true ) && HumanAlone( 6.1f * m, true ), "human alone: 6 m once taken (a mate at 7 to 10 m does not flicker him)" );
+	Check( HumanAlone( 1e9f, false ) && HumanAlone( 1e9f, true ), "human alone: no mate at all" );
+	Check( !HumanAlone( NAN, false ) && !HumanAlone( NAN, true ) && !HumanAlone( -1.0f, false ), "human alone: NaN and negative are not alone" );
+}
+
+void TestPickHighValue( void )
+{
+	const float m = kUnitsPerMeter;
+	auto row = []( int id, VisibleKit k, float dm ) { HighValueSeen h = { id, true, true, true, k, dm * kUnitsPerMeter }; return h; };
+	HighValueSeen h[4];
+	h[0] = row( 1, VisibleKit::Armed, 5.0f ); h[1] = row( 2, VisibleKit::Light, 39.0f );
+	Check( PickHighValue( h, 2 ) == 2, "high value: Light at 39 m beats Armed at 5 m" );
+	h[1] = row( 2, VisibleKit::Light, 41.0f );
+	Check( PickHighValue( h, 2 ) == 1, "high value: Light at 41 m is out of range, the Armed one is picked" );
+	h[0] = row( 1, VisibleKit::Armed, 24.0f );
+	Check( PickHighValue( h, 1 ) == 1, "high value: Armed at 24 m" );
+	h[0] = row( 1, VisibleKit::Armed, 26.0f );
+	Check( PickHighValue( h, 1 ) == -1, "high value: Armed at 26 m is not picked" );
+	h[0] = row( 1, VisibleKit::Light, 30.0f ); h[0].seen = false;
+	Check( PickHighValue( h, 1 ) == -1, "high value: unseen never picked" );
+	h[0].seen = true; h[0].reachable = false;
+	Check( PickHighValue( h, 1 ) == -1, "high value: unreachable never picked" );
+	h[0].reachable = true; h[0].alone = false;
+	Check( PickHighValue( h, 1 ) == -1, "high value: not alone never picked" );
+	h[0] = row( 1, VisibleKit::Light, 20.0f ); h[1] = row( 2, VisibleKit::Light, 10.0f );
+	Check( PickHighValue( h, 2 ) == 2, "high value: two Light, the nearest" );
+	h[0] = row( 1, VisibleKit::Armed, 20.0f ); h[1] = row( 2, VisibleKit::Armed, 10.0f );
+	Check( PickHighValue( h, 2 ) == 2, "high value: two Armed, the nearest" );
+	h[0] = row( 1, VisibleKit::Light, 1.0f ); h[0].distU = NAN; h[1] = row( 2, VisibleKit::Armed, 20.0f );
+	Check( PickHighValue( h, 2 ) == 2, "high value: a NaN distance is skipped" );
+	Check( PickHighValue( h, 0 ) == -1 && PickHighValue( nullptr, 3 ) == -1, "high value: no rows" );
+	( void )m;
+}
+
+void TestZombiePlanForHighValue( void )
+{
+	const float m = kUnitsPerMeter;
+	auto base = []() { ZombiePlanIn in = {}; in.phase = ZombiePhase::Surprise; in.current = ZombieState::Roam; in.haveTarget = true; in.targetU = 50.0f * kUnitsPerMeter; in.hurtAgoS = 99.0f; in.engageU = 1e9f; in.stalkPathFound = true; in.currentTargetU = 1e9f; return in; };
+	ZombiePlanIn in = base();
+	in.engageU = 5.0f * m; in.highValueId = 7; in.highValueKit = VisibleKit::Light;
+	ZombiePlanOut o = ZombiePlanFor( in );
+	Check( o.state == ZombieState::Rush && o.retargetToHighValue && !o.retargetToEngage && !strcmp( o.why, "highvalue-light" ), "plan high value: beats engage at 5 m (light)" );
+	in.highValueKit = VisibleKit::Armed;
+	Check( !strcmp( ZombiePlanFor( in ).why, "highvalue-armed" ), "plan high value: the armed reason" );
+	in = base(); in.phase = ZombiePhase::Swarm; in.swarmActive = true; in.swarmTargetReachable = true; in.highValueId = 7;
+	o = ZombiePlanFor( in );
+	Check( o.state == ZombieState::Rush && o.swarmRush && o.retargetToHighValue, "plan high value: beats the swarm target" );
+	in = base(); in.highValueId = 7; in.currentTargetU = 2.9f * m;
+	Check( !ZombiePlanFor( in ).retargetToHighValue, "plan high value: a current target at 2.9 m is kept" );
+	in.currentTargetU = 3.1f * m;
+	Check( ZombiePlanFor( in ).retargetToHighValue, "plan high value: at 3.1 m it switches" );
+	in.currentTargetU = NAN;
+	Check( ZombiePlanFor( in ).retargetToHighValue, "plan high value: a NaN current distance does not keep" );
+	in = base(); in.highValueId = 0; in.engageU = 5.0f * m;
+	o = ZombiePlanFor( in );
+	Check( o.retargetToEngage && !o.retargetToHighValue, "plan high value: none picked leaves the engage row (P15cp.2)" );
+}
+
 void TestZombieMayFlee( void )
 {
 	Check( ZombieMayFlee( 749, 2500, ZombiePhase::Surprise, 0 ), "zombie may flee: 29.96 % in the surprise phase alone" );
@@ -5896,6 +5966,10 @@ void BotSelfTest_f( void )
 	TestZombiePlanFor();		// P15cp.2
 	TestZombieLinkAvoid();		// P15cp.3
 	TestZombieMayFlee();
+	TestKitFromVisible();		// P15cp.5
+	TestHumanAlone();
+	TestPickHighValue();
+	TestZombiePlanForHighValue();
 	TestDecideMeleeApproachUnaimed();
 	TestZombieFleeResume();
 	TestLastStand();

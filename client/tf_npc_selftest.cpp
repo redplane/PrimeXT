@@ -463,6 +463,9 @@ void TestNpcCorpseGrounded( void )
 	}
 	Check( Near( CorpseRestMove( 0.3f ), 0.0f ) && Near( CorpseRestMove( 12.0f ), 12.0f ) && Near( CorpseRestMove( -15.0f ), -15.0f ) && Near( CorpseRestMove( 200.0f ), 48.0f ) && Near( CorpseRestMove( -200.0f ), -48.0f ), "TestNpcCorpseGrounded: CorpseRestMove is 0 when touching, the clearance when hanging (down) or sunk (up), clamped to 48" );
 	Check( Near( CorpseRestMove( 10000.0f ), 0.0f ) && Near( CorpseRestMove( nan ), 0.0f ), "TestNpcCorpseGrounded: CorpseRestMove with no traceable bone or NaN -> 0" );
+	// P15cq.2a: a body relocated onto the floor a hull rests on has its box bottom on that floor, whatever the box (feet origin, centred origin, standing or head hull)
+	Check( Near( CorpseOriginOnHull( 118.0f, CorpseHullHalfHeight( true ), 0.0f ), 100.0f ) && Near( CorpseOriginOnHull( 136.0f, CorpseHullHalfHeight( false ), 0.0f ), 100.0f ), "TestNpcCorpseGrounded: a feet-origin body (mins.z 0) relocated by the head hull or the standing hull sits at the floor (100), not 17.5 u above it" );
+	Check( Near( CorpseOriginOnHull( 136.0f, CorpseHullHalfHeight( false ), -36.0f ), 136.0f ) && Near( CorpseOriginOnHull( 118.0f, CorpseHullHalfHeight( true ), -18.0f ), 118.0f ), "TestNpcCorpseGrounded: a centred-origin body (mins.z -36 / -18) sits one half height above the floor (as before)" );
 	Check( all, "TestNpcCorpseGrounded: every NPC type row is a registered npc_ class (CNpcBase::SettleCorpse is the one path: no type can opt out)" );
 }
 

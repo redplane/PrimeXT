@@ -99,7 +99,7 @@ Decision DecideHostage( const Counts &c, const HostageCounts &h, bool clockExpir
 	if( h.dead >= h.total )
 	{
 		if( h.lastKiller == HostageKiller::Rebel )
-			return { Winner::SpecialForce, Why::LastHostageKilled };
+			return { h.lastKilledLed ? Winner::Rebel : Winner::SpecialForce, Why::LastHostageKilled };	// H60
 		if( h.lastKiller == HostageKiller::SpecialForce )
 			return { Winner::Rebel, Why::LastHostageKilled };
 		return { Winner::Draw, Why::HostagesDead };

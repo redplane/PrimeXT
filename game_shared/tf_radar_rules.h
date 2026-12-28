@@ -13,6 +13,13 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_radar_rules
 {
 constexpr int kFlagTeammate = 1 << 0, kFlagSpotted = 1 << 1, kFlagMonster = 1 << 2, kFlagBomb = 1 << 3, kFlagLastKnown = 1 << 6;
+// P15cq.7 (H75): bit 7 marks a hostage entry (the entity index is the hostage's, no other bit is set with it); bits 4-5 are the bomb kind
+constexpr int kFlagHostage = 1 << 7;
+constexpr int kHostageEntryOtherBits = 0x7F;	// an entry is a hostage only when bit 7 is set and none of these is (a stray bit 7 on a player entry stays ignored)
+bool IsHostageEntry( int flags );
+// P15cq.7 (H75): who is sent a hostage's position. radarTeam: 0 nobody, 1 Rebels, 2 Special Force (tf_hostage_control::RadarTeamFor); clientTeam: tf_teams 1 / 2.
+// Only a living member of the controlling team in a hostage round: the same audience as the teammate markers; dead players, spectators and the other team get nothing.
+bool HostageShownTo( int radarTeam, int clientTeam, bool clientAlive, bool hostageRound );
 constexpr int kMaxPlayers = 32;
 constexpr float kInchesPerMeter = 39.37f;	// = tf_grenade::kInchesPerMeter (static_assert in tf_radar.cpp)
 constexpr float kDefaultHearRangeM = 25.0f;	// 984.25 u

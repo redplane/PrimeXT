@@ -17,6 +17,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "npc/npc_base.h"
 #include "tf_hostage_rules.h"
 #include "tf_hostage_memory.h"
+#include "tf_hostage_control.h"
+#include "tf_hostage_lost.h"
 
 class CNpcHostage : public CNpcBase
 {
@@ -47,9 +49,16 @@ public:
 	void Call( CBasePlayer *pl, bool fromCrosshair );		// builds the CallFacts, decides, applies the result and logs one TFHOSTAGE call line
 	void StopFollowing( const char *why );				// "called-off", "leader-dead", "leader-left", "leader-team", "gunfight", "rescued", "round"
 	bool Following( void ) const { return m_bFollowing != 0; }
+	// P15cq.3 (H57, H75 to H77): who controls it (one pure state, tf_hostage_control), its hold spot and the event entry the other rules use
+	tf_hostage_control::Control ControlNow( void ) const { return m_control.now; }
+	const tf_hostage_control::ControlState &ControlRecord( void ) const { return m_control; }
+	Vector HoldSpot( void ) const { return m_holdSpot; }
+	void RaiseControl( tf_hostage_control::Event e, int leader = 0 );	// applies the event, logs one TFHOSTAGE control line when the state or the leader changed
 	float NoRouteFor( float now ) const { return m_noRouteSince >= 0.0f ? now - m_noRouteSince : 0.0f; }	// P15cm.6b: how long it has had no route to its leader
 	float LeaderDist( void );					// P15cm.6b: its feet to its leader's feet (0 with no leader)
 	bool RequestYield( CBaseEntity *from );				// P15cm.6b: a hostage that blocks this one asks it to step aside (the tie-break: tf_hostage_rules::YieldsTo)
+	tf_hostage_control::Control ControlAtDeath( void ) const { return m_deathControl; }	// P15cq.4 (D4.1): the control state and the leader (entity index) at the moment it was killed, taken before any state change
+	int LeaderAtDeath( void ) const { return m_deathLeader; }
 	bool WasFollowing( void ) const { return m_bWasFollowing != 0; }	// P15cm.4 (H33): it died while it followed a leader (set in Killed, before the follow state is cleared)
 	// P15cm.4 (H32): the Special Force players it refuses this round (rolled at the round start by tf_hostage_server::RoundStartRolls)
 	void ClearRefused( void ) { m_nRefused = 0; m_backUntil = m_nextBack = 0.0f; m_backTries = 0; m_backSettled = false; m_backLastNear = 0.0f; }
@@ -106,11 +115,32 @@ private:
 	void KeepLeaderCrouch( void );				// P15cq.2 (H69, D2.8): it ducks while its leader ducks			// LookupSequence by name over the alternatives, resolved once at spawn; a miss logs TFHOSTAGE seq-missing once
 	bool Say( tf_hostage_rules::Voice v, bool force = false );	// a random existing file of the group(s), CHAN_VOICE, gated by VoiceAllowed (force: the reply to a call); true = it played
 	// P15cm.3
-	void ServiceLeader( float now );				// the leader died, left or changed team: it stays where it is
+	void ServiceLeader( float now );				// the leader died, left or changed team: LeaderDied / LeaderLeft (a Special Force leader's hostage is Lost and stays, a Rebel's goes home)
+	void ServiceHome( float now );					// P15cq.3 (H77): a Rebel-led hostage that is back within 3 m of its hold spot is Held again
+	void ServiceGoHome( float now );				// P15cq.3: a going-home hostage walks to its hold spot, Held on arrival
 	void ServiceFight( float now );					// the gunfight window: a coward flees to cover, a following neutral pauses, then resumes after 3 s of quiet
 	void ServiceMove( float now );					// what to do about the leader: FollowStep, the doorway step-aside, the cover run
 	void ServiceCues( float now );					// the voice cues: a rescue zone near, a grenade near
 	void StartFlee( const Vector &fightPos );
+	// P15cq.5 (H70 to H72, H76): a hostage whose Special Force leader died or left (Lost) acts by its trait
+	void BeginLost( void );						// the plan of the trait: the cover candidates near the death spot, or the first random run
+	void ServiceLost( float now );					// the coward's random runs and cower, the brave's and neutral's cover and hold
+	int CanReturnFrom( int node, float now );			// 1 a hostage route leads from the waypoint back to its hold spot, 0 none, -1 the search budget is used
+	bool PickRunGoal( float now );					// a coward: a random reachable node 8 to 20 m of path away (at most 8 tries per think)
+	void SendHome( const char *why );				// a Rebel sent it home (near, seen, aim): the hiding and the plan end, GoingHome
+	bool LostRunning( void ) const { return m_control.now == tf_hostage_control::Control::Lost && m_lostActive && m_lostPlan == tf_hostage_lost::LostPlan::RandomRuns && !m_bCowering; }
+	bool LostSneaking( void ) const { return m_control.now == tf_hostage_control::Control::Lost && m_lostActive && m_lostPlan == tf_hostage_lost::LostPlan::CoverNearDeath && m_coverPhase == 2; }
+	// P15cq.6 (H73, H74): a hostage that follows nobody runs to a rescue zone it sees; a gunfight near the run sends it to cover (brave, neutral) or scattering (coward)
+	enum class ZrPhase : unsigned char { Off = 0, Run, CoverPick, CoverGo, CoverHold, Scatter };
+	bool ZoneRunning( void ) const { return m_zrPhase != ZrPhase::Off && m_control.now == tf_hostage_control::Control::EscapingAlone; }
+	bool ServiceZoneRun( float now );				// true = the zone run handled the movement of this think
+	bool TryStartZoneRun( float now );				// eligible (Held or Lost, not following, not cowering), a zone seen within its range, a hostage route: starts (ZoneRunStart)
+	void EndZoneRun( const char *why, float retryIn );		// ZoneRunEnd: back to Held or Lost; no new run for retryIn seconds
+	bool GatherScatter( float now );				// a coward: a few reachable nodes 5 to 10 m of path away (at most 8 tries per think); true = it has enough
+	bool ZoneSneaking( void ) const { return ZoneRunning() && m_zrPhase == ZrPhase::CoverGo; }
+	bool ZoneHolding( void ) const { return ZoneRunning() && m_zrPhase == ZrPhase::CoverHold; }
+	bool LostHolding( void ) const { return m_control.now == tf_hostage_control::Control::Lost && m_lostActive && m_lostPlan == tf_hostage_lost::LostPlan::CoverNearDeath && m_coverPhase == 3; }
+	void BuildCoverCandidates( const Vector &fightPos, const Vector &centre, float radius );	// the waypoints within radius of centre, hostage-allowed, out of sight of the fight, nearest to its feet first (StepCoverPick evaluates them)
 	bool ServiceBodyYield( float now );				// P15cm.6b: stepping aside for a body that blocked it (the tie-break), then holding
 	bool WaitForTurn( float now );					// P15cm.7d (H51): true = it waits for its turn at a narrow link (one hostage at a time, the others a short distance back)
 	void EndTurn( void );						// P15cm.7d: its ticket (or its place in the queue) of the link is given back
@@ -152,7 +182,24 @@ private:
 	int m_voiceCount = 0;
 	char m_lastVoiceFile[64] = {};
 	EHANDLE m_hLeader;
+	tf_hostage_control::ControlState m_control;			// P15cq.3 (not saved: a hostage is created again at every round start, a load keeps it Held)
+	EHANDLE m_hCtlLeader;						// the player the control state names (it outlives a stop of a Special Force leader, H59)
+	Vector m_holdSpot;						// where the map placed it (D3.7)
+	bool m_homeArmed = false;					// a Rebel-led hostage counts as home only after it has been farther than 3 m from its spot
+	float m_nextHomeLog = 0.0f;
 	int m_bFollowing = 0, m_bPaused = 0, m_bCowering = 0, m_bHasCover = 0;
+	// P15cq.5 (not saved): the Lost plan
+	bool m_lostActive = false, m_lostGoalSet = false, m_lostCoverFound = false, m_lostSpotSet = false;
+	tf_hostage_lost::LostPlan m_lostPlan = tf_hostage_lost::LostPlan::CoverNearDeath;
+	Vector m_leaderDeathSpot, m_lostGoal;
+	int m_lostRuns = 0;
+	float m_lostPickStart = 0.0f, m_lostRunStart = 0.0f;
+	// P15cq.6 (not saved): the zone run
+	ZrPhase m_zrPhase = ZrPhase::Off;
+	int m_zrZone = -1, m_zrCandN = 0, m_zrLastN = 0, m_zrCand[6] = {}, m_zrDeepNode = -1;
+	Vector m_zrGoal, m_zrPoint, m_zrFight, m_zrScatterGoal, m_zrShooter, m_zrLast[6];
+	bool m_zrInside = true, m_zrScatterSet = false, m_zrToward = false;
+	float m_zrNextCheck = 0.0f, m_zrNoRoute = -1.0f, m_zrBestDist = 1e9f, m_zrBestAt = 0.0f, m_zrScatterStart = 0.0f, m_zrScatterRunStart = 0.0f, m_zrStart = 0.0f;
 	float m_lockUntil[33] = {};					// per caller: the 5 s lock after a failed roll (H16)
 	float m_nextTrack = 0.0f, m_lastPathFail = -100.0f, m_lastFightSeen = -100.0f, m_nextReplan = 0.0f, m_nextSideStep = 0.0f, m_sideUntil = 0.0f, m_moveSince = 0.0f, m_nextGrenadeCheck = 0.0f, m_noPathLogged = -100.0f;
 	Vector m_fightPos, m_fleeFrom, m_coverGoal, m_moveGoal, m_sideGoal;
@@ -166,6 +213,8 @@ private:
 	int m_candCount = 0, m_candCursor = 0, m_candEvaluated = 0;
 	int m_bRescued = 0;
 	int m_bWasFollowing = 0;
+	tf_hostage_control::Control m_deathControl = tf_hostage_control::Control::Held;
+	int m_deathLeader = 0;
 	tf_hostage_memory::PlayerKey m_refused[tf_hostage_memory::kMaxKillers];
 	int m_nRefused = 0;
 	float m_backUntil = 0.0f, m_nextBack = 0.0f;
@@ -202,6 +251,10 @@ public:
 	void DevResetCall( void )		// a clean slate between the steps of a test: no leader, no hiding, no lock, no yield
 	{
 		StopFollowing( "test" );
+		m_control = tf_hostage_control::ControlState();
+		m_hCtlLeader = nullptr;
+		m_homeArmed = false;
+		m_lostActive = m_lostSpotSet = false;
 		m_bFollowing = m_bPaused = m_bCowering = m_bHasCover = 0;
 		m_coverPhase = 0;
 		for( int i = 0; i < 33; i++ )
@@ -225,6 +278,18 @@ public:
 	int DevDeathRole( void ) const { return m_deathRole; }
 	const char *DevModelInUse( void ) const { return m_szModelInUse; }
 	int DevSeqVariantCount( tf_hostage_rules::Seq r ) const { return m_seqVarN[(int)r]; }
+	int DevZonePhase( void ) const { return (int)m_zrPhase; }		// P15cq.6: 0 off, 1 run, 2 cover pick, 3 cover go, 4 cover hold, 5 scatter
+	bool DevZoneRunning( void ) const { return ZoneRunning(); }
+	Vector DevZoneGoal( void ) const { return m_zrGoal; }
+	void DevZoneReset( void ) { m_zrPhase = ZrPhase::Off; m_zrNextCheck = 0.0f; }
+	// the scatter pick rule over the candidates of the last pick: picks rolls (the engine's random), how many leaned toward the shooter, how many chose the candidate nearest to his direction
+	void DevScatterStats( int picks, int &leaned, int &nearest, int &cands );
+	int DevLostRuns( void ) const { return m_lostRuns; }
+	bool DevLostActive( void ) const { return m_lostActive; }
+	Vector DevLostGoal( void ) const { return m_lostGoal; }
+	Vector DevDeathSpot( void ) const { return m_leaderDeathSpot; }
+	int DevCoverPhase( void ) const { return m_coverPhase; }
+	bool DevLostCoverFound( void ) const { return m_lostCoverFound; }
 	bool DevLeaderDuck( void ) const { return m_bLeaderDuck != 0; }
 	bool DevHoldRole( tf_hostage_rules::Seq r, float seconds )		// P15cq.2 evidence: plays a role (a present variant) for a while, whatever the state says; true = the sequence is one of the role's
 	{

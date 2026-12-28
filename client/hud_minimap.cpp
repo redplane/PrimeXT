@@ -423,6 +423,17 @@ static void Tri_BombSquare( float cx, float cy, float half, float alpha )
 	Tri_Sprite( g_hWhite, cx, cy, half, 0.0f, 1.0f, 0.25f, 0.08f, alpha );
 }
 
+// P15cq.7 (H75): the hostage mark: a light-yellow square with a white outline inside a dark one, and a dark figure (head and shoulders) on it; team neutral and square like the C4 mark
+// but pale and larger, so it is told from the blue dot, the red diamond and the red-orange C4 square at a glance
+static void Tri_Hostage( float cx, float cy, float half )
+{
+	Tri_Sprite( g_hWhite, cx, cy, half + 1.5f, 0.0f, 0.03f, 0.04f, 0.06f, 0.95f );
+	Tri_Sprite( g_hWhite, cx, cy, half + 0.5f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f );
+	Tri_Sprite( g_hWhite, cx, cy, half - 0.5f, 0.0f, MinimapMath::kHostageRgb[0], MinimapMath::kHostageRgb[1], MinimapMath::kHostageRgb[2], 1.0f );
+	Tri_FillCircle( cx, cy - half * 0.38f, half * 0.28f, 8, 0.12f, 0.1f, 0.05f, 1.0f );
+	Tri_Sprite( g_hTriangle, cx, cy + half * 0.38f, half * 0.62f / MASK_FILL, 0.0f, 0.12f, 0.1f, 0.05f, 1.0f );
+}
+
 // small height chevron: up when the marker is above the player, down when below
 static void Tri_Chevron( float cx, float cy, bool up )
 {
@@ -609,7 +620,7 @@ static int Minimap_DrawImpl( void )
 			const MinimapMarker &m = markers[i];
 			Vector2D off = MinimapMath::WorldToDisc( Vector2D( m.origin.x, m.origin.y ), playerXY, theta, zoom, R );
 			const bool bombOnCarrier = m.type == MinimapMarkerType::Bomb && m.bombKind == 1 && !m.isLocal;	// P15i: shares the carrier's dot or diamond
-			float radius = m.type == MinimapMarkerType::Objective ? 8.0f : ( ( m.type == MinimapMarkerType::Teammate || ( bombOnCarrier && !m.onEnemy )) ? 3.5f : 5.0f );
+			float radius = m.type == MinimapMarkerType::Objective ? 8.0f : ( ( m.type == MinimapMarkerType::Teammate || ( bombOnCarrier && !m.onEnemy )) ? 3.5f : ( m.type == MinimapMarkerType::Hostage ? 6.5f : 5.0f ));
 			bool pinned = false;
 			Vector2D pos = MinimapMath::PinToRim( off, R, radius + MinimapMath::kPinGapPx, &pinned );
 			if( m.type == MinimapMarkerType::Bomb && m.isLocal )
@@ -627,6 +638,8 @@ static int Minimap_DrawImpl( void )
 				Tri_FillCircle( sx, sy, r + 1.0f, 12, 0.03f, 0.04f, 0.06f, 0.95f );
 				Tri_FillCircle( sx, sy, r, 12, MinimapMath::kTeammateRgb[0], MinimapMath::kTeammateRgb[1], MinimapMath::kTeammateRgb[2], 1.0f );
 			}
+			else if( m.type == MinimapMarkerType::Hostage )
+				Tri_Hostage( sx, sy, pinned ? 4.5f : 5.5f );
 			else if( m.type == MinimapMarkerType::SpottedEnemy )
 			{
 				Tri_Diamond( sx, sy, 6.0f, 0.03f, 0.04f, 0.06f, 0.95f );

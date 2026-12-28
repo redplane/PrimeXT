@@ -37,6 +37,11 @@ tf_test_botzombie zombie <stage> [args] (P15ci.6, the zombie bots):
   freeze <bot>|unfreeze <bot>   a zombie bot stands still (it sees and fights, never walks) / walks again
   freezehumans         every human bot stands where it is (it sees, aims and fires, it never walks): a still scene
   stalkrun <bot>       (P15cp.2) ok when the bot stalked and its fastest step stayed a run (above 200 u/s; the old stalk walked at 68.75)
+  highvalue <bot> <human>   (P15cp.5) ok when the bot took that human as a high-value target (target, held, rush)
+  nohighvalue <bot>    ok when the bot holds no high-value target
+  nokit <human>        removes his Primary-slot items (the "only a secondary weapon" human)
+  lonescene <zombie> <human> <m> [blocked]   puts the human m metres from the zombie, in view (or behind a wall)
+  lonegroup <zombie> <h1> <h2> <h3> <m>      puts three humans huddled m metres from the zombie, in view
   skill <bot>          ok when the bot's sprint ran or is running (sprints > 0)
 
 This program is free software: you can redistribute it and/or modify
@@ -942,6 +947,193 @@ void ZSkill( int bi )
 	Line( "skill", b->ZombieNow().sprints > 0, "bot=%d sprints=%d active=%d health=%d/%d", bi, b->ZombieNow().sprints, tf_zombie_server::SkillActive( p ) ? 1 : 0, (int)p->pev->health, (int)p->pev->max_health );
 }
 
+// P15cp.5 scenes: put a human at a spot m metres from a zombie bot (floor found, hull clear), where the line between their chests is clear (blocked = false) or blocked by a wall (blocked = true).
+// The zombie is turned towards the spot. `slot` shifts the search start so two humans land on different yaws; `near` (>0) puts him within near metres of the previous spot instead (a group).
+bool FindScenePlace( CBasePlayer *z, float metres, bool blocked, int slot, Vector &out )
+{
+	const float d = metres * tf_bot::kUnitsPerMeter;
+	for( int k = 0; k < 180; k++ )
+	{
+		const float yaw = ( ( k * 2 + slot * 7 ) % 360 ) * 3.14159265f / 180.0f;
+		Vector at = z->pev->origin + Vector( cosf( yaw ) * d, sinf( yaw ) * d, 0.0f );
+		TraceResult tr;
+		UTIL_TraceLine( at + Vector( 0, 0, 48 ), at - Vector( 0, 0, 200 ), ignore_monsters, z->edict(), &tr );
+		if( tr.fStartSolid || tr.flFraction >= 1.0f || fabsf( tr.vecEndPos.z - z->pev->origin.z ) > 100.0f )
+			continue;
+		at = tr.vecEndPos + Vector( 0, 0, 36 );
+		TraceResult hull;
+		UTIL_TraceHull( at, at, ignore_monsters, human_hull, z->edict(), &hull );
+		if( hull.fStartSolid )
+			continue;
+		TraceResult sight;
+		UTIL_TraceLine( z->pev->origin, at, ignore_monsters, z->edict(), &sight );
+		const bool clear = sight.flFraction >= 1.0f;
+		if( clear == !blocked )
+		{
+			out = at;
+			return true;
+		}
+	}
+	return false;
+}
+
+void TurnToward( CBasePlayer *z, const Vector &at )
+{
+	const Vector d = at - z->pev->origin;
+	const float yaw = atan2f( d.y, d.x ) * 180.0f / 3.14159265f;
+	z->pev->v_angle = Vector( 0, yaw, 0 );
+	z->pev->angles = Vector( 0, yaw, 0 );
+	z->pev->fixangle = 1;
+}
+
+// lonescene <zombie> <human> <m> [blocked]: the human alone m metres from the zombie, in view (or behind a wall)
+void ZLoneScene( int zi, int hi, float metres, bool blocked )
+{
+	CBasePlayer *z = PlayerAt( zi ), *h = PlayerAt( hi );
+	Vector at;
+	bool found = z && h && z->IsAlive() && h->IsAlive() && FindScenePlace( z, metres, blocked, 0, at );
+	for( int i = 1; z && h && !found && i <= gpGlobals->maxClients; i++ )		// no room here: the zombie moves to another player's spot (the spawns are spread over the map)
+	{
+		CBasePlayer *o = PlayerAt( i );
+		if( !o || o == z || o == h || !o->IsAlive())
+			continue;
+		const Vector keep = z->pev->origin;
+		UTIL_SetOrigin( z, o->pev->origin );
+		found = FindScenePlace( z, metres, blocked, 0, at );
+		if( !found )
+			UTIL_SetOrigin( z, keep );
+	}
+	if( !found )
+	{
+		Line( "lonescene", false, "no place %.0f m from zombie %d for human %d (blocked=%d)", metres, zi, hi, blocked ? 1 : 0 );
+		return;
+	}
+	UTIL_SetOrigin( h, at );
+	h->pev->velocity = g_vecZero;
+	if( !blocked )
+		TurnToward( z, at );
+	Line( "lonescene", true, "human=%d put %.0f m from zombie=%d (blocked=%d)", hi, metres, zi, blocked ? 1 : 0 );
+}
+
+// lonegroup <zombie> <h1> <h2> <h3> <m>: three humans huddled (1 to 2 m apart) m metres from the zombie, in view
+void ZLoneGroup( int zi, int h1, int h2, int h3, float metres )
+{
+	CBasePlayer *z = PlayerAt( zi );
+	Vector at;
+	CBasePlayer *hp[3] = { PlayerAt( h1 ), PlayerAt( h2 ), PlayerAt( h3 ) };
+	if( !z || !z->IsAlive() || !hp[0] || !hp[1] || !hp[2] || !FindScenePlace( z, metres, false, 9, at ))
+	{
+		Line( "lonegroup", false, "no place %.0f m from zombie %d", metres, zi );
+		return;
+	}
+	const Vector side = Vector( -( at.y - z->pev->origin.y ), at.x - z->pev->origin.x, 0 ).Normalize() * ( 1.5f * tf_bot::kUnitsPerMeter );
+	const Vector spot[3] = { at, at + side, at - side };
+	for( int i = 0; i < 3; i++ )
+	{
+		UTIL_SetOrigin( hp[i], spot[i] );
+		hp[i]->pev->velocity = g_vecZero;
+	}
+	Line( "lonegroup", true, "humans %d,%d,%d huddled %.0f m from zombie=%d", h1, h2, h3, metres, zi );
+}
+
+// parkothers <zombie> <keep>...: every living human not in the list is put out of sight (a wall between) of the zombie and made to stand, so a scene has only its own humans
+void ZParkOthers( int zi )
+{
+	CBasePlayer *z = PlayerAt( zi );
+	int parked = 0, left = 0, froze = 0;
+	for( int i = 1; z && i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = PlayerAt( i );
+		if( p && p != z && p->IsAlive() && tf_zombie_server::IsZombie( p ))
+			if( CTfBot *zb = tf_bot_manager::Find( i ))
+			{
+				zb->SetStand( true );		// every other zombie stands still: the scene is the zombie's alone
+				froze++;
+			}
+		if( !p || p == z || !p->IsAlive() || !tf_zombie_server::IsHuman( p ))
+			continue;
+		bool keep = false;
+		for( int k = 4; k < CMD_ARGC(); k++ )
+			keep = keep || atoi( CMD_ARGV( k )) == i;
+		if( keep )
+			continue;
+		Vector at;
+		bool ok = false;
+		const float tries[4] = { 70.0f, 100.0f, 50.0f, 130.0f };
+		for( int t = 0; t < 4 && !ok; t++ )
+			ok = FindScenePlace( z, tries[t], true, 3 + i, at );
+		if( ok )
+		{
+			UTIL_SetOrigin( p, at );
+			p->pev->velocity = g_vecZero;
+			if( CTfBot *b = tf_bot_manager::Find( i ))
+				b->SetStand( true );
+			parked++;
+		}
+		else
+			left++;
+	}
+	Line( "parkothers", z != nullptr, "parked=%d not-parked=%d other-zombies-frozen=%d", parked, left, froze );
+}
+
+// lookat <zombie> <human>: the zombie turns towards the human (the scene checks repeat it, the bot turns away by itself)
+void ZLookAt( int zi, int hi )
+{
+	CBasePlayer *z = PlayerAt( zi ), *h = PlayerAt( hi );
+	if( z && h && z->IsAlive() && h->IsAlive())
+		TurnToward( z, h->pev->origin );
+	Line( "lookat", z && h, "zombie=%d looks at human=%d", zi, hi );
+}
+
+// P15cp.5: the bot's target is the human with a high-value reason (the why of its last state change starts with "highvalue")
+void ZHighValue( int bi, int hi )
+{
+	CBasePlayer *p;
+	CTfBot *b = ZombieBotOf( bi, p );
+	if( !b )
+	{
+		Line( "highvalue", false, "no living zombie bot %d", bi );
+		return;
+	}
+	const auto &a = b->ZombieNow();
+	const bool ok = a.target == hi && a.hvEnt == hi && a.state == tf_bot::ZombieState::Rush;
+	Line( "highvalue", ok, "bot=%d target=%d expected=%d held=%d state=%s why=%s kit=%s", bi, a.target, hi, a.hvEnt, tf_bot::ZombieStateName( a.state ), a.why2, tf_bot::VisibleKitName( a.hvKit ));
+}
+
+// the bot has no high-value target (the sight-only scene)
+void ZNoHighValue( int bi )
+{
+	CBasePlayer *p;
+	CTfBot *b = ZombieBotOf( bi, p );
+	if( !b )
+	{
+		Line( "nohighvalue", false, "no living zombie bot %d", bi );
+		return;
+	}
+	Line( "nohighvalue", b->ZombieNow().hvEnt == 0, "bot=%d held=%d", bi, b->ZombieNow().hvEnt );
+}
+
+// removes every Primary-slot item of a human (the "only a secondary weapon" human)
+void ZNoKit( int hi )
+{
+	CBasePlayer *h = PlayerAt( hi );
+	if( !h || !h->IsAlive())
+	{
+		Line( "nokit", false, "no living player %d", hi );
+		return;
+	}
+	CBasePlayerItem *it[8];
+	const int n = h->TF_CountItemsInSlot( 0, it, 8 );
+	int gone = 0;
+	for( int i = 0; i < n && i < 8; i++ )
+		if( h->RemovePlayerItem( it[i] ))
+			gone++;
+	if( h->m_pActiveItem && CBaseWeaponContext::ItemInfoArray[h->m_pActiveItem->iWeaponID()].iSlot == 0 )
+		h->m_pActiveItem = nullptr;
+	h->SelectLastItem();
+	Line( "nokit", gone == n, "player=%d primaries removed=%d of %d back-id=%d", hi, gone, n, h->TF_BackWeaponId());
+}
+
 void ZombieStages( void )
 {
 	const char *s = CMD_ARGV( 2 );
@@ -968,6 +1160,13 @@ void ZombieStages( void )
 	else if( !strcmp( s, "hide" ) && CMD_ARGC() >= 4 ) ZHide( a );
 	else if( !strcmp( s, "freeze" ) && CMD_ARGC() >= 4 ) ZFreeze( a, true );
 	else if( !strcmp( s, "unfreeze" ) && CMD_ARGC() >= 4 ) ZFreeze( a, false );
+	else if( !strcmp( s, "lonescene" ) && CMD_ARGC() >= 6 ) ZLoneScene( a, b, (float)atof( CMD_ARGV( 5 )), CMD_ARGC() >= 7 );
+	else if( !strcmp( s, "lonegroup" ) && CMD_ARGC() >= 8 ) ZLoneGroup( a, b, atoi( CMD_ARGV( 5 )), atoi( CMD_ARGV( 6 )), (float)atof( CMD_ARGV( 7 )));
+	else if( !strcmp( s, "parkothers" ) && CMD_ARGC() >= 4 ) ZParkOthers( a );
+	else if( !strcmp( s, "lookat" ) && CMD_ARGC() >= 5 ) ZLookAt( a, b );
+	else if( !strcmp( s, "highvalue" ) && CMD_ARGC() >= 5 ) ZHighValue( a, b );
+	else if( !strcmp( s, "nohighvalue" ) && CMD_ARGC() >= 4 ) ZNoHighValue( a );
+	else if( !strcmp( s, "nokit" ) && CMD_ARGC() >= 4 ) ZNoKit( a );
 	else if( !strcmp( s, "stalkrun" ) && CMD_ARGC() >= 4 ) ZStalkRun( a );
 	else ALERT( at_console, "tf_test_botzombie zombie: unknown stage %s\n", s );
 }
@@ -984,7 +1183,7 @@ void Cmd_TestBotZombie_f( void )
 	}
 	if( CMD_ARGC() < 3 || strcmp( CMD_ARGV( 1 ), "human" ))
 	{
-		ALERT( at_console, "usage: tf_test_botzombie zombie status|phase|force|hurt|state|swarmrush|stalkrun|pausecheck|backshot|backshotcheck|healed|surround|frag|fragcheck|fragstay|fragsurvive|blind|blindstay|skill (P15ci.6, P15cp.1); tf_test_botzombie human status|groups|arrived|roles|highground|onhigh|trait <bot> <name>|quiet <group>|hunter <bot> <0|1>|place <bot> <zombie> <m>|huddle <bot> <mate> <mate>|beside <player> <ref> <m>|backaway <bot> <zombie>|mode <bot>|drift <bot>|infect <bot>\n" );
+		ALERT( at_console, "usage: tf_test_botzombie zombie status|phase|force|hurt|state|swarmrush|stalkrun|pausecheck|backshot|backshotcheck|healed|surround|highvalue|nohighvalue|nokit|lonescene|lonegroup|parkothers|lookat|frag|fragcheck|fragstay|fragsurvive|blind|blindstay|skill (P15ci.6, P15cp.1); tf_test_botzombie human status|groups|arrived|roles|highground|onhigh|trait <bot> <name>|quiet <group>|hunter <bot> <0|1>|place <bot> <zombie> <m>|huddle <bot> <mate> <mate>|beside <player> <ref> <m>|backaway <bot> <zombie>|mode <bot>|drift <bot>|infect <bot>\n" );
 		return;
 	}
 	if( !tf_zombie_server::MatchOn())
@@ -1016,8 +1215,15 @@ void Cmd_TestBotZombie_f( void )
 }
 }
 
+static cvar_t tf_dev_zombie_highvalue = { "tf_dev_zombie_highvalue", "1", 0, 1.0f };		// P15cp.5 (test build): 0 = the zombie bots track and log the lone-human pick but never act on it (the "before" of the evidence runs)
+bool TF_BotZombieHighValueOn( void )
+{
+	return tf_dev_zombie_highvalue.value != 0.0f;
+}
+
 void TF_Bot_RegisterZombieTest( void )
 {
+	CVAR_REGISTER( &tf_dev_zombie_highvalue );
 	g_engfuncs.pfnAddServerCommand( "tf_test_botzombie", Cmd_TestBotZombie_f );
 }
 #endif // TF_DEV_TESTS

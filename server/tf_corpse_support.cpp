@@ -125,11 +125,17 @@ bool tf_corpse_support::Check( CBaseEntity *body, Result &out )
 	return CheckAt( body->edict(), body->GetAbsOrigin(), body->pev->mins, body->pev->maxs, body->GetAbsAngles().y, out );
 }
 
-bool tf_corpse_support::Relocate( CBaseEntity *body )
+bool tf_corpse_support::Relocate( CBaseEntity *body, const Vector *preferDir )
 {
 	Result r;
-	if( !RuleOn() || !body || !Check( body, r ) || r.supported )
+	if( !RuleOn() || !body || !Check( body, r ) || ( r.supported && !preferDir ))
 		return false;
+	if( preferDir )
+	{
+		r.dx = preferDir->x;
+		r.dy = preferDir->y;
+		r.hasDir = true;
+	}
 	const Vector org = body->GetAbsOrigin();
 	// the slide direction first, then the 8 compass directions; the first spot where the box fits and comes to rest on a lower, supported floor
 	float dirs[9][2] = { { r.dx, r.dy }, { 1, 0 }, { 0.7071f, 0.7071f }, { 0, 1 }, { -0.7071f, 0.7071f }, { -1, 0 }, { -0.7071f, -0.7071f }, { 0, -1 }, { 0.7071f, -0.7071f } };
@@ -142,7 +148,10 @@ bool tf_corpse_support::Relocate( CBaseEntity *body )
 			const int hull = ( body->pev->maxs.z - body->pev->mins.z ) <= 40.0f ? head_hull : human_hull;
 			const Vector co = ( body->pev->mins + body->pev->maxs ) * 0.5f;		// the box centre over the origin
 			UTIL_TraceHull( Vector( x + co.x, y + co.y, org.z + co.z + 8.0f ), Vector( x + co.x, y + co.y, org.z + co.z - 1024.0f ), dont_ignore_monsters, hull, body->edict(), &th );
-			Vector at = th.vecEndPos - co;
+			// P15cq.2a: the hull trace gives the CENTRE of the hull at rest, not the body's origin. Its box bottom goes on the floor the hull rests on: the hull's own half height (36 u
+			// standing, 18 u head hull) and the box's mins.z, whatever the box is (a dead box is 1 u high; a feet-origin body has mins.z 0). Before, the origin was the hull centre minus the box
+			// centre, which left a feet-origin body 17.5 u above the lower floor.
+			Vector at( th.vecEndPos.x - co.x, th.vecEndPos.y - co.y, tf_npc::CorpseOriginOnHull( th.vecEndPos.z, tf_npc::CorpseHullHalfHeight( hull == head_hull ), body->pev->mins.z ));
 			if( th.fStartSolid || th.fAllSolid || th.flFraction >= 1.0f )
 			{
 				// the hull trace started inside the world (a crouched box beside an awning): the floor by a line, the box height as it was over the support

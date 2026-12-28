@@ -39,7 +39,9 @@ bool Stuck( CBaseEntity *body );
 bool Early( CBaseEntity *body );
 void NoteCopy( CBaseEntity *copy, int playerIndex );	// CopyToBodyQue made a body-queue copy of this player (test build: tf_dev_corpse_cam finds it)				// the body was pushed off a thin support and has not come to rest yet (at most 3 s)
 // Move the body at once off the strip to the floor below (the failsafe, and the NPC corpse).
-bool Relocate( CBaseEntity *body );		// true when it was moved to a supported floor
+// preferDir (P15cq.2a): a body whose BOX is supported but whose lying bones all hang over a drop (a hostage that fell back off a ledge): the box check is skipped and the body is moved
+// off along that direction first (the way its bones lie).
+bool Relocate( CBaseEntity *body, const Vector *preferDir = nullptr );		// true when it was moved to a supported floor
 #ifdef TF_DEV_TESTS
 void RegisterCommands( void );					// tf_dev_corpse_cam
 #endif
