@@ -91,4 +91,23 @@ ShoveOut ZombieShove( const ShoveIn &in )
 	o.staggerUntil = in.now + kZombieStaggerSeconds;
 	return o;
 }
+
+bool InAirOnClimb( bool onGround, float riseSinceTakeoffU, float sinceTakeoffS )
+{
+	if( onGround || !( riseSinceTakeoffU == riseSinceTakeoffU ) || !( sinceTakeoffS == sinceTakeoffS ))
+		return false;
+	return riseSinceTakeoffU >= kClimbAirRiseU && sinceTakeoffS <= kClimbAirWindowS;
+}
+
+bool OnNarrowLedge( bool onGround, float floorBesideU, float dropBesideU )
+{
+	if( !onGround || !( floorBesideU == floorBesideU ) || !( dropBesideU == dropBesideU ))
+		return false;
+	return floorBesideU < kNarrowLedgeU && dropBesideU >= kLedgeDropU;
+}
+
+bool ShoveAllowedClimbing( bool inAirOnClimb, bool onClimbLedge )
+{
+	return !inAirOnClimb && !onClimbLedge;
+}
 }

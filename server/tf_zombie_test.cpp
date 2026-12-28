@@ -57,6 +57,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_loadout_server.h"
 #include "tf_round_rules.h"
 #include "tf_knockback.h"
+#include "nav/tf_nav_world.h"
 #include "weapons/tf_occlusion.h"
 #include "entity_state.h"
 #include <string.h>
@@ -639,8 +640,89 @@ float HitZombie( CBasePlayer *z, CBasePlayer *h, float dmg, int bits )
 	return z->pev->velocity.Length2D();
 }
 
+// tf_test_zombie knock climb [zombie [human]] (P15cp.3, cs_italy_cz): a 30-damage bullet on a zombie on the facade moulding (node 483) and on one in the air of a jump is not a shove (the
+// damage still counts, no stagger); the same zombie on open ground is shoved
+void TestKnockClimb( void )
+{
+	namespace kb = tf_knockback;
+	if( !tf_zombie_server::MatchOn() || !tf_zombie_server::RoundLive() || tf_zombie_server::Phase() != tf_zombie_rules::ZPhase::Live )
+	{
+		Check( false, "knock climb: needs a Live Zombie round (the first zombies picked)" );
+		return;
+	}
+	CBasePlayer *z = ArgPlayer( 3 );
+	if( !z || !tf_zombie_server::IsZombie( z ))
+		z = ZombieOf( nullptr );
+	CBasePlayer *h = ArgPlayer( 4 ) ? ArgPlayer( 4 ) : Human( nullptr, nullptr );
+	if( !z || !h || !tf_zombie_server::IsHuman( h ))
+	{
+		Check( false, "knock climb: needs a living zombie and a living human" );
+		return;
+	}
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	const int ledgeNode = CMD_ARGC() > 5 ? atoi( CMD_ARGV( 5 )) : 483;
+	if( !g.Valid( ledgeNode ))
+	{
+		Check( false, "knock climb: the ledge node is not in the graph (cs_italy_cz node 483)" );
+		return;
+	}
+	const float cap = kb::kZombieHitMaxMps * kb::kInchesPerMeter;
+	z->pev->health = z->pev->max_health = 2500.0f;
+	z->pev->flags |= FL_ONGROUND;
+	// a: on the moulding
+	UTIL_SetOrigin( z, tf_nav_world::ToVector( g.At( ledgeNode ).floor ) + Vector( 0, 0, 37.0f ));
+	z->pev->flags |= FL_ONGROUND;
+	UTIL_SetOrigin( h, z->pev->origin + Vector( 0, -200.0f, 0 ));		// the shooter stands away from the zombie (the push direction is along the line)
+	Check( tf_zombie_server::OnClimbLedge( z ), "knock climb: the zombie on the moulding is on a narrow climb ledge" );
+	tf_zombie_server::DevResetHeal( z );
+	z->pev->velocity = Vector( 0, 0, 0 );
+	const float hp0 = z->pev->health;
+	z->TakeDamage( h->pev, h->pev, 30.0f, DMG_BULLET );
+	Check( z->pev->health < hp0, "knock climb: the hit on the ledge still hurts" );
+	Check( z->pev->velocity.Length2D() <= kb::kHitMaxMps * kb::kInchesPerMeter + 0.05f && !tf_zombie_server::Staggered( z ), "knock climb: on the moulding no shove and no stagger (only the P15cd.3 push, <= 9.84 u/s)" );
+	// b: in the air of a climb (30 u risen 0.3 s after the take-off)
+	tf_zombie_server::DevResetHeal( z );
+	z->pev->flags &= ~FL_ONGROUND;
+	tf_zombie_server::DevFakeTakeoff( z, 30.0f, 0.3f );
+	z->pev->velocity = Vector( 0, 0, 100.0f );
+	z->TakeDamage( h->pev, h->pev, 30.0f, DMG_BULLET );
+	Check( z->pev->velocity.Length2D() <= kb::kHitMaxMps * kb::kInchesPerMeter + 0.05f && !tf_zombie_server::Staggered( z ), "knock climb: in the air 30 u above the take-off no shove and no stagger" );
+	// c: in the air of a fall (feet below the take-off): shoved
+	tf_zombie_server::DevResetHeal( z );
+	tf_zombie_server::DevFakeTakeoff( z, -30.0f, 0.3f );
+	z->pev->velocity = Vector( 0, 0, -100.0f );
+	z->TakeDamage( h->pev, h->pev, 30.0f, DMG_BULLET );
+	Check( z->pev->velocity.Length2D() > cap * 0.9f, "knock climb: a falling zombie (feet below the take-off) is shoved as before" );
+	tf_zombie_server::DevFakeTakeoff( z, 0.0f, 100.0f );
+	// d: on open ground (a node with no drop beside it): shoved
+	int open = -1;
+	for( int i = 0; i < g.Count() && i < 400 && open < 0; i++ )
+	{
+		UTIL_SetOrigin( z, tf_nav_world::ToVector( g.At( i ).floor ) + Vector( 0, 0, 37.0f ));
+		z->pev->flags |= FL_ONGROUND;
+		if( !tf_zombie_server::OnClimbLedge( z ))
+			open = i;
+	}
+	if( open < 0 )
+	{
+		Check( false, "knock climb: no open-ground node found" );
+		return;
+	}
+	UTIL_SetOrigin( h, z->pev->origin + Vector( 0, -200.0f, 0 ));
+	tf_zombie_server::DevResetHeal( z );
+	z->pev->velocity = Vector( 0, 0, 0 );
+	z->TakeDamage( h->pev, h->pev, 30.0f, DMG_BULLET );
+	Check( z->pev->velocity.Length2D() > cap * 0.9f && tf_zombie_server::Staggered( z ), "knock climb: the same zombie on open ground is shoved 177.2 u/s and staggers" );
+	ALERT( at_console, "TFZOMBIETEST knock climb ledge-node=%d open-node=%d zombie=%d human=%d\n", ledgeNode, open, z->entindex(), h->entindex());
+}
+
 void TestKnock( void )
 {
+	if( CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "climb" ))
+	{
+		TestKnockClimb();
+		return;
+	}
 	namespace kb = tf_knockback;
 	const char *sub = CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "";
 	if( !strcmp( sub, "check" ))
@@ -1247,7 +1329,7 @@ void Cmd_TestZombie_f( void )
 	else if( !strcmp( stage, "frag" ))
 		TestGrenadeOnZombie( false );
 	else if( !strcmp( stage, "knock" ))
-		TestKnock();
+		TestKnock();		// "knock climb" (P15cp.3) is inside
 	else if( !strcmp( stage, "chase" ))
 		TestChase();
 	else if( !strcmp( stage, "regen" ))

@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_nav_climb_server.h"
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot.h"
+#include "bot/tf_bot_climb.h"
 #include "bot/tf_bot_steer.h"
 #include <math.h>
 #include <stdio.h>
@@ -35,9 +36,42 @@ constexpr float kRad2Deg = 180.0f / 3.14159265f;
 constexpr float kClaimRadiusU = tf_nav::kQueueBackU + 24.0f;		// within this of the run-up point a bot asks for the link (and stands still while it waits)
 constexpr float kLaneBlockU = 36.0f, kLandBlockU = 56.0f, kLaneHalfU = 44.0f, kByFollowerClaimS = 8.0f, kSideSpeedMaxU = 10.0f, kWaitFarU = 110.0f, kWaitRunUpU = 56.0f;
 constexpr float kClearFarS = 6.0f, kAfterLandingS = 5.0f;
+constexpr float kTakeoffMidFrac = 0.6f;		// P15cp.3: a zombie bot takes off in the nearer 60 % of the window (at the far edge the crouch-jump wedged on the barrel bevel)
+constexpr float kSettleSpeedU = 20.0f, kSettleLateralU = 3.0f, kCreepSpeedU = 40.0f;		// P15cp.3: the run-up starts from a stand on the line (the approach's own momentum threw the run 10 to 20 u off it)
 constexpr float kAtRunUpU = 10.0f, kAlignYawDeg = 10.0f, kAirMaxS = 2.0f, kBackS = 0.8f, kAvoidLinkS = 60.0f, kResetTriesS = 60.0f;
 Vector V3( const tf_nav::Vec3 &v ) { return Vector( v.x, v.y, v.z ); }
 float YawOf( float dx, float dy ) { return atan2f( dy, dx ) * kRad2Deg; }
+}
+
+// ---- P15cp.3: a zombie bot's failed jump link is tried again soon ----
+bool CTfBot::ZombieJumpLink( int from, int to ) const
+{
+	if( !m_za.on || tf_bot_climb::P3Legacy())
+		return false;
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	if( !g.Valid( from ))
+		return false;
+	const tf_nav::Node &n = g.At( from );
+	for( int s = 0; s < n.linkCount; s++ )
+		if( n.links[s].to == to )
+			return ( n.links[s].flags & ( tf_nav::kLinkJump | tf_nav::kLinkDouble | tf_nav::kLinkCrouchJump )) != 0;
+	return false;
+}
+
+float CTfBot::ZombieAvoidS( int from, int to, float todayS )
+{
+	if( !ZombieJumpLink( from, to ))
+		return todayS;
+	const float now = gpGlobals->time;
+	m_zLinkFail[m_zLinkFailNext] = { from, to, now };
+	m_zLinkFailNext = ( m_zLinkFailNext + 1 ) % 8;
+	int fails = 0;
+	for( int i = 0; i < 8; i++ )
+		if( m_zLinkFail[i].from == from && m_zLinkFail[i].to == to && now - m_zLinkFail[i].at <= tf_bot_climb::kZombieClimbFailWindowS )
+			fails++;
+	const float s = tf_bot_climb::ZombieLinkAvoidS( true, fails, todayS );
+	ALERT( at_console, "TFCLIMB retry bot=%d from=%d to=%d fails=%d avoid=%.0fs was=%.0fs\n", m_index, from, to, fails, s, todayS < 1.0e8f ? todayS : -1.0f );
+	return s;
 }
 
 void CTfBot::ClimbEnd( CBasePlayer *pl, bool keepTries )
@@ -214,6 +248,7 @@ bool CTfBot::ClimbStep( CBasePlayer *pl, float dt )
 	// below the near floor: fell off the route, the follower decides
 	if( feet.z < nearF.z - 40.0f && m_climb.state != 4 )
 	{
+		ALERT( at_console, "TFCLIMB fell bot=%d from=%d to=%d tries=%d s=%.1f at=(%.0f %.0f %.0f)\n", m_index, from, to, m_climb.tries, now - m_climb.startedAt, feet.x, feet.y, feet.z );
 		ClimbEnd( pl, true );
 		return false;
 	}
@@ -223,7 +258,7 @@ bool CTfBot::ClimbStep( CBasePlayer *pl, float dt )
 	if( m_climb.tries >= tf_bot_learn::kClimbTries && m_climb.state != 4 )
 	{
 		ALERT( at_console, "TFCLIMB giveup bot=%d from=%d to=%d tries=%d s=%.1f\n", m_index, from, to, m_climb.tries, now - m_climb.startedAt );
-		m_blacklist.Add( from, to, now + kAvoidLinkS );
+		m_blacklist.Add( from, to, now + ZombieAvoidS( from, to, kAvoidLinkS ));		// P15cp.3: a zombie bot tries a jump link again in 3 s
 		if( m_zTrip.active && m_climb.tries > m_zTrip.triesMax )
 			m_zTrip.triesMax = m_climb.tries;
 		m_climb.tries = 0;
@@ -331,7 +366,7 @@ bool CTfBot::ClimbStep( CBasePlayer *pl, float dt )
 			m_climb.state = 1;		// not on the line: back to the run-up point
 			m_climb.stateAt = now;
 		}
-		else if( fabsf( diff ) <= kAlignYawDeg || now - m_climb.stateAt > 2.5f )
+		else if(( fabsf( diff ) <= kAlignYawDeg && ( tf_bot_climb::P3Legacy() || ( !m_za.on || ( pl->pev->velocity.Length2D() <= kSettleSpeedU && fabsf( lateral ) <= kSettleLateralU )))) || now - m_climb.stateAt > 2.5f )
 		{
 			// the view turns at the bot's own rate: never wait more than a moment; and never run up with a body in the lane or on the far floor (it would stop the run or the landing)
 			bool free = true;
@@ -355,7 +390,10 @@ bool CTfBot::ClimbStep( CBasePlayer *pl, float dt )
 		}
 		if( m_climb.state == 2 )
 		{
-			ClimbMove( pl, R, 0.0f, dirYaw, false, 0, dt );
+			if( m_za.on && !tf_bot_climb::P3Legacy() && fabsf( lateral ) > kSettleLateralU * 0.8f )
+				ClimbMove( pl, V3( tf_nav::PlanPoint( ep, along )), kCreepSpeedU, dirYaw, false, 0, dt );		// P15cp.3: onto the line, slowly, before the run
+			else
+				ClimbMove( pl, R, 0.0f, dirYaw, false, 0, dt );
 			m_climb.claimed = tf_nav_climb::Claim( from, to, ent, now );
 			return true;
 		}
@@ -370,7 +408,7 @@ bool CTfBot::ClimbStep( CBasePlayer *pl, float dt )
 	{
 		m_climb.claimed = tf_nav_climb::Claim( from, to, ent, now );
 		const float sideSpeed = fabsf( pl->pev->velocity.x * ep.perp.x + pl->pev->velocity.y * ep.perp.y );		// the heading: a bot drifting sideways lands beside the plan
-		if( tf_nav::TakeoffInWindow( ep, along, lateral, speedAlong ) && sideSpeed <= kSideSpeedMaxU )
+		if( tf_nav::TakeoffInWindow( ep, along, lateral, speedAlong ) && sideSpeed <= kSideSpeedMaxU && ( !m_za.on || tf_bot_climb::P3Legacy() || along <= ep.nearU + kTakeoffMidFrac * ( ep.farU - ep.nearU )))
 		{
 #ifdef TF_DEV_TESTS
 			{
@@ -423,11 +461,15 @@ bool CTfBot::ClimbStep( CBasePlayer *pl, float dt )
 		{
 			const tf_nav::TryResult res = tf_nav::ClassifyTry( feet.z, nearF.z, farF.z, acrossFar, onGround, m_climb.tookOff );
 			const float tryS = flight;
-			if( tf_nav_climb::Active())
+			// P15cp.3 (D3.3): a zombie's try that fails within 1 s of a hit or a shove teaches nothing (a shot knocked him off, the link is not hard)
+			float sinceHurt = 1.0e9f, sinceShove = 1.0e9f;
+			tf_zombie_server::SinceHurtShove( pl, sinceHurt, sinceShove );
+			const bool underFire = m_za.on && !tf_bot_climb::P3Legacy() && res != tf_nav::TryResult::Landed && !tf_bot_climb::TryCounts( sinceHurt, sinceShove );
+			if( tf_nav_climb::Active() && !underFire )
 				tf_nav_climb::Learn().AddTry( lk, res == tf_nav::TryResult::Landed, tryS, ent );
-			m_climb.tries += res == tf_nav::TryResult::Landed ? 0 : 1;
+			m_climb.tries += ( res == tf_nav::TryResult::Landed || underFire ) ? 0 : 1;
 			m_climb.triesAt = now;
-			ALERT( at_console, "TFCLIMB try bot=%d from=%d to=%d try=%d result=%s s=%.1f takeoff=%.0f,%.0f speed=%.0f at=(%.0f %.0f %.0f)\n", m_index, from, to, m_climb.tries + ( res == tf_nav::TryResult::Landed ? 1 : 0 ), tf_nav::TryResultName( res ), now - m_climb.startedAt, m_climb.takeAlong, m_climb.takeLat, m_climb.takeSpeed, feet.x, feet.y, feet.z );
+			ALERT( at_console, "TFCLIMB try bot=%d from=%d to=%d try=%d result=%s s=%.1f takeoff=%.0f,%.0f speed=%.0f at=(%.0f %.0f %.0f) under-fire=%d counted=%d\n", m_index, from, to, m_climb.tries + ( res == tf_nav::TryResult::Landed ? 1 : 0 ), tf_nav::TryResultName( res ), now - m_climb.startedAt, m_climb.takeAlong, m_climb.takeLat, m_climb.takeSpeed, feet.x, feet.y, feet.z, underFire ? 1 : 0, underFire ? 0 : 1 );
 			m_climb.claimed = false;
 			if( res == tf_nav::TryResult::Landed )
 			{
