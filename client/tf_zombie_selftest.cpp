@@ -842,30 +842,31 @@ void TestZombieShove( void )
 	using tf_damage_kind::Kind;
 	namespace kb = tf_knockback;
 	const float nan = std::numeric_limits<float>::quiet_NaN();
-	const float hit = 3.0f * 39.37f, blast = 4.0f * 39.37f;
-	Check( Near( kb::ZombieShoveSpeed( Kind::Bullet, 40 ), hit, 0.01f ) && Near( kb::ZombieShoveSpeed( Kind::Bullet, 20 ), hit * 0.5f, 0.01f ) && Near( kb::ZombieShoveSpeed( Kind::Bullet, 5 ), hit * 0.25f, 0.01f )
-		&& Near( kb::ZombieShoveSpeed( Kind::Melee, 200 ), hit, 0.01f ), "ZombieShoveSpeed: bullet 40 -> 118.1, 20 -> 59.0, 5 -> 29.5 (floor), melee 200 -> 118.1 (cap)" );
+	const float hit = 4.5f * 39.37f, blast = 6.0f * 39.37f;
+	Check( Near( kb::ZombieShoveSpeed( Kind::Bullet, 30 ), hit, 0.01f ) && Near( kb::ZombieShoveSpeed( Kind::Bullet, 15 ), hit * 0.5f, 0.01f ) && Near( kb::ZombieShoveSpeed( Kind::Bullet, 5 ), hit * 0.25f, 0.01f )
+		&& Near( kb::ZombieShoveSpeed( Kind::Melee, 200 ), hit, 0.01f ), "ZombieShoveSpeed: bullet 30 -> 177.2, 15 -> 88.6, 5 -> 44.3 (floor), melee 200 -> 177.2 (cap)" );
 	Check( Near( kb::ZombieShoveSpeed( Kind::Explosion, 100 ), blast, 0.01f ) && Near( kb::ZombieShoveSpeed( Kind::Explosion, 30 ), blast * 0.3f, 0.01f ) && Near( kb::ZombieShoveSpeed( Kind::Explosion, 10 ), blast * 0.25f, 0.01f ),
-		"ZombieShoveSpeed: explosion 100 -> 157.5, 30 -> 47.2, 10 -> 39.4 (floor)" );
+		"ZombieShoveSpeed: explosion 100 -> 236.2, 30 -> 70.9, 10 -> 59.1 (floor)" );
 	Check( kb::ZombieShoveSpeed( Kind::Concussion, 100 ) == 0 && kb::ZombieShoveSpeed( Kind::Other, 100 ) == 0 && kb::ZombieShoveSpeed( Kind::Bullet, 0 ) == 0 && kb::ZombieShoveSpeed( Kind::Bullet, -5 ) == 0 && kb::ZombieShoveSpeed( Kind::Bullet, nan ) == 0,
 		"ZombieShoveSpeed: concussion, other, damage 0, negative and NaN -> 0" );
 	{	// standing: v = 118 along a
 		const kb::ShoveOut o = kb::ZombieShove( { Kind::Bullet, 40, 0, 0, 10, 0, 10.0f, -1.0f } );
-		Check( o.shoved && Near( o.vx, hit, 0.01f ) && Near( o.vy, 0, 0.01f ) && Near( o.push, hit, 0.01f ) && Near( o.staggerUntil, 10.15f, 0.0001f ), "ZombieShove: a standing zombie goes 118.1 u/s along the away direction, stagger until now + 0.15" );
+		Check( o.shoved && Near( o.vx, hit, 0.01f ) && Near( o.vy, 0, 0.01f ) && Near( o.push, hit, 0.01f ) && Near( o.staggerUntil, 10.25f, 0.0001f ), "ZombieShove: a standing zombie goes 177.2 u/s along the away direction, stagger until now + 0.25" );
 	}
 	{	// running at the attacker: toward part removed
 		const kb::ShoveOut o = kb::ZombieShove( { Kind::Bullet, 40, -250, 0, 1, 0, 10.0f, -1.0f } );
-		Check( o.shoved && Near( o.vx, hit, 0.01f ), "ZombieShove: a zombie running 250 at the attacker ends 118.1 away (the toward part removed)" );
+		Check( o.shoved && Near( o.vx, hit, 0.01f ), "ZombieShove: a zombie running 250 at the attacker ends 177.2 away (the toward part removed)" );
 	}
 	{	// sideways kept; moving away capped
 		const kb::ShoveOut a = kb::ZombieShove( { Kind::Bullet, 40, 0, 100, 1, 0, 10.0f, -1.0f } );
 		const kb::ShoveOut b = kb::ZombieShove( { Kind::Bullet, 40, 200, 0, 1, 0, 10.0f, -1.0f } );
-		Check( Near( a.vy, 100, 0.01f ) && Near( a.vx, hit, 0.01f ) && Near( b.vx, hit, 0.01f ), "ZombieShove: sideways speed kept; speed away already 200 is capped to 118.1" );
+		Check( Near( a.vy, 100, 0.01f ) && Near( a.vx, hit, 0.01f ) && Near( b.vx, hit, 0.01f ), "ZombieShove: sideways speed kept; speed away already 200 is capped to 177.2" );
 	}
 	{	// interval
-		const kb::ShoveOut a = kb::ZombieShove( { Kind::Bullet, 40, 5, 6, 1, 0, 10.99f, 10.0f } );
-		const kb::ShoveOut b = kb::ZombieShove( { Kind::Bullet, 40, 5, 6, 1, 0, 11.0f, 10.0f } );
-		Check( !a.shoved && a.vx == 5 && a.vy == 6 && b.shoved, "ZombieShove: inside 1.0 s of the last shove nothing (velocity unchanged); at 1.0 s shoved" );
+		const kb::ShoveOut a = kb::ZombieShove( { Kind::Bullet, 40, 5, 6, 1, 0, 10.74f, 10.0f } );
+		const kb::ShoveOut b = kb::ZombieShove( { Kind::Bullet, 40, 5, 6, 1, 0, 10.75f, 10.0f } );
+		Check( !a.shoved && a.vx == 5 && a.vy == 6 && b.shoved, "ZombieShove: inside 0.75 s of the last shove nothing (0.74 s, velocity unchanged); at 0.75 s shoved" );
+	Check( kb::kZombieHitFullDamage < 40.0f && kb::kZombieShoveInterval < 1.0f && kb::kZombieStaggerSeconds > 0.15f, "P15cp.4: the stronger knockback (full damage below 40, interval below 1.0 s, stagger above 0.15 s) cannot be reverted silently" );
 	}
 	{	// zero direction, NaN, concussion, diagonal
 		const kb::ShoveOut z = kb::ZombieShove( { Kind::Bullet, 40, 5, 6, 0, 0, 10.0f, -1.0f } );

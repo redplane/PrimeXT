@@ -436,7 +436,7 @@ void SyncPhysKey( CBasePlayer *pl )
 	if( !pl || !pl->edict())
 		return;
 	SyncClassKey( pl );
-	// P15ci.8: the stagger key ("1" for 0.15 s after a shove, else "0"), read by the prediction and PM_Duck like tfzm
+	// P15ci.8: the stagger key ("1" for 0.25 s after a shove, else "0"), read by the prediction and PM_Duck like tfzm
 	const char *want = Staggered( pl ) ? "1" : "0";
 	char *info = (char *)g_engfuncs.pfnGetPhysicsInfoString( pl->edict());
 	const char *have = info ? g_engfuncs.pfnInfoKeyValue( info, tf_speed::kZombieStaggerPhysKey ) : "";
@@ -453,7 +453,7 @@ float SpeedFactor( const CBasePlayer *pl )
 	if( !d || !Living( pl ))
 		return 1.0f;
 	const float speed = ( SkillActive( pl ) && d->skill.speed > d->runSpeed ) ? d->skill.speed : d->runSpeed;	// P15ci.4: 275 while the sprint runs
-	return speed / tf_speed::kBaseMaxSpeed * ( Staggered( pl ) ? tf_speed::kZombieStaggerRunFactor : 1.0f );	// P15ci.8: a fifth for 0.15 s after a shove
+	return speed / tf_speed::kBaseMaxSpeed * ( Staggered( pl ) ? tf_speed::kZombieStaggerRunFactor : 1.0f );	// P15ci.8: a fifth for 0.25 s after a shove
 }
 
 namespace

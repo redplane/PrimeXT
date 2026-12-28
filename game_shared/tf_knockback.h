@@ -21,12 +21,12 @@ constexpr bool kDeathToss = false;		// Q3.2: the stock Half-Life 0..300 u/s upwa
 float MaxPush( tf_damage_kind::Kind k );	// u/s: Bullet / Melee 9.84, Explosion 59.06, Concussion 0, Other -1 (= the legacy force)
 float PushSpeed( tf_damage_kind::Kind k, float damage, float legacyForce );	// u/s >= 0; Other -> max( legacyForce, 0 )
 
-// ---- P15ci.8: a human's hit shoves a zombie back gently (human 2026-12-25) ----
-constexpr float kZombieHitMaxMps = 3.0f, kZombieHitFullDamage = 40.0f;		// bullets and melee: 3.0 m/s (118.1 u/s) at 40 damage, linear below
-constexpr float kZombieBlastMaxMps = 4.0f, kZombieBlastFullDamage = 100.0f;	// explosion: 4.0 m/s (157.5 u/s) at 100 damage, linear below
+// ---- P15ci.8: a human's hit shoves a zombie back (human 2026-12-25; stronger by P15cp.4, 2026-12-28, option A) ----
+constexpr float kZombieHitMaxMps = 4.5f, kZombieHitFullDamage = 30.0f;		// bullets and melee: 4.5 m/s (177.2 u/s) at 30 damage, linear below
+constexpr float kZombieBlastMaxMps = 6.0f, kZombieBlastFullDamage = 100.0f;	// explosion: 6.0 m/s (236.2 u/s) at 100 damage, linear below
 constexpr float kZombieMinShare = 0.25f;					// the linear share never goes below a quarter
-constexpr float kZombieShoveInterval = 1.0f;					// at most one shove per zombie per second, whoever shoots
-constexpr float kZombieStaggerSeconds = 0.15f, kZombieStaggerFactor = 0.2f;	// after a shove his run is a fifth of his speed for 0.15 s
+constexpr float kZombieShoveInterval = 0.75f;					// at most one shove per zombie per 0.75 s, whoever shoots
+constexpr float kZombieStaggerSeconds = 0.25f, kZombieStaggerFactor = 0.2f;	// after a shove his run is a fifth of his speed for 0.25 s
 float ZombieShoveSpeed( tf_damage_kind::Kind k, float damage );	// u/s; 0 for concussion, other, damage <= 0 and NaN
 float ZombieShoveMax( tf_damage_kind::Kind k );			// u/s cap along the push direction; 0 for kinds that never shove
 struct ShoveIn { tf_damage_kind::Kind kind; float damage; float vx, vy; float awayX, awayY; float now; float lastShoveAt; };	// away need not be unit; lastShoveAt < 0 = never

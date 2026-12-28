@@ -34,6 +34,7 @@ the Free Software Foundation, either version 3 of the License, or
 #ifdef TF_DEV_TESTS
 #include "nav/tf_nav_debug.h"
 #include "weapons/tf_speed.h"
+#include "tf_zombie_server.h"
 #endif
 #include <math.h>
 
@@ -138,6 +139,7 @@ void CTfBot::Send( CBasePlayer *pl, float forward, float side, float up, unsigne
 		forward = side = up = 0.0f;		// tf_dev_bot_hold_move: the walk still means to move, the command is dropped
 		m_rrHeld = false;
 	}
+	TF_Zombie_ChaseDrive( pl, yaw, forward, side );	// P15cp.4: tf_test_zombie chase (measures the zombie knockback; no effect otherwise)
 #endif
 	buttons |= m_extraButtons;		// P15ba.9: the blind burst of the Retreat task
 	m_extraButtons = 0;
