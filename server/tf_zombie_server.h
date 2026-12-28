@@ -103,7 +103,7 @@ bool SkillReady( const CBasePlayer *pl );	// a living zombie whose skill could s
 void OnButtons( CBasePlayer *pl );	// PostThink: the IN_ALT1 edge of a living zombie calls TryUseSkill
 // ---- P15ci.8: a human's hit shoves a zombie back, a nearly dead zombie blinks, a zombie heals only when unhurt, not attacking and still (D8.1 - D8.15) ----
 // D8.1 - D8.4: a living human's bullet, knife or explosion on a living zombie of a Live round shoves him gently (tf_knockback::ZombieShove): true = the push was handled here (the caller skips the P15cd.3 push);
-// false = the P15cd.3 push applies (not a zombie, not a human attacker, inside the 1.0 s interval, concussion, ...). Logs "TFZOMBIE shove ..." and starts the 0.15 s stagger (physics key tfzk).
+// false = the P15cd.3 push applies (not a zombie, not a human attacker, inside the 0.75 s interval, concussion, ...). Logs "TFZOMBIE shove ..." and starts the 0.25 s stagger (physics key tfzk).
 bool Shove( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attacker, tf_damage_kind::Kind k, float damage );
 bool Staggered( const CBasePlayer *pl );	// a living zombie inside the 0.15 s after a shove (his run is a fifth)
 // D8.11: damage the server accepted (final amount above 0) on a living zombie: the 3 s of healing start again. D8.12: a zombie's slash or stab started: the same
@@ -126,4 +126,6 @@ void DevResetHeal( CBasePlayer *pl );	// the clock and the counters start again 
 #ifdef TF_DEV_TESTS
 void TF_Zombie_TestFrame( void );	// server/tf_zombie_test.cpp: the per-frame trace of tf_test_zombie knocktrace (called by tf_zombie_server::Frame)
 void TF_Zombie_RegisterTest( void );	// server/tf_zombie_test.cpp: tf_test_zombie
+class CBasePlayer;
+bool TF_Zombie_ChaseDrive( CBasePlayer *pl, float &yaw, float &forward, float &side );	// server/tf_zombie_test.cpp: tf_test_zombie chase drives the zombie bot straight at the human (CTfBot::Send)
 #endif

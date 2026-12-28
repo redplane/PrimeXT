@@ -12,8 +12,10 @@ tf_zombie_test.cpp - Tactical Force P15ci.1: tf_test_zombie (test build only)
   tf_test_zombie flash|frag [zombie [thrower]]: (P15ci.3) a human's grenade at 2 m of a zombie: the damage, armour, push, blind; a human 2 m from the blast takes none
   tf_test_zombie skill arm|check|low [n]: (P15ci.4) arm presses the skill of a Ready zombie (Started, 500 HP paid); check (any time later) reads the clock against the time since: Active and 275 u/s up to 10 s,
                            250 u/s and a refused press in the cooldown, Ready from 30 s; low refuses a press at 500 HP and below (nothing paid)
-  tf_test_zombie knock [zombie [human]]: (P15ci.8) a human's bullet, frag, flashbang and fall damage on a zombie of a Live round: the shove, the cap, the stagger key, the 1.0 s interval
-  tf_test_zombie knock check [n]: the stagger key is off again (0.15 s or more after knock)
+  tf_test_zombie knock [zombie [human]]: (P15ci.8) a human's bullet, frag, flashbang and fall damage on a zombie of a Live round: the shove, the cap, the stagger key, the 0.75 s interval
+  tf_test_zombie knock check [n]: the stagger key is off again (0.25 s or more after knock)
+  tf_test_zombie chase [runs]: (P15cp.4) armed until a Live round has a zombie and a human: the human (a frozen, godded shooter) stands still; the zombie is put 25 m away on flat open ground and hunts him;
+                           `runs` runs without a shot (the control), then `runs` runs with one 30-damage rifle bullet every 0.1 s; per run the arrival time (the zombie within 130 u, before his knife reaches the human); a summary line
   tf_test_zombie regen [zombie]: (P15ci.8) a simulated clock (Frame run with a fake time): hurt every 2 s, a 0.4 hit, refused damage, a swing, resets; the first heal against the last hit
   tf_test_zombie blink [zombie [human]]: (P15ci.8) AddToFullPack sends renderfx 75 for a zombie below 20 % to a human host only; the heal across 20 %; no-side viewer
   tf_dev_zombie_skill <n>: (P15ci.4) the skill press of a zombie bot or a player, as the key (and P15ci.6) would
@@ -669,7 +671,7 @@ void TestKnock( void )
 	}
 	const float cap = kb::kZombieHitMaxMps * kb::kInchesPerMeter, blastCap = kb::kZombieBlastMaxMps * kb::kInchesPerMeter;
 	z->pev->health = z->pev->max_health = 2500.0f;
-	// a: a standing zombie hit by a 40-damage bullet: 118.1 u/s along the line from the shooter, the vertical speed untouched, the stagger key on
+	// a: a standing zombie hit by a 40-damage bullet (capped at 30's value): 177.2 u/s along the line from the shooter, the vertical speed untouched, the stagger key on
 	Face( h, z );
 	tf_zombie_server::DevResetHeal( z );
 	z->pev->velocity = Vector( 0, 0, 37.0f );
@@ -679,11 +681,11 @@ void TestKnock( void )
 	z->TakeDamage( h->pev, h->pev, 40.0f, DMG_BULLET );
 	Vector v = z->pev->velocity;
 	ALERT( at_console, "TFZOMBIETEST knock standing v=%.1f,%.1f,%.1f want %.1f along %.2f,%.2f\n", v.x, v.y, v.z, cap, dir.x, dir.y );
-	Check( fabsf( v.x * dir.x + v.y * dir.y - cap ) < 0.5f && fabsf( v.x * dir.y - v.y * dir.x ) < 0.5f, "knock: a standing zombie is shoved 118.1 +- 0.5 u/s straight away from the shooter" );
+	Check( fabsf( v.x * dir.x + v.y * dir.y - cap ) < 0.5f && fabsf( v.x * dir.y - v.y * dir.x ) < 0.5f, "knock: a standing zombie is shoved 177.2 +- 0.5 u/s straight away from the shooter" );
 	Check( v.z == 37.0f, "knock: his vertical speed is not changed" );
 	Check( tf_zombie_server::Staggered( z ) && !strcmp( PhysValue( z, tf_speed::kZombieStaggerPhysKey ), "1" ), "knock: the stagger starts and the key tfzk is 1" );
 	Check( fabsf( tf_zombie_server::SpeedFactor( z ) * tf_speed::kBaseMaxSpeed - 250.0f * 0.2f ) < 1.0f, "knock: his top speed is a fifth (50 u/s) while staggered" );
-	// b: a second hit 0 s later (inside the 1.0 s): the P15cd.3 push only (<= 9.84 u/s)
+	// b: a second hit 0 s later (inside the 0.75 s): the P15cd.3 push only (<= 9.84 u/s)
 	const Vector v1 = z->pev->velocity;
 	z->TakeDamage( h->pev, h->pev, 40.0f, DMG_BULLET );
 	Check(( z->pev->velocity - v1 ).Length2D() <= kb::kHitMaxMps * kb::kInchesPerMeter + 0.05f, "knock: a second hit inside the interval pushes by the P15cd.3 rule only (<= 9.84 u/s)" );
@@ -692,17 +694,17 @@ void TestKnock( void )
 	z->pev->velocity = Vector( -dir.x * 250.0f, -dir.y * 250.0f, 0 );
 	z->TakeDamage( h->pev, h->pev, 60.0f, DMG_BULLET );
 	v = z->pev->velocity;
-	Check( fabsf( v.x * dir.x + v.y * dir.y - cap ) < 0.5f, "knock: a zombie running 250 at the shooter ends 118.1 away (60 damage is capped at 40's value)" );
+	Check( fabsf( v.x * dir.x + v.y * dir.y - cap ) < 0.5f, "knock: a zombie running 250 at the shooter ends 177.2 away (60 damage is capped at 30's value)" );
 	// d: a small hit (5 damage) gives the quarter floor
 	tf_zombie_server::DevResetHeal( z );
 	z->pev->velocity = g_vecZero;
 	z->TakeDamage( h->pev, h->pev, 5.0f, DMG_BULLET );
-	Check( fabsf( z->pev->velocity.x * dir.x + z->pev->velocity.y * dir.y - cap * 0.25f ) < 0.5f, "knock: 5 damage gives a quarter of the push (29.5 u/s)" );
-	// e: a frag (blast, 100 damage from the grenade at the shooter's place): 157.5 u/s
+	Check( fabsf( z->pev->velocity.x * dir.x + z->pev->velocity.y * dir.y - cap * 0.25f ) < 0.5f, "knock: 5 damage gives a quarter of the push (44.3 u/s)" );
+	// e: a frag (blast, 100 damage from the grenade at the shooter's place): 236.2 u/s
 	tf_zombie_server::DevResetHeal( z );
 	z->pev->velocity = g_vecZero;
 	z->TakeDamage( h->pev, h->pev, 100.0f, DMG_BLAST );
-	Check( fabsf( z->pev->velocity.x * dir.x + z->pev->velocity.y * dir.y - blastCap ) < 0.5f && z->pev->velocity.z == 0.0f, "knock: a frag of 100 damage shoves 157.5 u/s, never upward" );
+	Check( fabsf( z->pev->velocity.x * dir.x + z->pev->velocity.y * dir.y - blastCap ) < 0.5f && z->pev->velocity.z == 0.0f, "knock: a frag of 100 damage shoves 236.2 u/s, never upward" );
 	// f: a flashbang (concussion) and a fall: no shove (concussion none; a fall keeps the P15cd.3 push)
 	tf_zombie_server::DevResetHeal( z );
 	z->pev->velocity = g_vecZero;
@@ -917,6 +919,205 @@ void TestKnockTrace( void )
 	z->TakeDamage( h->pev, h->pev, 36.0f, DMG_BULLET );
 }
 
+// tf_test_zombie chase [runs] (P15cp.4): the measured effect of the shove, a zombie bot hunting a standing, godded human (the shooter) who fires one 30-damage bullet every 0.1 s
+struct Chase
+{
+	bool on = false, placed = false, fire = false;
+	int runs = 0, run = 0, phase = 0;	// phase 0 the control (no shot), 1 the shooting runs
+	float runStart = 0.0f, nextShot = 0.0f, nextRun = 0.0f, d0 = 0.0f;
+	Vector anchor;
+	float sumT[2] = { 0, 0 };
+	int arrived[2] = { 0, 0 }, failed[2] = { 0, 0 }, skillRuns[2] = { 0, 0 }, shots = 0, shoves = 0;
+	int zIdx = 0;
+	bool skill = false;
+	float yaw = 0.0f;	// the direction of the run: the human looks down it
+};
+Chase g_ch;
+
+bool ChaseFlat( CBasePlayer *h, const Vector &from, const Vector &to )
+{
+	TraceResult tr;
+	UTIL_TraceHull( from + Vector( 0, 0, 17.0f ), to + Vector( 0, 0, 17.0f ), ignore_monsters, human_hull, h->edict(), &tr );	// a step (17 u) higher: rubble under a step is walked over
+	if( tr.flFraction < 1.0f || tr.fStartSolid )
+		return false;
+	for( int i = 0; i <= 8; i++ )
+	{
+		const Vector at = from + ( to - from ) * ( (float)i / 8.0f );
+		UTIL_TraceLine( at, at - Vector( 0, 0, 60.0f ), ignore_monsters, h->edict(), &tr );
+		if( tr.flFraction >= 1.0f || fabsf( at.z - tr.vecEndPos.z - 36.0f ) > 10.0f )
+			return false;
+	}
+	return true;
+}
+
+// the first standing place near any player with at least 4 flat open 25 m lines (15 degrees apart)
+bool ChaseFindAnchor( CBasePlayer *h, Vector &anchor )
+{
+	Vector bases[8];
+	int nb = 0;
+	for( int i = 1; i <= gpGlobals->maxClients && nb < 8; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && p->pev && p->IsAlive())
+			bases[nb++] = p->pev->origin;
+	}
+	int best = 0, cells = 0;
+	for( int b = 0; b < nb; b++ )
+		for( int dx = -3000; dx <= 3000; dx += 200 )
+			for( int dy = -3000; dy <= 3000; dy += 200 )
+			{
+				TraceResult tr;
+				const Vector top = bases[b] + Vector( (float)dx, (float)dy, 40.0f );
+				UTIL_TraceLine( top, top - Vector( 0, 0, 400.0f ), ignore_monsters, h->edict(), &tr );
+				if( tr.flFraction >= 1.0f || tr.fAllSolid || tr.fStartSolid )
+					continue;
+				const Vector at = tr.vecEndPos + Vector( 0, 0, 37.0f );
+				UTIL_TraceHull( at, at, ignore_monsters, human_hull, h->edict(), &tr );
+				if( tr.fStartSolid || tr.fAllSolid )
+					continue;
+				int lines = 0;
+				for( int k = 0; k < 24; k++ )
+				{
+					UTIL_MakeVectors( Vector( 0, 15.0f * (float)k, 0 ));
+					lines += ChaseFlat( h, at, at + gpGlobals->v_forward * ( 25.0f * 39.37f )) ? 1 : 0;
+				}
+				best = lines > best ? lines : best;
+				cells++;
+				if( lines >= 2 )
+				{
+					anchor = at;
+					ALERT( at_console, "TFZOMBIETEST chase anchor=%.0f,%.0f,%.0f lines=%d\n", at.x, at.y, at.z, lines );
+					return true;
+				}
+			}
+	ALERT( at_console, "TFZOMBIETEST chase anchor search: %d standing cells, best %d lines\n", cells, best );
+	return false;
+}
+
+bool ChasePlace( CBasePlayer *z, CBasePlayer *h, int run )
+{
+	int valid = 0, total = 0;
+	for( int k = 0; k < 24; k++ )
+	{
+		UTIL_MakeVectors( Vector( 0, 15.0f * (float)k, 0 ));
+		total += ChaseFlat( h, g_ch.anchor, g_ch.anchor + gpGlobals->v_forward * ( 25.0f * 39.37f )) ? 1 : 0;
+	}
+	if( total < 1 )
+		return false;
+	for( int k = 0; k < 24; k++ )
+	{
+		const float yaw = 15.0f * (float)k;
+		UTIL_MakeVectors( Vector( 0, yaw, 0 ));
+		const Vector spot = g_ch.anchor + gpGlobals->v_forward * ( 25.0f * 39.37f );
+		if( !ChaseFlat( h, g_ch.anchor, spot ))
+			continue;
+		if( valid++ < run % total )	// the (run mod total)-th valid line, so every run uses the same lines before and after a change
+			continue;
+		UTIL_SetOrigin( z, spot );
+		z->pev->velocity = g_vecZero;
+		z->pev->angles = Vector( 0, yaw + 180.0f, 0 );
+		z->pev->v_angle = z->pev->angles;
+		z->pev->fixangle = 1;
+		g_ch.yaw = yaw;
+		ALERT( at_console, "TFZOMBIETEST chase place run=%d yaw=%.0f\n", run, yaw );
+		return true;
+	}
+	return false;
+}
+
+void TestChase( void )
+{
+	g_ch = Chase();
+	g_ch.runs = CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 10;
+	if( g_ch.runs < 1 ) g_ch.runs = 1;
+	g_ch.on = true;
+	ALERT( at_console, "TFZOMBIETEST chase armed runs=%d (starts when a Live round has a zombie and a human)\n", g_ch.runs );
+}
+
+void ChaseFrame( void )
+{
+	if( !g_ch.on || !tf_zombie_server::MatchOn() || !tf_zombie_server::RoundLive())
+		return;
+	CBasePlayer *z = ZombieOf( nullptr ), *h = Human( nullptr, nullptr );
+	if( !z || !h )
+		return;
+	const float now = gpGlobals->time;
+	h->pev->flags |= FL_GODMODE;
+	h->pev->health = h->pev->max_health = 100000.0f;
+	z->pev->max_health = 2500.0f;
+	z->pev->health = 400.0f;	// 500 HP and below refuses the skill press, so the zombie runs at 250 u/s in every run (and cannot die of the 30-damage hits)
+	if( g_ch.run == 0 && !g_ch.placed && g_ch.phase == 0 && g_ch.anchor == g_vecZero )
+	{
+		if( !ChaseFindAnchor( h, g_ch.anchor ))
+		{
+			ALERT( at_console, "TFZOMBIETEST FAIL chase: no standing place with flat open 25 m lines near the players\n" );
+			g_ch.on = false;
+			return;
+		}
+		UTIL_SetOrigin( h, g_ch.anchor );
+		g_ch.nextRun = now + 1.0f;
+	}
+	h->pev->velocity = g_vecZero;
+	if( g_ch.placed )
+	{
+		h->pev->angles = h->pev->v_angle = Vector( 0, g_ch.yaw, 0 );
+		h->pev->fixangle = 1;
+	}
+	if(( h->pev->origin - g_ch.anchor ).Length() > 2.0f )
+		UTIL_SetOrigin( h, g_ch.anchor );
+	if( !g_ch.placed )
+	{
+		if( now < g_ch.nextRun )
+			return;
+		if( !ChasePlace( z, h, g_ch.run ))
+		{
+			ALERT( at_console, "TFZOMBIETEST FAIL chase: no flat open 25 m line from the human's place\n" );
+			g_ch.on = false;
+			return;
+		}
+		g_ch.placed = true;
+		g_ch.skill = false;
+		g_ch.zIdx = z->entindex();
+		g_ch.runStart = g_ch.nextShot = now;
+		g_ch.d0 = ( z->pev->origin - g_ch.anchor ).Length2D();
+		g_ch.fire = g_ch.phase == 1;
+		return;
+	}
+	const float t = now - g_ch.runStart, d = ( z->pev->origin - g_ch.anchor ).Length2D();
+	g_ch.skill = g_ch.skill || tf_zombie_server::SkillActive( z );
+	if( d < 130.0f || t > 20.0f )
+	{
+		const bool ok = d < 130.0f && !g_ch.skill;	// a run in which the skill (275 u/s) ran does not count
+		g_ch.skillRuns[g_ch.phase] += g_ch.skill ? 1 : 0;
+		g_ch.arrived[g_ch.phase] += ok ? 1 : 0;
+		g_ch.failed[g_ch.phase] += ( ok || g_ch.skill ) ? 0 : 1;
+		g_ch.sumT[g_ch.phase] += ok ? t : 0.0f;
+		g_ch.zIdx = 0;
+		ALERT( at_console, "TFZOMBIETEST chase run phase=%s run=%d arrived=%d time=%.2f start=%.0f u skill=%d\n", g_ch.phase ? "shooting" : "control", g_ch.run, ok ? 1 : 0, t, g_ch.d0, g_ch.skill ? 1 : 0 );
+		g_ch.placed = false;
+		g_ch.nextRun = now + 1.5f;
+		if( ++g_ch.run >= g_ch.runs )
+		{
+			g_ch.run = 0;
+			if( ++g_ch.phase > 1 )
+			{
+				for( int ph = 0; ph < 2; ph++ )
+				{
+					const float mean = g_ch.arrived[ph] ? g_ch.sumT[ph] / g_ch.arrived[ph] : 0.0f;
+					ALERT( at_console, "TFZOMBIETEST chase summary phase=%s runs=%d arrived=%d failed=%d skill-runs=%d mean-arrival=%.2f s closing=%.2f m/s\n", ph ? "shooting" : "control", g_ch.runs, g_ch.arrived[ph], g_ch.failed[ph], g_ch.skillRuns[ph], mean, mean > 0.0f ? 25.0f / mean : 0.0f );
+				}
+				g_ch.on = false;
+			}
+		}
+		return;
+	}
+	if( g_ch.fire && now >= g_ch.nextShot )
+	{
+		g_ch.nextShot = now + 0.1f;
+		z->TakeDamage( h->pev, h->pev, 30.0f, DMG_BULLET );
+	}
+}
+
 void Cmd_DevZombieMake_f( void )
 {
 	CBasePlayer *p = Target( 1 );
@@ -1047,6 +1248,8 @@ void Cmd_TestZombie_f( void )
 		TestGrenadeOnZombie( false );
 	else if( !strcmp( stage, "knock" ))
 		TestKnock();
+	else if( !strcmp( stage, "chase" ))
+		TestChase();
 	else if( !strcmp( stage, "regen" ))
 		TestRegen();
 	else if( !strcmp( stage, "blink" ))
@@ -1055,15 +1258,27 @@ void Cmd_TestZombie_f( void )
 		TestKnockTrace();
 	else
 	{
-		ALERT( at_console, "usage: tf_test_zombie <match|look|zombify|speed|heal|skill|round|infect|damage|flash|frag|knock|regen|blink>\n" );
+		ALERT( at_console, "usage: tf_test_zombie <match|look|zombify|speed|heal|skill|round|infect|damage|flash|frag|knock|chase|regen|blink>\n" );
 		return;
 	}
 	ALERT( at_console, "tf_test_zombie: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
 
+bool TF_Zombie_ChaseDrive( CBasePlayer *pl, float &yaw, float &forward, float &side )
+{
+	if( !g_ch.on || !g_ch.placed || !pl || pl->entindex() != g_ch.zIdx )
+		return false;
+	const Vector to = g_ch.anchor - pl->pev->origin;
+	yaw = atan2f( to.y, to.x ) * 180.0f / 3.14159265f;
+	forward = 1000.0f;
+	side = 0.0f;
+	return true;
+}
+
 void TF_Zombie_TestFrame( void )
 {
+	ChaseFrame();
 	if( g_traceStart < 0.0f )
 		return;
 	const float t = gpGlobals->time - g_traceStart;
