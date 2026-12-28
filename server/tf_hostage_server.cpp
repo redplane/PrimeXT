@@ -880,6 +880,22 @@ tf_hostage_control::Control ControlOf( CBaseEntity *hostage )
 	return h ? h->ControlNow() : tf_hostage_control::Control::Dead;
 }
 
+int RadarList( RadarHostage *out, int cap )
+{
+	CBaseEntity *ents[kMaxRecords];
+	const int n = HostageEntitiesFrame( ents, kMaxRecords );
+	int k = 0;
+	for( int i = 0; i < n && k < cap; i++ )
+	{
+		RadarHostage r;
+		r.ent = ents[i]->entindex();
+		r.origin = ents[i]->pev->origin;
+		r.radarTeam = (int)tf_hostage_control::RadarTeamFor( ControlOf( ents[i] ));
+		out[k++] = r;
+	}
+	return k;
+}
+
 bool HoldSpot( CBaseEntity *hostage, Vector &out )
 {
 	CNpcHostage *h = hostage ? dynamic_cast<CNpcHostage *>( hostage ) : nullptr;

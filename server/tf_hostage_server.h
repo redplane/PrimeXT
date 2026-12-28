@@ -47,6 +47,8 @@ bool ZoneSeenFrom( const Vector &eye, float range, int &zone, Vector &point, flo
 // P15cq.6 (D6.3): the waypoint a hostage runs to for the zone: a node just inside it in the hostage graph of fromNode, else an approach node of that zone (the walk goes on to the zone's middle); false = none
 bool ZoneGoalNode( int zone, int fromNode, float now, int &node, bool &inside );
 bool ZoneCentre( int i, Vector &out );		// the middle of zone i (tests)
+struct RadarHostage { int ent; Vector origin; int radarTeam; };	// P15cq.7 (H75): radarTeam 0 nobody, 1 Rebels, 2 Special Force (tf_hostage_control::RadarTeamFor)
+int RadarList( RadarHostage *out, int cap );			// P15cq.7: every living, not rescued hostage with its entity index, origin and controlling team (once per radar think)
 int HostageEntities( CBaseEntity **out, int max );	// the living hostage_entity entities (not dead, not rescued)
 // P15cm.3b (H42, H44): the link view of a hostage's route search (no link into a kNodeNoHostage node, none through a breakable, only the links a person takes: tf_hostage_rules::HostageMayTake);
 // the one object CNpcHostage::PathLinkCost returns and a Special Force bot that leads hostages plans with (P15cm.6)
