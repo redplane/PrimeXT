@@ -101,6 +101,14 @@ int PickSwarmTarget( const GroupSeen *g, int n );		// D6.3: the id of the group 
 bool ZombieShouldFlee( int health, int startHealth );		// Z32: 0 < health < kFleeShare x startHealth
 // P15cp.2 D2.7 (Q2.1 = b): ZombieShouldFlee and the Surprise phase and no other living zombie within kPackM (a negative count is 0)
 bool ZombieMayFlee( int health, int startHealth, ZombiePhase phase, int zombiesWithinPackM );
+// ---- P15cp.5: a lone human a zombie bot sees is a high-value target (D5.1 - D5.6) ----
+constexpr float kAloneM = 10.0f, kAloneKeepM = 6.0f, kHighValueLightM = 40.0f, kHighValueArmedM = 25.0f, kKeepTargetM = 3.0f, kHighValueKeepS = 2.0f;
+enum class VisibleKit : unsigned char { Light = 0, Armed };
+VisibleKit KitFromVisible( bool primaryInHand, bool primaryOnBack );		// D5.3: Armed when either
+bool HumanAlone( float nearestMateU, bool alreadyHighValue );			// D5.2: farther than kAloneM, or than kAloneKeepM when already taken; NaN false; no mate = 1e9
+struct HighValueSeen { int id; bool seen; bool reachable; bool alone; VisibleKit kit; float distU; };
+int PickHighValue( const HighValueSeen *h, int n );				// D5.4: -1 none; Light before Armed, then nearest; NaN distance never picked
+const char *VisibleKitName( VisibleKit k );					// "light" "armed"
 // P15cp.2 D2.1 - D2.5: the plan of one zombie bot for this tick (step 4 of ZombieThink as a pure function). The rows, first match wins: engage (a seen reachable human within kEngageM), swarm
 // (the shared group), surprise (rush-on, within kZombieRushM, seen, busy, hit, no hidden path, else stalk). A new priority row (P15cp.5: the lone human) goes above engage.
 struct ZombiePlanIn
@@ -110,8 +118,11 @@ struct ZombiePlanIn
 	float hurtAgoS; bool swarmActive; bool swarmTargetReachable;
 	float engageU;			// the nearest reachable human this bot sees (1e9 none)
 	bool stalkPathFound;	// false after kPlanTries failed plans
+	int highValueId;		// P15cp.5 D5.4: the picked lone human this bot sees (0 none)
+	VisibleKit highValueKit;
+	float currentTargetU;	// P15cp.5 D5.5: distance to the current target (0, NaN or 1e9: none / far, does not keep)
 };
-struct ZombiePlanOut { ZombieState state; bool swarmRush; const char *why; bool retargetToEngage; };
+struct ZombiePlanOut { ZombieState state; bool swarmRush; const char *why; bool retargetToEngage; bool retargetToHighValue; };
 ZombiePlanOut ZombiePlanFor( const ZombiePlanIn &in );	// NaN distances count as far; never returns Flee / Heal / LastStand (those stay in ZombieThink)
 bool ZombieResume( int health, int startHealth, float nearestHumanU );	// D6.4: the heal ends at kHealResumeShare of the start health, or when a human is within kHealInterruptM (NaN counts as near)
 enum class LastStandWhy : unsigned char { None = 0, NoSpot, Path, Cornered };

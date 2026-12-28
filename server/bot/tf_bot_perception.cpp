@@ -471,8 +471,16 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 		// P15bb.1 D1 / D7: what he carries, and whether the front of his shield-in-hand faces the bot within kShieldFrontalDeg (the fallback when no ShieldView is computed for him)
 		s.shieldCarry = 0;
 		s.frontal = false;
+		s.primaryInHand = s.primaryOnBack = false;
 		if( e->IsPlayer())
 		{
+			// P15cp.5 D5.3: the visible kit: a Primary-slot weapon in hand, or one drawn on his back
+			{
+				CBasePlayer *sp = (CBasePlayer *)e;
+				const int aid = sp->m_pActiveItem ? sp->m_pActiveItem->iWeaponID() : -1;
+				s.primaryInHand = aid >= 0 && aid < MAX_WEAPONS && CBaseWeaponContext::ItemInfoArray[aid].iSlot == 0;
+				s.primaryOnBack = sp->TF_BackWeaponId() != 0;
+			}
 			tf_shield::Box fbx;
 			int fred;
 			tf_shield::Carry fcr;
