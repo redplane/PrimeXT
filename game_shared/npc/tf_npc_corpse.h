@@ -74,6 +74,12 @@ inline float CorpseRestMove( float clearance )
 	return clearance > kCorpseMaxRestMove ? kCorpseMaxRestMove : ( clearance < -kCorpseMaxRestMove ? -kCorpseMaxRestMove : clearance );
 }
 
+// P15cq.2a: the body origin that puts the BOTTOM of the body's box on the floor a hull rests on. A hull trace returns the hull's centre; the floor is hullHalf (36 u standing hull, 18 u head
+// hull) below it and the origin is -minsZ above the floor (0 for a feet origin, 36 / 18 for a centred one). Before, the origin was the hull centre minus the box centre, which left a
+// feet-origin body 17.5 u above the lower floor after a relocation.
+inline float CorpseHullHalfHeight( bool headHull ) { return headHull ? 18.0f : 36.0f; }
+inline float CorpseOriginOnHull( float hullCentreZ, float hullHalf, float minsZ ) { return hullCentreZ - hullHalf - minsZ; }
+
 // The failsafe starts the count when the animation did not end in time.
 inline bool CorpseFailsafeDue( float now, float failsafeAt, bool armed )
 {
