@@ -568,4 +568,33 @@ bool SkillUseFor( int skillKind, ZombieState s, bool swarmRush, float distToTarg
 		return true;
 	return distToTargetU == distToTargetU && distToTargetU <= kSprintRushM * kUnitsPerMeter;
 }
+// P15cp.1
+float FragExpectedDamage( const LiveFrag *f, int n, float nearerU )
+{
+	if( !f || n <= 0 )
+		return 0.0f;
+	const float nearer = nearerU > 0.0f ? nearerU : 0.0f;		// NaN and negative: no shift
+	float sum = 0.0f;
+	for( int i = 0; i < n; i++ )
+	{
+		if( !( f[i].radiusU > 0.0f ) || !( f[i].maxDamage > 0.0f ))		// no radius, NaN or no damage
+			continue;
+		float d = f[i].distU - nearer;
+		if( !( d > 0.0f ))
+			d = 0.0f;		// the centre (also NaN and negative distances)
+		if( d >= f[i].radiusU )
+			continue;
+		sum += f[i].maxDamage * ( 1.0f - d / f[i].radiusU );
+	}
+	return sum;
+}
+
+bool ZombieFragLethal( int health, float expectedDamage )
+{
+	if( health < 1 )
+		return false;
+	if( expectedDamage != expectedDamage )
+		return true;
+	return expectedDamage >= (float)health;
+}
 }
