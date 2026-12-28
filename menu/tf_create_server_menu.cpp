@@ -748,6 +748,7 @@ bool CTFCreateServerMenu::SetMap( const char *name )
 		if( IEqual( m_shown[i], name ? name : "" ))
 		{
 			map.SelectItem( (int)i, false );
+			ApplyRoundTimeDefault();	// P15cm.9: as the widget's CbMap does (a map change holds the per-mode round time default)
 			ApplyPlayers();
 			return true;
 		}

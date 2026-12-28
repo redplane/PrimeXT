@@ -1230,9 +1230,11 @@ BOOL SV_TestEntityPosition( CBaseEntity *pEntity, CBaseEntity *pBlocker )
 	if( pEntity->IsPlayer( ))
 	{
 		// to avoid falling through tracktrain update client mins\maxs here
-		if( pEntity->pev->flags & FL_DUCKING ) 
-			UTIL_SetSize( pEntity->pev, VEC_DUCK_HULL_MIN, VEC_DUCK_HULL_MAX );
-		else UTIL_SetSize( pEntity->pev, VEC_HULL_MIN, VEC_HULL_MAX );
+		// P15cm.9: only when the size is not that of the hull yet: SET_SIZE relinks the edict (to the end of its area node list), which it must not do on every test of a push
+		const bool duck = ( pEntity->pev->flags & FL_DUCKING ) ? true : false;
+		const Vector wantMin = duck ? VEC_DUCK_HULL_MIN : VEC_HULL_MIN, wantMax = duck ? VEC_DUCK_HULL_MAX : VEC_HULL_MAX;
+		if( pEntity->pev->mins != wantMin || pEntity->pev->maxs != wantMax )
+			UTIL_SetSize( pEntity->pev, wantMin, wantMax );
 	}
 
 	gpGlobals->trace_flags = FTRACE_SIMPLEBOX;

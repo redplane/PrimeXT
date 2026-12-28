@@ -29,6 +29,7 @@ cvar_t tf_dev_navmesh_ignore_pwf = { "tf_dev_navmesh_ignore_pwf", "0", FCVAR_SER
 cvar_t tf_dev_navmesh_show = { "tf_dev_navmesh_show", "0", FCVAR_SERVER };			// 1 areas, 2 + connections
 cvar_t tf_dev_navmesh_budget_ms = { "tf_dev_navmesh_budget_ms", "4", FCVAR_SERVER };	// per-frame build budget, 1 .. 50
 cvar_t tf_dev_navmesh_ignore_cjump = { "tf_dev_navmesh_ignore_cjump", "0", FCVAR_SERVER };	// 1 = no crouch-jump links (the generator as before P15cb.6, for before / after comparisons)
+cvar_t tf_dev_navmesh_solid_doors = { "tf_dev_navmesh_solid_doors", "0", FCVAR_SERVER };	// 1 = a closed door is a wall again (the generator as before P15cm.9, for before / after comparisons; its own cache key)
 cvar_t tf_dev_navmesh_maxnodes = { "tf_dev_navmesh_maxnodes", "0", FCVAR_SERVER };	// test build: a smaller graph limit than kMaxNodes (0 = the real limit), to see the TFNAV mesh limit line
 cvar_t tf_dev_navmesh_load_ms = { "tf_dev_navmesh_load_ms", "2000", FCVAR_SERVER };	// how long a build may run inside the level start (0 = go to the background at once)
 
@@ -44,10 +45,34 @@ tf_navmesh::Mesh g_current;
 class EngineWorld : public IWorldQuery
 {
 public:
+	static bool WalkThroughDoor( edict_t *e )
+	{
+		return tf_navmesh_world::WalkThroughDoor( e );
+	}
+
+	// the hull trace of the generator: a walk-through door in the way is made non-solid for the repeat of this one trace
+	static void TraceWalk( const Vector &a, const Vector &b, Hull h, TraceResult &tr )
+	{
+		UTIL_TraceHull( a, b, ignore_monsters, h == Hull::Stand ? human_hull : head_hull, nullptr, &tr );
+		// a door in the way is made non-solid for the repeat of this one trace (the clip of the engine skips SOLID_NOT) and restored at once; at most 4 doors in one trace
+		edict_t *passed[4];
+		int solidWas[4];
+		int nPassed = 0;
+		while( nPassed < 4 && ( tr.flFraction < 1.0f || tr.fStartSolid ) && WalkThroughDoor( tr.pHit ))
+		{
+			solidWas[nPassed] = tr.pHit->v.solid;
+			passed[nPassed++] = tr.pHit;
+			tr.pHit->v.solid = SOLID_NOT;
+			UTIL_TraceHull( a, b, ignore_monsters, h == Hull::Stand ? human_hull : head_hull, nullptr, &tr );
+		}
+		for( int i = 0; i < nPassed; i++ )
+			passed[i]->v.solid = solidWas[i];
+	}
+
 	HullTrace Trace( const tf_nav::Vec3 &start, const tf_nav::Vec3 &end, Hull h ) const override
 	{
 		TraceResult tr;
-		UTIL_TraceHull( Vector( start.x, start.y, start.z ), Vector( end.x, end.y, end.z ), ignore_monsters, h == Hull::Stand ? human_hull : head_hull, nullptr, &tr );
+		TraceWalk( Vector( start.x, start.y, start.z ), Vector( end.x, end.y, end.z ), h, tr );
 		HullTrace out;
 		out.fraction = tr.flFraction;
 		out.end = tf_nav::MakeVec3( tr.vecEndPos.x, tr.vecEndPos.y, tr.vecEndPos.z );
@@ -167,6 +192,23 @@ double g_seconds = 0.0, g_worstStep = 0.0;
 
 namespace tf_navmesh_world
 {
+#ifdef TF_DEV_TESTS
+void GeneratorTrace( const Vector &a, const Vector &b, bool stand, TraceResult &tr )
+{
+	EngineWorld::TraceWalk( a, b, stand ? Hull::Stand : Hull::Crouch, tr );
+}
+#endif
+
+bool WalkThroughDoor( edict_t *e )
+{
+	if( FNullEnt( e ) || e == INDEXENT( 0 ) || ( tf_build::kTestBuild && tf_dev_navmesh_solid_doors.value != 0.0f ))
+		return false;
+	const char *cls = STRING( e->v.classname );
+	if( strcmp( cls, "func_door" ) && strcmp( cls, "func_door_rotating" ))
+		return false;
+	return !( e->v.spawnflags & 256 ) && FStringNull( e->v.targetname );		// 256 = SF_DOOR_USE_ONLY
+}
+
 bool MeshEnabled( void ) { return !tf_build::kTestBuild || tf_dev_navmesh.value != 0.0f; }
 bool IgnorePwf( void ) { return tf_build::kTestBuild && tf_dev_navmesh_ignore_pwf.value != 0.0f; }
 
@@ -200,6 +242,8 @@ tf_navmesh::Params CurrentParams( void )
 	tf_navmesh::Params p = ParamsFromMovevars( CVAR_GET_FLOAT( "sv_stepsize" ), CVAR_GET_FLOAT( "sv_gravity" ));
 	if( tf_build::kTestBuild && tf_dev_navmesh_ignore_cjump.value != 0.0f )
 		p.crouchJumpUp = p.jumpUp;
+	if( tf_build::kTestBuild && tf_dev_navmesh_solid_doors.value != 0.0f )
+		p.halfWidth += 1.0f;		// not used by the generator: only gives the cache its own key
 	return p;
 }
 

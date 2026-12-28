@@ -313,7 +313,7 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 
 	// ---- take-off nodes: where a jump or a drop really starts ----
 	std::map<std::pair<int, int>, int> anchorOf;
-	struct AnchorInfo { int node, toNode; uint16_t flags; uint8_t derived; };
+	struct AnchorInfo { int node, toNode, fromNode; uint16_t flags; uint8_t derived; };
 	std::vector<AnchorInfo> anchors;
 	for( const std::pair<const std::pair<int, int>, DirLink> &e : dir )
 	{
@@ -338,7 +338,7 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 		rep.areaOfNode.push_back( -1 );
 		rep.anchors++;
 		anchorOf[e.first] = id;
-		AnchorInfo ai = { id, nodeOfGroup[e.first.second], cjump ? (uint16_t)( kLinkJump | kLinkCrouchJump ) : ( jump ? (uint16_t)kLinkJump : (uint16_t)0 ), jump ? (uint8_t)0 : (uint8_t)kLinkDerivedDrop };
+		AnchorInfo ai = { id, nodeOfGroup[e.first.second], nodeOfGroup[e.first.first], cjump ? (uint16_t)( kLinkJump | kLinkCrouchJump ) : ( jump ? (uint16_t)kLinkJump : (uint16_t)0 ), jump ? (uint8_t)0 : (uint8_t)kLinkDerivedDrop };
 		anchors.push_back( ai );
 	}
 
@@ -487,7 +487,13 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 		}
 	}
 	for( const AnchorInfo &ai : anchors )
+	{
 		Add( ai.node, ai.toNode, ai.flags, ai.derived );
+		// P15cm.9: a take-off node lies on the floor of the area it leaves, and an agent that stands nearest to it (a hostage that cannot take the jump) starts its search there: a plain walk back to the area's node
+		// (cs_militia mesh: a hostage stood 21 u from the take-off of a crouch jump, its nearest node, and had no route at all)
+		if( ai.fromNode >= 0 )
+			Add( ai.node, ai.fromNode, 0, 0 );
+	}
 	for( const PortalInfo &pi : portals )
 	{
 		if( pi.ab ) Add( pi.node, nodeOfGroup[pi.b], 0, 0 );

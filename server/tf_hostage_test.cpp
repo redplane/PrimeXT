@@ -44,6 +44,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_bullets.h"
 #include "tf_occlusion.h"
 #include "nav/tf_nav_world.h"
+#include "nav/tf_navmesh_world.h"
 #include <string.h>
 #include <math.h>
 #include <stdio.h>
@@ -88,6 +89,35 @@ CNpcHostage *HostageN( int n )
 	CBaseEntity *ents[tf_hostage_server::kMaxRecords];
 	const int count = tf_hostage_server::HostageEntities( ents, tf_hostage_server::kMaxRecords );
 	return n >= 0 && n < count ? dynamic_cast<CNpcHostage *>( ents[n] ) : nullptr;
+}
+
+// P15cm.9: the hostage the lead stage uses: the first one (map order) whose own search finds a rescue spot (the stages deep, inside, approach, inside-any), else the first one. On a navigation mesh a hostage may have
+// no hostage-walkable way out (a jump link of more than 96 u between two big areas), and the stage then shows the rule on a hostage that has one
+CNpcHostage *LeadCandidate( CNpcHostage *first )
+{
+	if( !tf_nav_world::Loaded())
+		return first;
+	static unsigned char goalFlags[tf_nav::kMaxNodes];
+	static int goalZone[tf_nav::kMaxNodes];
+	for( int i = 0; i < 8; i++ )
+	{
+		CNpcHostage *c = HostageN( i );
+		if( !c )
+			continue;
+		const int from = tf_nav_world::NearestReachableNode( c->FeetPos(), tf_hostage_rules::kAbilityHostage, c->edict());
+		for( int stage = 0; stage < tf_hostage_server::kStageCount && from >= 0; stage++ )
+		{
+			if( tf_hostage_server::MarkZoneGoals( goalFlags, goalZone, tf_nav::kMaxNodes, stage < tf_hostage_server::kStageInsideAny ? from : -1, stage, gpGlobals->time ) <= 0 )
+				continue;
+			tf_nav::Path *p = new tf_nav::Path();
+			tf_nav_world::ResetSearchBudget();
+			const bool found = tf_nav_world::FindPathToAny( from, goalFlags, tf_hostage_rules::kAbilityHostage, nullptr, gpGlobals->time, *p, c->DevLinkCost()) == tf_nav::SearchResult::Found && p->count > 1;
+			delete p;
+			if( found )
+				return c;
+		}
+	}
+	return first;
 }
 
 int tf_occlusion_last( int host, int ent ) { return TF_Occlusion_LastDecision( host, ent ); }
@@ -275,6 +305,8 @@ namespace
 {
 // tf_dev_hostage_cam <n|off> [dist 220] [yaw 40] [height 90]: the (human) host is a camera that keeps hostage n in view from dist u away, yaw degrees off the hostage's own heading, height u above its feet
 // (screenshots of a following hostage; the camera stops short of a wall); the host should be in noclip
+Vector g_leadFinal;			// P15cm.9: the last stretch off the graph (a zone with no node inside: the leader walks from the approach node to a spot in the box)
+bool g_leadHasFinal = false;
 int g_leadRoute[1024], g_leadCount = 0, g_leadIdx = 0;	// the lead stage: the walkable route (the hostage's own ability) the leader walks node by node
 struct Cam { bool on = false; int n = 0; float dist = 220.0f, yaw = 40.0f, height = 90.0f; } g_cam;
 
@@ -1273,6 +1305,33 @@ void Think( void )
 			NavThink( h, sf );
 		return;
 	}
+	if( !strcmp( name, "mem-crowd" ))
+	{
+		// P15cm.9: every hostage that refuses the SF player stood within 2 m of him and of each other for the whole time; each made at most kBackAwayMaxTries walks, none is walking now,
+		// and they ended up apart (the closest pair at least 1 m)
+		int refusing = 0, walked = 0, over = 0, walking = 0, settled = 0, total = 0;
+		float closest = 1e9f;
+		CNpcHostage *list[8];
+		for( int i = 0; i < 8; i++ )
+		{
+			CNpcHostage *c = HostageN( i );
+			if( !c || !sf || !c->Refuses( sf ))
+				continue;
+			list[refusing++] = c;
+			const int t = c->DevBackTries();
+			total += t;
+			if( t > 0 ) walked++;
+			if( t > tf_hostage_memory::kBackAwayMaxTries ) over++;
+			if( c->BackingAway()) walking++;
+			if( c->DevBackSettled()) settled++;
+		}
+		for( int i = 0; i < refusing; i++ )
+			for( int j = i + 1; j < refusing; j++ )
+				closest = fminf( closest, ( list[i]->pev->origin - list[j]->pev->origin ).Length2D());
+		Finish( name, refusing >= 2 && walked >= 1 && over == 0 && walking == 0 && closest >= 20.0f, "%d hostages refuse him: %d walked, %d walks in all (at most %d each), %d gave up, %d walking now, closest pair %.1f m apart (was %.1f m; bodies touch below 0.5 m)", refusing, walked, total, tf_hostage_memory::kBackAwayMaxTries,
+			settled, walking, closest > 1e8f ? 0.0f : closest / tf_hostage_rules::kInchesPerMeter, g_s.hp0 / tf_hostage_rules::kInchesPerMeter );
+		return;
+	}
 	if( !strcmp( name, "mem-backaway" ))
 	{
 		const CBasePlayer *from = sf;
@@ -1671,31 +1730,72 @@ void Think( void )
 			h->Call( sf, true );
 			g_s.which = h->Following() ? 1 : 0;
 			g_s.hp0 = sf->pev->frags;
+			// P15cm.9: the leader of this stage is moved from node to node and never touches a door; a door that opens when a player walks into it is opened and kept open (the no-auto-return flag), as the leader of a
+			// real round has opened it for the hostages behind him (a hostage cannot open a door)
+			for( const char *cls : { "func_door", "func_door_rotating" } )
+				for( CBaseEntity *d = nullptr; ( d = UTIL_FindEntityByClassname( d, cls )) != nullptr; )
+					if( tf_navmesh_world::WalkThroughDoor( d->edict()))
+					{
+						d->pev->spawnflags |= 32;		// SF_DOOR_NO_AUTO_RETURN
+						d->Use( sf, sf, USE_ON, 1.0f );
+					}
 			CTfBot *b = tf_bot_manager::Find( sf->entindex());
 			Vector zc;
-			int node = -1, from = -1;
+			int node = -1, from = -1, stageUsed = -1;
 			g_leadCount = g_leadIdx = 0;
+			g_leadHasFinal = false;
 			if( b && tf_hostage_server::ZoneCentre( 0, zc ) && tf_nav_world::Loaded())
 			{
-				// a human leads along a way the hostage can walk: the leader walks the route the hostage's own search finds (walk and run links, no kNodeNoHostage node), node by node
-				node = tf_nav_world::NearestReachableNode( Vector( zc.x, zc.y, zc.z - 60.0f ), tf_nav::kAbilityFootOnly, nullptr );
-				from = tf_nav_world::NearestReachableNode( h->FeetPos(), tf_nav::kAbilityFootOnly, h->edict());
-				tf_nav::Path *p = new tf_nav::Path();
-				tf_nav_world::ResetSearchBudget();
-				if( tf_nav_world::FindPath( from, node, tf_nav::kAbilityFootOnly, nullptr, now, *p, h->DevLinkCost()) == tf_nav::SearchResult::Found )
+				// a human leads along a way the hostage can walk: the leader walks the route the hostage's own search finds (walk and run links, no kNodeNoHostage node), node by node.
+				// P15cm.9: the goal is chosen as the bot does (P15cm.7c / 7d): the stages deep, inside, approach (a zone with no node inside: a node with a clear straight walk to the middle) and inside-any
+				from = tf_nav_world::NearestReachableNode( h->FeetPos(), tf_hostage_rules::kAbilityHostage, h->edict());
+				static unsigned char goalFlags[tf_nav::kMaxNodes];
+				static int goalZone[tf_nav::kMaxNodes];
+				g_s.note[0] = 0;
+				for( int stage = 0; stage < tf_hostage_server::kStageCount && from >= 0 && node < 0; stage++ )
 				{
-					for( int i = 0; i < p->count && i < 1024; i++ )
-						g_leadRoute[g_leadCount++] = p->nodes[i];
+					const int goals = tf_hostage_server::MarkZoneGoals( goalFlags, goalZone, tf_nav::kMaxNodes, stage < tf_hostage_server::kStageInsideAny ? from : -1, stage, now );
+					if( goals <= 0 )
+					{
+						snprintf( g_s.note + strlen( g_s.note ), sizeof( g_s.note ) - strlen( g_s.note ), " stage%d:no-goals", stage );
+						continue;
+					}
+					tf_nav::Path *p = new tf_nav::Path();
+					tf_nav_world::ResetSearchBudget();
+					const tf_nav::SearchResult sr = tf_nav_world::FindPathToAny( from, goalFlags, tf_hostage_rules::kAbilityHostage, nullptr, now, *p, h->DevLinkCost());
+					snprintf( g_s.note + strlen( g_s.note ), sizeof( g_s.note ) - strlen( g_s.note ), " stage%d:%d-goals-%s", stage, goals, tf_nav::SearchResultName( sr ));
+					if( sr == tf_nav::SearchResult::Found && p->count > 1 )
+					{
+						g_leadCount = 0;
+						for( int i = 0; i < p->count && i < 1024; i++ )
+							g_leadRoute[g_leadCount++] = p->nodes[i];
+						node = p->nodes[p->count - 1];
+						stageUsed = stage;
+						if( stage == tf_hostage_server::kStageApproach && goalZone[node] >= 0 )
+						{
+							// as the bot does: the spot in the box on the side away from the approach node, so the hostages behind him are inside too
+							Vector zp;
+							if( tf_hostage_server::ZonePoint( goalZone[node], zp ))
+							{
+								const Vector fl = tf_nav_world::ToVector( tf_nav_world::Graph().At( node ).floor );
+								const float mid[3] = { zp.x, zp.y, zp.z }, toward[2] = { fl.x - zp.x, fl.y - zp.y };
+								float spot[3];
+								tf_hostage_rules::ApproachSpot( mid, toward, tf_hostage_server::ZoneHalfWidth( goalZone[node] ), spot );
+								g_leadFinal = Vector( spot[0], spot[1], spot[2] + 36.0f );
+								g_leadHasFinal = true;
+							}
+						}
+					}
+					delete p;
 				}
-				delete p;
 			}
 			if( !g_s.which || !b || node < 0 || g_leadCount < 2 )
 			{
-				Finish( name, false, "followed=%d bot=%d zone-node=%d route-nodes=%d", g_s.which, b ? 1 : 0, node, g_leadCount );
+				Finish( name, false, "followed=%d bot=%d from-node=%d goal-node=%d (stage %d) route-nodes=%d:%s", g_s.which, b ? 1 : 0, from, node, stageUsed, g_leadCount, g_s.note );
 				return;
 			}
 			g_leadIdx = 1;
-			ALERT( at_console, "TFHOSTAGETEST %s lead: the leader walks %d waypoints from node %d to the zone node %d\n", SpMp(), g_leadCount, from, node );
+			ALERT( at_console, "TFHOSTAGETEST %s lead: the leader walks %d waypoints from node %d to the zone node %d (stage %d%s)\n", SpMp(), g_leadCount, from, node, stageUsed, g_leadHasFinal ? ", then off the graph to the zone point" : "" );
 			g_s.t0 = now;
 			g_s.hp1 = now;
 			g_s.step = 1;
@@ -1709,6 +1809,23 @@ void Think( void )
 		{
 			g_s.at = now;	// the leader moves every frame
 			CNpcHostage *lh = dynamic_cast<CNpcHostage *>( e );
+			if( g_leadIdx >= g_leadCount && g_leadHasFinal )
+			{
+				// the last stretch off the graph: straight to the spot in the zone box at a man's run
+				Vector d = g_leadFinal - sf->pev->origin;
+				const float flat = sqrtf( d.x * d.x + d.y * d.y ), step = 147.5f * gpGlobals->frametime;
+				if( flat <= step )
+				{
+					UTIL_SetOrigin( sf, g_leadFinal );
+					g_leadHasFinal = false;
+					sf->pev->velocity = g_vecZero;
+				}
+				else
+				{
+					UTIL_SetOrigin( sf, sf->pev->origin + Vector( d.x / flat * step, d.y / flat * step, d.z / flat * step ));
+					sf->pev->velocity = Vector( d.x / flat * 147.5f, d.y / flat * 147.5f, 0.0f );
+				}
+			}
 			if( g_leadIdx < g_leadCount )
 			{
 				// the leader walks the route at a man's run (147.5 u/s), node by node, as a human would lead: no bot AI, the bot is paused
@@ -2108,6 +2225,84 @@ bool RunMemory( const char *what )
 		Line( what, ok, "followingDeaths=%d: %s", mem.followingDeaths, list );
 		return true;
 	}
+	if( !strcmp( what, "mem-crowd" ))
+	{
+		// P15cm.9 (test build): the crowd of cs_italy: every hostage that refuses the remembered SF killer is put in a ring 1.5 m around the first one, the player stands 2 m from it; 45 s later the
+		// stage counts the walks (tf_hostage_memory::kBackAwayMaxTries each), the walkers and the closest pair
+		CBasePlayer *caller = mem.nSfKillers > 0 ? PlayerByKey( mem.sfKillers[0] ) : nullptr;
+		if( !caller || !caller->IsAlive() || caller->m_tfTeam != tf_teams::Team::SpecialForce )
+		{
+			Line( what, false, "needs a remembered killer who is a living Special Force player" );
+			return true;
+		}
+		CNpcHostage *first = nullptr;
+		int n = 0;
+		for( int i = 0; i < 8; i++ )
+		{
+			CNpcHostage *c = HostageN( i );
+			if( !c || !c->Refuses( caller ))
+				continue;
+			c->DevForgetAnnounced();
+			if( !first )
+			{
+				first = c;
+				++n;
+				continue;
+			}
+			Vector o;
+			bool put = false;
+			for( int k = 0; k < 24 && !put; k++ )
+			{
+				const float a = ( 360.0f / 24.0f * k + n * 70.0f ) / kRad2Deg;
+				const float r = ( 1.2f + 0.1f * n ) * m;
+				if( FloorSpot( first->pev->origin + Vector( cosf( a ), sinf( a ), 0 ) * r, caller, o ))
+				{
+					bool free = true;
+					for( int j = 0; j < 8 && free; j++ )
+					{
+						CNpcHostage *q = HostageN( j );
+						if( q && q != c && ( q->pev->origin - o ).Length2D() < 30.0f )
+							free = false;
+					}
+					if( free )
+					{
+						UTIL_SetOrigin( c, o );
+						c->pev->velocity = g_vecZero;
+						put = true;
+					}
+				}
+			}
+			if( put )
+				++n;
+		}
+		if( !first || n < 2 )
+		{
+			Line( what, false, "needs at least two hostages that refuse %s (tf_dev_hostage_memroll 0 before the round start makes them all refuse): %d", STRING( caller->pev->netname ), n );
+			return true;
+		}
+		Hold( caller, "knife" );
+		if( !Place( caller, first, 2.0f * m, 20.0f ))
+		{
+			Line( what, false, "no clear spot 2 m from the first hostage" );
+			return true;
+		}
+		Begin( what, 45.0f );
+		g_s.hostage = first;
+		g_s.sf = caller;
+		{
+			float closest0 = 1e9f;
+			for( int i = 0; i < 8; i++ )
+				for( int j = i + 1; j < 8; j++ )
+				{
+					CNpcHostage *a = HostageN( i ), *b2 = HostageN( j );
+					if( a && b2 && a->Refuses( caller ) && b2->Refuses( caller ))
+						closest0 = fminf( closest0, ( a->pev->origin - b2->pev->origin ).Length2D());
+				}
+			g_s.hp0 = closest0 > 1e8f ? 0.0f : closest0;		// the closest pair when the stage starts
+		}
+		ALERT( at_console, "TFHOSTAGETEST %s mem-crowd: %d refusing hostages put in a ring around the first, %s stands 2 m from it\n", SpMp(), n, STRING( caller->pev->netname ));
+		return true;
+	}
 	if( !strcmp( what, "mem-backaway" ))
 	{
 		CBasePlayer *caller = mem.nSfKillers > 0 ? PlayerByKey( mem.sfKillers[0] ) : nullptr;
@@ -2135,7 +2330,7 @@ bool RunMemory( const char *what )
 			Line( what, false, "no clear spot 3 m from the hostage" );
 			return true;
 		}
-		Begin( what, 3.0f );
+		Begin( what, 3.5f );		// P15cm.9: 3.5 s: the first walk (3 m, the route search of several hostages in the same frames) is over, a second walk (2 s gap) has not got far
 		g_s.hostage = h;
 		g_s.sf = caller;
 		g_s.spot = h->pev->origin;
@@ -2215,6 +2410,8 @@ bool Run( const char *what )
 			Line( what, false, "needs a living hostage" );
 			return true;
 		}
+		if( lead )
+			h = LeadCandidate( h );
 		Prepare();
 		CBasePlayer *sf = BotOfTeam( tf_teams::Team::SpecialForce ), *rb = BotOfTeam( tf_teams::Team::Rebel ), *sf2 = nullptr, *host = nullptr;
 		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )

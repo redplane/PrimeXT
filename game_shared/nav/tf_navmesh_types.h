@@ -15,7 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_navmesh
 {
 constexpr int kFileVersion = 2;						// 2 (P15cb.4): a connection carries its crossing points
-constexpr int kGeneratorVersion = 4;				// bump when the generator's output changes (P15cb.2, P15cb.3: 4 = tactical spots)
+constexpr int kGeneratorVersion = 5;				// bump when the generator's output changes (P15cb.2, P15cb.3: 4 = tactical spots; P15cm.9: 5 = doors are walked through)
 constexpr int kMaxAreas = 65535, kMaxConnections = 1048576, kMaxLadders = 1024, kMaxSpots = 65535;
 constexpr uint32_t kMaxFileBytes = 32u * 1024u * 1024u;
 

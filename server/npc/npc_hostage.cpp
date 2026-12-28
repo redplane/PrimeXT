@@ -1595,6 +1595,8 @@ bool CNpcHostage::Refuses( const CBasePlayer *pl ) const
 }
 
 // H32: a refused Special Force player within 5 m: it backs away 3 m along the navigation, not to cover, at most once per 2 s, never while it follows someone
+// P15cm.9: the walk settles: every walk goes to a spot that keeps 2 m from the other hostages (and from where one of them is walking), an episode makes at most kBackAwayMaxTries walks and then the hostage
+// stays where it is; the episode ends when no refused player has been within 5 m for kBackAwayResetS. One log line when it starts, one when it settles.
 bool CNpcHostage::ServiceBackAway( float now )
 {
 	using namespace tf_hostage_memory;
@@ -1631,35 +1633,102 @@ bool CNpcHostage::ServiceBackAway( float now )
 		}
 	}
 	if( !from )
+	{
+		if( m_backTries > 0 && now - m_backLastNear >= kBackAwayResetS )
+		{
+			m_backTries = 0;		// a new episode
+			m_backSettled = false;
+		}
 		return false;
+	}
+	m_backLastNear = now;
+	if( m_backSettled || BackAwayGivesUp( m_backTries ))
+	{
+		if( !m_backSettled )
+		{
+			m_backSettled = true;
+			ALERT( at_console, "TFHOSTAGE backaway-settled ent=%d from=%d tries=%d: it stays where it is\n", entindex(), from->entindex(), m_backTries );
+		}
+		return false;
+	}
 	m_nextBack = now + kBackAwayGap;
 	Vector away = me - from->pev->origin;
 	away.z = 0.0f;
 	const float len = away.Length();
 	away = len > 1.0f ? away * ( 1.0f / len ) : Vector( 1, 0, 0 );
-	static const float kTurn[5] = { 0.0f, 45.0f, -45.0f, 90.0f, -90.0f };	// straight away first, then to the sides when a wall is there
-	Vector goal = me;
-	bool found = false;
-	for( int k = 0; k < 5 && !found; k++ )
+	// the other hostages: where they stand and where one of them is walking to
+	float others[2 * 16][2];
+	int nOthers = 0;
+	CBaseEntity *hs[16];
+	const int nh = tf_hostage_server::HostageEntities( hs, 16 );
+	for( int i = 0; i < nh && nOthers < 2 * 16 - 1; i++ )
 	{
-		const float a = kTurn[k] * ( M_PI / 180.0f );
-		const Vector dir( away.x * cosf( a ) - away.y * sinf( a ), away.x * sinf( a ) + away.y * cosf( a ), 0.0f );
-		const Vector dest = me + dir * kBackAwayDist;
-		TraceResult tr;
-		TRACE_MONSTER_HULL( edict(), me + Vector( 0, 0, 1 ), dest + Vector( 0, 0, 1 ), dont_ignore_monsters, edict(), &tr );
-		if( tr.flFraction >= 1.0f && !tr.fStartSolid && !tr.fAllSolid )
+		if( hs[i] == this || fabsf( hs[i]->pev->origin.z - pev->origin.z ) > 64.0f )
+			continue;		// itself, and the hostages of another floor (a room above or below is not in the way)
+		others[nOthers][0] = hs[i]->pev->origin.x;
+		others[nOthers][1] = hs[i]->pev->origin.y;
+		nOthers++;
+		CNpcHostage *o = dynamic_cast<CNpcHostage *>( hs[i] );
+		if( o && o->BackingAway() && nOthers < 2 * 16 )
 		{
-			goal = dest;
-			found = true;
+			others[nOthers][0] = o->m_backGoal.x;
+			others[nOthers][1] = o->m_backGoal.y;
+			nOthers++;
 		}
 	}
-	if( !found )
+	// seven directions at 3 m and at 1.5 m (a small room has no 3 m of free floor), tried in the order of the distance they put between the hostage and the refused player (straight away at 3 m first)
+	static const float kTurn[kBackAwayDirs] = { 0.0f, 45.0f, -45.0f, 90.0f, -90.0f, 135.0f, -135.0f };
+	constexpr int kN = kBackAwayDirs * 2;
+	BackSpot cand[kN];
+	Vector dest[kN];
+	float away2[kN];
+	int order[kN];
+	for( int k = 0; k < kN; k++ )
+	{
+		const float a = kTurn[k % kBackAwayDirs] * ( M_PI / 180.0f );
+		const Vector dir( away.x * cosf( a ) - away.y * sinf( a ), away.x * sinf( a ) + away.y * cosf( a ), 0.0f );
+		dest[k] = me + dir * ( k < kBackAwayDirs ? kBackAwayDist : kBackAwayDist * 0.5f );
+		TraceResult tr;
+		TRACE_MONSTER_HULL( edict(), me + Vector( 0, 0, 1 ), dest[k] + Vector( 0, 0, 1 ), dont_ignore_monsters, edict(), &tr );
+		away2[k] = ( Vector( dest[k].x, dest[k].y, 0 ) - Vector( from->pev->origin.x, from->pev->origin.y, 0 )).Length();
+		// a spot that does not put 1 m more between it and the player than it stands now is no way to back away
+		cand[k].clear = tr.flFraction >= 1.0f && !tr.fStartSolid && !tr.fAllSolid && away2[k] >= ( me - from->pev->origin ).Length2D() + 39.0f;
+		order[k] = k;
+	}
+	for( int x = 1; x < kN; x++ )		// insertion sort by that distance, the longest first (ties keep the order above)
+	{
+		const int v = order[x];
+		int y = x - 1;
+		while( y >= 0 && away2[order[y]] < away2[v] )
+		{
+			order[y + 1] = order[y];
+			y--;
+		}
+		order[y + 1] = v;
+	}
+	BackSpot sorted[kN];
+	for( int k = 0; k < kN; k++ )
+	{
+		sorted[k].x = dest[order[k]].x;
+		sorted[k].y = dest[order[k]].y;
+		sorted[k].clear = cand[order[k]].clear;
+	}
+	const int sp = PickBackSpot( sorted, kN, others, nOthers );
+	const int pick = sp >= 0 ? order[sp] : -1;
+	if( pick < 0 )
+	{
+		m_backTries++;		// a walled-in hostage counts its tries too: it does not look again every 2 s for ever
 		return false;
-	m_backGoal = goal;
+	}
+	m_backGoal = dest[pick];
 	m_backUntil = now + 3.0f;
-	Say( tf_hostage_rules::Voice::Flee );
-	ALERT( at_console, "TFHOSTAGE backaway ent=%d from=%d dist=%.1fm to=(%.0f %.0f %.0f)\n", entindex(), from->entindex(), best / tf_hostage_rules::kInchesPerMeter, goal.x, goal.y, goal.z );
-	MoveTo( tf_hostage_rules::FollowMove::Walk, goal );
+	if( m_backTries == 0 )
+	{
+		Say( tf_hostage_rules::Voice::Flee );
+		ALERT( at_console, "TFHOSTAGE backaway ent=%d from=%d dist=%.1fm to=(%.0f %.0f %.0f) dir=%d%s others=%d\n", entindex(), from->entindex(), best / tf_hostage_rules::kInchesPerMeter, m_backGoal.x, m_backGoal.y, m_backGoal.z, pick % kBackAwayDirs, pick >= kBackAwayDirs ? " short" : "", nOthers );
+	}
+	m_backTries++;
+	MoveTo( tf_hostage_rules::FollowMove::Walk, m_backGoal );
 	return true;
 }
 

@@ -50,7 +50,7 @@ public:
 	bool RequestYield( CBaseEntity *from );				// P15cm.6b: a hostage that blocks this one asks it to step aside (the tie-break: tf_hostage_rules::YieldsTo)
 	bool WasFollowing( void ) const { return m_bWasFollowing != 0; }	// P15cm.4 (H33): it died while it followed a leader (set in Killed, before the follow state is cleared)
 	// P15cm.4 (H32): the Special Force players it refuses this round (rolled at the round start by tf_hostage_server::RoundStartRolls)
-	void ClearRefused( void ) { m_nRefused = 0; m_backUntil = m_nextBack = 0.0f; }
+	void ClearRefused( void ) { m_nRefused = 0; m_backUntil = m_nextBack = 0.0f; m_backTries = 0; m_backSettled = false; m_backLastNear = 0.0f; }
 	void AddRefused( const tf_hostage_memory::PlayerKey &k ) { if( m_nRefused < tf_hostage_memory::kMaxKillers ) m_refused[m_nRefused++] = k; }
 	bool Refuses( const CBasePlayer *pl ) const;
 	int RefusedCount( void ) const { return m_nRefused; }
@@ -157,6 +157,9 @@ private:
 	tf_hostage_memory::PlayerKey m_refused[tf_hostage_memory::kMaxKillers];
 	int m_nRefused = 0;
 	float m_backUntil = 0.0f, m_nextBack = 0.0f;
+	int m_backTries = 0;					// P15cm.9: back-away walks of this episode
+	bool m_backSettled = false;				// P15cm.9: it gave up (it stays where it is until the episode ends)
+	float m_backLastNear = 0.0f;			// P15cm.9: the last time a refused player was within 5 m
 	float m_noRouteSince = -1.0f, m_nextHop = 0.0f, m_bodyYieldUntil = 0.0f, m_bodyYieldStart = 0.0f;	// P15cm.6b (not saved)
 	Vector m_bodyYieldGoal;
 	int m_nBlockYields = 0, m_nHops = 0;
@@ -200,6 +203,8 @@ public:
 	void DevSetTrait( tf_hostage_rules::Trait t ) { m_trait = t; }
 	void DevBlind( float seconds ) { m_blindUntil = gpGlobals->time + seconds; }
 	Vector DevBackGoal( void ) const { return m_backGoal; }
+	int DevBackTries( void ) const { return m_backTries; }
+	bool DevBackSettled( void ) const { return m_backSettled; }
 	int DevVoiceCount( void ) const { return m_voiceCount; }
 	const char *DevLastVoice( void ) const { return m_lastVoiceFile; }
 	int DevSeqIndex( tf_hostage_rules::Seq r ) const { return m_seqIdx[(int)r]; }
@@ -214,6 +219,6 @@ public:
 	int DevBlockedCount( void ) const { return m_nBlocked; }				// OnBodyInTheWay calls (a body that is not its leader blocked it)
 	int DevWaitCount( void ) const { return m_nWait; }					// the thinks it waited with no route
 	bool DevBlockWaiting( void ) const { return gpGlobals->time < m_blockWaitUntil; }
-	void DevForgetAnnounced( void ) { for( int i = 0; i < 33; i++ ) m_lastSeenSay[i] = -100.0f; m_lastVoice = -100.0f; }
+	void DevForgetAnnounced( void ) { for( int i = 0; i < 33; i++ ) m_lastSeenSay[i] = -100.0f; m_lastVoice = -100.0f; if( m_backUntil > 0.0f ) MoveTo( tf_hostage_rules::FollowMove::Stand, GetAbsOrigin()); m_backTries = 0; m_backSettled = false; m_backLastNear = 0.0f; m_backUntil = m_nextBack = 0.0f; }	// P15cm.9: a staged back-away starts a new episode
 #endif
 };

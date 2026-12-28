@@ -150,6 +150,26 @@ CBaseEntity *BreakableOnLink( int from, int slot )
 	return e;
 }
 
+// P15cm.9: a walk-through door within kDoorNear of either end of the link (its box grown by that much): a stuck report there is a door swinging onto the walker, not a wall; it is not learned
+// (cs_militia mesh: two bots stuck beside a door closed the link for the map and two hostages had no route for the rest of the match)
+bool DoorNearLink( int from, int slot )
+{
+	const float kDoorNear = 80.0f;
+	const Node &a = g_graph.At( from );
+	const Node &b = g_graph.At( a.links[slot].to );
+	for( const char *cls : { "func_door", "func_door_rotating" } )
+		for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, cls )) != nullptr; )
+		{
+			if( !tf_navmesh_world::WalkThroughDoor( e->edict()))
+				continue;
+			const Vector lo = e->pev->absmin - Vector( kDoorNear, kDoorNear, kDoorNear ), hi = e->pev->absmax + Vector( kDoorNear, kDoorNear, kDoorNear );
+			for( const Node *n : { &a, &b } )
+				if( n->floor.x >= lo.x && n->floor.x <= hi.x && n->floor.y >= lo.y && n->floor.y <= hi.y && n->floor.z + 36.0f >= lo.z && n->floor.z + 36.0f <= hi.z )
+					return true;
+		}
+	return false;
+}
+
 bool IsWater( const Vector &p )
 {
 	const int c = UTIL_PointContents( p );
@@ -714,6 +734,13 @@ bool ReportStuck( tf_nav::AbilityMask m, int from, int to, int reporter )
 					ALERT( at_console, "TFNAV breakable link=%d->%d idx=%d class=%s (learned from a stuck agent)\n", from, to, b.entIndex, STRING( e->pev->classname ));
 				return true;
 			}
+		}
+		if( DoorNearLink( from, s ))
+		{
+			char abil[64];
+			FormatAbilities( m, abil, sizeof( abil ));
+			ALERT( at_console, "TFNAV stuck from=%d to=%d abilities=%s beside a door: not learned\n", from, to, abil );
+			return false;
 		}
 		std::vector<uint8_t> &t = g_learned[m];
 		if( t.empty())

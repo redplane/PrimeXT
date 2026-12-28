@@ -22,6 +22,7 @@
 
 #include "extdll.h"
 #include "util.h"
+#include <vector>
 #include "cbase.h"
 #include "saverestore.h"
 #include <time.h>
@@ -2743,12 +2744,45 @@ static void UTIL_RecursiveWalkNodes( areaclip_t *clip, areanode_t *node )
 		start = &node->solid_edicts;
 	else return;
 
-	// touch linked edicts
+	// P15cm.9: the entries of this node are collected first and the callbacks run afterwards. A callback may relink an edict (SV_TestEntityPosition of a player calls SET_SIZE, which relinks it: the engine
+	// puts it at the END of the node list), and the old loop then met the same player again at the tail, relinked it again, and never ended: the cs_militia listen-server stall (a door turning with a player
+	// or bot in its box froze the server at 100 % CPU). A list never holds more entries than there are edicts; a longer one is cut and said once.
+	edict_t *items[256];
+	std::vector<edict_t *> more;
+	int count = 0;
 	for( l = start->next; l != start; l = next )
 	{
 		next = l->next;
 
-		CBaseEntity *pCheck = CBaseEntity :: Instance( EDICT_FROM_AREA( l ));
+		if( count >= 8192 )
+		{
+			static bool said = false;
+			if( !said )
+			{
+				said = true;
+				ALERT( at_console, "TFPHYS area list walk cut: more than %d entries in one node (type %d, axis %d), the pushed box is (%.0f %.0f %.0f) to (%.0f %.0f %.0f)\n", 8192, clip->area_type, node->axis,
+					clip->vecAbsMin.x, clip->vecAbsMin.y, clip->vecAbsMin.z, clip->vecAbsMax.x, clip->vecAbsMax.y, clip->vecAbsMax.z );
+			}
+			break;
+		}
+		edict_t *e = EDICT_FROM_AREA( l );
+		if( count < 256 )
+			items[count] = e;
+		else
+			more.push_back( e );
+		count++;
+	}
+
+	for( int i = 0; i < count; i++ )
+	{
+		edict_t *e = i < 256 ? items[i] : more[i - 256];
+		if( !e || e->free )
+			continue;		// removed by an earlier callback
+
+		CBaseEntity *pCheck = CBaseEntity :: Instance( e );
+
+		if( !pCheck )
+			continue;
 
 		if( clip->area_type == AREA_SOLID && pCheck->pev->solid == SOLID_NOT )
 			continue;
@@ -2756,13 +2790,13 @@ static void UTIL_RecursiveWalkNodes( areaclip_t *clip, areanode_t *node )
 		if( clip->area_type == AREA_WATER && pCheck->pev->solid != SOLID_NOT )
 			continue;
 
-		if( pCheck && pCheck->AreaIntersect( clip->vecAbsMin, clip->vecAbsMax ))
+		if( pCheck->AreaIntersect( clip->vecAbsMin, clip->vecAbsMax ))
 		{
 			if( clip->m_pfnCallback )
 				clip->m_pfnCallback( pCheck );
 		}
 	}
-	
+
 	// recurse down both sides
 	if( node->axis == -1 ) return;
 

@@ -44,6 +44,12 @@ double BuildSeconds( void );								// summed time of the steps so far
 double WorstStepMs( void );
 
 // the mesh the graph was compiled from (debug drawing, tf_test_navmesh, P15cb.3)
+// P15cm.9: a door that opens when a player walks into it (func_door / func_door_rotating, no "use only" flag, no targetname): the generator walks through it, and a stuck report beside it is not
+// a wall (a door that swings onto the walker is a moving obstacle, not a closed link)
+bool WalkThroughDoor( edict_t *e );
+#ifdef TF_DEV_TESTS
+void GeneratorTrace( const Vector &a, const Vector &b, bool stand, TraceResult &tr );	// the generator's hull trace (doors walked through), for tf_test_navmesh
+#endif
 void SetCurrentMesh( const tf_navmesh::Mesh &m );
 void ClearCurrentMesh( void );
 #ifdef TF_DEV_TESTS

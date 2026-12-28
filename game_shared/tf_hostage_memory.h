@@ -19,6 +19,16 @@ constexpr float kRefuseChance = 0.50f;				// H32: each hostage, each round, once
 constexpr float kRefuseBackAway = 5.0f * 39.37f;		// u: a refusing hostage backs away from the refused player within 5 m
 constexpr float kBackAwayDist = 3.0f * 39.37f;			// u: how far it walks away (3 m)
 constexpr float kBackAwayGap = 2.0f;				// s: at most one back-away walk every 2 s
+// P15cm.9: the back-away settles. A hostage keeps off the other hostages (each walk goes to a spot at least kBackAwayApart from every other hostage and from where another is walking), makes at most
+// kBackAwayMaxTries walks in one episode, then stays where it is; an episode ends when no refused player has been within kRefuseBackAway for kBackAwayResetS. The H30 to H32 rules are unchanged.
+constexpr float kBackAwayApart = 2.0f * 39.37f;			// u: the distance a back-away spot keeps from every other hostage
+constexpr int kBackAwayMaxTries = 3;				// walks per episode
+constexpr float kBackAwayResetS = 8.0f;				// s without a refused player near: a new episode
+constexpr int kBackAwayDirs = 7;				// the directions tried: straight away, then 45, 90 and 135 degrees to each side
+struct BackSpot { float x, y; bool clear; };			// a candidate spot (clear: the hull walks there)
+// the first clear candidate that keeps kBackAwayApart from every other point; else the clear one with the largest distance to the nearest other point; -1 when none is clear
+int PickBackSpot( const BackSpot *cand, int n, const float ( *others )[2], int nOthers );
+bool BackAwayGivesUp( int tries );					// tries >= kBackAwayMaxTries
 constexpr float kDropPerDeath = 10.0f;				// H33: percentage points of obey chance per hostage that died while following
 constexpr float kBraveFloor = 30.0f, kNeutralFloor = 10.0f;	// H33
 constexpr float kPenaltyChance = 0.80f;				// H34
