@@ -27,6 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
+#include <vector>
 
 BEGIN_DATADESC( CNpcHostage )
 	DEFINE_FIELD( m_hLeader, FIELD_EHANDLE ),
@@ -531,6 +532,7 @@ void CNpcHostage::SenseTick( float now )
 	const Vector myCentre = ( pev->absmin + pev->absmax ) * 0.5f;
 	const float maxCheck = kSeeRange > kAimRange ? kSeeRange : kAimRange;
 	bool scaredByAim = false;
+	const char *lostHomeWhy = nullptr;	// P15cq.5 (D5.5): a Lost hostage checks every living Rebel
 	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
 	{
 		CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( i );
@@ -563,8 +565,15 @@ void CNpcHostage::SenseTick( float now )
 			offAxis = acosf( c ) * kRad2Deg;
 		}
 		const bool aimed = AimCounts( HeldKindOf( pl ), true, dist, offAxis, los );
-		if( StepAim( m_aim[i], aimed, now ))
+		const bool aimScared = StepAim( m_aim[i], aimed, now );
+		if( aimScared )
 			scaredByAim = true;
+		if( m_control.now == tf_hostage_control::Control::Lost && !lostHomeWhy && pl->m_tfTeam == tf_teams::Team::Rebel )
+		{
+			// P15cq.5 (H70 to H72): the Rebel's distance, whether it sees him (a ghost is never seen) and the H11 aim rule decide whether it goes home
+			const tf_hostage_lost::RebelNear rn = { dist, SeesFor( dist, los, true, tf_ghost_server::IsGhost( pl ), now, -1000.0f ), aimScared, false };
+			lostHomeWhy = tf_hostage_lost::GoHomeWhy( m_trait, rn );
+		}
 
 		if( m_bFollowing || m_bCowering || m_control.now == tf_hostage_control::Control::GoingHome )
 			continue;	// it follows, hides or walks home: no wave for a member it sees
@@ -593,6 +602,8 @@ void CNpcHostage::SenseTick( float now )
 	if( scaredByAim != m_aimScared )
 		ALERT( at_aiconsole, "TFHOSTAGE aim ent=%d scared=%d\n", entindex(), scaredByAim ? 1 : 0 );
 	m_aimScared = scaredByAim;
+	if( lostHomeWhy )
+		SendHome( lostHomeWhy );
 }
 
 bool CNpcHostage::InRole( tf_hostage_rules::Seq role ) const
@@ -666,7 +677,7 @@ void CNpcHostage::ApplyPose( float now )
 	Seq want = Seq::Idle;
 	bool restarts = true;	// a sequence that does not loop starts again when it ends (the models flag the idles as play-once: a new variant is picked)
 	const bool fleeing = m_coverPhase == 2 && !m_bCowering;
-	const bool scaredNow = m_state == State::Scared || fleeing;
+	const bool scaredNow = m_state == State::Scared || fleeing || LostRunning() || m_control.now == tf_hostage_control::Control::GoingHome;	// P15cq.5: a Lost coward runs scared; a hostage sent home walks afraid
 	const bool fighting = m_bFollowing && now - m_lastFightSeen < tf_hostage_rules::kGunfightWindow;
 	const bool backing = m_backUntil > now;
 	// cower: into, loop, exit (the same N of 1..3)
@@ -688,6 +699,8 @@ void CNpcHostage::ApplyPose( float now )
 	}
 	else if( m_bDucked && MovingNow())
 		want = scaredNow ? Seq::CrouchWalkScared : Seq::CrouchWalk;
+	else if( MovingNow() && LostSneaking())
+		want = Seq::SneakWalk;		// P15cq.5: the brave and the neutral sneak to their cover
 	else if( MovingNow())
 	{
 		if( backing )
@@ -721,6 +734,8 @@ void CNpcHostage::ApplyPose( float now )
 		restarts = false;
 		variant = m_cowerN;
 	}
+	else if( LostHolding())
+		want = now - m_lastFightSeen < tf_hostage_rules::kGunfightWindow ? Seq::CrouchScared : ( m_lostCoverFound ? Seq::SneakIdle : Seq::CrouchIdle );	// P15cq.5: it waits in its cover (crouched where it stands when it found none)
 	else if( m_bDucked )
 		want = ( m_state == State::Paused || scaredNow ) ? Seq::CrouchScared : Seq::CrouchIdle;
 	else if( m_state == State::Paused )
@@ -1432,9 +1447,16 @@ void CNpcHostage::ServiceLeader( float now )
 		why = "leader-team";
 	if( !why )
 		return;
+	const Vector deathSpot = l ? l->pev->origin : GetAbsOrigin();	// P15cq.5 (D5.4): where the leader stood when he died (a leaver: where it stands)
 	StopFollowing( why );	// nothing to do when it was only stopped
 	m_hCtlLeader = nullptr;
 	RaiseControl( !strcmp( why, "leader-dead" ) ? Event::LeaderDied : Event::LeaderLeft );
+	if( m_control.now == Control::Lost )
+	{
+		m_leaderDeathSpot = deathSpot;
+		m_lostSpotSet = true;
+		m_lostActive = false;	// ServiceLost starts the plan of its trait at the next move service
+	}
 }
 
 // H77: a Rebel-led hostage that has been taken out of its 3 m circle and is back in it is Held again (it stays there)
@@ -1471,12 +1493,200 @@ void CNpcHostage::ServiceGoHome( float now )
 		RaiseControl( tf_hostage_control::Event::ArrivedHome );
 		return;
 	}
+	if( now >= m_nextHomeLog )
+	{
+		m_nextHomeLog = now + 5.0f;
+		ALERT( at_aiconsole, "TFHOSTAGE home-track ent=%d at=(%.0f %.0f %.0f) spot=(%.0f %.0f %.0f) dist=%.1fm move=%s moving=%d wait=%d nav=%d complete=%d\n", entindex(), pev->origin.x, pev->origin.y, pev->origin.z, m_holdSpot.x, m_holdSpot.y, m_holdSpot.z,
+			( GetAbsOrigin() - m_holdSpot ).Length() / 39.37f, tf_hostage_rules::FollowMoveName( m_curMove ), MovingNow() ? 1 : 0, now < m_blockWaitUntil ? 1 : 0, m_navFollower.Active() ? 1 : 0, MovementIsComplete() ? 1 : 0 );
+	}
 	if( now < m_blockWaitUntil )
 	{
 		MoveTo( FollowMove::Stand, GetAbsOrigin());
 		return;
 	}
 	MoveTo( FollowMove::Walk, m_holdSpot );
+}
+
+// ---- P15cq.5: Lost (the Special Force leader died or left): H70 to H72, H76 ----
+
+// the plan of its trait starts: a coward picks its first random run; a brave or neutral searches cover within 15 m of where the leader died, out of sight of that spot
+void CNpcHostage::BeginLost( void )
+{
+	using namespace tf_hostage_lost;
+	using tf_hostage_rules::TraitName;
+	m_lostActive = true;
+	m_lostPlan = LostPlanFor( m_trait );
+	m_lostRuns = 0;
+	m_lostGoalSet = false;
+	m_lostCoverFound = false;
+	m_lostPickStart = m_lostRunStart = m_coverStart = gpGlobals->time;
+	m_bHasCover = 0;
+	m_coverPhase = 0;
+	m_candCount = m_candCursor = m_candEvaluated = 0;
+	if( !m_lostSpotSet )
+		m_leaderDeathSpot = GetAbsOrigin();
+	m_lostSpotSet = false;
+	m_calmedAt = gpGlobals->time;
+	MoveTo( tf_hostage_rules::FollowMove::Stand, GetAbsOrigin());
+	if( m_lostPlan == LostPlan::CoverNearDeath )
+	{
+		BuildCoverCandidates( m_leaderDeathSpot - Vector( 0, 0, 36 ), m_leaderDeathSpot, kLostCoverRadius );
+		m_coverPhase = m_candCount > 0 ? 1 : 3;	// no candidate: it crouches where it stands
+		if( m_candCount == 0 )
+			ALERT( at_console, "TFHOSTAGE lost ent=%d trait=%s cover=none (no hidden waypoint within 15 m of the death spot (%.0f %.0f %.0f))\n", entindex(), TraitName( m_trait ), m_leaderDeathSpot.x, m_leaderDeathSpot.y, m_leaderDeathSpot.z );
+	}
+	ALERT( at_console, "TFHOSTAGE lost ent=%d trait=%s plan=%s death=(%.0f %.0f %.0f) candidates=%d\n", entindex(), TraitName( m_trait ), LostPlanName( m_lostPlan ), m_leaderDeathSpot.x, m_leaderDeathSpot.y, m_leaderDeathSpot.z, m_candCount );
+}
+
+// P15cq.5: 1 = a hostage route leads from the waypoint back to its hold spot, 0 = none, -1 = the search budget of this frame is used (ask again at the next think)
+int CNpcHostage::CanReturnFrom( int node, float now )
+{
+	const int home = tf_nav_world::NearestReachableNode( m_holdSpot + Vector( 0, 0, pev->mins.z ), m_ability, edict());
+	if( home < 0 || home == node )
+		return 1;
+	tf_nav::Path *back = new tf_nav::Path();
+	const tf_nav::SearchResult r = tf_nav_world::FindPath( node, home, m_ability, &m_navBlacklist, now, *back, PathLinkCost(), tf_nav_danger::kNoDanger );
+	const bool found = r == tf_nav::SearchResult::Found && back->count > 0;
+	delete back;
+	return r == tf_nav::SearchResult::Busy ? -1 : ( found ? 1 : 0 );
+}
+
+// a coward: a random reachable node 8 to 20 m of path from where it stands; at most kCowardTriesPerThink candidates per think. True = the goal is set
+bool CNpcHostage::PickRunGoal( float now )
+{
+	using namespace tf_hostage_lost;
+	if( !tf_nav_world::Loaded())
+		return false;
+	const int from = tf_nav_world::NearestReachableNode( FeetPos(), m_ability, edict());
+	if( from < 0 )
+		return false;
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	const Vector feet = FeetPos();
+	std::vector<int> pool;
+	for( int i = 0; i < g.Count(); i++ )
+	{
+		if( i == from || !g.NodeAllowed( i, m_ability ) || ( g.At( i ).flags & tf_nav::kNodeNoHostage ))
+			continue;
+		if(( tf_nav_world::ToVector( g.At( i ).floor ) - feet ).Length() <= kCowardRunMax )	// the path is never shorter than the straight line
+			pool.push_back( i );
+	}
+	for( int tries = 0; tries < kCowardTriesPerThink && !pool.empty(); tries++ )
+	{
+		const int at = RANDOM_LONG( 0, (int)pool.size() - 1 );
+		const int node = pool[at];
+		tf_nav::Path *path = new tf_nav::Path();
+		const tf_nav::SearchResult r = tf_nav_world::FindPath( from, node, m_ability, &m_navBlacklist, now, *path, PathLinkCost(), tf_nav_danger::kNoDanger );
+		const bool busy = r == tf_nav::SearchResult::Busy;
+		bool ok = r == tf_nav::SearchResult::Found && path->count > 0 && RunLengthOk( path->cost );
+		delete path;
+		if( busy )
+			return false;	// the search budget of this frame is used: the next think goes on
+		if( ok )
+		{
+			const int back = CanReturnFrom( node, now );	// a goal it could not come home from (a one-way drop) is no goal
+			if( back < 0 )
+				return false;
+			ok = back > 0;
+		}
+		pool[at] = pool.back();	// this node is judged
+		pool.pop_back();
+		if( ok )
+		{
+			m_lostGoal = tf_nav_world::ToVector( g.At( node ).floor );
+			m_lostGoalSet = true;
+			m_lostRunStart = now;
+			ALERT( at_console, "TFHOSTAGE lost ent=%d trait=coward run=%d goal=(%.0f %.0f %.0f)\n", entindex(), m_lostRuns + 1, m_lostGoal.x, m_lostGoal.y, m_lostGoal.z );
+			return true;
+		}
+	}
+	return false;
+}
+
+void CNpcHostage::ServiceLost( float now )
+{
+	using namespace tf_hostage_lost;
+	using tf_hostage_rules::FollowMove;
+	using tf_hostage_rules::TraitName;
+	using tf_hostage_rules::kInchesPerMeter;
+	if( !m_lostActive )
+		BeginLost();
+	if( m_lostPlan == LostPlan::RandomRuns )
+	{
+		if( !m_lostGoalSet )
+		{
+			if( m_lostRuns >= kCowardRuns || now - m_lostPickStart > kPickBudget || !tf_nav_world::Loaded())
+			{
+				// three runs are done (or no goal in 3 s): it cowers where it stands
+				m_bCowering = 1;
+				m_coverPhase = 3;
+				m_bHasCover = 0;
+				MoveTo( FollowMove::Stand, GetAbsOrigin());
+				ALERT( at_console, "TFHOSTAGE lost ent=%d trait=coward cower runs=%d at=(%.0f %.0f %.0f)\n", entindex(), m_lostRuns, pev->origin.x, pev->origin.y, pev->origin.z );
+				return;
+			}
+			if( !PickRunGoal( now ))
+			{
+				MoveTo( FollowMove::Stand, GetAbsOrigin());
+				return;
+			}
+		}
+		Vector d = m_lostGoal - GetAbsOrigin();
+		d.z = 0.0f;
+		const bool arrived = d.Length() < kCoverArrive || ( m_curMove != FollowMove::Stand && now - m_moveSince > 1.5f && MovementIsComplete() && d.Length() < 120.0f ) || now - m_lostRunStart > kCoverGiveUp;
+		if( arrived )
+		{
+			m_lostRuns++;
+			m_lostGoalSet = false;
+			m_lostPickStart = now;
+			MoveTo( FollowMove::Stand, GetAbsOrigin());
+		}
+		else
+			MoveTo( FollowMove::Run, m_lostGoal );
+		return;
+	}
+	// brave and neutral: cover near the death spot
+	if( m_coverPhase == 1 )
+	{
+		StepCoverPick( now );
+		if( m_coverPhase != 1 )
+		{
+			m_lostCoverFound = m_bHasCover != 0;
+			if( m_lostCoverFound )
+				ALERT( at_console, "TFHOSTAGE lost ent=%d trait=%s cover=(%.0f %.0f %.0f) from-death=%.1fm\n", entindex(), TraitName( m_trait ), m_coverGoal.x, m_coverGoal.y, m_coverGoal.z, ( m_coverGoal - m_leaderDeathSpot ).Length() / kInchesPerMeter );
+			else
+				ALERT( at_console, "TFHOSTAGE lost ent=%d trait=%s cover=none: it crouches where it stands\n", entindex(), TraitName( m_trait ));
+		}
+		return;
+	}
+	if( m_coverPhase == 2 )
+	{
+		Vector d = m_coverGoal - GetAbsOrigin();
+		d.z = 0.0f;
+		const bool arrived = d.Length() < kCoverArrive || ( m_curMove != FollowMove::Stand && now - m_moveSince > 1.5f && MovementIsComplete() && d.Length() < 120.0f ) || now - m_coverStart > kCoverGiveUp;
+		if( arrived )
+		{
+			m_coverPhase = 3;
+			MoveTo( FollowMove::Stand, GetAbsOrigin());
+			ALERT( at_console, "TFHOSTAGE lost ent=%d trait=%s holds at=(%.0f %.0f %.0f)\n", entindex(), TraitName( m_trait ), pev->origin.x, pev->origin.y, pev->origin.z );
+		}
+		else
+			MoveTo( FollowMove::Walk, m_coverGoal );	// a sneak: the walk speed
+		return;
+	}
+	MoveTo( FollowMove::Stand, GetAbsOrigin());	// phase 3: it holds
+}
+
+// P15cq.5 (D5.5): a Rebel sees, nears or aims at it: the hiding and the plan end and it walks home afraid
+void CNpcHostage::SendHome( const char *why )
+{
+	ALERT( at_console, "TFHOSTAGE lost ent=%d trait=%s home why=%s\n", entindex(), tf_hostage_rules::TraitName( m_trait ), why );
+	m_lostActive = false;
+	m_bCowering = 0;
+	m_coverPhase = 0;
+	m_bHasCover = 0;
+	m_calmedAt = gpGlobals->time;
+	MoveTo( tf_hostage_rules::FollowMove::Stand, GetAbsOrigin());
+	RaiseControl( tf_hostage_control::Event::SentHome );
 }
 
 // H21, H22: the gunfight window
@@ -1503,7 +1713,7 @@ void CNpcHostage::ServiceFight( float now )
 	switch( ReactToFight( m_trait, m_bFollowing != 0 ))
 	{
 	case FightReaction::FleeToCover:
-		if( !m_bCowering && !Blinded())
+		if( !m_bCowering && !Blinded() && !LostRunning())	// D5.7: a Lost coward in its random runs keeps its plan
 			StartFlee( markPos );
 		break;
 	case FightReaction::Pause:
@@ -1519,22 +1729,12 @@ void CNpcHostage::ServiceFight( float now )
 	}
 }
 
-void CNpcHostage::StartFlee( const Vector &fightPos )
+void CNpcHostage::BuildCoverCandidates( const Vector &fightPos, const Vector &centre, float radius )
 {
 	using namespace tf_hostage_rules;
-	if( m_bFollowing )
-		StopFollowing( "gunfight" );
-	if( m_control.now == tf_hostage_control::Control::LedByRebel )
-		RaiseControl( tf_hostage_control::Event::StoppedByRebel );	// it fled from its Rebel: it goes home when it comes out
-	m_bCowering = 1;
-	m_bHasCover = 0;
-	m_fightPos = m_fleeFrom = fightPos;
-	m_coverStart = gpGlobals->time;
-	m_candCount = m_candCursor = m_candEvaluated = 0;
-	MoveTo( FollowMove::Stand, GetAbsOrigin());
-	Say( Voice::Flee );
-	m_coverPhase = 3;	// cowering where it stands unless a spot is found
-	if( tf_nav_world::Loaded())
+	m_candCount = 0;
+	if( !tf_nav_world::Loaded())
+		return;
 	{
 		// the candidates: waypoints within kCoverMaxDist in a straight line, hostage-allowed, out of sight of the fight, nearest first
 		const tf_nav::Graph &g = tf_nav_world::Graph();
@@ -1549,7 +1749,7 @@ void CNpcHostage::StartFlee( const Vector &fightPos )
 				continue;
 			const Vector fl = tf_nav_world::ToVector( g.At( i ).floor );
 			const float d = ( fl - feet ).Length();
-			if( d > kCoverMaxDist )
+			if(( fl - centre ).Length() > radius )
 				continue;
 			TraceResult tr;
 			UTIL_TraceLine( eyeFight, fl + Vector( 0, 0, 36 ), ignore_monsters, ignore_glass, nullptr, &tr );
@@ -1575,9 +1775,27 @@ void CNpcHostage::StartFlee( const Vector &fightPos )
 			m_candNode[i] = nodes[i];
 			m_cand[i] = { 0.0f, false, true };
 		}
-		if( n > 0 )
-			m_coverPhase = 1;
 	}
+}
+
+void CNpcHostage::StartFlee( const Vector &fightPos )
+{
+	using namespace tf_hostage_rules;
+	if( m_bFollowing )
+		StopFollowing( "gunfight" );
+	if( m_control.now == tf_hostage_control::Control::LedByRebel )
+		RaiseControl( tf_hostage_control::Event::StoppedByRebel );	// it fled from its Rebel: it goes home when it comes out
+	m_bCowering = 1;
+	m_bHasCover = 0;
+	m_fightPos = m_fleeFrom = fightPos;
+	m_coverStart = gpGlobals->time;
+	m_candCount = m_candCursor = m_candEvaluated = 0;
+	MoveTo( FollowMove::Stand, GetAbsOrigin());
+	Say( Voice::Flee );
+	m_coverPhase = 3;	// cowering where it stands unless a spot is found
+	BuildCoverCandidates( fightPos, FeetPos(), kCoverMaxDist );
+	if( m_candCount > 0 )
+		m_coverPhase = 1;
 	ALERT( at_console, "TFHOSTAGE flee ent=%d trait=%s fight=(%.0f %.0f %.0f) candidates=%d\n", entindex(), TraitName( m_trait ), fightPos.x, fightPos.y, fightPos.z, m_candCount );
 }
 
@@ -1591,10 +1809,18 @@ void CNpcHostage::StepCoverPick( float now )
 	{
 		tf_nav::Path *path = new tf_nav::Path();
 		const tf_nav::SearchResult r = tf_nav_world::FindPath( from, m_candNode[m_candCursor], m_ability, &m_navBlacklist, now, *path, PathLinkCost(), tf_nav_danger::kNoDanger );
-		const bool busy = r == tf_nav::SearchResult::Busy;
+		bool busy = r == tf_nav::SearchResult::Busy;
+		bool reachable = r == tf_nav::SearchResult::Found && path->count > 0;
+		if( !busy && reachable && m_control.now == tf_hostage_control::Control::Lost )
+		{
+			// P15cq.5: a Lost hostage's cover must have a way back to its hold spot (a drop it takes cannot be climbed again)
+			const int back = CanReturnFrom( m_candNode[m_candCursor], now );
+			busy = back < 0;
+			reachable = back > 0;
+		}
 		if( !busy )
 		{
-			m_cand[m_candCursor].reachable = r == tf_nav::SearchResult::Found && path->count > 0;
+			m_cand[m_candCursor].reachable = reachable;
 			m_cand[m_candCursor].pathLen = path->cost;
 			m_candCursor++;
 			m_candEvaluated++;
@@ -1611,7 +1837,7 @@ void CNpcHostage::StepCoverPick( float now )
 	if( pick < 0 )
 	{
 		m_coverPhase = 3;
-		ALERT( at_console, "TFHOSTAGE cover ent=%d none (evaluated %d of %d): it cowers where it stands\n", entindex(), m_candCursor, m_candCount );
+		ALERT( at_console, "TFHOSTAGE cover ent=%d none (evaluated %d of %d): it %s where it stands\n", entindex(), m_candCursor, m_candCount, m_control.now == tf_hostage_control::Control::Lost ? "crouches" : "cowers" );
 		return;
 	}
 	m_coverGoal = tf_nav_world::ToVector( tf_nav_world::Graph().At( m_candNode[pick] ).floor );
@@ -1708,6 +1934,11 @@ void CNpcHostage::ServiceMove( float now )
 	if( !m_bFollowing && m_control.now == tf_hostage_control::Control::GoingHome )
 	{
 		ServiceGoHome( now );
+		return;
+	}
+	if( !m_bFollowing && m_control.now == tf_hostage_control::Control::Lost )
+	{
+		ServiceLost( now );	// P15cq.5: the plan of its trait
 		return;
 	}
 	if( !m_bFollowing || m_bPaused )

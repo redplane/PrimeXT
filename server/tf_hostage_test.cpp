@@ -10,6 +10,7 @@ tf_test_hostage <stage> (the stages of P15cm.1 are in gamerules/tf_hostage_mode.
   pose <role|clear>  P15cq.2: one hostage of each of the four models stands in a row 4.8 m from the host and plays the role (a role name of tf_hostage_rules::SeqRoleName) for 30 s; the host looks at the row (screenshots)
   leader-duck   P15cq.2 (H69): a Special Force bot leads the first hostage and ducks: the hostage ducks too (the 36 u hull), and stands again when the bot stands
   models        P15cq.2: 12 hostages of each characteristic are spawned beside the first hostage: each shows a model of its pool (both variants seen), skin 0, body 0, and every sequence role resolved; then they are removed
+  lost-<coward|neutral|brave>   P15cq.5 (H70 to H72): the leader of the hostage is killed: the coward runs about and cowers, the neutral and the brave take cover; a Rebel sends them home (see the stage's comment)
   voice        the voice gap: a hostage is hurt twice within 3 s: one pain line; a death line is always played
 P15cq.1 stages: weapons (the loadout and pick-up verdicts of a Rebel and a Special Force bot for an AK-47, an M61, a flashbang, an AWP, an MP5 and a USP, through the mode hook and the real pick-up guard), weapons-check (no player carries a weapon his loadout bans: run it after a round restart), botpickup [enemy] (a Rebel bot with an MP5 and an AWP 8 m and an M4A1 12 m away takes the M4A1; with an enemy in sight it does not move)
 P15cm.3b stages (cs_office on its waypoints, a map with no .pwf on the navigation mesh): nav-source, link-crouch|drop|jump [k], link-refused [k] [ladder], blocked [k]; tf_dev_hostage_links prints the link inventory
@@ -31,6 +32,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules/tf_mode.h"
 #include "tf_hostage_server.h"
 #include "tf_hostage_rules.h"
+#include "tf_hostage_lost.h"
 #include "tf_hostage_ban.h"
 #include "tf_game_mode.h"
 #include "tf_vip_server.h"
@@ -1372,6 +1374,35 @@ bool ControlFarSpot( CNpcHostage *h, float dist, CBasePlayer *who, Vector &out )
 
 const char *ControlName( CNpcHostage *h ) { return h ? tf_hostage_control::ControlName( h->ControlNow()) : "gone"; }
 
+// P15cq.5: every living Rebel is put 40 m or more from the hostage (a Lost hostage reacts to a Rebel near it or in its sight), spread over different spots
+void ParkRebels( CNpcHostage *h )
+{
+	const float m = tf_hostage_rules::kInchesPerMeter;
+	int k = 0;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !p || !p->IsPlayer() || !p->IsAlive() || p->m_tfTeam != tf_teams::Team::Rebel )
+			continue;
+		if( !tf_nav_world::Loaded())
+			continue;
+		const tf_nav::Graph &g = tf_nav_world::Graph();
+		int seen = 0;
+		for( int n = 0; n < g.Count(); n++ )
+		{
+			const Vector fl = tf_nav_world::ToVector( g.At( n ).floor );
+			if(( fl - h->GetAbsOrigin()).Length() < 40.0f * m )
+				continue;
+			Vector o;
+			if( seen++ < k * 7 || !FloorSpot( fl, p, o ))
+				continue;
+			PutPlayer( p, o, h->GetAbsOrigin());
+			k++;
+			break;
+		}
+	}
+}
+
 void ControlThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 {
 	using tf_hostage_control::Control;
@@ -1551,7 +1582,8 @@ void ControlThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 		else if( now - g_s.t0 > 20.0f )
 			Finish( name, false, "the hostage did not follow out of the circle (second lead): %.1f m, control %s", homeDist / m, ControlName( h ));
 		return;
-	case 8:	// the Special Force leader dies: Lost (it stays); a Rebel's Use within 2 m leads it (H72, H76)
+	case 8:	// the Special Force leader dies: Lost (P15cq.5: it acts by its trait; the Rebels are first parked far away, a Rebel near it would send it home); a Rebel's Use within 2 m leads it (H72, H76)
+		ParkRebels( h );
 		sf->pev->flags &= ~FL_GODMODE;
 		sf->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 1000.0f, DMG_BULLET );
 		g_s.step = 9;
@@ -1614,6 +1646,176 @@ void ControlThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 		Pass( 10, !h && tf_hostage_server::RescuedCount() == (int)g_s.hp0 + 1 );
 		Finish( name, g_s.flags == 0x1FFF, "checks=0x%x (need 0x1FFF): rebel-lead no roll, out and home %.1f m (Held again at %.1f m), the Rebel's second Use sends it home alone, SF take-over, scared, lost, rebel-lead of a lost one, zone with a Rebel: not rescued, with SF: rescued (rescues %d -> %d)",
 			g_s.flags, g_s.hp0 / m, g_s.hp1 / m, (int)g_s.hp0, tf_hostage_server::RescuedCount());
+		return;
+	default:
+		Finish( name, false, "bad step" );
+		return;
+	}
+}
+
+// ---- P15cq.5: the lost stages ----
+//  lost-<coward|neutral|brave>   a Special Force bot (knife) leads the hostage (forced trait) and is killed: it is Lost. Every other Rebel bot is parked 40 m away.
+//            coward: up to 3 random runs of 8 to 20 m (TFHOSTAGE lost run lines), then it cowers; a Rebel in sight 12 m away changes nothing, one at 4.5 m sends it home (home why=near), Held at its spot.
+//            neutral: cover within 15 m of the death spot, a Rebel in sight 12 m away: stays; at 8 m: home (why=seen).   brave: cover, a second Special Force bot calls it (follow) and dies (Lost again, a second cover);
+//            a Rebel (knife) at 3 m in sight: stays; with a pistol aimed at it: home (why=aim).   One TFHOSTAGETEST line per run with the checks.
+void LostThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
+{
+	using tf_hostage_control::Control;
+	using tf_hostage_rules::Trait;
+	const float now = gpGlobals->time;
+	const float m = tf_hostage_rules::kInchesPerMeter;
+	const char *name = g_s.name;
+	const Trait t = h->TraitOf();
+	CBasePlayer *sf2 = g_s.sf2 ? (CBasePlayer *)(CBaseEntity *)g_s.sf2 : nullptr;
+	auto Pass = [&]( int bit, bool ok ) { if( ok ) g_s.flags |= 1 << bit; else g_s.flags &= ~( 1 << bit ); };
+	auto Kill = [&]( CBasePlayer *p ) { p->pev->flags &= ~FL_GODMODE; p->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 1000.0f, DMG_BULLET ); };
+	if( !sf || !rb )
+	{
+		Finish( name, false, "a Rebel bot or the Special Force bot is gone" );
+		return;
+	}
+	const Vector hold = h->HoldSpot();
+	switch( g_s.step )
+	{
+	case 0:	// the Special Force bot calls it (roll forced to 0)
+		h->Call( sf, true );
+		Pass( 0, h->Following() && h->ControlNow() == Control::LedBySf && h->Leader() == sf );
+		g_s.step = 1;
+		g_s.at = now + 1.0f;
+		return;
+	case 1:	// the leader dies
+		Kill( sf );
+		g_s.step = 2;
+		g_s.at = now + 0.5f;
+		return;
+	case 2:
+		Pass( 1, !sf->IsAlive() && h->ControlNow() == Control::Lost && !h->Following());
+		Pass( 2, h->DevLostActive());
+		g_s.t0 = now;
+		g_s.step = 3;
+		g_s.at = now + 0.3f;
+		return;
+	case 3:	// the plan of the trait runs
+		if( t == Trait::Coward )
+		{
+			if( h->DevLostRuns() >= 3 && h->Cowering())
+			{
+				Pass( 3, true );
+				g_s.hp0 = (float)h->DevLostRuns();
+				g_s.step = 4;
+				g_s.at = now + ( g_s.which ? 12.0f : 0.5f );	// "hold": the evidence run keeps the scene 12 s for the screenshots
+			}
+			else if( now - g_s.t0 > 90.0f )
+				Finish( name, false, "the coward did not finish its runs in 90 s: runs=%d cowering=%d control=%s", h->DevLostRuns(), h->Cowering() ? 1 : 0, ControlName( h ));
+			return;
+		}
+		if( h->DevCoverPhase() == 3 && h->DevLostActive())
+		{
+			g_s.hp0 = ( h->GetAbsOrigin() - h->DevDeathSpot()).Length() / m;
+			Pass( 3, h->DevLostCoverFound() && h->CoverGoal() != g_vecZero && ( h->CoverGoal() - h->DevDeathSpot()).Length() <= tf_hostage_lost::kLostCoverRadius + 1.0f );
+			g_s.step = ( t == Trait::Brave && sf2 && sf2->IsAlive()) ? 10 : 4;
+			g_s.at = now + ( g_s.which ? 12.0f : 0.5f );
+		}
+		else if( now - g_s.t0 > 60.0f )
+			Finish( name, false, "no cover reached in 60 s: phase=%d found=%d control=%s", h->DevCoverPhase(), h->DevLostCoverFound() ? 1 : 0, ControlName( h ));
+		return;
+	case 10:	// brave: a second Special Force member calls it again (H72), then dies: Lost again
+		if( !PlaceClear( sf2, h, 5.0f * m, 140.0f ))
+		{
+			Finish( name, false, "no spot for the second Special Force bot" );
+			return;
+		}
+		g_s.n = 1;
+		h->Call( sf2, true );
+		Pass( 7, h->Following() && h->ControlNow() == Control::LedBySf && h->Leader() == sf2 && !strcmp( h->DevLastCall(), "follow" ));
+		g_s.step = 11;
+		g_s.at = now + 1.0f;
+		return;
+	case 11:
+		Kill( sf2 );
+		g_s.step = 12;
+		g_s.at = now + 0.5f;
+		return;
+	case 12:
+		Pass( 8, !sf2->IsAlive() && h->ControlNow() == Control::Lost && !h->Following());
+		g_s.t0 = now;
+		g_s.step = 13;
+		g_s.at = now + 0.3f;
+		return;
+	case 13:
+		if( h->DevCoverPhase() == 3 && h->DevLostActive())
+		{
+			g_s.step = 4;
+			g_s.at = now + 0.5f;
+		}
+		else if( now - g_s.t0 > 60.0f )
+			Finish( name, false, "no second cover in 60 s: phase=%d control=%s", h->DevCoverPhase(), ControlName( h ));
+		return;
+	case 4:	// a Rebel that must not send it home
+		ALERT( at_console, "TFHOSTAGE lost-test ent=%d trait=%s pose=%s at=(%.0f %.0f %.0f) death=(%.0f %.0f %.0f)\n", h->entindex(), tf_hostage_rules::TraitName( t ), tf_hostage_rules::SeqRoleName( (tf_hostage_rules::Seq)h->DevCurrentRole()),
+			h->pev->origin.x, h->pev->origin.y, h->pev->origin.z, h->DevDeathSpot().x, h->DevDeathSpot().y, h->DevDeathSpot().z );
+		Hold( rb, "knife" );
+		{
+			// brave: 3 m in sight, not aiming. coward and neutral: a clear line to the hostage from farther than 10 m (a cover spot is often in a small room: 12, 14, 17, 22 m are tried)
+			bool placed = false;
+			const float tryDist[4] = { t == Trait::Brave ? 3.0f : 12.0f, 14.0f, 17.0f, 22.0f };
+			for( int k = 0; k < ( t == Trait::Brave ? 1 : 4 ) && !placed; k++ )
+				placed = Place( rb, h, tryDist[k] * m, 20.0f );
+			for( int k = 0; k < 72 && !placed && t != Trait::Brave; k++ )
+			{
+				// no clear line at 12 to 22 m (a cover spot in a small room): a floor spot 12 m away behind the walls, which it does not see: it stays as well
+				const float r = ( 20.0f + k * 5.0f ) / kRad2Deg;
+				Vector o;
+				if( FloorSpot( h->pev->origin + Vector( cosf( r ), sinf( r ), 0 ) * ( 12.0f * m ), rb, o ))
+				{
+					PutPlayer( rb, o, h->pev->origin );
+					placed = true;
+				}
+			}
+			if( !placed )
+			{
+				Finish( name, false, "no spot for the Rebel bot (%s)", t == Trait::Brave ? "3 m" : "12 m" );
+				return;
+			}
+		}
+		g_s.step = 5;
+		g_s.at = now + 1.5f;
+		return;
+	case 5:	// it stayed; now the Rebel that does
+		Pass( 4, h->ControlNow() == Control::Lost );
+		if( t == Trait::Brave )
+		{
+			Hold( rb, "hk-usp" );
+			if( !Place( rb, h, 3.0f * m, 20.0f ))
+			{
+				Finish( name, false, "no clear spot for the aiming Rebel bot" );
+				return;
+			}
+		}
+		else if( !Place( rb, h, ( t == Trait::Coward ? 4.5f : 8.0f ) * m, 20.0f ))
+		{
+			Finish( name, false, "no clear spot for the near Rebel bot" );
+			return;
+		}
+		g_s.step = 6;
+		g_s.at = now + 1.2f;
+		return;
+	case 6:
+		Pass( 5, h->ControlNow() == Control::GoingHome );
+		g_s.t0 = now;
+		g_s.step = 7;
+		g_s.at = now + 0.3f;
+		return;
+	case 7:	// it walks home and is Held at its spot
+		if( h->ControlNow() == Control::Held && ( h->GetAbsOrigin() - hold ).Length2D() <= tf_hostage_control::kHomeRadius )
+		{
+			Pass( 6, true );
+			Finish( name, ( g_s.flags & 0x7F ) == 0x7F && ( g_s.n == 0 || ( g_s.flags & 0x180 ) == 0x180 ),
+				"checks=0x%x: led, lost, plan started, %s, stays for the far or unaimed Rebel, home for the near / seen / aiming one, Held at its spot (%.1f m from it)%s", g_s.flags,
+				t == Trait::Coward ? "3 runs then cower" : "cover within 15 m of the death spot", ( h->GetAbsOrigin() - hold ).Length2D() / m, t == Trait::Brave && sf2 ? ", re-called and lost again" : "" );
+		}
+		else if( now - g_s.t0 > 120.0f )
+			Finish( name, false, "it did not reach its hold spot in 120 s: control=%s %.1f m away", ControlName( h ), ( h->GetAbsOrigin() - hold ).Length2D() / m );
 		return;
 	default:
 		Finish( name, false, "bad step" );
@@ -1893,6 +2095,14 @@ void Think( void )
 	{
 		CNpcHostage *raw = g_s.hostage ? dynamic_cast<CNpcHostage *>( (CBaseEntity *)g_s.hostage ) : nullptr;
 		ControlThink( raw && raw->pev->deadflag == DEAD_NO ? raw : nullptr, sf, rb );
+		return;
+	}
+	if( !strncmp( name, "lost-", 5 ))
+	{
+		if( !h )
+			Finish( name, false, "the hostage died or is gone (a new round started: the stage kills Special Force bots, keep one alive)" );
+		else
+			LostThink( h, sf, rb );
 		return;
 	}
 	if( strcmp( name, "death-floor" ) && strcmp( name, "lead" ) && strncmp( name, "zombie-", 7 ) && !h )
@@ -2350,8 +2560,9 @@ void Think( void )
 			return;
 		}
 		const float moved = ( h->pev->origin - g_s.sx ).Length();
-		Finish( name, g_s.which == 1 && !sf->IsAlive() && !h->Following() && h->CurrentMove() == tf_hostage_rules::FollowMove::Stand && moved < 24.0f,
-			"followed=%d, the leader died: following=%d move=%s state=%s moved=%.0f u in 0.6 s", g_s.which, h->Following() ? 1 : 0, tf_hostage_rules::FollowMoveName( h->CurrentMove()), CNpcHostage::StateName( h->GetState()), moved );
+		// P15cq.5 (H70 to H72, approved H80): the hostage is Lost and acts by its trait (the lost-<trait> stages show the plans); it no longer just stays
+		Finish( name, g_s.which == 1 && !sf->IsAlive() && !h->Following() && h->ControlNow() == tf_hostage_control::Control::Lost && h->DevLostActive(),
+			"followed=%d, the leader died: following=%d control=%s lost-plan=%d move=%s state=%s moved=%.0f u in 0.6 s", g_s.which, h->Following() ? 1 : 0, tf_hostage_control::ControlName( h->ControlNow()), h->DevLostActive() ? 1 : 0, tf_hostage_rules::FollowMoveName( h->CurrentMove()), CNpcHostage::StateName( h->GetState()), moved );
 		return;
 	}
 	if( !strcmp( name, "lead" ))
@@ -3133,6 +3344,51 @@ bool Run( const char *what )
 		Hold( rb, "knife" );
 		if( sf2 )
 			Hold( sf2, "knife" );
+		return true;
+	}
+	if( !strncmp( what, "lost-", 5 ))
+	{
+		tf_hostage_rules::Trait t;
+		if( !tf_hostage_rules::TraitFromName( what + 5, t ))
+		{
+			Line( what, false, "usage: lost-<coward|neutral|brave>" );
+			return true;
+		}
+		CNpcHostage *h = HostageN( 0 );
+		CBasePlayer *sf = BotOfTeam( tf_teams::Team::SpecialForce ), *rb = BotOfTeam( tf_teams::Team::Rebel ), *sf2 = nullptr;
+		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+		{
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( p && p->IsPlayer() && p->IsAlive() && p->m_tfTeam == tf_teams::Team::SpecialForce && ( p->pev->flags & FL_FAKECLIENT ) && p != sf && !sf2 )
+				sf2 = p;
+		}
+		if( !h || !sf || !rb )
+		{
+			Line( what, false, "needs a living hostage, a Special Force bot and a Rebel bot" );
+			return true;
+		}
+		Prepare();
+		h->DevForgetAnnounced();
+		h->pev->health = h->pev->max_health;
+		h->DevSetTrait( t );
+		h->DevResetCall();
+		Begin( what, 0.5f );
+		g_s.hostage = h;
+		g_s.sf = sf;
+		g_s.rebel = rb;
+		g_s.sf2 = sf2;
+		Hold( sf, "knife" );
+		Hold( rb, "knife" );
+		if( sf2 )
+			Hold( sf2, "knife" );
+		g_s.which = CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "hold" ) ? 1 : 0;	// P15cq.5 evidence: lost-<trait> hold keeps the finished plan on screen for 12 s
+		tf_hostage_server::SetForcedRoll( 0.0f );
+		ParkRebels( h );
+		if( !PlaceClear( sf, h, 1.7f * tf_hostage_rules::kInchesPerMeter, 20.0f ))
+		{
+			Finish( what, false, "no clear spot for the Special Force bot" );
+			return true;
+		}
 		return true;
 	}
 	if( RunWeapons( what ))
