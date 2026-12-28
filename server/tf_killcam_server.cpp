@@ -28,6 +28,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_ghost_server.h"
 #include "tf_ghost_rules.h"
 #include "weapons/flashbang.h"
+#include "tf_hostage_server.h"
+#include "npc/npc_hostage.h"
 #ifdef TF_DEV_TESTS
 namespace tf_respawn_protect { extern bool g_devNoBlock; }
 #endif
@@ -87,6 +89,16 @@ struct GrenadeRec
 };
 std::vector<GrenadeRec> g_gren;
 int g_nextGrenKey = 1;
+// P15cq.8: every hostage (hostage_entity): its pose at 15 Hz; the build sends the samples the killer saw
+struct NpcRec
+{
+	int key = 0, index = 0, serial = 0, modelIndex = 0;
+	bool alive = false;
+	std::vector<NpcSample> s;
+};
+std::vector<NpcRec> g_npc;
+int g_nextNpcKey = 1;
+float g_nextNpcRecord = 0.0f;
 // P15ca.18.4: the live game stays held back from a watcher after his replay ended on the server until his client says it ended too (kGraceMax at most)
 struct Grace { bool on = false; float until = 0.0f; };
 Grace g_grace[33];
@@ -114,6 +126,13 @@ struct Build
 	std::vector<float> gvis;
 	struct GFound { int key, weaponId, modelIndex, sequence; bool killing; std::vector<BrushSample> samples; std::vector<GrenadeEvent> events; };
 	std::vector<GFound> gfound;
+	// P15cq.8: the hostages of the replay
+	int ni = 0, nstep = 1;
+	bool nStarted = false;
+	std::vector<int> nkeys, npcSent, npcHidden;
+	std::vector<float> nvis;
+	struct NFound { int key, modelIndex; std::vector<NpcSample> samples; };
+	std::vector<NFound> nfound;
 	// building
 	std::vector<Found> found;
 	std::vector<int> sentSlots, hiddenSlots;
@@ -163,6 +182,8 @@ struct ScopedTest { bool active = false, requested = false, toggle = false, kill
 // `away`: the killer turns his back for part of the flight; `long`: the fuse is 5.5 s, so the grenade was thrown before the replay window; `final`: the round-winning kill.
 // The last build's grenade tally is what `check` asserts.
 struct GrenTest { bool active = false, requested = false, flash = false, away = false, extra = false, wholeTeam = false, lng = false, thrown = false, armed = false, flipped = false, back = false; int bot = 0, human = 0; float throwAt = 0, fuse = 0; } g_gt;
+struct NpcTest { bool requested = false, die = false, hide = false, follow = false; int hiddenIdx = 0, dieIdx = 0, otherIdx = 0, bot = 0; } g_npcTest;	// P15cq.8: the `hostages` stage
+struct NpcTally { bool valid = false, final = false; int sent = 0, hidden = 0, samples = 0, visible = 0; } g_ntally;	// P15cq.8: the last build's hostage tally (the `killcam` stage of tf_test_hostage reads it)
 struct GrenTally { bool valid = false; int build = 0, weaponId = 0, killing = 0, killingSent = 0, sent = 0, hidden = 0, explodes = 0, bounces = 0, firstSampleAtFrom = 0; } g_gtally;
 void Kill( CBasePlayer *killer, CBasePlayer *victim );
 struct Delayed { float at; std::string cmd; };
@@ -473,6 +494,63 @@ void RecordGrenades( float now )
 	}
 }
 
+// ---- P15cq.8: hostage history ----
+NpcRec *FindNpc( int key )
+{
+	for( NpcRec &r : g_npc ) if( r.key == key ) return &r;
+	return nullptr;
+}
+void RecordNpcs( float now )
+{
+	if( now < g_nextNpcRecord ) return;
+	g_nextNpcRecord = now + 1.0f / kNpcRecordHz;
+	for( NpcRec &r : g_npc )	// one that is gone (rescued and removed, or the round restarted): a sample with no flags ends its track
+	{
+		if( !r.alive ) continue;
+		edict_t *e = INDEXENT( r.index );
+		if( !e || e->free || e->serialnumber != r.serial )
+		{
+			NpcSample g = r.s.back();
+			g.time = now; g.flags = 0;
+			r.s.push_back( g );
+			r.alive = false;
+		}
+	}
+	for( CBaseEntity *h = nullptr; ( h = UTIL_FindEntityByClassname( h, "hostage_entity" )) != nullptr; )
+	{
+		edict_t *e = h->edict();
+		if( !e || e->free || !h->pev->modelindex ) continue;
+		const int idx = ENTINDEX( e );
+		NpcRec *r = nullptr;
+		for( NpcRec &x : g_npc ) if( x.alive && x.index == idx && x.serial == e->serialnumber ) { r = &x; break; }
+		if( !r )
+		{
+			NpcRec n;
+			n.key = g_nextNpcKey++; n.index = idx; n.serial = e->serialnumber; n.alive = true;
+			g_npc.push_back( n );
+			r = &g_npc.back();
+		}
+		r->modelIndex = h->pev->modelindex;
+		NpcSample s = {};
+		s.time = now;
+		s.origin[0] = h->pev->origin.x; s.origin[1] = h->pev->origin.y; s.origin[2] = h->pev->origin.z;
+		s.yaw = h->pev->angles.y;
+		s.sequence = (short)h->pev->sequence;
+		s.frame = h->pev->frame;
+		s.framerate = h->pev->framerate;
+		s.flags = (unsigned char)( kNpcExists | ( h->IsAlive() ? kNpcAlive : 0 ) | ( FBitSet( h->pev->flags, FL_DUCKING ) ? kNpcDucked : 0 ));
+		r->s.push_back( s );
+	}
+	const float cutoff = now - kBrushHistory;
+	for( size_t k = 0; k < g_npc.size(); )
+	{
+		NpcRec &r = g_npc[k];
+		while( r.s.size() > 1 && r.s[1].time < cutoff ) r.s.erase( r.s.begin());
+		if( !r.alive && r.s.back().time < cutoff ) g_npc.erase( g_npc.begin() + k ); else k++;
+	}
+	if( (int)g_npc.size() > 64 ) g_npc.erase( g_npc.begin());
+}
+
 void BeginGrace( int i )
 {
 	CBasePlayer *p = PlayerAt( i );
@@ -600,6 +678,21 @@ void Encode( Build &b )
 			pos += written;
 		}
 	}
+	// P15cq.8: the hostages the killer could see
+	for( const Build::NFound &n : b.nfound )
+	{
+		int pos = 0;
+		while( pos < (int)n.samples.size())
+		{
+			std::vector<unsigned char> c( kChunkBytes );
+			int written = 0;
+			const int len = EncodeNpcChunk( n.key, n.modelIndex, &n.samples[pos], (int)n.samples.size() - pos, b.from, &c[0], kChunkBytes, written );
+			if( len <= 0 || written <= 0 ) break;
+			c.resize( len );
+			b.chunks.push_back( c );
+			pos += written;
+		}
+	}
 	b.chunks.push_back( std::vector<unsigned char>( 1, (unsigned char)MsgType::End ));
 	// P15cf.7 (D7.8): the Rebel watcher's stream: the same header, the tracks with every ghost at 40 %, and the rest as it is
 	b.chunksTeam.clear();
@@ -650,6 +743,15 @@ void FinishBuild( Build &b, int bi )
 		int gs = 0, ge = 0;
 		for( const Build::GFound &g : b.gfound ) { gs += (int)g.samples.size(); ge += (int)g.events.size(); }
 		ALERT( at_console, "TFKILLCAM grenades sent=%s hidden=%s killingGrenade=%d samples=%d events=%d\n", List( b.grenSent ).c_str(), List( b.grenHidden ).c_str(), b.killingGrenade, gs, ge );
+	}
+	{
+		int ns = 0, nv = 0;
+		for( const Build::NFound &n : b.nfound ) for( const NpcSample &x : n.samples ) { ns++; if( x.flags & kNpcVisible ) nv++; }
+		ALERT( at_console, "TFKILLCAM npcs sent=%d hidden=%d samples=%d visible=%d\n", (int)b.npcSent.size(), (int)b.npcHidden.size(), ns, nv );
+#ifdef TF_DEV_TESTS
+		if( g_npcTest.requested && b.killer == g_npcTest.bot && !g_ntally.valid )	// the first build of the staged killer: later rounds' kill cams do not overwrite the tally
+			{ g_ntally.valid = true; g_ntally.sent = (int)b.npcSent.size(); g_ntally.hidden = (int)b.npcHidden.size(); g_ntally.samples = ns; g_ntally.visible = nv; g_ntally.final = b.final; }
+#endif
 	}
 	if( b.final )
 		TFKC_COUNT( finalStart );
@@ -713,6 +815,59 @@ bool AdvanceGrenades( Build &b, CBasePlayer *killer )
 		if( killing || any ) { b.gfound.push_back( f ); b.grenSent.push_back( r->key ); }
 		else b.grenHidden.push_back( r->key );
 		b.gi++; b.gstep = 1; b.gvis.clear();
+	}
+	return true;
+}
+
+// P15cq.8: the hostage step of a build: a hostage only while the killer's eye could see it (the player rule: a trace at kVisHz, the view cone, kLinger); false = out of trace budget
+bool AdvanceNpcs( Build &b, CBasePlayer *killer )
+{
+	if( !b.nStarted )
+	{
+		b.nStarted = true; b.ni = 0; b.nstep = 1; b.nvis.clear();
+		for( const NpcRec &r : g_npc )
+		{
+			if( r.s.empty() || (int)b.nkeys.size() >= kMaxNpcRecords ) continue;
+			if( r.s.front().time > b.to || ( !r.alive && r.s.back().time < b.from )) continue;
+			b.nkeys.push_back( r.key );
+		}
+	}
+	while( b.ni < (int)b.nkeys.size())
+	{
+		const NpcRec *r = FindNpc( b.nkeys[b.ni] );
+		if( !r ) { b.ni++; b.nstep = 1; b.nvis.clear(); continue; }
+		std::vector<NpcSample> w;
+		for( const NpcSample &x : r->s ) if( x.time >= b.from && x.time <= b.to ) w.push_back( x );
+		const int steps = (int)( b.length() * kVisHz ) + 1;
+		while( b.nstep <= steps )
+		{
+			const float t = b.from + ( b.nstep - 1 ) / kVisHz;
+			NpcSample ns;
+			Sample ks;
+			bool seen = false;
+			if( NpcSampleAt( w, t, ns ) && ( ns.flags & kNpcExists ) && SampleAt( b.killerTrack, t, ks ))
+			{
+				const float eye[3] = { ks.origin[0], ks.origin[1], ks.origin[2] + ks.viewHeight };
+				if( InViewCone( ks.yaw, eye, ns.origin, kViewConeDeg ))
+				{
+					if( g_tracesThisFrame >= kMaxTracesPerFrame ) return false;	// the rest next frame
+					const Vector o( ns.origin[0], ns.origin[1], ns.origin[2] );
+					int used = 0;
+					seen = TF_Occlusion_ClearLine( Vector( eye[0], eye[1], eye[2] ), o - Vector( 16, 16, 36 ), o + Vector( 16, 16, 36 ), o, killer ? killer->edict() : nullptr, &used );
+					g_tracesThisFrame += used; b.traces += used;
+				}
+			}
+			if( seen ) b.nvis.push_back( t );
+			b.nstep++;
+		}
+		const std::vector<Interval> iv = MergeIntervals( b.nvis, kLinger, b.from, b.to );
+		Build::NFound f = { r->key, r->modelIndex, std::vector<NpcSample>() };
+		NpcGate( w, iv, f.samples );
+		bool any = false;
+		for( const NpcSample &x : f.samples ) if( x.flags & kNpcVisible ) any = true;
+		if( any ) { b.nfound.push_back( f ); b.npcSent.push_back( r->key ); }
+		else b.npcHidden.push_back( r->key );
+		b.ni++; b.nstep = 1; b.nvis.clear();
 	}
 	return true;
 }
@@ -798,6 +953,7 @@ bool Advance( Build &b, int bi )
 		b.step = 1;
 	}
 	if( !AdvanceGrenades( b, killer )) return false;
+	if( !AdvanceNpcs( b, killer )) return false;
 	FinishBuild( b, bi );
 	return true;
 }
@@ -899,6 +1055,7 @@ void Reset( void )
 	g_scene.valid = false; g_scene.hidden = 0; g_hold = HoldTest(); g_delayed.clear();
 #endif
 	g_gren.clear(); g_nextGrenKey = 1;
+	g_npc.clear(); g_nextNpcKey = 1; g_nextNpcRecord = 0.0f;
 	g_brush.clear(); g_brushOf.clear(); g_nextBrushKey = 1; g_brushStart = gpGlobals->time; g_nextBrushPrune = 0.0f;
 	for( Build &b : g_build ) BuildReset( b );
 	g_last = LastKill();
@@ -1301,7 +1458,7 @@ void Frame( void )
 			CBasePlayer *p = PlayerAt( i );
 			if( p && Connected( p ) && p->pev->modelindex ) Record( p, i, now );
 		}
-		if( Mp()) { RecordBrushes( now ); RecordGrenades( now ); }	// P15ca.18.4: the killcam exists only in multiplayer
+		if( Mp()) { RecordBrushes( now ); RecordGrenades( now ); RecordNpcs( now ); }	// P15ca.18.4: the killcam exists only in multiplayer
 	}
 
 #ifdef TF_DEV_TESTS
@@ -1678,6 +1835,107 @@ void Cmd_Test_f( void )
 				placed = true;
 			}
 			if( !placed ) { ok = false; what = "no clear place 300 u from the human"; }
+		}
+	}
+	else if( !strcmp( stage, "hostages" ))
+	{
+		// P15cq.8: tf_test_killcam hostages [follow] [die] [hide]: the enemy bot stands 340 u from the human and sees him; two hostages stand about 4 m from him, between the two and to the sides (in the bot's view)
+		// and, with `follow`, are called by him (they walk to him); `die`: the second one is shot dead 2.5 s later; `hide`: the third (when the map has one) stands where the bot cannot see it. `kill` (or `final`, the round-ending kill) then ends the human;
+		// `check` asserts the hostage tally of the build (sent the visible ones, hid the hidden one)
+		CBasePlayer *h = FirstHuman();
+		CBasePlayer *b = EnemyBot( h );
+		CBaseEntity *hs[tf_hostage_server::kMaxRecords];
+		const int hostages = tf_hostage_server::HostageEntities( hs, tf_hostage_server::kMaxRecords );
+		bool placed = false;
+		if( !h || !b ) { ok = false; what = "needs an alive human and an alive bot"; }
+		else if( hostages < 2 ) { ok = false; what = "needs two living hostages (a hostage rescue round on a cs_ map)"; }
+		else
+		{
+			bool hide = false, follow = false, die = false;
+			int fails[4] = { 0, 0, 0, 0 };
+			for( int a = 2; a < ArgC(); a++ ) { if( !strcmp( ArgV( a ), "hide" )) hide = true; if( !strcmp( ArgV( a ), "follow" )) follow = true; if( !strcmp( ArgV( a ), "die" )) die = true; }
+			// the human's own spot first, then the spot of each hostage (a hostage stands in an open room; the human is moved there)
+			for( int k = 0; k < 16 * ( 1 + hostages ) && !placed; k++ )
+			{
+				const float yaw = ( k % 16 ) * 22.5f, rad = yaw * 3.14159265f / 180.0f;
+				const Vector d( cosf( rad ), sinf( rad ), 0 ), right( sinf( rad ), -cosf( rad ), 0 );
+				const int anchor = k / 16;
+				const Vector hp = anchor == 0 ? h->pev->origin : hs[anchor - 1]->pev->origin, bp = hp + d * 340.0f;
+				const Vector hostagePos[2] = { hp + d * 130.0f + right * 60.0f, hp + d * 120.0f - right * 60.0f };
+				TraceResult tr;
+				UTIL_TraceHull( bp, bp, ignore_monsters, human_hull, nullptr, &tr );
+				if( tr.fStartSolid || tr.fAllSolid ) { fails[0]++; continue; }
+				bool clear = true;
+				for( int q = 0; q < 2 && clear; q++ )
+				{
+					UTIL_TraceHull( hostagePos[q], hostagePos[q], ignore_monsters, human_hull, nullptr, &tr );
+					if( tr.fStartSolid || tr.fAllSolid ) { clear = false; fails[1]++; }
+					UTIL_TraceLine( bp + Vector( 0, 0, 17 ), hostagePos[q] + Vector( 0, 0, 10 ), ignore_monsters, nullptr, &tr );
+					if( tr.flFraction < 0.99f ) { clear = false; fails[2]++; }
+				}
+				UTIL_TraceLine( hp + Vector( 0, 0, 17 ), bp + Vector( 0, 0, 17 ), ignore_monsters, nullptr, &tr );
+				if( tr.flFraction < 0.99f ) fails[3]++;
+				if( !clear || tr.flFraction < 0.99f ) continue;
+				g_cnt = Counters();
+				g_gt = GrenTest(); g_gtally = GrenTally(); g_ntally = NpcTally(); g_npcTest = NpcTest();
+				g_npcTest.requested = true; g_npcTest.bot = Idx( b ); g_npcTest.hide = hide; g_npcTest.follow = follow; g_npcTest.die = die;
+				b->pev->velocity = h->pev->velocity = Vector( 0, 0, 0 );
+				UTIL_SetOrigin( b, bp );
+				b->pev->angles = b->pev->v_angle = Vector( 0, yaw + 180.0f, 0 ); b->pev->fixangle = 1;
+				h->pev->angles = h->pev->v_angle = Vector( 0, yaw, 0 ); h->pev->fixangle = 1;
+				b->pev->flags |= FL_GODMODE; h->pev->flags |= FL_GODMODE;
+				b->pev->takedamage = DAMAGE_NO; h->pev->takedamage = DAMAGE_NO;
+				g_scene.valid = true; g_scene.bot = Idx( b ); g_scene.human = Idx( h ); g_scene.botPos = bp; g_scene.humanPos = hp; g_scene.yaw = yaw + 180.0f; g_scene.until = gpGlobals->time + 30.0f; g_scene.hidden = 0;
+				for( int q = 0; q < 2; q++ )
+				{
+					CNpcHostage *hn = dynamic_cast<CNpcHostage *>( hs[q] );
+					if( !hn ) continue;
+					if( q == 1 ) g_npcTest.dieIdx = hn->entindex(); else g_npcTest.otherIdx = hn->entindex();
+					hn->pev->flags |= FL_GODMODE; hn->pev->takedamage = DAMAGE_NO;	// the Rebel bots do not shoot it before the staged death
+					UTIL_SetOrigin( hn, hostagePos[q] );
+					hn->pev->velocity = Vector( 0, 0, 0 );
+					hn->pev->angles = Vector( 0, yaw + 180.0f, 0 );
+					if( follow ) { tf_hostage_server::SetForcedRoll( 0.0f ); hn->Call( h, false ); tf_hostage_server::SetForcedRoll( -1.0f ); }
+				}
+				if( hide && hostages > 2 )
+				{
+					// the third hostage: a spot within 6 m of the human that the bot's eye cannot see (a wall between)
+					CBaseEntity *third = hs[2];
+					for( int r = 0; r < 24; r++ )
+					{
+						const float ra = r * 15.0f * 3.14159265f / 180.0f;
+						const Vector spot = hp + Vector( cosf( ra ), sinf( ra ), 0 ) * 200.0f;
+						TraceResult t2;
+						UTIL_TraceHull( spot, spot, ignore_monsters, human_hull, nullptr, &t2 );
+						if( t2.fStartSolid || t2.fAllSolid ) continue;
+						UTIL_TraceLine( bp + Vector( 0, 0, 17 ), spot + Vector( 0, 0, 10 ), ignore_monsters, nullptr, &t2 );
+						if( t2.flFraction > 0.9f ) continue;
+						UTIL_TraceLine( bp + Vector( 0, 0, 17 ), spot - Vector( 0, 0, 20 ), ignore_monsters, nullptr, &t2 );
+						if( t2.flFraction > 0.9f ) continue;
+						UTIL_SetOrigin( third, spot );
+						third->pev->velocity = Vector( 0, 0, 0 );
+						g_npcTest.hiddenIdx = third->entindex();
+						break;
+					}
+				}
+				if( die ) { Delayed dd; dd.at = gpGlobals->time + 2.5f; dd.cmd = "hostagedie"; g_delayed.push_back( dd ); }
+				ALERT( at_console, "TFKCNPCTEST staged bot=%d human=%d yaw=%.1f hostages=%d follow=%d die=%d hide=%d hiddenEnt=%d t=%.2f\n", Idx( b ), Idx( h ), yaw, hostages, follow ? 1 : 0, die ? 1 : 0, hide ? 1 : 0, g_npcTest.hiddenIdx, gpGlobals->time );
+				placed = true;
+			}
+			if( !placed ) { ok = false; what = "no clear place 340 u from the human with room for the hostages beside him"; ALERT( at_console, "TFKCNPCTEST no place: botSolid=%d hostageSolid=%d hostageLine=%d humanLine=%d\n", fails[0], fails[1], fails[2], fails[3] ); }
+		}
+	}
+	else if( !strcmp( stage, "hostagedie" ))
+	{
+		CBasePlayer *b = PlayerAt( g_scene.bot );
+		CBaseEntity *victim = g_npcTest.dieIdx ? CBaseEntity::Instance( INDEXENT( g_npcTest.dieIdx )) : nullptr;
+		if( ( !victim || !victim->IsAlive()) && g_npcTest.otherIdx ) victim = CBaseEntity::Instance( INDEXENT( g_npcTest.otherIdx ));	// the second one was rescued or is gone: the first
+		if( !victim || !victim->IsAlive() || !b ) { ok = false; what = "no second hostage to kill"; }
+		else
+		{
+			victim->pev->flags &= ~FL_GODMODE; victim->pev->takedamage = DAMAGE_AIM;
+			victim->TakeDamage( b->pev, b->pev, 1000.0f, DMG_BULLET );
+			ALERT( at_console, "TFKCNPCTEST hostage killed ent=%d t=%.2f\n", victim->entindex(), gpGlobals->time );
 		}
 	}
 	else if( !strcmp( stage, "scoped" ))
@@ -2160,16 +2418,21 @@ void Cmd_Test_f( void )
 	{
 		if( g_cnt.start < 1 ) { ok = false; what = "no killcam started"; }
 		else if( g_cnt.build < 1 ) { ok = false; what = "no killcam built"; }
-		else if( g_cnt.play < 1 ) { ok = false; what = "no killcam played"; }
-		else if( g_cnt.stopEnd + g_cnt.stopSkip < 1 ) { ok = false; what = "no killcam stopped"; }
+		else if( g_cnt.play < 1 && !( g_npcTest.requested && g_cnt.finalPlay >= 1 )) { ok = false; what = "no killcam played"; }
+		else if( g_cnt.stopEnd + g_cnt.stopSkip < 1 && !( g_npcTest.requested && g_cnt.finalPlay >= 1 )) { ok = false; what = "no killcam stopped"; }
 		else if( g_gt.requested && !g_gtally.valid ) { ok = false; what = "the grenade build is missing"; }
 		else if( g_gt.requested && g_gtally.weaponId != ( g_gt.flash ? WEAPON_FLASHBANG : WEAPON_M61 )) { ok = false; what = "the banner weapon is not the grenade"; }
 		else if( g_gt.requested && ( !g_gtally.killing || !g_gtally.killingSent )) { ok = false; what = "the killing grenade was not sent"; }
 		else if( g_gt.requested && g_gtally.explodes != 1 ) { ok = false; what = "the killing grenade has not exactly one Explode event"; }
 		else if( g_gt.requested && g_gt.lng && !g_gtally.firstSampleAtFrom ) { ok = false; what = "a grenade thrown before the window is not sent from the window start"; }
 		else if( g_gt.requested && g_gt.extra && ( g_gtally.sent < 2 || g_gtally.hidden < 1 )) { ok = false; what = "the visible extra grenade is not sent or the one behind the killer is not hidden"; }
+		else if( g_npcTest.requested && !g_ntally.valid ) { ok = false; what = "the hostage build is missing"; }
+		else if( g_npcTest.requested && g_ntally.sent < 2 ) { ok = false; what = "fewer than two hostages were sent"; }
+		else if( g_npcTest.requested && g_ntally.visible < 10 ) { ok = false; what = "too few visible hostage samples"; }
+		else if( g_npcTest.requested && g_npcTest.hide && g_npcTest.hiddenIdx && g_ntally.hidden < 1 ) { ok = false; what = "the hostage behind the wall was not hidden"; }
 		else if( g_scoped.requested && g_scoped.seen < ( g_scoped.toggle ? 3 : 1 )) { ok = false; what = "the killer track lacks the scoped samples (fov 40, AWP)"; }
 		if( g_gt.requested ) ALERT( at_console, "TFKCGRENTEST check weapon=%d killing=%d killingSent=%d sent=%d hidden=%d explodes=%d bounces=%d fromStart=%d\n", g_gtally.weaponId, g_gtally.killing, g_gtally.killingSent, g_gtally.sent, g_gtally.hidden, g_gtally.explodes, g_gtally.bounces, g_gtally.firstSampleAtFrom );
+		if( g_npcTest.requested ) ALERT( at_console, "TFKCNPCTEST check sent=%d hidden=%d samples=%d visible=%d final=%d\n", g_ntally.sent, g_ntally.hidden, g_ntally.samples, g_ntally.visible, g_ntally.final ? 1 : 0 );
 		if( g_scoped.requested ) ALERT( at_console, "TFKCSCOPED check zoomSamples=%d order=%d killed=%d\n", g_scoped.zoomSamples, g_scoped.seen, g_scoped.killed ? 1 : 0 );
 	}
 	else if( !strcmp( stage, "checkfinal" ))
@@ -2182,7 +2445,7 @@ void Cmd_Test_f( void )
 		if( g_cnt.start != 0 || g_cnt.finalStart != 0 ) { ok = false; what = "a killcam started"; }
 	}
 	else if( !strcmp( stage, "reset" )) g_cnt = Counters();
-	else { ok = false; what = "usage: tf_test_killcam <kill|grenade|scoped|final|finalspec|check|checkfinal|checknone|reset>"; }
+	else { ok = false; what = "usage: tf_test_killcam <kill|grenade|hostages|scoped|final|finalspec|check|checkfinal|checknone|reset>"; }
 	ALERT( at_console, "TFKILLCAMTEST %s: %s%s start=%d build=%d play=%d end=%d skip=%d finalStart=%d finalPlay=%d finalNone=%d skipNone=%d\n", stage, ok ? "ok" : "FAIL ", what,
 		g_cnt.start, g_cnt.build, g_cnt.play, g_cnt.stopEnd, g_cnt.stopSkip, g_cnt.finalStart, g_cnt.finalPlay, g_cnt.finalNone, g_cnt.skipNone );
 }

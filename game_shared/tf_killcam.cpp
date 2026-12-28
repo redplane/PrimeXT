@@ -794,6 +794,94 @@ void GrenadeGate( const std::vector<BrushSample> &w, bool killing, const std::ve
 	}
 }
 
+// ---- P15cq.8: hostages ----
+// chunk: type(1) key(2) model(2) n(2), then per sample ms(2) origin(3 x 3) yaw(1) sequence(1) frame(1) framerate(1, signed, x 1/16) flags(1) = 16
+static const int kNpcHead = 1 + 2 + 2 + 2, kNpcBytes = 16;
+
+int EncodeNpcChunk( int key, int modelIndex, const NpcSample *s, int count, float windowStart, unsigned char *out, int cap, int &written )
+{
+	written = 0;
+	int fit = ( cap - kNpcHead ) / kNpcBytes;
+	if( fit > count ) fit = count;
+	if( fit <= 0 ) return 0;
+	unsigned char *p = out;
+	PutU8( p, (int)MsgType::Npc ); PutU16( p, key ); PutU16( p, modelIndex ); PutU16( p, fit );
+	for( int i = 0; i < fit; i++ )
+	{
+		const NpcSample &a = s[i];
+		PutU16( p, QMs( a.time - windowStart ));
+		PutU24( p, QPos( a.origin[0] )); PutU24( p, QPos( a.origin[1] )); PutU24( p, QPos( a.origin[2] ));
+		PutU8( p, (int)floorf( WrapDeg( a.yaw ) / 360.0f * 256.0f + 0.5f ) & 255 );
+		PutU8( p, Clamp( (int)a.sequence, 0, 255 ));
+		PutU8( p, Clamp( (int)floorf( a.frame + 0.5f ), 0, 255 ));
+		PutU8( p, Clamp( (int)floorf( a.framerate * 16.0f + 0.5f ), -127, 127 ) & 255 );
+		PutU8( p, a.flags );
+	}
+	written = fit;
+	return (int)( p - out );
+}
+
+bool DecodeNpcChunk( const unsigned char *in, int len, float windowStart, int &key, int &modelIndex, std::vector<NpcSample> &appendTo )
+{
+	if( len < kNpcHead || in[0] != (unsigned char)MsgType::Npc ) return false;
+	const unsigned char *p = in + 1;
+	key = GetU16( p ); modelIndex = GetU16( p );
+	const int n = GetU16( p );
+	if( len < kNpcHead + n * kNpcBytes ) return false;
+	for( int i = 0; i < n; i++ )
+	{
+		NpcSample a = {};
+		a.time = windowStart + GetU16( p ) / 1000.0f;
+		a.origin[0] = DPos( GetU24( p )); a.origin[1] = DPos( GetU24( p )); a.origin[2] = DPos( GetU24( p ));
+		a.yaw = DAng( GetU8( p ) << 8 );
+		a.sequence = (short)GetU8( p );
+		a.frame = (float)GetU8( p );
+		a.framerate = (float)(signed char)GetU8( p ) / 16.0f;
+		a.flags = (unsigned char)GetU8( p );
+		a.animTime = a.time;
+		appendTo.push_back( a );
+	}
+	return true;
+}
+
+bool NpcSampleAt( const std::vector<NpcSample> &track, float t, NpcSample &out )
+{
+	if( track.empty() || t < track.front().time ) return false;
+	size_t i = 0;
+	while( i + 1 < track.size() && track[i + 1].time <= t ) i++;
+	const NpcSample &a = track[i];
+	out = a;
+	out.animTime = a.time;
+	if( i + 1 >= track.size() ) return true;
+	const NpcSample &b = track[i + 1];
+	const float span = b.time - a.time;
+	const unsigned char both = kNpcExists | kNpcVisible;
+	if( span <= 0.0f || ( a.flags & both ) != both || ( b.flags & both ) != both ) return true;
+	const float f = ( t - a.time ) / span;
+	out.time = t;
+	for( int k = 0; k < 3; k++ ) out.origin[k] = a.origin[k] + ( b.origin[k] - a.origin[k] ) * f;
+	out.yaw = WrapDeg( a.yaw + WrapDeg( b.yaw - a.yaw ) * f );
+	return true;
+}
+
+void NpcGate( const std::vector<NpcSample> &w, const std::vector<Interval> &visible, std::vector<NpcSample> &out )
+{
+	out.clear();
+	bool prevIn = false;
+	for( size_t i = 0; i < w.size(); i++ )
+	{
+		const bool in = InIntervals( visible, w[i].time );
+		if( in ) { NpcSample a = w[i]; a.flags |= kNpcVisible; out.push_back( a ); }
+		else if( prevIn )
+		{
+			NpcSample m = out.back();	// the run ended: it stays where it was seen, then is gone
+			m.flags = 0; m.time = w[i].time;
+			out.push_back( m );
+		}
+		prevIn = in;
+	}
+}
+
 int BannerWeapon( int inflictorGrenadeId, int activeWeaponId )
 {
 	return inflictorGrenadeId > 0 ? inflictorGrenadeId : activeWeaponId;

@@ -86,6 +86,19 @@ struct GrenadeTrack
 };
 GrenadeTrack g_gt[kMaxGrenadeRecords];
 int g_nGt = 0;
+// P15cq.8: the hostages the killer saw, posed from the recording (a studio model of the recorded model index, its sequence and frame), only at the times the server marked visible
+struct NpcTrack
+{
+	int key = 0, modelIndex = 0;
+	bool logged = false;
+	std::vector<NpcSample> s;
+	cl_entity_t ent;
+};
+NpcTrack g_nt[kMaxNpcRecords];
+#ifdef TF_DEV_TESTS
+bool g_liveStudioLogged[1024];
+#endif
+int g_nNt = 0, g_npcPosed = 0;
 int g_grenPosed = 0, g_grenEvents = 0;
 struct PlayedSound { int index, channel; std::string name; };
 std::vector<PlayedSound> g_played;
@@ -149,6 +162,13 @@ void Clear( void )
 		gEngfuncs.Con_DPrintf( "TFKILLCAM client grenades: tracks=%d posed-frames=%d events-replayed=%d\n", g_nGt, g_grenPosed, g_grenEvents );
 	for( int i = 0; i < g_nGt; i++ ) { g_gt[i].s.clear(); g_gt[i].ev.clear(); g_gt[i].eventNext = 0; g_gt[i].logged = false; }
 	g_nGt = 0; g_grenPosed = g_grenEvents = 0;
+	if( g_playing && g_nNt > 0 )
+		gEngfuncs.Con_DPrintf( "TFKILLCAM client npcs: tracks=%d posed-frames=%d\n", g_nNt, g_npcPosed );
+	for( int i = 0; i < g_nNt; i++ ) { g_nt[i].s.clear(); g_nt[i].logged = false; }
+	g_nNt = 0; g_npcPosed = 0;
+#ifdef TF_DEV_TESTS
+	memset( g_liveStudioLogged, 0, sizeof( g_liveStudioLogged ));
+#endif
 	g_brushPosed = g_brushHidden = g_brushSounds = g_silenced = 0;
 	if( g_playing )
 		gEngfuncs.Con_DPrintf( "TFKILLCAM client held back from the live game: events=%d temp-entity-draws=%d temp-entity-sounds=%d | replay itself: shot-sounds=%d muzzle-flashes=%d replay-temp-entity-draws=%d | live let through (tf_dev_killcam_present): events=%d temp-entity-draws=%d temp-entity-sounds=%d\n",
@@ -253,6 +273,26 @@ int Message( const char *pszName, int iSize, void *pbuf )
 				t = &g_gt[g_nGt++];
 				t->key = key; t->weaponId = weapon; t->modelIndex = model; t->sequence = seq; t->killing = ( flags & kGrenadeKilling ) != 0; t->eventNext = 0; t->logged = false;
 				t->s.clear(); t->ev.clear();
+				memset( &t->ent, 0, sizeof( t->ent ));
+				t->ent.modelhandle = tf_instance_handle::kInvalid;	// P15cg.8: a zeroed cl_entity_t has handle 0 = the first renderer instance, which is somebody else's
+			}
+			if( t ) t->s.insert( t->s.end(), got.begin(), got.end());
+		}
+		break;
+	}
+	case MsgType::Npc:
+	{
+		int key = 0, model = 0;
+		std::vector<NpcSample> got;
+		if( g_have && DecodeNpcChunk( b, iSize, 0.0f, key, model, got ))
+		{
+			NpcTrack *t = nullptr;
+			for( int i = 0; i < g_nNt; i++ ) if( g_nt[i].key == key ) t = &g_nt[i];
+			if( !t && g_nNt < kMaxNpcRecords )
+			{
+				t = &g_nt[g_nNt++];
+				t->key = key; t->modelIndex = model; t->logged = false;
+				t->s.clear();
 				memset( &t->ent, 0, sizeof( t->ent ));
 				t->ent.modelhandle = tf_instance_handle::kInvalid;	// P15cg.8: a zeroed cl_entity_t has handle 0 = the first renderer instance, which is somebody else's
 			}
@@ -439,6 +479,7 @@ void InvalidateModelHandles( void )
 {
 	for( int i = 0; i < kMaxBrushRecords + 8; i++ ) g_bt[i].ent.modelhandle = tf_instance_handle::kInvalid;
 	for( int i = 0; i < kMaxGrenadeRecords; i++ ) g_gt[i].ent.modelhandle = tf_instance_handle::kInvalid;
+	for( int i = 0; i < kMaxNpcRecords; i++ ) g_nt[i].ent.modelhandle = tf_instance_handle::kInvalid;
 }
 
 bool Active( void )
@@ -694,6 +735,53 @@ void PoseGrenades( float t )
 	}
 }
 
+// P15cq.8: the recorded hostages: a puppet at each time the killer's view saw it (the live hostages are never sent to a watcher); a dead one keeps lying on its last frame
+void PoseNpcs( float t, double now )
+{
+	for( int i = 0; i < g_nNt; i++ )
+	{
+		NpcTrack &n = g_nt[i];
+		if( !n.logged )
+		{
+			n.logged = true;
+			gEngfuncs.Con_DPrintf( "TFKILLCAM client npc key=%d model=%d samples=%d\n", n.key, n.modelIndex, (int)n.s.size());
+		}
+		NpcSample s;
+		if( !NpcSampleAt( n.s, t, s ) || !( s.flags & kNpcExists ) || !( s.flags & kNpcVisible )) continue;
+		model_t *m = IEngineStudio.GetModelByIndex( n.modelIndex );
+		if( !m ) continue;
+		cl_entity_t *e = &n.ent;
+		e->index = 1100 + i;	// a pseudo entity number: no live entity has it in the replay
+		e->player = 0;
+		e->model = m;
+		e->curstate.number = e->index;
+		e->curstate.modelindex = n.modelIndex;
+		e->curstate.entityType = ENTITY_NORMAL;
+		e->curstate.movetype = MOVETYPE_STEP;
+		e->curstate.solid = SOLID_NOT;
+		e->origin = Vector( s.origin[0], s.origin[1], s.origin[2] );
+		e->angles = Vector( 0.0f, s.yaw, 0.0f );
+		e->curstate.origin = e->origin; e->curstate.angles = e->angles;
+		e->latched.prevorigin = e->origin; e->latched.prevangles = e->angles;
+		e->curstate.effects = 0;
+		e->curstate.rendermode = kRenderNormal; e->curstate.renderamt = 255; e->curstate.renderfx = 0;
+		e->curstate.rendercolor.r = e->curstate.rendercolor.g = e->curstate.rendercolor.b = 255;
+		e->curstate.sequence = s.sequence; e->curstate.gaitsequence = 0;
+		e->curstate.frame = s.frame;
+		e->curstate.framerate = s.framerate;
+		e->curstate.animtime = (float)( now - ( t - s.animTime ));
+		e->curstate.skin = 0; e->curstate.body = 0;
+		e->curstate.scale = 0.0f;
+		e->curstate.usehull = ( s.flags & kNpcDucked ) ? 1 : 0;
+		e->curstate.messagenum = r_currentMessageNum;
+		VectorCopy( e->origin, e->attachment[0] );
+		g_puppetAdd = true;
+		gEngfuncs.CL_CreateVisibleEntity( ET_NORMAL, e );
+		g_puppetAdd = false;
+		g_npcPosed++;
+	}
+}
+
 void CreateEntities( void )
 {
 	if( !Active()) return;
@@ -704,6 +792,7 @@ void CreateEntities( void )
 	const double now = gEngfuncs.GetClientTime();
 	if( !LiveShown()) PoseBrushEntities( t );
 	PoseGrenades( t );	// P15cc.1
+	PoseNpcs( t, now );	// P15cq.8
 	for( int slot = 1; slot < kSlots; slot++ )
 	{
 		if( !Puppeted( slot, g_hdr.killer, (int)g_tr[slot].samples.size())) continue;	// P15ca.18: the victim is puppeted too, even when he is the local player
@@ -802,6 +891,13 @@ float DebugSampleZ( int slot ) { return slot > 0 && slot < kSlots ? g_dbgZ[slot]
 bool SuppressEntity( int type, const struct cl_entity_s *ent )
 {
 	if( g_puppetAdd || !Active()) return false;
+#ifdef TF_DEV_TESTS
+	if( type == ET_NORMAL && ent && ent->model && ent->model->type == mod_studio && ent->index > 0 && ent->index < 1024 && !g_liveStudioLogged[ent->index] && !LiveShown())
+	{
+		g_liveStudioLogged[ent->index] = true;	// P15cq.8 evidence: every live studio entity the engine hands the renderer during a replay, once (a live hostage must not be among them)
+		gEngfuncs.Con_DPrintf( "TFKILLCAM client live-studio ent=%d model=%s at=(%.0f %.0f %.0f) seq=%d\n", ent->index, ent->model->name, ent->origin.x, ent->origin.y, ent->origin.z, ent->curstate.sequence );
+	}
+#endif
 	if( type == ET_TEMPENTITY && LiveShown()) { if( !ClientDrawsTempEntity( true, ent ? (unsigned short)ent->curstate.iuser4 : 0 )) g_held.passedTentDraws++; return false; }
 	if( type == ET_TEMPENTITY )	// P15ca.18.3: the live temp entities (gibs, sprites, shells, sparks) are hidden, the replay's own muzzle flashes are not
 	{
