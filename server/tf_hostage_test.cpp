@@ -6,7 +6,10 @@ tf_test_hostage <stage> (the stages of P15cm.1 are in gamerules/tf_hostage_mode.
   damage       bullet, explosion, concussion, melee and other damage of 10 each, 1.5 s apart, from a Rebel and a Special Force attacker (mp_friendlyfire 0): the health drops each time (H12)
   frag         a real M61 bursts 0.6 of its radius from a hostage: it loses health and lives (H12)
   flash        a real flashbang bursts 4 m from a hostage: Blinded for the effect time, then not (H13)
-  death-floor <stand|air|stairs|ledge>   one living hostage is put on the floor / in the air 60 u up / on a stair spot / at a ledge edge and killed: its body rests on the floor (NPC rule)
+  death-floor <stand|air|stairs|ledge> [hitgroup 0-7] [duck|-] [shot]   one living hostage is put on the floor / in the air 60 u up / on a stair spot / at a ledge edge (ducked when asked, hit in that group) and killed: its body rests on the floor (NPC rule) and its death role is the one DeathRoleFor names (P15cq.2)
+  pose <role|clear>  P15cq.2: one hostage of each of the four models stands in a row 4.8 m from the host and plays the role (a role name of tf_hostage_rules::SeqRoleName) for 30 s; the host looks at the row (screenshots)
+  leader-duck   P15cq.2 (H69): a Special Force bot leads the first hostage and ducks: the hostage ducks too (the 36 u hull), and stands again when the bot stands
+  models        P15cq.2: 12 hostages of each characteristic are spawned beside the first hostage: each shows a model of its pool (both variants seen), skin 0, body 0, and every sequence role resolved; then they are removed
   voice        the voice gap: a hostage is hurt twice within 3 s: one pain line; a death line is always played
 P15cq.1 stages: weapons (the loadout and pick-up verdicts of a Rebel and a Special Force bot for an AK-47, an M61, a flashbang, an AWP, an MP5 and a USP, through the mode hook and the real pick-up guard), weapons-check (no player carries a weapon his loadout bans: run it after a round restart), botpickup [enemy] (a Rebel bot with an MP5 and an AWP 8 m and an M4A1 12 m away takes the M4A1; with an enemy in sight it does not move)
 P15cm.3b stages (cs_office on its waypoints, a map with no .pwf on the navigation mesh): nav-source, link-crouch|drop|jump [k], link-refused [k] [ladder], blocked [k]; tf_dev_hostage_links prints the link inventory
@@ -53,6 +56,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include <string.h>
 #include <math.h>
 #include <stdio.h>
+
+extern int ED_SpawnEdict( edict_t *ent );	// mapents.cpp
 #include <stdarg.h>
 #include <stdlib.h>
 
@@ -71,6 +76,17 @@ void Line( const char *stage, bool ok, const char *fmt = "", ... )
 	ALERT( at_console, "TFHOSTAGETEST %s %s: %s %s\n", SpMp(), stage, ok ? "ok" : "FAIL", buf );
 }
 
+CBasePlayer *HumanHost( void )
+{
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && p->IsAlive() && !( p->pev->flags & FL_FAKECLIENT ) && p->m_tfTeam != tf_teams::Team::Unassigned )
+			return p;
+	}
+	return nullptr;
+}
+
 struct Script
 {
 	bool active = false;
@@ -79,7 +95,7 @@ struct Script
 	float at = 0.0f;
 	EHANDLE hostage, sf, rebel;
 	float hp0 = 0.0f;
-	int voices0 = 0;
+	int voices0 = 0, wantRole = 0;
 	char note[160] = {};
 	// P15cm.3
 	EHANDLE sf2, host;
@@ -1543,6 +1559,30 @@ void Think( void )
 		Finish( name, false, "the hostage died or is gone" );
 		return;
 	}
+	if( !strcmp( name, "leader-duck" ) && sf )
+	{
+		// the bot's duck flag is held every frame until the step ends (the bot's own movement would clear it)
+		if( g_s.step == 0 )
+			sf->pev->flags |= FL_DUCKING;		// the bot ducks for a second ...
+		else
+			sf->pev->flags &= ~FL_DUCKING;		// ... then stands again
+		if( g_s.step == 0 )
+		{
+			g_s.at = gpGlobals->time + 1.0f;
+			g_s.step = 1;
+			return;
+		}
+		if( g_s.step == 1 )
+		{
+			g_s.flags = h->Ducked() && h->DevLeaderDuck() ? 1 : 0;
+			g_s.n = h->pev->sequence;
+			g_s.step = 2;
+			g_s.at = gpGlobals->time + 1.5f;
+			return;
+		}
+		Finish( name, g_s.flags == 1 && !h->Ducked() && !h->DevLeaderDuck(), "the leader ducked: the hostage ducked=%d (sequence %d, role %d); the leader stood: the hostage ducked=%d leaderDuck=%d", g_s.flags, g_s.n, h->DevCurrentRole(), h->Ducked() ? 1 : 0, h->DevLeaderDuck() ? 1 : 0 );
+		return;
+	}
 	if( !strncmp( name, "zombie-", 7 ))
 	{
 		ZombieThink();
@@ -2291,7 +2331,17 @@ void Think( void )
 		}
 		const float rest = dead->DevRestClearance();
 		const float floorZ = FloorZ( dead->pev->origin + Vector( 0, 0, 8 ));
-		Finish( name, dead->pev->deadflag != DEAD_NO && rest > -2.5f && rest < 2.5f, "case=%s deadflag=%d rest-clearance=%.2f origin-z-above-floor=%.1f (TFNPC corpse lines above)", g_s.note, dead->pev->deadflag, rest, dead->pev->origin.z - floorZ );
+		const bool roleOk = dead->DevDeathRole() == g_s.wantRole;
+		if( g_s.flags == 7 )
+			if( CBasePlayer *host = HumanHost())
+			{
+				Place( host, dead, 110.0f, 90.0f );		// the side view of the corpse for the screenshot, the view aimed at the body
+				const Vector to = dead->pev->origin - ( host->pev->origin + host->pev->view_ofs );
+				host->pev->v_angle = host->pev->angles = Vector( -atan2f( to.z, sqrtf( to.x * to.x + to.y * to.y )) * kRad2Deg, atan2f( to.y, to.x ) * kRad2Deg, 0 );
+				host->pev->fixangle = 1;
+			}
+		Finish( name, dead->pev->deadflag != DEAD_NO && rest > -2.5f && rest < 2.5f && roleOk, "case=%s deadflag=%d rest-clearance=%.2f origin-z-above-floor=%.1f death-role=%s (wanted %s) sequence=%d model=%s (TFNPC corpse lines above)", g_s.note, dead->pev->deadflag, rest, dead->pev->origin.z - floorZ,
+			tf_hostage_rules::SeqRoleName( (tf_hostage_rules::Seq)dead->DevDeathRole()), tf_hostage_rules::SeqRoleName( (tf_hostage_rules::Seq)g_s.wantRole ), dead->pev->sequence, dead->DevModelInUse());
 		return;
 	}
 }
@@ -2311,16 +2361,6 @@ CBasePlayer *PlayerByKey( const tf_hostage_memory::PlayerKey &k )
 	return nullptr;
 }
 
-CBasePlayer *HumanHost( void )
-{
-	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
-	{
-		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
-		if( p && p->IsPlayer() && p->IsAlive() && !( p->pev->flags & FL_FAKECLIENT ) && p->m_tfTeam != tf_teams::Team::Unassigned )
-			return p;
-	}
-	return nullptr;
-}
 
 // the HUD slot counts and the class names a player carries
 void ItemsOf( CBasePlayer *p, char *out, int size, int slotCount[4] )
@@ -2642,8 +2682,196 @@ bool Run( const char *what )
 	const bool react = !strcmp( what, "react" ), aim = !strcmp( what, "aim" ), damage = !strcmp( what, "damage" ), frag = !strcmp( what, "frag" ), flash = !strcmp( what, "flash" ), voice = !strcmp( what, "voice" );
 	const bool p3 = !strncmp( what, "call-", 5 ) || !strcmp( what, "stop" ) || !strcmp( what, "takeover" ) || !strcmp( what, "rebel-use" ) || !strcmp( what, "lock" ) || !strcmp( what, "gunfight-coward" )
 		|| !strcmp( what, "gunfight-neutral" ) || !strcmp( what, "leader-dead" ) || !strcmp( what, "lead" ) || !strcmp( what, "cull" ) || !strcmp( what, "doorway" ) || !strcmp( what, "real-shot" );
-	if( !react && !aim && !damage && !frag && !flash && !voice && !p3 && strncmp( what, "death-floor", 11 ))
+	if( !react && !aim && !damage && !frag && !flash && !voice && !p3 && strncmp( what, "death-floor", 11 ) && strcmp( what, "models" ) && strcmp( what, "pose" ) && strcmp( what, "leader-duck" ))
 		return false;
+	if( !strcmp( what, "pose" ))
+	{
+		static EHANDLE row[4];
+		for( EHANDLE &r : row )
+		{
+			if( CBaseEntity *old = r )
+				UTIL_Remove( old );
+			r = nullptr;
+		}
+		const char *roleName = CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "idle";
+		if( !strcmp( roleName, "clear" ))
+		{
+			Line( what, true, "cleared" );
+			return true;
+		}
+		int role = -1;
+		for( int r = 0; r < (int)tf_hostage_rules::Seq::Count; r++ )
+			if( !strcmp( tf_hostage_rules::SeqRoleName( (tf_hostage_rules::Seq)r ), roleName ))
+				role = r;
+		CNpcHostage *first = HostageN( 0 );
+		CBasePlayer *host = HumanHost();
+		if( role < 0 || !first || !host )
+		{
+			Line( what, false, "usage: pose <role> with a living hostage and a human host (role %s)", roleName );
+			return true;
+		}
+		const Vector base = first->pev->origin + Vector( 0, 0, 0 );
+		int have = 0;
+		char got[256] = "";
+		for( int attempt = 0; attempt < 80 && have < 4; attempt++ )
+		{
+			CBaseEntity *e = CreateEntityByName( tf_hostage_rules::kClassname );
+			if( !e )
+				break;
+			char buf[96];
+			const Vector at = base + Vector( 0, 36.0f * have, 4.0f );
+			snprintf( buf, sizeof( buf ), "%g %g %g", at.x, at.y, at.z );
+			KeyValueData kvd;
+			kvd.szClassName = (char *)tf_hostage_rules::kClassname;
+			kvd.szKeyName = (char *)"origin";
+			kvd.szValue = buf;
+			kvd.fHandled = false;
+			DispatchKeyValue( e->edict(), &kvd );
+			kvd.szKeyName = (char *)"angles";
+			kvd.szValue = (char *)"0 180 0";
+			kvd.fHandled = false;
+			DispatchKeyValue( e->edict(), &kvd );
+			kvd.szKeyName = (char *)"trait";
+			kvd.szValue = (char *)tf_hostage_rules::TraitName( attempt % 2 ? tf_hostage_rules::Trait::Coward : tf_hostage_rules::Trait::Brave );
+			kvd.fHandled = false;
+			DispatchKeyValue( e->edict(), &kvd );
+			ED_SpawnEdict( e->edict());
+			CNpcHostage *nh = dynamic_cast<CNpcHostage *>( e );
+			bool wanted = nh && !( nh->pev->flags & FL_KILLME );
+			for( int j = 0; wanted && j < have; j++ )
+				wanted = strcmp( ((CNpcHostage *)(CBaseEntity *)row[j])->DevModelInUse(), nh->DevModelInUse());
+			if( !wanted )
+			{
+				UTIL_Remove( e );
+				continue;
+			}
+			nh->pev->takedamage = DAMAGE_NO;
+			nh->DevHoldRole( (tf_hostage_rules::Seq)role, 30.0f );
+			row[have++] = e;
+			snprintf( got + strlen( got ), sizeof( got ) - strlen( got ), " %s", strrchr( nh->DevModelInUse(), '/' ) + 1 );
+		}
+		bool ok = have == 4;
+		for( int j = 0; j < have; j++ )
+			ok = ok && ((CNpcHostage *)(CBaseEntity *)row[j])->DevInRole( (tf_hostage_rules::Seq)role );
+		if( have > 0 )
+			Place( host, (CNpcHostage *)(CBaseEntity *)row[have > 1 ? 1 : 0], 150.0f, 0.0f );
+		Line( what, ok, "role=%s models:%s (each plays one of the role's sequences)", roleName, got );
+		return true;
+	}
+	if( !strcmp( what, "leader-duck" ))
+	{
+		Prepare();
+		CNpcHostage *h = HostageN( 0 );
+		CBasePlayer *sf = BotOfTeam( tf_teams::Team::SpecialForce );
+		if( !h || !sf )
+		{
+			Line( what, false, "needs a hostage and a Special Force bot" );
+			return true;
+		}
+		Vector o;
+		if( !FloorSpot( h->pev->origin + Vector( 60, 0, 0 ), sf, o ))
+			o = h->pev->origin + Vector( 60, 0, 0 );
+		UTIL_SetOrigin( sf, o );
+		h->DevResetCall();
+		h->SetLeader( sf );
+		Begin( what, 0.5f );
+		g_s.hostage = h;
+		g_s.sf = sf;
+		g_s.step = 0;
+		return true;
+	}
+	if( !strcmp( what, "models" ))
+	{
+		CNpcHostage *first = HostageN( 0 );
+		if( !first )
+		{
+			Line( what, false, "needs a living hostage (a map with hostages)" );
+			return true;
+		}
+		bool ok = true;
+		int missingRoles = 0;
+		char why[512] = "";
+		for( int t = 0; t < (int)tf_hostage_rules::Trait::Count; t++ )
+		{
+			const tf_hostage_rules::Trait trait = (tf_hostage_rules::Trait)t;
+			bool seen[2] = {};
+			int made = 0;
+			for( int k = 0; k < 12; k++ )
+			{
+				CBaseEntity *e = CreateEntityByName( tf_hostage_rules::kClassname );
+				if( !e )
+					continue;
+				char buf[96];
+				const Vector at = first->pev->origin + Vector( 24.0f * ( k % 4 ), 24.0f * ( k / 4 ) + 120.0f * t, 8.0f );
+				snprintf( buf, sizeof( buf ), "%g %g %g", at.x, at.y, at.z );
+				KeyValueData kvd;
+				kvd.szClassName = (char *)tf_hostage_rules::kClassname;
+				kvd.fHandled = false;
+				kvd.szKeyName = (char *)"origin";
+				kvd.szValue = buf;
+				kvd.fHandled = false;
+				DispatchKeyValue( e->edict(), &kvd );
+				kvd.szKeyName = (char *)"trait";
+				kvd.szValue = (char *)tf_hostage_rules::TraitName( trait );
+				kvd.fHandled = false;
+				DispatchKeyValue( e->edict(), &kvd );
+				kvd.szKeyName = (char *)"skin";		// the mapper's keys are ignored (H67)
+				kvd.szValue = (char *)"3";
+				kvd.fHandled = false;
+				DispatchKeyValue( e->edict(), &kvd );
+				kvd.szKeyName = (char *)"body";
+				kvd.szValue = (char *)"1";
+				kvd.fHandled = false;
+				DispatchKeyValue( e->edict(), &kvd );
+				kvd.szKeyName = (char *)"model";
+				kvd.szValue = (char *)"models/scientist.mdl";
+				kvd.fHandled = false;
+				DispatchKeyValue( e->edict(), &kvd );
+				ED_SpawnEdict( e->edict());
+				CNpcHostage *nh = dynamic_cast<CNpcHostage *>( e );
+				if( !nh || ( nh->pev->flags & FL_KILLME ))
+				{
+					ok = false;
+					snprintf( why + strlen( why ), sizeof( why ) - strlen( why ), " spawn-failed(trait=%d k=%d)", t, k );
+					UTIL_Remove( e );
+					continue;
+				}
+				made++;
+				const int variant = nh->DevModelVariant();
+				const bool inPool = variant >= 0 && variant < 2 && nh->TraitOf() == trait && !strcmp( nh->DevModelInUse(), tf_hostage_rules::ModelFor( trait, variant ));
+				if( inPool )
+					seen[variant] = true;
+				else
+				{
+					ok = false;
+					snprintf( why + strlen( why ), sizeof( why ) - strlen( why ), " bad-model(%s variant=%d)", nh->DevModelInUse(), variant );
+				}
+				if( nh->pev->skin != 0 || nh->pev->body != 0 )
+				{
+					ok = false;
+					snprintf( why + strlen( why ), sizeof( why ) - strlen( why ), " keys-not-ignored(skin=%d body=%d)", nh->pev->skin, nh->pev->body );
+				}
+				for( int r = 0; r < (int)tf_hostage_rules::Seq::Count; r++ )
+					if( nh->DevSeqVariantCount( (tf_hostage_rules::Seq)r ) <= 0 )
+					{
+						missingRoles++;
+						ok = false;
+						snprintf( why + strlen( why ), sizeof( why ) - strlen( why ), " seq-missing(%s)", tf_hostage_rules::SeqRoleName( (tf_hostage_rules::Seq)r ));
+					}
+				if( k < 2 )
+					ALERT( at_console, "TFHOSTAGETEST models: trait=%s model=%s variant=%d skin=%d body=%d idle-index=%d die-head-index=%d crouch-die-index=%d%s" "\n", tf_hostage_rules::TraitName( trait ), nh->DevModelInUse(), variant, nh->pev->skin, nh->pev->body,
+						nh->DevSeqIndex( tf_hostage_rules::Seq::Idle ), nh->DevSeqIndex( tf_hostage_rules::Seq::DieHead ), nh->DevSeqIndex( tf_hostage_rules::Seq::DieCrouch ), "" );
+				UTIL_Remove( nh );
+			}
+			if( !seen[0] || !seen[1] )
+			{
+				ok = false;
+				snprintf( why + strlen( why ), sizeof( why ) - strlen( why ), " variants-seen(trait=%s: %d %d of %d)", tf_hostage_rules::TraitName( trait ), seen[0] ? 1 : 0, seen[1] ? 1 : 0, made );
+			}
+		}
+		Line( what, ok, "3 characteristics x 12 hostages: both variants of every pool, skin 0, body 0, every role resolved (missing roles %d)%s", missingRoles, why );
+		return true;
+	}
 	// ---- P15cm.3 stages ----
 	const bool call = !strncmp( what, "call-", 5 ), stop = !strcmp( what, "stop" ), takeover = !strcmp( what, "takeover" ), rebelUse = !strcmp( what, "rebel-use" ), lock = !strcmp( what, "lock" );
 	const bool fightC = !strcmp( what, "gunfight-coward" ), fightN = !strcmp( what, "gunfight-neutral" ), leaderDead = !strcmp( what, "leader-dead" ), lead = !strcmp( what, "lead" ), cull = !strcmp( what, "cull" ), doorway = !strcmp( what, "doorway" ), realShot = !strcmp( what, "real-shot" );
@@ -2858,9 +3086,17 @@ bool Run( const char *what )
 		h->pev->velocity = g_vecZero;
 		h->pev->flags &= ~FL_ONGROUND;
 	}
+	const int hitgroup = CMD_ARGC() > 3 ? atoi( CMD_ARGV( 3 )) : 0;
+	const bool duck = CMD_ARGC() > 4 && !strcmp( CMD_ARGV( 4 ), "duck" );
+	if( duck )
+		h->SetDucked( true );
+	h->m_LastHitGroup = hitgroup;
+	const int wantRole = (int)tf_hostage_rules::DeathRoleFor( hitgroup, duck );
 	ALERT( at_console, "TFHOSTAGETEST %s death-floor: case=%s killed at (%.0f %.0f %.0f) ent=%d\n", SpMp(), which, spot.x, spot.y, spot.z, h->entindex());
 	Begin( "death-floor", 5.0f );
 	g_s.hostage = h;
+	g_s.wantRole = wantRole;
+	g_s.flags = CMD_ARGC() > 5 && !strcmp( CMD_ARGV( 5 ), "shot" ) ? 7 : 0;
 	strncpy( g_s.note, which, sizeof( g_s.note ) - 1 );
 	h->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 1000.0f, DMG_BULLET );
 	return true;

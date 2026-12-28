@@ -304,10 +304,28 @@ void TestHostageTrait( void )
 	t = Trait::Brave;
 	Check( !TraitFromName( "random", t ) && !TraitFromName( "", t ) && !TraitFromName( nullptr, t ) && !TraitFromName( "cowardly", t ) && t == Trait::Brave, "P15cm.1 TraitFromName: random, empty, nullptr, a longer word -> false, out untouched" );
 	Check( !strcmp( TraitName( Trait::Coward ), "coward" ) && !strcmp( TraitName( Trait::Neutral ), "neutral" ) && !strcmp( TraitName( Trait::Brave ), "brave" ) && TraitName( Trait::Count )[0] == 0, "P15cm.1 TraitName: exact strings, out of range empty" );
-	bool same = true;
-	for( int i = 0; i < (int)Trait::Count; i++ )
-		same = same && ModelFor( (Trait)i ) != nullptr && !strcmp( ModelFor( (Trait)i ), kFallbackModel );
-	Check( same && ModelFor( Trait::Count ) != nullptr, "P15cm.1 ModelFor (H14, human 2026-12-26): one mapping function, every characteristic shares the hostage model today, never null" );
+	// P15cq.2 (H66): two variants per characteristic: the coward the EP1 workers, the neutral and the brave the CSO mechanic and salesman
+	Check( ModelVariants( Trait::Coward ) == 2 && ModelVariants( Trait::Neutral ) == 2 && ModelVariants( Trait::Brave ) == 2 && ModelVariants( Trait::Count ) == 0, "P15cq.2 ModelVariants: 2 / 2 / 2, none for an invalid trait" );
+	Check( !strcmp( ModelFor( Trait::Coward, 0 ), "models/npc/hostage/coward_a.mdl" ) && !strcmp( ModelFor( Trait::Coward, 1 ), "models/npc/hostage/coward_c.mdl" )
+		&& !strcmp( ModelFor( Trait::Neutral, 0 ), "models/npc/hostage/calm_a.mdl" ) && !strcmp( ModelFor( Trait::Neutral, 1 ), "models/npc/hostage/calm_b.mdl" )
+		&& !strcmp( ModelFor( Trait::Brave, 0 ), "models/npc/hostage/calm_a.mdl" ) && !strcmp( ModelFor( Trait::Brave, 1 ), "models/npc/hostage/calm_b.mdl" ), "P15cq.2 ModelFor: the two coward paths, the two calm paths for neutral and brave" );
+	Check( !strcmp( ModelFor( Trait::Coward, -1 ), ModelFor( Trait::Coward, 0 )) && !strcmp( ModelFor( Trait::Coward, 99 ), ModelFor( Trait::Coward, 1 )) && !strcmp( ModelFor( Trait::Brave, -5 ), ModelFor( Trait::Brave, 0 )), "P15cq.2 ModelFor: an out-of-range variant is clamped" );
+	bool paths = ModelFor( Trait::Count, 0 ) != nullptr && ModelPathCount() == 4 && ModelPathAt( -1 ) == nullptr && ModelPathAt( 4 ) == nullptr;
+	for( int a = 0; a < ModelPathCount(); a++ )
+	{
+		paths = paths && ModelPathAt( a ) != nullptr && !strstr( ModelPathAt( a ), "brave" ) && !strstr( ModelPathAt( a ), "neutral" );
+		for( int b = a + 1; b < ModelPathCount(); b++ )
+			paths = paths && strcmp( ModelPathAt( a ), ModelPathAt( b )) != 0;
+	}
+	for( int t = 0; t < (int)Trait::Count; t++ )
+		for( int v = 0; v < ModelVariants( (Trait)t ); v++ )
+		{
+			bool listed = false;
+			for( int a = 0; a < ModelPathCount(); a++ )
+				listed = listed || !strcmp( ModelPathAt( a ), ModelFor( (Trait)t, v ));
+			paths = paths && listed;
+		}
+	Check( paths, "P15cq.2 ModelPathAt: four distinct paths, every ModelFor result is one of them, never null, no trait word brave / neutral in a path" );
 }
 
 void TestDecideHostage( void )
@@ -514,6 +532,90 @@ void TestHostageVoice( void )
 	Check( !VoiceAllowed( 12.9f, 10.0f, false ) && VoiceAllowed( 13.0f, 10.0f, false ) && VoiceAllowed( 10.5f, 10.0f, true ) && VoiceAllowed( 100.0f, -100.0f, false ), "P15cm.2 VoiceAllowed: one line every 3 s (2.9 no, 3.0 yes); a death line is always allowed" );
 }
 
+static void CheckInstalledModel( const char *path )
+{
+	std::vector<uint8_t> mdl;
+	if( !fs::LoadFileToBuffer( path, mdl ) || mdl.size() < sizeof( studiohdr_t ))
+	{
+		g_skipped++;
+		gEngfuncs.Con_Printf( "SKIP P15cq.2 TestHostageModelComplete: %s is not installed (model not installed)\n", path );
+		return;
+	}
+	const studiohdr_t *hdr = (const studiohdr_t *)mdl.data();
+	const bool readable = hdr->ident == IDSTUDIOHEADER && hdr->seqindex > 0 && (size_t)hdr->seqindex + sizeof( mstudioseqdesc_t ) * hdr->numseq <= mdl.size();
+	Check( readable, "P15cq.2 TestHostageModelComplete: the installed hostage model is a readable studio model" );
+	if( !readable )
+		return;
+	const mstudioseqdesc_t *seq = (const mstudioseqdesc_t *)( mdl.data() + hdr->seqindex );
+	bool complete = true;
+	char missing[256] = "";
+	for( int r = 0; r < (int)Seq::Count; r++ )
+	{
+		bool found = false;
+		for( int a = 0; const char *name = SeqName( (Seq)r, a ); a++ )
+			for( int i = 0; i < hdr->numseq && !found; i++ )
+				found = !strcmp( seq[i].label, name );
+		if( !found )
+		{
+			complete = false;
+			strncat( missing, SeqRoleName( (Seq)r ), sizeof( missing ) - strlen( missing ) - 2 );
+			strcat( missing, " " );
+		}
+	}
+	char what[200];
+	snprintf( what, sizeof( what ), "P15cq.2 TestHostageModelComplete: every Seq role has a name present in %s", path );
+	Check( complete, what );
+	if( !complete )
+		gEngfuncs.Con_Printf( "  missing roles: %s\n", missing );
+
+	// the sequence groups a sequence uses: the engine builds <model dir>/<name>NN.mdl and stops the game when it is missing (D2.5: none expected)
+	bool groupsHere = true;
+	int needed = 0;
+	for( int i = 0; i < hdr->numseq; i++ )
+	{
+		const int g = seq[i].seqgroup;
+		if( g <= 0 || g >= hdr->numseqgroups )
+			continue;
+		needed |= 1 << g;
+	}
+	char stem[96];
+	strncpy( stem, path, sizeof( stem ) - 1 );
+	stem[sizeof( stem ) - 1] = 0;
+	*strrchr( stem, '.' ) = 0;
+	for( int g = 1; g < hdr->numseqgroups && g < 16; g++ )
+	{
+		if( !( needed & ( 1 << g )))
+			continue;
+		char gpath[128];
+		snprintf( gpath, sizeof( gpath ), "%s%i%i.mdl", stem, g / 10, g % 10 );
+		std::vector<uint8_t> grp;
+		const bool here = fs::LoadFileToBuffer( gpath, grp ) && grp.size() > 8 && !memcmp( grp.data(), "IDSQ", 4 );
+		groupsHere = groupsHere && here;
+		if( !here )
+			gEngfuncs.Con_Printf( "  sequence group file %s is missing\n", gpath );
+	}
+	snprintf( what, sizeof( what ), "P15cq.2 TestHostageModelComplete: every sequence-group file a sequence uses sits next to %s", path );
+	Check( groupsHere, what );
+}
+
+void TestDeathAndFlinchRoles( void )
+{
+	Check( DeathRoleFor( 1, false ) == Seq::DieHead && DeathRoleFor( 2, false ) == Seq::DieChest && DeathRoleFor( 3, false ) == Seq::DieGut, "P15cq.2 DeathRoleFor: head, chest, stomach have their own death" );
+	bool plain = true;
+	for( int g : { 0, 4, 5, 6, 7, 8, 99, -1 } )
+		plain = plain && DeathRoleFor( g, false ) == Seq::Die;
+	Check( plain, "P15cq.2 DeathRoleFor: generic, arms, legs and an unknown group die the plain death" );
+	bool ducked = true;
+	for( int g : { 0, 1, 2, 3, 4, 7, 99 } )
+		ducked = ducked && DeathRoleFor( g, true ) == Seq::DieCrouch;
+	Check( ducked, "P15cq.2 DeathRoleFor: a ducked hostage dies the crouch death whatever the hit group" );
+	Check( FlinchRoleFor( 4 ) == Seq::FlinchLeftArm && FlinchRoleFor( 5 ) == Seq::FlinchRightArm && FlinchRoleFor( 6 ) == Seq::FlinchLeftLeg && FlinchRoleFor( 7 ) == Seq::FlinchRightLeg, "P15cq.2 FlinchRoleFor: each limb has its own flinch" );
+	bool generic = true;
+	for( int g : { 0, 1, 2, 3, 8, 99, -1 } )
+		generic = generic && FlinchRoleFor( g ) == Seq::Flinch;
+	Check( generic, "P15cq.2 FlinchRoleFor: head, chest, stomach, generic and unknown flinch the plain way" );
+}
+
 void TestHostageSequences( void )
 {
 	bool names = true, unique = true;
@@ -529,69 +631,16 @@ void TestHostageSequences( void )
 		names = names && SeqName( (Seq)r, -1 ) == nullptr;
 	}
 	Check( names && unique && SeqName( Seq::Count, 0 ) == nullptr && SeqRoleName( Seq::Count )[0] == 0, "P15cm.2 SeqName: every role has names, none repeated, out of range gives nothing" );
-	Check( !strcmp( SeqName( Seq::Idle, 0 ), "idle1" ) && !strcmp( SeqName( Seq::Wave, 0 ), "wave" ) && !strcmp( SeqName( Seq::Scared, 0 ), "fear1" ) && !strcmp( SeqName( Seq::Blinded, 0 ), "eye_wipe" ) && !strcmp( SeqName( Seq::Cower, 0 ), "cowering_in_corner" )
-		&& !strcmp( SeqName( Seq::WalkScared, 1 ), "walk" ) && !strcmp( SeqName( Seq::Run, 1 ), "run1" ), "P15cm.2 SeqName: the design's first names" );
+	Check( !strcmp( SeqName( Seq::Idle, 0 ), "idle_1" ) && !strcmp( SeqName( Seq::Wave, 0 ), "wave" ) && !strcmp( SeqName( Seq::Scared, 0 ), "afraid_idle_scared_1" ) && !strcmp( SeqName( Seq::CowerInto, 0 ), "cower_into_1" )
+		&& !strcmp( SeqName( Seq::CrouchWalk, 0 ), "crouch_walk" ) && !strcmp( SeqName( Seq::RunScared, 0 ), "afraid_run_1" ) && !strcmp( SeqName( Seq::DieHead, 0 ), "die_1_head" ) && !strcmp( SeqName( Seq::DieCrouch, 0 ), "crouch_die_1" ), "P15cq.2 SeqName: the design's first names" );
+	Check( !strcmp( SeqName( Seq::Idle, 7 ), "idle_8" ) && SeqName( Seq::Idle, 8 ) == nullptr && !strcmp( SeqName( Seq::RunScared, 3 ), "afraid_run_4" ) && !strcmp( SeqName( Seq::CowerExit, 2 ), "cower_exit_3" ) && SeqName( Seq::CowerExit, 3 ) == nullptr
+		&& !strcmp( SeqName( Seq::Blinded, 0 ), "afraid_idle_scared_2" ) && !strcmp( SeqName( Seq::WalkBack, 0 ), "walk_back" ) && !strcmp( SeqName( Seq::Yes, 0 ), "yes" ) && !strcmp( SeqName( Seq::No, 0 ), "no" )
+		&& !strcmp( SeqName( Seq::SneakIdle, 2 ), "sneak_idle_3" ) && !strcmp( SeqName( Seq::FlinchLeftLeg, 0 ), "flinch_left_leg" ) && !strcmp( SeqName( Seq::DieGut, 1 ), "die_2_gut" ) && !strcmp( SeqName( Seq::DieCrouch, 1 ), "crouch_die_2" ), "P15cq.2 SeqName: numbered variants and the single names" );
+	Check( !strcmp( SeqName( Seq::Jump, 0 ), "jump" ) && SeqName( Seq::Jump, 1 ) == nullptr && !strcmp( SeqName( Seq::Fall, 0 ), "fall" ) && SeqName( Seq::Fall, 1 ) == nullptr && !strcmp( SeqRoleName( Seq::Jump ), "jump" ) && !strcmp( SeqRoleName( Seq::Fall ), "fall" ), "P15cm.3b SeqName: the Jump and Fall roles (the new models: jump, fall)" );
 
-	// TestHostageModelComplete: the installed model has a name for every role, and the sequence-group files its sequences use
-	std::vector<uint8_t> mdl;
-	if( !fs::LoadFileToBuffer( kFallbackModel, mdl ) || mdl.size() < sizeof( studiohdr_t ))
-	{
-		g_skipped++;
-		gEngfuncs.Con_Printf( "SKIP P15cm.2 TestHostageModelComplete: %s is not installed (model not installed)\n", kFallbackModel );
-		return;
-	}
-	const studiohdr_t *hdr = (const studiohdr_t *)mdl.data();
-	const bool readable = hdr->ident == IDSTUDIOHEADER && hdr->seqindex > 0 && (size_t)hdr->seqindex + sizeof( mstudioseqdesc_t ) * hdr->numseq <= mdl.size();
-	Check( readable, "P15cm.2 TestHostageModelComplete: the installed hostage model is a readable studio model" );
-	if( !readable )
-		return;
-	const mstudioseqdesc_t *seq = (const mstudioseqdesc_t *)( mdl.data() + hdr->seqindex );
-	bool complete = true;
-	char missing[96] = "";
-	for( int r = 0; r < (int)Seq::Count; r++ )
-	{
-		bool found = false;
-		for( int a = 0; const char *name = SeqName( (Seq)r, a ); a++ )
-			for( int i = 0; i < hdr->numseq && !found; i++ )
-				found = !strcmp( seq[i].label, name );
-		if( !found )
-		{
-			complete = false;
-			strncat( missing, SeqRoleName( (Seq)r ), sizeof( missing ) - strlen( missing ) - 2 );
-			strcat( missing, " " );
-		}
-	}
-	Check( complete, "P15cm.2 TestHostageModelComplete: every Seq role has a name present in the model's sequence list" );
-	if( !complete )
-		gEngfuncs.Con_Printf( "  missing roles: %s\n", missing );
-
-	// the sequence groups: the engine builds <model dir>/<name>NN.mdl and stops the game when it is missing
-	bool groupsHere = true;
-	int needed = 0;
-	for( int i = 0; i < hdr->numseq; i++ )
-	{
-		const int g = seq[i].seqgroup;
-		if( g <= 0 || g >= hdr->numseqgroups )
-			continue;
-		needed |= 1 << g;
-	}
-	char stem[96];
-	strncpy( stem, kFallbackModel, sizeof( stem ) - 1 );
-	stem[sizeof( stem ) - 1] = 0;
-	*strrchr( stem, '.' ) = 0;
-	for( int g = 1; g < hdr->numseqgroups && g < 16; g++ )
-	{
-		if( !( needed & ( 1 << g )))
-			continue;
-		char path[128];
-		snprintf( path, sizeof( path ), "%s%i%i.mdl", stem, g / 10, g % 10 );
-		std::vector<uint8_t> grp;
-		const bool here = fs::LoadFileToBuffer( path, grp ) && grp.size() > 8 && !memcmp( grp.data(), "IDSQ", 4 );
-		groupsHere = groupsHere && here;
-		if( !here )
-			gEngfuncs.Con_Printf( "  sequence group file %s is missing\n", path );
-	}
-	Check( groupsHere && hdr->numseqgroups == 9, "P15cm.2 TestHostageModelComplete: every sequence-group file (hostage01..08.mdl, IDSQ) sits next to the model" );
+	// TestHostageModelComplete (P15cq.2): every installed model has a sequence for every role, and the sequence-group files its sequences use
+	for( int m = 0; m < ModelPathCount(); m++ )
+		CheckInstalledModel( ModelPathAt( m ));
 }
 
 // ---- P15cm.3: the call, the gunfight, the cover spot and following ----
@@ -900,8 +949,7 @@ void TestHostageBlocked( void )
 	Check( !strcmp( BlockedActionName( BlockedAction::Slide ), "slide" ) && !strcmp( BlockedActionName( BlockedAction::Reroute ), "reroute" ) && !strcmp( BlockedActionName( BlockedAction::Wait ), "wait" )
 		&& !strcmp( BlockedActionName( BlockedAction::SideStep ), "sidestep" ) && BlockedActionName( BlockedAction::Count )[0] == 0 && BlockedActionName( (BlockedAction)99 )[0] == 0, "P15cm.3b BlockedActionName: every action and out of range" );
 	Check( kBlockedReplan == 1.5f && kBlockedAvoid == 5.0f && kBlockedDetour == 2.0f, "P15cm.3b the blocked constants: 1.5 s, 5 s, 2 x" );
-	Check( !strcmp( SeqName( Seq::Jump, 0 ), "ickyjump_sci" ) && !strcmp( SeqName( Seq::Jump, 1 ), "run" ) && !strcmp( SeqName( Seq::Fall, 0 ), "fallingloop" ) && !strcmp( SeqName( Seq::Fall, 1 ), "fall" )
-		&& !strcmp( SeqName( Seq::Fall, 2 ), "run" ) && SeqName( Seq::Fall, 3 ) == nullptr && !strcmp( SeqRoleName( Seq::Jump ), "jump" ) && !strcmp( SeqRoleName( Seq::Fall ), "fall" ), "P15cm.3b SeqName: the Jump and Fall roles" );
+	Check( !strcmp( SeqName( Seq::Jump, 0 ), "jump" ) && !strcmp( SeqName( Seq::Fall, 0 ), "fall" ) && SeqName( Seq::Fall, 1 ) == nullptr && !strcmp( SeqRoleName( Seq::Jump ), "jump" ) && !strcmp( SeqRoleName( Seq::Fall ), "fall" ), "P15cm.3b SeqName: the Jump and Fall roles (P15cq.2: the new models' jump and fall)" );
 }
 
 // P15cm.6b: the tie-break of two bodies that block each other, and the no-route hop
@@ -1150,6 +1198,7 @@ static void HostageSelfTest_f( void )
 	TestHostageAim();
 	TestHostageVoice();
 	TestHostageSequences();
+	TestDeathAndFlinchRoles();
 	TestDecideCall();
 	TestObeyChance();
 	TestHostageKeys();

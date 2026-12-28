@@ -18,9 +18,6 @@ constexpr float kInfoRescueHalfWidth = 64.0f, kInfoRescueHalfHeight = 64.0f;	// 
 constexpr float kSpawnRescueRadius = 4.0f * kInchesPerMeter;			// H29: the fallback, within 4 m of a Special Force spawn point
 constexpr float kSpawnRescueHeight = 72.0f;					// u above and below the spawn point's origin
 constexpr const char *kClassname = "hostage_entity";
-constexpr const char *kFallbackModel = "models/npc/hostage/hostage.mdl";	// P15cm.2 (H5): the Condition Zero hostage model, installed by import-dev-assets.bat (its sequence-group files hostage01..08.mdl sit next to it)
-constexpr const char *kScientistModel = "models/scientist.mdl";		// H4: a monster_scientist of a hostage rescue map shows it when it is installed, else the hostage model
-constexpr int kSequenceGroupFiles = 8;						// hostage01.mdl .. hostage08.mdl, the engine loads them by the model's own path
 
 // H14 (human addition 2026-12-26): the characteristic stays hidden from players. It is one small enum with ONE mapping function from a characteristic to a model, so a model per characteristic
 // can be added later (models/npc/hostage/<trait>.mdl) without touching any other code; today every characteristic maps to the same model.
@@ -29,7 +26,11 @@ bool TraitFromName( const char *name, Trait &out );	// "coward" / "neutral" / "b
 const char *TraitName( Trait t );			// "coward", "neutral", "brave"; "" out of range
 bool TraitFromKey( const char *value, Trait &out, bool &random );	// P15cm.2 (H14): the mapper's key: a name -> that trait; "random", "" or nullptr -> random = true; anything else -> false
 Trait DrawTrait( float roll );						// roll in [0,1): < 1/3 Coward, < 2/3 Neutral, else Brave (one third each); out of range is clamped
-const char *ModelFor( Trait t );			// the model of a hostage with this characteristic: kFallbackModel for every one today; never null
+// P15cq.2 (H66, H67): the models of a characteristic: coward -> the two EP1 workers, neutral and brave -> the two CSO models (mechanic, salesman); a variant is drawn at every round start
+int ModelVariants( Trait t );				// 2 for a valid trait, 0 for Trait::Count
+const char *ModelFor( Trait t, int variant );		// the variant is clamped; never null (Trait::Count gives the first calm model)
+int ModelPathCount( void );				// 4: every installed path once (precache, import check)
+const char *ModelPathAt( int i );			// nullptr out of range
 
 enum class ZoneKind : unsigned char { Brush = 0, Point, SpawnFallback };
 struct Zone { ZoneKind kind; float mins[3], maxs[3]; };	// Brush / Point: the box; SpawnFallback: the box around the spawn point (the radius is horizontal, see Inside)
@@ -88,11 +89,14 @@ int VoiceGroupTotal( void );				// the number of groups, for the import check an
 const char *VoiceGroupAt( int i );			// every group name once
 
 // the sequences, found by name (never by index), the first name present in the model wins; the role is what the code asks for
-enum class Seq : unsigned char { Idle = 0, Wave, Scared, Blinded, Walk, Run, WalkScared, CrouchIdle, Cower, Flinch, Jump, Fall, Count };
-const char *SeqName( Seq s, int alternative );		// Idle: idle1, idle3, idle4; Wave: wave; Scared: fear1, fear2, panic; Blinded: eye_wipe, fear2; Walk: walk; Run: run, run1; WalkScared: walk_scared, walk;
-							// CrouchIdle: crouch_idle, crouch_idle2; Cower: cowering_in_corner, crouch_idle; Flinch: flinch, flinch1;
-							// Jump (P15cm.3b): ickyjump_sci, run; Fall: fallingloop, fall, run; nullptr past the end
+enum class Seq : unsigned char { Idle = 0, IdleFollow, Scared, ScaredFollow, Blinded, Walk, Run, WalkScared, RunScared, WalkBack,
+	CrouchIdle, CrouchWalk, CrouchScared, CrouchWalkScared, CowerInto, CowerLoop, CowerExit, SneakIdle, SneakWalk, Wave, Yes, No,
+	Flinch, FlinchLeftArm, FlinchRightArm, FlinchLeftLeg, FlinchRightLeg, Die, DieHead, DieChest, DieGut, DieCrouch, Jump, Fall, Count };
+const char *SeqName( Seq s, int alternative );		// P15cq.2: the names of the role in order (numbered variants listed: idle_1 .. idle_8); nullptr past the end
 const char *SeqRoleName( Seq s );			// "idle", "wave", ... for the log lines; "" out of range
+// P15cq.2 (D2.9): the death and pain roles by hit group (the Half-Life numbers: 1 head, 2 chest, 3 stomach, 4 left arm, 5 right arm, 6 left leg, 7 right leg)
+Seq DeathRoleFor( int hitgroup, bool ducked );		// ducked -> DieCrouch; head -> DieHead; chest -> DieChest; stomach -> DieGut; else Die
+Seq FlinchRoleFor( int hitgroup );			// a limb -> its flinch; else Flinch
 
 // ---- P15cm.3: calling, the gunfight, the cover spot and following (H15 to H24) ----
 
