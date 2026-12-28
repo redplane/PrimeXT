@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "studio.h"
 #include "filesystem_utils.h"
 #include "tf_hostage_rules.h"
+#include "tf_hostage_control.h"
 #include "tf_hostage_ban.h"
 #include "weapons/tf_weapon_registry.h"
 #include "tf_hostage_memory.h"
@@ -657,12 +658,158 @@ CallFacts Facts( Trait t, float dist, float roll )
 	return f;
 }
 
+// P15cq.3 (D3.1 to D3.4): the control state table
+void TestHostageControl( void )
+{
+	using namespace tf_hostage_control;
+	const int nc = (int)Control::Count, ne = (int)Event::Count;
+	// the full table: expected[from][event]; a pair that is not listed keeps `from`
+	Control exp[(int)Control::Count][(int)Event::Count];
+	for( int c = 0; c < nc; c++ )
+		for( int e = 0; e < ne; e++ )
+			exp[c][e] = (Control)c;
+	const Control H = Control::Held, G = Control::GoingHome, R = Control::LedByRebel, S = Control::LedBySf, L = Control::Lost, E = Control::EscapingAlone, X = Control::Rescued, D = Control::Dead;
+	for( int c = 0; c < nc; c++ )
+		exp[c][(int)Event::RoundStart] = H;
+	const Control living[6] = { H, G, R, S, L, E };
+	for( Control c : living )
+	{
+		exp[(int)c][(int)Event::SfFollow] = S;
+		exp[(int)c][(int)Event::Rescued] = X;
+		exp[(int)c][(int)Event::Killed] = D;
+	}
+	for( Control c : { H, G, L, E } )
+		exp[(int)c][(int)Event::RebelFollow] = R;
+	exp[(int)S][(int)Event::LeaderDied] = L;
+	exp[(int)S][(int)Event::LeaderLeft] = L;
+	exp[(int)R][(int)Event::LeaderDied] = G;
+	exp[(int)R][(int)Event::LeaderLeft] = G;
+	for( Control c : { L, E, H } )
+		exp[(int)c][(int)Event::SentHome] = G;
+	exp[(int)G][(int)Event::ArrivedHome] = H;
+	exp[(int)R][(int)Event::ArrivedHome] = H;
+	exp[(int)R][(int)Event::StoppedByRebel] = G;
+	exp[(int)H][(int)Event::ZoneRunStart] = E;
+	exp[(int)L][(int)Event::ZoneRunStart] = E;
+	exp[(int)E][(int)Event::ZoneRunEnd] = H;
+	bool all = true;
+	int bad = 0;
+	for( int c = 0; c < nc; c++ )
+		for( int e = 0; e < ne; e++ )
+			if( Transition( (Control)c, (Event)e ) != exp[c][e] )
+			{
+				all = false;
+				bad++;
+			}
+	Check( all, "P15cq.3 Transition: every (state, event) pair of the table" );
+	if( !all )
+		gEngfuncs.Con_Printf( "  %d pairs differ\n", bad );
+	Check( Transition( Control::LedBySf, Event::RebelFollow ) == Control::LedBySf && Transition( Control::LedByRebel, Event::RebelFollow ) == Control::LedByRebel, "P15cq.3 Transition: a Rebel never takes a hostage a Special Force member leads (H76)" );
+	Check( Transition( Control::LedBySf, Event::StoppedBySf ) == Control::LedBySf, "P15cq.3 Transition: the Special Force leader's stop leaves it his (H59)" );
+	Check( Transition( Control::Rescued, Event::Killed ) == Control::Rescued && Transition( Control::Dead, Event::Rescued ) == Control::Dead && Transition( Control::Dead, Event::SfFollow ) == Control::Dead, "P15cq.3 Transition: Rescued and Dead end a hostage" );
+	Check( Transition( (Control)99, Event::SfFollow ) == (Control)99 && Transition( Control::Held, (Event)99 ) == Control::Held, "P15cq.3 Transition: out-of-range values keep the state" );
+
+	ControlState s;
+	Check( s.now == Control::Held && s.leader == 0, "P15cq.3 ControlState: starts Held with no leader" );
+	Apply( s, Event::RebelFollow, 5, 1.0f );
+	Check( s.now == Control::LedByRebel && s.leader == 5 && s.since == 1.0f, "P15cq.3 Apply: a Rebel follow keeps the leader and stamps the time" );
+	Apply( s, Event::RebelFollow, 6, 2.0f );
+	Check( s.now == Control::LedByRebel && s.leader == 6 && s.since == 1.0f, "P15cq.3 Apply: a new Rebel leader changes the leader, not the stamp" );
+	Apply( s, Event::SfFollow, 7, 3.0f );
+	Check( s.now == Control::LedBySf && s.leader == 7 && s.since == 3.0f, "P15cq.3 Apply: a Special Force take-over" );
+	Apply( s, Event::StoppedBySf, 7, 4.0f );
+	Check( s.now == Control::LedBySf && s.leader == 7, "P15cq.3 Apply: the stop keeps the Special Force leader" );
+	Apply( s, Event::RebelFollow, 9, 5.0f );
+	Check( s.now == Control::LedBySf && s.leader == 7, "P15cq.3 Apply: a refused Rebel follow changes nothing, not even the leader" );
+	Apply( s, Event::LeaderDied, 0, 6.0f );
+	Check( s.now == Control::Lost && s.leader == 0, "P15cq.3 Apply: a dead Special Force leader makes it Lost with no leader" );
+	Apply( s, Event::RebelFollow, 8, 7.0f );
+	Apply( s, Event::LeaderLeft, 0, 8.0f );
+	Check( s.now == Control::GoingHome && s.leader == 0, "P15cq.3 Apply: a Rebel leader who left sends it home" );
+	Apply( s, Event::ArrivedHome, 0, 9.0f );
+	Check( s.now == Control::Held, "P15cq.3 Apply: arrived home -> Held" );
+	// the zone run remembers what it was before
+	ControlState z;
+	Apply( z, Event::ZoneRunStart, 0, 1.0f );
+	Check( z.now == Control::EscapingAlone && z.beforeRun == Control::Held, "P15cq.3 Apply: a zone run from Held" );
+	Apply( z, Event::ZoneRunEnd, 0, 2.0f );
+	Check( z.now == Control::Held, "P15cq.3 Apply: the run that ends from Held returns to Held" );
+	ControlState lost;
+	Apply( lost, Event::SfFollow, 3, 1.0f );
+	Apply( lost, Event::LeaderDied, 0, 2.0f );
+	Apply( lost, Event::ZoneRunStart, 0, 3.0f );
+	Check( lost.now == Control::EscapingAlone && lost.beforeRun == Control::Lost, "P15cq.3 Apply: a zone run from Lost" );
+	Apply( lost, Event::ZoneRunEnd, 0, 4.0f );
+	Check( lost.now == Control::Lost, "P15cq.3 Apply: the run that ends returns to Lost" );
+	Apply( lost, Event::ZoneRunEnd, 0, 5.0f );
+	Check( lost.now == Control::Lost, "P15cq.3 Apply: a run end with no run changes nothing" );
+	Apply( lost, Event::Killed, 0, 6.0f );
+	Check( lost.now == Control::Dead && lost.leader == 0, "P15cq.3 Apply: Killed" );
+
+	// the queries, for every state
+	bool queries = true;
+	for( int c = 0; c < nc; c++ )
+	{
+		const Control k = (Control)c;
+		queries = queries && BeingRescued( k ) == ( k == S );
+		queries = queries && RescuableInZone( k ) == ( k == S || k == E );
+		queries = queries && CountsAsHeld( k ) == ( k == H || k == G || k == R );
+		const RadarTeam want = ( k == H || k == G || k == R ) ? RadarTeam::Rebels : ( k == S ? RadarTeam::SpecialForce : RadarTeam::Nobody );
+		queries = queries && RadarTeamFor( k ) == want;
+	}
+	Check( queries, "P15cq.3 BeingRescued / RescuableInZone / CountsAsHeld / RadarTeamFor: every state (H57, H75)" );
+	Check( !BeingRescued( (Control)99 ) && !RescuableInZone( (Control)99 ) && !CountsAsHeld( (Control)99 ) && RadarTeamFor( (Control)99 ) == RadarTeam::Nobody, "P15cq.3 queries: out of range is false / Nobody" );
+	bool names = true;
+	for( int c = 0; c < nc; c++ )
+		names = names && ControlName( (Control)c )[0] != 0;
+	for( int e = 0; e < ne; e++ )
+		names = names && EventName( (Event)e )[0] != 0;
+	Check( names && !strcmp( ControlName( Control::LedByRebel ), "led-rebel" ) && !strcmp( ControlName( Control::EscapingAlone ), "escaping" ) && !strcmp( EventName( Event::ArrivedHome ), "arrived-home" ), "P15cq.3 ControlName / EventName: every value has a name" );
+	Check( ControlName( Control::Count )[0] == 0 && ControlName( (Control)200 )[0] == 0 && EventName( Event::Count )[0] == 0 && EventName( (Event)200 )[0] == 0, "P15cq.3 names: out of range is empty" );
+	Check( fabsf( kHomeRadius - 118.11f ) < 0.01f, "P15cq.3 kHomeRadius: 3 m (H77)" );
+}
+
 void TestDecideCall( void )
 {
 	const float m = kInchesPerMeter;
 	CallFacts f = Facts( Trait::Brave, 1.0f * m, 0.0f );
 	f.callerSf = false;
-	Check( DecideCall( f ) == CallResult::ScaredOnly, "P15cm.3 DecideCall: a Rebel at 1 m -> ScaredOnly (H19)" );
+	Check( DecideCall( f ) == CallResult::RebelLead, "P15cq.3 DecideCall: a Rebel at 1 m with a line of sight -> RebelLead (H76, replaces H19)" );
+	for( Trait t : { Trait::Coward, Trait::Neutral, Trait::Brave } )
+	{
+		f = Facts( t, 1.9f * m, 0.99f );
+		f.callerSf = false;
+		f.lockedForCaller = true;
+		f.refusesCaller = true;
+		f.gunfightNear = true;
+		Check( DecideCall( f ) == CallResult::RebelLead, "P15cq.3 DecideCall: a Rebel at 1.9 m -> RebelLead for every trait, no roll, no lock, no refusal, a gunfight near (H76)" );
+	}
+	f = Facts( Trait::Brave, 2.1f * m, 0.0f );
+	f.callerSf = false;
+	Check( DecideCall( f ) == CallResult::ScaredOnly, "P15cq.3 DecideCall: a Rebel at 2.1 m -> ScaredOnly (H76)" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
+	f.callerSf = false;
+	f.lineOfSight = false;
+	Check( DecideCall( f ) == CallResult::ScaredOnly, "P15cq.3 DecideCall: a Rebel with no line of sight -> ScaredOnly" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
+	f.callerSf = false;
+	f.controlLedBySf = true;
+	Check( DecideCall( f ) == CallResult::ScaredOnly, "P15cq.3 DecideCall: a Rebel on a hostage a Special Force member leads -> ScaredOnly (H76)" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
+	f.callerSf = false;
+	f.cowering = true;
+	Check( DecideCall( f ) == CallResult::RebelLead, "P15cq.3 DecideCall: a Rebel within 2 m leads a cowering hostage (as Special Force, H22)" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
+	f.callerSf = false;
+	f.callerIsLeader = true;
+	Check( DecideCall( f ) == CallResult::StopFollow, "P15cq.3 DecideCall: the Rebel leader's second Use -> StopFollow (H77)" );
+	f.dist = 50.0f * m;
+	f.controlLedBySf = true;
+	Check( DecideCall( f ) == CallResult::StopFollow, "P15cq.3 DecideCall: the Rebel leader's stop comes first" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
+	f.controlLedBySf = true;
+	Check( DecideCall( f ) == CallResult::Follow, "P15cq.3 DecideCall: a Special Force call takes a hostage whoever controls it (the flag only gates Rebels)" );
+	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
 	f = Facts( Trait::Brave, 1.0f * m, 0.0f );
 	f.callerIsLeader = true;
 	Check( DecideCall( f ) == CallResult::StopFollow, "P15cm.3 DecideCall: the leader -> StopFollow (H18)" );
@@ -712,6 +859,7 @@ void TestDecideCall( void )
 	bool names = true;
 	for( int r = 0; r < (int)CallResult::Count; r++ )
 		names = names && CallResultName( (CallResult)r )[0] != 0;
+	Check( !strcmp( CallResultName( CallResult::RebelLead ), "rebel-lead" ), "P15cq.3 CallResultName: rebel-lead" );
 	Check( names && !strcmp( CallResultName( CallResult::Follow ), "follow" ) && !strcmp( CallResultName( CallResult::StopFollow ), "stop" ) && !strcmp( CallResultName( CallResult::GunfightRefused ), "gunfight" )
 		&& !strcmp( CallResultName( CallResult::RollFailed ), "roll-failed" ) && !strcmp( CallResultName( CallResult::OutOfReach ), "out-of-reach" ), "P15cm.3 CallResultName: every result has a name" );
 	Check( CallResultName( CallResult::Count )[0] == 0 && CallResultName( (CallResult)200 )[0] == 0, "P15cm.3 CallResultName: out of range is empty" );
@@ -1169,6 +1317,7 @@ static void HostageSelfTest_f( void )
 	TestHostageVoice();
 	TestHostageSequences();
 	TestDeathAndFlinchRoles();
+	TestHostageControl();
 	TestDecideCall();
 	TestObeyChance();
 	TestHostageKeys();

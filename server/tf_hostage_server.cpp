@@ -773,6 +773,21 @@ tf_hostage_memory::PlayerKey KeyOf( CBasePlayer *pl )
 const tf_hostage_memory::MapMemory &Memory( void ) { return g_memory; }
 int FollowingDeaths( void ) { return g_memory.followingDeaths; }
 
+tf_hostage_control::Control ControlOf( CBaseEntity *hostage )
+{
+	CNpcHostage *h = hostage ? dynamic_cast<CNpcHostage *>( hostage ) : nullptr;
+	return h ? h->ControlNow() : tf_hostage_control::Control::Dead;
+}
+
+bool HoldSpot( CBaseEntity *hostage, Vector &out )
+{
+	CNpcHostage *h = hostage ? dynamic_cast<CNpcHostage *>( hostage ) : nullptr;
+	if( !h )
+		return false;
+	out = h->HoldSpot();
+	return true;
+}
+
 void OnRoundEnded( tf_round_rules::Why why )
 {
 	if( why != tf_round_rules::Why::LastHostageKilled )

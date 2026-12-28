@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "npc/npc_base.h"
 #include "tf_hostage_rules.h"
 #include "tf_hostage_memory.h"
+#include "tf_hostage_control.h"
 
 class CNpcHostage : public CNpcBase
 {
@@ -47,6 +48,11 @@ public:
 	void Call( CBasePlayer *pl, bool fromCrosshair );		// builds the CallFacts, decides, applies the result and logs one TFHOSTAGE call line
 	void StopFollowing( const char *why );				// "called-off", "leader-dead", "leader-left", "leader-team", "gunfight", "rescued", "round"
 	bool Following( void ) const { return m_bFollowing != 0; }
+	// P15cq.3 (H57, H75 to H77): who controls it (one pure state, tf_hostage_control), its hold spot and the event entry the other rules use
+	tf_hostage_control::Control ControlNow( void ) const { return m_control.now; }
+	const tf_hostage_control::ControlState &ControlRecord( void ) const { return m_control; }
+	Vector HoldSpot( void ) const { return m_holdSpot; }
+	void RaiseControl( tf_hostage_control::Event e, int leader = 0 );	// applies the event, logs one TFHOSTAGE control line when the state or the leader changed
 	float NoRouteFor( float now ) const { return m_noRouteSince >= 0.0f ? now - m_noRouteSince : 0.0f; }	// P15cm.6b: how long it has had no route to its leader
 	float LeaderDist( void );					// P15cm.6b: its feet to its leader's feet (0 with no leader)
 	bool RequestYield( CBaseEntity *from );				// P15cm.6b: a hostage that blocks this one asks it to step aside (the tie-break: tf_hostage_rules::YieldsTo)
@@ -106,7 +112,9 @@ private:
 	void KeepLeaderCrouch( void );				// P15cq.2 (H69, D2.8): it ducks while its leader ducks			// LookupSequence by name over the alternatives, resolved once at spawn; a miss logs TFHOSTAGE seq-missing once
 	bool Say( tf_hostage_rules::Voice v, bool force = false );	// a random existing file of the group(s), CHAN_VOICE, gated by VoiceAllowed (force: the reply to a call); true = it played
 	// P15cm.3
-	void ServiceLeader( float now );				// the leader died, left or changed team: it stays where it is
+	void ServiceLeader( float now );				// the leader died, left or changed team: LeaderDied / LeaderLeft (a Special Force leader's hostage is Lost and stays, a Rebel's goes home)
+	void ServiceHome( float now );					// P15cq.3 (H77): a Rebel-led hostage that is back within 3 m of its hold spot is Held again
+	void ServiceGoHome( float now );				// P15cq.3: a going-home hostage walks to its hold spot, Held on arrival
 	void ServiceFight( float now );					// the gunfight window: a coward flees to cover, a following neutral pauses, then resumes after 3 s of quiet
 	void ServiceMove( float now );					// what to do about the leader: FollowStep, the doorway step-aside, the cover run
 	void ServiceCues( float now );					// the voice cues: a rescue zone near, a grenade near
@@ -152,6 +160,11 @@ private:
 	int m_voiceCount = 0;
 	char m_lastVoiceFile[64] = {};
 	EHANDLE m_hLeader;
+	tf_hostage_control::ControlState m_control;			// P15cq.3 (not saved: a hostage is created again at every round start, a load keeps it Held)
+	EHANDLE m_hCtlLeader;						// the player the control state names (it outlives a stop of a Special Force leader, H59)
+	Vector m_holdSpot;						// where the map placed it (D3.7)
+	bool m_homeArmed = false;					// a Rebel-led hostage counts as home only after it has been farther than 3 m from its spot
+	float m_nextHomeLog = 0.0f;
 	int m_bFollowing = 0, m_bPaused = 0, m_bCowering = 0, m_bHasCover = 0;
 	float m_lockUntil[33] = {};					// per caller: the 5 s lock after a failed roll (H16)
 	float m_nextTrack = 0.0f, m_lastPathFail = -100.0f, m_lastFightSeen = -100.0f, m_nextReplan = 0.0f, m_nextSideStep = 0.0f, m_sideUntil = 0.0f, m_moveSince = 0.0f, m_nextGrenadeCheck = 0.0f, m_noPathLogged = -100.0f;
@@ -202,6 +215,9 @@ public:
 	void DevResetCall( void )		// a clean slate between the steps of a test: no leader, no hiding, no lock, no yield
 	{
 		StopFollowing( "test" );
+		m_control = tf_hostage_control::ControlState();
+		m_hCtlLeader = nullptr;
+		m_homeArmed = false;
 		m_bFollowing = m_bPaused = m_bCowering = m_bHasCover = 0;
 		m_coverPhase = 0;
 		for( int i = 0; i < 33; i++ )
