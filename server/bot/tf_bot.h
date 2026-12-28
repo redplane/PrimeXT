@@ -50,6 +50,8 @@ public:
 	int Index( void ) const { return m_index; }
 	tf_bot::Difficulty Difficulty( void ) const { return m_difficulty; }
 	tf_bot::Personality Personality( void ) const { return m_personality; }
+	float RouteCostTo( CBasePlayer *pl, const Vector &point ) { return PathCostTo( pl, point ); }	// P15cq.1: the way to a point in u (99999 = no route); the perception measures a weapon's route with it
+	bool HostagePickupRole( void ) const { return m_role == tf_bot::Role::None || m_role == tf_bot::Role::GuardHostages; }	// P15cq.1 (D1.8): the roles that may leave to take a weapon
 	const char *TaskName( void ) const;
 	int GoalNode( void ) const { return m_goalNode; }
 	int CampArrivedNode( void ) const { return ( m_campNode >= 0 && m_campArrived == m_campNode ) ? m_campNode : -1; }		// P15cb.3: the camp node the bot stands at, or -1
@@ -65,7 +67,7 @@ public:
 	void Frame( void );					// once per server frame: decide and run the user command
 	// what perception hands the brain (never an entity pointer): fresh sightings with the facts the target scoring needs, and one weapon lying in view
 	struct SeenInfo { int ent; float dist; bool facingMe, shooting, carriesC4; int shieldCarry = 0; bool frontal = false; };	// P15bb.1: shieldCarry 0 none, 1 in hand, 2 on back; frontal: his yaw within kShieldFrontalDeg of the line to the bot
-	struct ItemInfo { bool valid; int ent; Vector pos; int weaponClass; };
+	struct ItemInfo { bool valid; int ent; Vector pos; int weaponClass; bool hostagePick; float route; int weaponId; };	// P15cq.1: hostagePick = a Rebel bot of a hostage round chose it (route known, not gated by tf_bot_pickup_weapons)
 	// P15ba.8 (D3): a Seen enemy that carries a shield: the box, and which body parts are damageable and visible past it (bit per tf_bot::BodyPart) with the point to aim at
 	struct ShieldView
 	{

@@ -58,6 +58,7 @@ bool ShouldSwitchWeapon( int activeClass, float activeScore, int bestClass, floa
 float RateWeapon( int weaponClass, float dist, Difficulty d, Personality p );	// 0..100 higher is better at this distance
 // Replace the carried primary only by a better class, never while an enemy is known. carriedClass < 0: no primary.
 bool ShouldPickUp( int carriedClass, int groundClass, Difficulty d, Personality p, bool enemyKnown );
+int PickUpRank( int weaponClass, Difficulty d, Personality p );	// P15cq.1: the rank ShouldPickUp compares (Rifle 5, Marksman 4, SMG 3, Shotgun 2, Sniper 1 or 6 for a Careful bot of difficulty 2-3; other classes 0)
 
 // ---- phase D (6.9): ammo discipline, last-seen fire, unlimited reserve ----
 constexpr float kLowAmmoFraction = 0.2f;		// low = clip <= max( 1, floor( 0.2 x maxClip ))

@@ -46,5 +46,6 @@ bool ShotPasses( CBasePlayer *shooter, const Vector &from, const Vector &to, int
 bool ComputeShieldView( CBasePlayer *bot, CBasePlayer *holder, CTfBotShieldView &out, float now, bool ignoreBox, bool takeBudget );
 float Fov( void );
 bool PickupEnabled( void );
+bool HostageRebelPickup( CBasePlayer *pl );	// P15cq.1 (D1.8): a Rebel of a hostage round, not a Ghost Rebel: his bot goes for a stronger weapon in reach, whatever tf_bot_pickup_weapons says
 int TracesUsedThisSecond( void );
 }

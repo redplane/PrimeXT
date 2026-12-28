@@ -28,6 +28,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_perception.h"
 #include "bot/tf_bot_combat.h"
+#include "bot/tf_bot_pickup.h"
 #include "bot/tf_bot_ghost_probe.h"
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_shieldcarry.h"
@@ -40,6 +41,9 @@ namespace
 cvar_t tf_bot_fov = { "tf_bot_fov", "100", FCVAR_SERVER };
 cvar_t tf_bot_trace_budget = { "tf_bot_trace_budget", "600", FCVAR_SERVER };
 cvar_t tf_bot_pickup_weapons = { "tf_bot_pickup_weapons", "0", FCVAR_SERVER };
+
+constexpr int kMaxSeenItems = 16;		// P15cq.1: weapons in view a hostage-round Rebel bot weighs
+constexpr int kRouteSearches = 4;		// P15cq.1 (D1.8): path searches per perception tick
 
 float g_windowStart = 0.0f;
 int g_traces = 0;
@@ -113,7 +117,7 @@ int tf_bot_perception::FindWeaponsInReach( CBasePlayer *pl, int slot, const char
 				const tf_weapon_registry::WeaponEntry *bwe = tf_weapon_registry::FindById( bi->iWeaponID());
 				if( bwe && !tf_weapon_registry::BotMayCarry( bwe->weaponClass ))
 					continue;		// P15az.5 (D12): a bot never walks to a shield
-				if( tf_vip_server::Banned( pl, bi->iWeaponID()))
+				if( tf_vip_server::PickupBanned( pl, bi->iWeaponID()))
 					continue;		// P15ba.4: nor to a weapon the VIP round bans
 				CBasePlayerWeapon *gun = (CBasePlayerWeapon *)bi->GetWeaponPtr();
 				if( gun && gun->m_pWeaponContext && gun->iMaxClip() > 0 && tf_bot::MagazineLow( gun->m_pWeaponContext->m_iClip, gun->iMaxClip()))
@@ -126,7 +130,7 @@ int tf_bot_perception::FindWeaponsInReach( CBasePlayer *pl, int slot, const char
 			CArmoury *a = (CArmoury *)it;
 			const char *c = a->HasItem() ? a->WeaponClassname() : nullptr;
 			const tf_weapon_registry::WeaponEntry *we = c ? tf_weapon_registry::FindByClassname( c ) : nullptr;
-			if( we && we->weaponClass != tf_weapon_registry::WeaponClass::Equipment && tf_weapon_registry::BotMayCarry( we->weaponClass ) && CBaseWeaponContext::ItemInfoArray[we->weaponId].iSlot == slot && !tf_vip_server::Banned( pl, we->weaponId ))
+			if( we && we->weaponClass != tf_weapon_registry::WeaponClass::Equipment && tf_weapon_registry::BotMayCarry( we->weaponClass ) && CBaseWeaponContext::ItemInfoArray[we->weaponId].iSlot == slot && !tf_vip_server::PickupBanned( pl, we->weaponId ))
 				wc = c;
 		}
 		if( !wc || ( skipClass && !strcmp( wc, skipClass )))
@@ -174,6 +178,11 @@ bool tf_bot_perception::ShotPasses( CBasePlayer *shooter, const Vector &from, co
 		ignore = hit->edict();
 	}
 	return false;
+}
+
+bool tf_bot_perception::HostageRebelPickup( CBasePlayer *pl )
+{
+	return pl && pl->m_tfTeam == tf_teams::Team::Rebel && g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->Kind() == tf_game_mode::Mode::HostageRescue && !tf_ghost_server::IsGhostTeam( pl );
 }
 
 bool tf_bot_perception::PickupEnabled( void )
@@ -392,6 +401,7 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 	CTfBot::Percept &pc = bot.Pc();
 	pc.seenCount = 0;
 	pc.item.valid = false;
+	pc.item.hostagePick = false;
 	pc.preAim = false;
 	const tf_bot::DifficultyRow &row = tf_bot::RowFor( bot.Difficulty());
 	const Vector eye = pl->EyePosition();
@@ -617,14 +627,20 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 	}
 
 	// ---- items: a weapon lying in view within 600 u (a human sees it), never while an enemy is known ----
-	if( PickupEnabled() && !bot.IsVipBot())		// P15ba.6: the bot VIP never looks for a weapon on the ground
+	// P15cq.1 (D1.8, H56): a Rebel bot of a hostage round goes for a stronger weapon it sees and can reach, whatever tf_bot_pickup_weapons says
+	const bool hostageRebel = HostageRebelPickup( pl );
+	tf_bot::ItemSeen seen[kMaxSeenItems];
+	CBaseEntity *seenEnt[kMaxSeenItems];
+	int seenWid[kMaxSeenItems];
+	int seenN = 0;
+	if(( PickupEnabled() || hostageRebel ) && !bot.IsVipBot())		// P15ba.6: the bot VIP never looks for a weapon on the ground
 	{
 		float best = 1e9f;
 		CBaseEntity *it = nullptr;
 		while(( it = UTIL_FindEntityInSphere( it, pl->pev->origin, 600.0f )) != nullptr )
 		{
 			const char *cn = STRING( it->pev->classname );
-			int wclass = -1;
+			int wclass = -1, wid = 0;
 			if( !strcmp( cn, "weaponbox" ))
 			{
 				CWeaponBox *box = (CWeaponBox *)it;
@@ -632,19 +648,31 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 					if( box->m_rgpPlayerItems[s] )
 					{
 						const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( box->m_rgpPlayerItems[s]->iWeaponID());
-						if( we && !tf_vip_server::Banned( pl, we->weaponId ))	// P15ba.4: a banned weapon is no pickup target
-							wclass = (int)we->weaponClass;
+						if( we && !tf_vip_server::PickupBanned( pl, we->weaponId ))	// P15ba.4: a banned weapon is no pickup target
+							wclass = (int)we->weaponClass, wid = we->weaponId;
 					}
 			}
 			else if( !strncmp( cn, "weapon_", 7 ) && it->pev->owner == nullptr && !( it->pev->effects & EF_NODRAW ))
 			{
 				const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindByClassname( cn );
-				if( we && !tf_vip_server::Banned( pl, we->weaponId ))
-					wclass = (int)we->weaponClass;
+				if( we && !tf_vip_server::PickupBanned( pl, we->weaponId ))
+					wclass = (int)we->weaponClass, wid = we->weaponId;
 			}
 			if( wclass < 0 || wclass > 5 )
 				continue;
 			const float d = ( it->pev->origin - pl->pev->origin ).Length();
+			if( hostageRebel )
+			{
+				// every visible candidate, the route of the nearest ones is measured below
+				if( seenN >= kMaxSeenItems || !TFRadar_IsPointSpottedBy( pl, it->pev->origin + Vector( 0, 0, 4 ), it ))
+					continue;
+				seen[seenN].ent = it->entindex();
+				seen[seenN].weaponClass = wclass;
+				seenWid[seenN] = wid;
+				seen[seenN].routeLen = d;		// the straight distance for now; replaced by the measured route
+				seenEnt[seenN++] = it;
+				continue;
+			}
 			if( d >= best || !TFRadar_IsPointSpottedBy( pl, it->pev->origin + Vector( 0, 0, 4 ), it ))
 				continue;
 			best = d;
@@ -652,6 +680,45 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 			pc.item.ent = it->entindex();
 			pc.item.pos = it->pev->origin;
 			pc.item.weaponClass = wclass;
+		}
+		if( hostageRebel && seenN > 0 )
+		{
+			// at most kRouteSearches path searches per tick: the nearest candidates first (all lie within 600 u straight)
+			for( int i = 0; i < seenN; i++ )
+				for( int j = i + 1; j < seenN; j++ )
+					if( seen[j].routeLen < seen[i].routeLen )
+					{
+						const tf_bot::ItemSeen t = seen[i]; seen[i] = seen[j]; seen[j] = t;
+						CBaseEntity *te = seenEnt[i]; seenEnt[i] = seenEnt[j]; seenEnt[j] = te;
+						const int tw = seenWid[i]; seenWid[i] = seenWid[j]; seenWid[j] = tw;
+					}
+			for( int i = 0; i < seenN; i++ )
+			{
+				if( i >= kRouteSearches )
+				{
+					seen[i].routeLen = -1.0f;		// not measured this tick
+					continue;
+				}
+				const float cost = bot.RouteCostTo( pl, seenEnt[i]->pev->origin );
+				seen[i].routeLen = cost >= 99999.0f ? -1.0f : cost;
+			}
+			// the primary is the weapon of HUD slot 0 (the server item lists are not indexed by HUD slot)
+			const tf_weapon_registry::WeaponEntry *pwe = nullptr;
+			for( int t = 0; t < MAX_ITEM_TYPES && !pwe; t++ )
+				for( CBasePlayerItem *pi = pl->m_rgpPlayerItems[t]; pi && !pwe; pi = pi->m_pNext )
+					if( !pi->TF_IsBomb() && pi->iWeaponID() > 0 && pi->iWeaponID() < MAX_WEAPONS && CBaseWeaponContext::ItemInfoArray[pi->iWeaponID()].iSlot == 0 )
+						pwe = tf_weapon_registry::FindById( pi->iWeaponID());
+			const int pick = tf_bot::PickBestItem( seen, seenN, pwe ? (int)pwe->weaponClass : -1, bot.Difficulty(), bot.Personality(), tf_bot::kHostageRebelPickupRoute );
+			if( pick >= 0 )
+			{
+				pc.item.valid = true;
+				pc.item.hostagePick = true;
+				pc.item.route = seen[pick].routeLen;
+				pc.item.weaponId = seenWid[pick];
+				pc.item.ent = seen[pick].ent;
+				pc.item.pos = seenEnt[pick]->pev->origin;
+				pc.item.weaponClass = seen[pick].weaponClass;
+			}
 		}
 	}
 

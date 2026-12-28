@@ -217,20 +217,21 @@ bool ShouldPickUp( int carriedClass, int groundClass, Difficulty d, Personality 
 {
 	if( enemyKnown || groundClass < 0 || groundClass > 5 || groundClass == kClassPistol )
 		return false;
+	return PickUpRank( groundClass, d, p ) > ( carriedClass < 0 ? 0 : PickUpRank( carriedClass, d, p ));
+}
+
+int PickUpRank( int weaponClass, Difficulty d, Personality p )
+{
 	// rank per design 6.6: Rifle > Marksman > SMG > Shotgun > Sniper; a Careful bot of difficulty 2-3 ranks the sniper rifle first
-	auto rank = [d, p]( int c ) -> int
+	switch( weaponClass )
 	{
-		switch( c )
-		{
-		case kClassRifle: return 5;
-		case kClassMarksman: return 4;
-		case kClassSmg: return 3;
-		case kClassShotgun: return 2;
-		case kClassSniper: return ( p == Personality::Careful && (int)d >= 2 ) ? 6 : 1;
-		default: return 0;
-		}
-	};
-	return rank( groundClass ) > ( carriedClass < 0 ? 0 : rank( carriedClass ));
+	case kClassRifle: return 5;
+	case kClassMarksman: return 4;
+	case kClassSmg: return 3;
+	case kClassShotgun: return 2;
+	case kClassSniper: return ( p == Personality::Careful && (int)d >= 2 ) ? 6 : 1;
+	default: return 0;
+	}
 }
 
 float AimAccuracy( const DifficultyRow &row, float timeOnTarget )

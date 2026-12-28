@@ -1022,33 +1022,63 @@ void TestShowsHostageCounts( void )
 }
 
 // P15cm.5: the three frames above the bottom clock
-// P15cm.7b (H48): a Rebel of a hostage round carries only secondaries, shotguns, sub machine guns, the knife and the shield
+// P15cm.7b (H48), P15cq.1 (H54-H56, H80): the weapon rules of a hostage round, loadout and pick-up, for every registry weapon and both teams
 void TestHostageBan( void )
 {
 	namespace hb = tf_hostage_ban;
 	using WC = tf_weapon_registry::WeaponClass;
-	Check( hb::RebelMayCarry( WC::Pistol ) && hb::RebelMayCarry( WC::Shotgun ) && hb::RebelMayCarry( WC::SubmachineGun ) && hb::RebelMayCarry( WC::Melee ) && hb::RebelMayCarry( WC::Shield ), "hostage ban: pistols, shotguns, sub machine guns, melee and the shield are allowed" );
-	Check( hb::RebelBanned( WC::Rifle ) && hb::RebelBanned( WC::MarksmanRifle ) && hb::RebelBanned( WC::SniperRifle ) && hb::RebelBanned( WC::Grenade ), "hostage ban: rifles, marksman rifles, sniper rifles and every grenade are banned" );
-	Check( hb::RebelMayCarry( WC::Equipment ) && hb::RebelMayCarry( WC::Tool ), "hostage ban: the C4 and the dev tool are not guns (allowed)" );
-	// every registry weapon: the verdict is by its class, and the named weapons of the design fall as the human said
-	int checked = 0, wrong = 0;
+	using T = hb::Team;
+	using U = hb::Use;
+	// by class: the Rebel loadout allow-list (the frag is the only grenade)
+	Check( hb::Allowed( T::Rebel, WC::Pistol, false, U::Loadout ) && hb::Allowed( T::Rebel, WC::Shotgun, false, U::Loadout ) && hb::Allowed( T::Rebel, WC::SubmachineGun, false, U::Loadout ) && hb::Allowed( T::Rebel, WC::Melee, false, U::Loadout ) && hb::Allowed( T::Rebel, WC::Shield, false, U::Loadout ), "hostage ban: a Rebel loadout allows pistols, shotguns, sub machine guns, melee and the shield" );
+	Check( hb::Banned( T::Rebel, WC::Rifle, false, U::Loadout ) && hb::Banned( T::Rebel, WC::MarksmanRifle, false, U::Loadout ) && hb::Banned( T::Rebel, WC::SniperRifle, false, U::Loadout ), "hostage ban: a Rebel loadout bans rifles, marksman rifles and sniper rifles" );
+	Check( hb::Allowed( T::Rebel, WC::Grenade, true, U::Loadout ) && hb::Banned( T::Rebel, WC::Grenade, false, U::Loadout ), "hostage ban: a Rebel loadout holds the frag, not the flashbang (H54)" );
+	Check( hb::Allowed( T::Rebel, WC::Equipment, false, U::Loadout ) && hb::Allowed( T::Rebel, WC::Tool, false, U::Loadout ), "hostage ban: the C4 and the dev tool are not guns (allowed)" );
+	Check( hb::Banned( T::SpecialForce, WC::Grenade, true, U::Loadout ) && hb::Banned( T::SpecialForce, WC::Grenade, true, U::Pickup ) && hb::Allowed( T::SpecialForce, WC::Grenade, false, U::Loadout ) && hb::Allowed( T::SpecialForce, WC::Grenade, false, U::Pickup ), "hostage ban: Special Force has no frag (loadout and pick-up), the flashbang stays (H55)" );
+	// every registry weapon, both teams, both uses
+	int checked = 0, wrong = 0, rebelPickupBanned = 0, otherBanned = 0;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
-		const bool banned = hb::RebelBanned( e.weaponClass );
-		const bool wantBanned = e.weaponClass == WC::Rifle || e.weaponClass == WC::MarksmanRifle || e.weaponClass == WC::SniperRifle || e.weaponClass == WC::Grenade;
+		const bool expl = hb::IsExplosiveGrenade( e.weaponId );
+		const bool gunBanned = e.weaponClass == WC::Rifle || e.weaponClass == WC::MarksmanRifle || e.weaponClass == WC::SniperRifle;
+		const bool rebelLoadoutBan = gunBanned || ( e.weaponClass == WC::Grenade && !expl );
+		const bool sfBan = e.weaponClass == WC::Grenade && expl;
 		checked++;
-		if( banned != wantBanned )
+		if( hb::Banned( T::Rebel, e.weaponClass, expl, U::Loadout ) != rebelLoadoutBan )
 			wrong++;
+		if( hb::Banned( T::SpecialForce, e.weaponClass, expl, U::Loadout ) != sfBan || hb::Banned( T::SpecialForce, e.weaponClass, expl, U::Pickup ) != sfBan )
+			wrong++;
+		if( hb::Banned( T::Rebel, e.weaponClass, expl, U::Pickup ))
+			rebelPickupBanned++;
+		if( hb::Banned( T::Other, e.weaponClass, expl, U::Loadout ) || hb::Banned( T::Other, e.weaponClass, expl, U::Pickup ))
+			otherBanned++;
 		const char *n = e.classname;
-		const bool banNamed = !strcmp( n, "weapon_ak47" ) || !strcmp( n, "weapon_m4a1" ) || !strcmp( n, "weapon_awp" ) || !strcmp( n, "weapon_aug" ) || !strcmp( n, "weapon_m61" ) || !strcmp( n, "weapon_flashbang" ) || !strcmp( n, "weapon_famasg2" );
-		const bool allowNamed = !strcmp( n, "weapon_hkusp" ) || !strcmp( n, "weapon_m3" ) || !strcmp( n, "weapon_xm1014" ) || !strcmp( n, "weapon_mp5navy" ) || !strcmp( n, "weapon_p90" ) || !strcmp( n, "weapon_knife" ) || !strcmp( n, "weapon_ballisticshield" ) || !strcmp( n, "weapon_serbu" ) || !strcmp( n, "weapon_deagle" );
-		if(( banNamed && !banned ) || ( allowNamed && banned ))
+		const bool banNamed = !strcmp( n, "weapon_ak47" ) || !strcmp( n, "weapon_m4a1" ) || !strcmp( n, "weapon_awp" ) || !strcmp( n, "weapon_aug" ) || !strcmp( n, "weapon_flashbang" ) || !strcmp( n, "weapon_famasg2" );
+		const bool allowNamed = !strcmp( n, "weapon_hkusp" ) || !strcmp( n, "weapon_m3" ) || !strcmp( n, "weapon_xm1014" ) || !strcmp( n, "weapon_mp5navy" ) || !strcmp( n, "weapon_p90" ) || !strcmp( n, "weapon_knife" ) || !strcmp( n, "weapon_ballisticshield" ) || !strcmp( n, "weapon_serbu" ) || !strcmp( n, "weapon_deagle" ) || !strcmp( n, "weapon_m61" );
+		const bool b = hb::Banned( T::Rebel, e.weaponClass, expl, U::Loadout );
+		if(( banNamed && !b ) || ( allowNamed && b ))
+			wrong++;
+		if( !strcmp( n, "weapon_m61" ) && !hb::Banned( T::SpecialForce, e.weaponClass, expl, U::Loadout ))
 			wrong++;
 	}
-	Check( checked == tf_weapon_registry::Count() && checked > 30 && wrong == 0, "hostage ban: every registry weapon follows its class (AK-47, M4A1, AWP, AUG, FAMAS, M61 and the flashbang banned; USP, Deagle, M3, XM1014, MP5, P90, Serbu, knife and shield allowed)" );
-	// a weapon of a class nobody listed is banned (the allow-list): the class count is pinned so a new class has to be decided here
+	Check( checked == tf_weapon_registry::Count() && checked > 30 && wrong == 0, "hostage ban: every registry weapon follows its rule (Rebel loadout: AK-47, M4A1, AWP, AUG, FAMAS and the flashbang banned, USP, Deagle, M3, XM1014, MP5, P90, Serbu, knife, shield and the M61 allowed; Special Force: only the M61 banned)" );
+	Check( rebelPickupBanned == 0, "hostage ban: a Rebel may pick up every weapon (H56)" );
+	Check( otherBanned == 0, "hostage ban: another team (and every other mode) is never banned" );
+	// a weapon of a class nobody listed is banned from the Rebel loadout (the allow-list) but may be picked up: the class count is pinned so a new class has to be decided here
 	Check( (int)WC::Shield == 10, "hostage ban: the registry has 11 weapon classes (a new one must be decided in tf_hostage_ban.h)" );
+	Check( hb::Banned( T::Rebel, (WC)50, false, U::Loadout ) && hb::Allowed( T::Rebel, (WC)50, false, U::Pickup ), "hostage ban: an unknown class is banned from the Rebel loadout, not from the pick-up" );
+}
+
+// P15cq.1 (D1.2): which grenade is the explosive one
+void TestExplosiveGrenade( void )
+{
+	auto IdOf = []( const char *cn ) { const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( cn ); return e ? e->weaponId : -2; };
+	namespace hb = tf_hostage_ban;
+	Check( hb::IsExplosiveGrenade( IdOf( "weapon_m61" )), "explosive grenade: the M61 is" );
+	Check( !hb::IsExplosiveGrenade( IdOf( "weapon_flashbang" )), "explosive grenade: the flashbang is not" );
+	Check( !hb::IsExplosiveGrenade( IdOf( "weapon_ak47" )) && !hb::IsExplosiveGrenade( IdOf( "weapon_knife" )), "explosive grenade: a gun and the knife are not" );
+	Check( !hb::IsExplosiveGrenade( 0 ) && !hb::IsExplosiveGrenade( -1 ) && !hb::IsExplosiveGrenade( 999 ), "explosive grenade: ids 0, -1 and 999 are not" );
 }
 
 // P15cm.7d (H51): the spectator text never overlaps the hostage counts, at any size, whatever the line height
@@ -1141,6 +1171,7 @@ static void HostageSelfTest_f( void )
 	TestHostageLayout();
 	TestSpectateTextTop();
 	TestHostageBan();
+	TestExplosiveGrenade();
 	gEngfuncs.Con_Printf( "tf_hostage_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );
 }
 

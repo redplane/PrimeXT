@@ -31,6 +31,8 @@ bool GrantActive( void );
 
 // P15ba.4 (D5): the weapon ban of a VIP round. True = the active mode bans this weapon for this player (a pure answer, no log).
 bool Banned( CBasePlayer *pl, int weaponId );
+// P15cq.1 (D1.3): the pick-up verdict (a hostage round lets a Rebel pick up what his loadout bans; every other mode answers as Banned)
+bool PickupBanned( CBasePlayer *pl, int weaponId );
 // the pickup guard of CanHavePlayerItem: true = refuse; logs "TFVIP ban refused player=<n> weapon=<classname> via=<what>" once a second
 bool RefusesBanned( CBasePlayer *pl, int weaponId, const char *classname );
 // P15ba.4 (D4): clears every banned slot of the loadout the player is about to get (the slot stays empty, no replacement); one TFLOADOUT vip-ban line per slot and one
