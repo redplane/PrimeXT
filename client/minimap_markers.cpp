@@ -448,6 +448,7 @@ void CMinimapMarkers::Collect( std::vector<MinimapMarker> &out ) const
 			m.type = teammate ? MinimapMarkerType::Teammate : MinimapMarkerType::SpottedEnemy;
 			m.entindex = e.entindex;
 			m.lastKnown = lastKnown;
+			m.tracked = !teammate && e.flags == tf_radar_rules::kFlagSpotted;	// P15cs.3: only a living nemesis is sent this (SPOTTED and nothing else)
 			m.origin = origin;
 			out.push_back( m );
 		}

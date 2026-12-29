@@ -14,6 +14,7 @@ tf_nemesis_test.cpp - Tactical Force P15cs.1: tf_test_nemesis (test build only)
   tf_test_nemesis leave:    every living nemesis bot is kicked (a disconnect counts as dead)
   tf_test_nemesis classic | survivor: with those types the round kind is as before and nobody is a nemesis
   tf_test_nemesis gravity <jump|classic|air|death|round> [sv_gravity]: P15cs.2, the jump height with and without the sprint, a switch in mid-air, the end of the sprint by death / round end
+  tf_test_nemesis radar | radar-human | radar-dead | radar-classic | radar-guard | radar-gun [nemesis]: P15cs.3, what the last TFRadar message of every human client holds (the nemesis: every living human live; a human, a dead or spectating player, a Classic round: nothing of a nemesis, no live enemy entry); the guard probe; a nemesis that fires a gun
   tf_dev_nemesis_pick <player> (cvar): this player is the first nemesis of the next Nemesis round (0 = random)
   tf_dev_nemesis_cmd <text> (cvar): a console text that runs at the pick of a Nemesis round
 Prints "TFNEMESISTEST ok|FAIL <what>" lines and a summary.
@@ -44,6 +45,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/knife.h"
 #include "tf_loadout_server.h"
 #include "bot/tf_bot_manager.h"
+#include "tf_radar.h"
+#include "tf_ghost_server.h"
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
@@ -489,8 +492,11 @@ bool Hold( CBasePlayer *p )	// stand still horizontally, unhurtable; true once h
 }
 }
 
+namespace { void RadarGunFrame( void ); }
+
 void TF_Nemesis_TestFrame( void )
 {
+	RadarGunFrame();
 	GravityRun &g = g_grav;
 	if( !g.on )
 		return;
@@ -688,6 +694,304 @@ void TestGravity( void )
 	Check( true, "gravity: the run started (read the TFNEMESISTEST lines that follow)" );
 }
 
+
+// ---- P15cs.3: tf_test_nemesis radar / radar-human / radar-dead / radar-classic / radar-guard / radar-gun ----
+// Each stage reads the last TFRadar message the server wrote to every human client (tf_radar.cpp g_lastSent) and checks it against the rules.
+const float kRadarMaxAge = 0.6f;	// the last think (5 Hz) must be this recent
+
+bool HumanClient( const CBasePlayer *p ) { return p && !( p->pev->flags & FL_FAKECLIENT ); }
+
+// the entries of the last message to this client; false when none or stale
+bool LastSent( CBasePlayer *c, TFRadarDevEntry *out, int &n, float &age )
+{
+	float at = 0.0f;
+	n = TFRadar_DevLastSent( c->entindex(), out, TFRADAR_MAX_ENTRIES, &at );
+	age = gpGlobals->time - at;
+	return at > 0.0f && age < kRadarMaxAge;
+}
+
+bool TrackedFlags( int flags ) { return flags == TFRADAR_FLAG_SPOTTED; }	// SPOTTED only: never LASTKNOWN, TEAMMATE, MONSTER, BOMB, HOSTAGE
+
+// stage radar: every living nemesis who is a human client holds one live entry for each living human, at his real position, and nothing else of a human
+void TestRadar( void )
+{
+	if( !LiveNemesisRound( "radar: needs a Live Nemesis round after the pick" ))
+		return;
+	int receivers = 0;
+	for( int r = 1; r <= gpGlobals->maxClients; r++ )
+	{
+		CBasePlayer *c = PlayerAt( r );
+		if( !HumanClient( c ) || !c->IsAlive() || !tf_zombie_server::IsNemesis( c ))
+			continue;
+		receivers++;
+		TFRadarDevEntry e[TFRADAR_MAX_ENTRIES];
+		int n = 0;
+		float age = 0.0f;
+		const bool fresh = LastSent( c, e, n, age );
+		Check( fresh, "radar: the nemesis got a TFRadar message within the last 0.6 s" );
+		int living = 0, tracked = 0, wrong = 0, missing = 0, blocked = 0, otherSide = 0;
+		float maxDist = 0.0f, maxErr = 0.0f;
+		char ids[160] = "";
+		for( int h = 1; h <= gpGlobals->maxClients; h++ )
+		{
+			CBasePlayer *p = PlayerAt( h );
+			if( !p || p == c || !p->IsAlive() || !tf_zombie_server::IsHuman( p ))
+				continue;
+			living++;
+			int found = 0;
+			for( int i = 0; i < n; i++ )
+				if( e[i].ent == h )
+				{
+					found++;
+					const float dx = e[i].org[0] - p->pev->origin.x, dy = e[i].org[1] - p->pev->origin.y, dz = e[i].org[2] - p->pev->origin.z;
+					const float err = sqrtf( dx * dx + dy * dy + dz * dz );
+					if( err > maxErr ) maxErr = err;
+					// the entry is the position at the think, the human has moved since: allow his speed times the age plus 1 u
+					if( !TrackedFlags( e[i].flags ) || err > 1.0f + p->pev->velocity.Length() * ( age + 0.05f ) + 1.0f )
+						wrong++;
+				}
+			if( found != 1 )
+				missing++;
+			else
+				tracked++;
+			TraceResult tr;
+			UTIL_TraceLine( c->EyePosition(), p->EyePosition(), ignore_monsters, dont_ignore_glass, c->edict(), &tr );
+			const float dist = ( p->pev->origin - c->pev->origin ).Length() / 39.37f;
+			if( tr.flFraction < 1.0f && tr.pHit != p->edict()) blocked++;
+			if( dist > maxDist ) maxDist = dist;
+			snprintf( ids + strlen( ids ), sizeof( ids ) - strlen( ids ), "%s%d(%.0fm%s)", *ids ? "," : "", h, dist, ( tr.flFraction < 1.0f && tr.pHit != p->edict()) ? " wall" : "" );
+		}
+		for( int i = 0; i < n; i++ )
+		{
+			CBasePlayer *t = PlayerAt( e[i].ent );
+			if( t && !tf_zombie_server::IsHuman( t ) && TrackedFlags( e[i].flags ))
+				otherSide++;	// a live enemy entry that is not a human
+		}
+		ALERT( at_console, "TFNEMESISTEST radar receiver=%d humans=%d tracked=%d entries=%d age=%.2f blocked-by-wall=%d farthest=%.1fm max-position-error=%.1fu humans=[%s]\n", r, living, tracked, n, age, blocked, maxDist, maxErr, ids );
+		Check( living > 0 && missing == 0 && tracked == living, "radar: one live entry for every living human" );
+		Check( wrong == 0, "radar: every live entry is SPOTTED only (no LASTKNOWN, no TEAMMATE) at the human's real position" );
+		Check( otherSide == 0, "radar: no live entry of anybody who is not a living human" );
+		Check( TFRadar_DevLeakCount() == 0, "radar: the guard dropped nothing (no leak)" );
+	}
+	if( !receivers )
+		Check( false, "radar: needs the host (a human client) to be a living nemesis (tf_dev_nemesis_pick <host index>)" );
+}
+
+// stage radar-human: every human client who is not a living nemesis: no living nemesis anywhere in his message, no live enemy entry of a human, no leak; teammates as before
+void TestRadarHuman( void )
+{
+	if( !tf_zombie_server::MatchOn())
+	{
+		Check( false, "radar-human: needs a Zombie match" );
+		return;
+	}
+	int receivers = 0;
+	for( int r = 1; r <= gpGlobals->maxClients; r++ )
+	{
+		CBasePlayer *c = PlayerAt( r );
+		if( !HumanClient( c ) || ( c->IsAlive() && tf_zombie_server::IsNemesis( c )))
+			continue;
+		receivers++;
+		TFRadarDevEntry e[TFRADAR_MAX_ENTRIES];
+		int n = 0;
+		float age = 0.0f;
+		Check( LastSent( c, e, n, age ), "radar-human: the human got a TFRadar message within the last 0.6 s" );
+		int nemesisEntries = 0, liveEnemy = 0, teammates = 0, heard = 0, nemesesNear = 0;
+		float nearest = 1e9f;
+		for( int i = 0; i < n; i++ )
+		{
+			CBasePlayer *t = PlayerAt( e[i].ent );
+			if( t && t->IsAlive() && tf_zombie_server::IsNemesis( t )) nemesisEntries++;
+			if( TrackedFlags( e[i].flags )) liveEnemy++;
+			if( e[i].flags & TFRADAR_FLAG_TEAMMATE ) teammates++;
+			if( e[i].flags & TFRADAR_FLAG_LASTKNOWN ) heard++;
+		}
+		for( int h = 1; h <= gpGlobals->maxClients; h++ )
+		{
+			CBasePlayer *t = PlayerAt( h );
+			if( t && t->IsAlive() && tf_zombie_server::IsNemesis( t ))
+			{
+				nemesesNear++;
+				const float d = ( t->pev->origin - c->pev->origin ).Length() / 39.37f;
+				if( d < nearest ) nearest = d;
+			}
+		}
+		ALERT( at_console, "TFNEMESISTEST radar-human receiver=%d alive=%d entries=%d teammates=%d heard=%d live-enemy=%d nemesis-entries=%d living-nemeses=%d nearest-nemesis=%.1fm\n", r, c->IsAlive() ? 1 : 0, n, teammates, heard, liveEnemy, nemesisEntries, nemesesNear, nemesesNear ? nearest : 0.0f );
+		Check( nemesisEntries == 0, "radar-human: no entry holds a living nemesis" );
+		Check( liveEnemy == 0, "radar-human: no live enemy entry (SPOTTED without LASTKNOWN)" );
+		Check( TFRadar_DevLeakCount() == 0, "radar-human: the guard dropped nothing (no leak)" );
+	}
+	if( !receivers )
+		Check( false, "radar-human: needs a human client who is not a nemesis (tf_dev_nemesis_pick on a bot)" );
+}
+
+// stage radar-dead: a human client who is dead or spectating (not alive): no player entry at all, no tracked entry, no nemesis
+void TestRadarDead( void )
+{
+	int receivers = 0;
+	for( int r = 1; r <= gpGlobals->maxClients; r++ )
+	{
+		CBasePlayer *c = PlayerAt( r );
+		if( !HumanClient( c ) || c->IsAlive())
+			continue;
+		receivers++;
+		TFRadarDevEntry e[TFRADAR_MAX_ENTRIES];
+		int n = 0;
+		float age = 0.0f;
+		Check( LastSent( c, e, n, age ), "radar-dead: the dead player got a TFRadar message within the last 0.6 s" );
+		int players = 0, tracked = 0;
+		for( int i = 0; i < n; i++ )
+		{
+			if( e[i].ent >= 1 && e[i].ent <= gpGlobals->maxClients ) players++;
+			if( TrackedFlags( e[i].flags )) tracked++;
+		}
+		ALERT( at_console, "TFNEMESISTEST radar-dead receiver=%d observer=%d entries=%d player-entries=%d tracked=%d\n", r, Observing( c ) ? 1 : 0, n, players, tracked );
+		Check( players == 0 && tracked == 0, "radar-dead: a dead or spectating player's message holds no player entry and no tracked entry" );
+		Check( TFRadar_DevLeakCount() == 0, "radar-dead: the guard dropped nothing (no leak)" );
+	}
+	if( !receivers )
+		Check( false, "radar-dead: needs a dead or spectating human client (kill him first: tf_test_kill <n>)" );
+}
+
+// stage radar-classic: no client, whatever his state, holds a live tracked entry (a Classic or Survivor round, or no Nemesis round)
+void TestRadarNone( const char *what )
+{
+	int receivers = 0, tracked = 0;
+	for( int r = 1; r <= gpGlobals->maxClients; r++ )
+	{
+		CBasePlayer *c = PlayerAt( r );
+		if( !HumanClient( c ))
+			continue;
+		receivers++;
+		TFRadarDevEntry e[TFRADAR_MAX_ENTRIES];
+		int n = 0;
+		float age = 0.0f;
+		LastSent( c, e, n, age );
+		for( int i = 0; i < n; i++ )
+			if( TrackedFlags( e[i].flags )) tracked++;
+	}
+	ALERT( at_console, "TFNEMESISTEST %s receivers=%d kind=%s tracked-entries=%d\n", what, receivers, tf_zombie_type::RoundKindWord( tf_zombie_server::RoundKind()), tracked );
+	Check( receivers > 0 && tracked == 0, "radar-classic: no live tracked entry in any message of a round that is not a Nemesis round" );
+	Check( TFRadar_DevLeakCount() == 0, "radar-classic: the guard dropped nothing (no leak)" );
+}
+
+// stage radar-guard: the guard itself. Every human client that is not a living nemesis is handed a message whose teammate, spotted, heard and tracked lists all hold a living nemesis:
+// not one entry of him is written (3 probe-leak lines), the real leak counter stays 0
+void TestRadarGuard( void )
+{
+	CBasePlayer *nem = Pick( true, nullptr );
+	if( !nem )
+	{
+		Check( false, "radar-guard: needs a living nemesis" );
+		return;
+	}
+	int probed = 0;
+	for( int r = 1; r <= gpGlobals->maxClients; r++ )
+	{
+		CBasePlayer *c = PlayerAt( r );
+		if( !c || ( c->IsAlive() && tf_zombie_server::IsNemesis( c )))	// humans and bots alike: the guard does not look at who the receiver is
+			continue;
+		probed++;
+		const int before = TFRadar_DevProbeLeaks();
+		const int held = g_TFRadar.DevProbe( c, nem );
+		const int dropped = TFRadar_DevProbeLeaks() - before;
+		ALERT( at_console, "TFNEMESISTEST radar-guard receiver=%d alive=%d nemesis=%d entries-holding-him=%d dropped=%d\n", r, c->IsAlive() ? 1 : 0, nem->entindex(), held, dropped );
+		Check( held == 0, "radar-guard: no entry of the nemesis is written for a client who is not a living nemesis" );
+		// the spotted list never carries a player but the bomb carrier (a pre-existing filter), so a nemesis in it is dropped before the guard: three entries reach the guard
+		Check( dropped == 3, "radar-guard: the teammate, heard and tracked entries were each dropped by the guard and logged" );
+	}
+	Check( probed > 0, "radar-guard: needs a client who is not a living nemesis" );
+	Check( TFRadar_DevLeakCount() == 0, "radar-guard: the real leak counter stays 0" );
+	CBasePlayer *host = nullptr;
+	for( int r = 1; r <= gpGlobals->maxClients && !host; r++ )
+		if( HumanClient( PlayerAt( r )) && PlayerAt( r )->IsAlive() && tf_zombie_server::IsNemesis( PlayerAt( r )))
+			host = PlayerAt( r );
+	if( host && host != nem )
+	{
+		const int held = g_TFRadar.DevProbe( host, nem );
+		ALERT( at_console, "TFNEMESISTEST radar-guard receiver=%d is a living nemesis: entries-holding-the-other-nemesis=%d\n", host->entindex(), held );
+		Check( held > 0, "radar-guard: a living nemesis may hold another living nemesis" );
+	}
+}
+
+// stage radar-gun [nemesis#]: a living nemesis is given a gun (tf_test_give does the same) and fires it for 4 s (his buttons and the real weapon frame, so FireBullets runs and calls the
+// radar's shot rule): no human hearer gets a heard-shooter record of him, no human client's message holds him, no leak
+struct GunRun { bool on = false; int nem = 0; float t0 = 0.0f; int shotsBefore = 0; } g_gun;
+
+void TestRadarGun( void )
+{
+	CBasePlayer *nem = ArgOr( 2, true, nullptr );
+	if( !nem || !nem->IsAlive() || !tf_zombie_server::IsNemesis( nem ))
+	{
+		Check( false, "radar-gun: needs a living nemesis" );
+		return;
+	}
+	{
+		tf_ghost_server::DevGrantScope devGrant;	// the same scope tf_test_give opens: the Zombie weapon ban stands down
+		nem->GiveNamedItem( "weapon_hkusp" );
+	}
+	nem->SelectItem( "weapon_hkusp", tf_weapon_switch::How::Instant );
+	g_gun.on = true;
+	g_gun.nem = nem->entindex();
+	g_gun.t0 = gpGlobals->time;
+	g_gun.shotsBefore = TFRadar_DevNemesisShots();
+	ALERT( at_console, "TFNEMESISTEST radar-gun nemesis=%d fires weapon_hkusp for 4 s\n", g_gun.nem );
+	Check( true, "radar-gun: the run started (read the TFNEMESISTEST lines that follow)" );
+}
+
+void RadarGunFrame( void )
+{
+	if( !g_gun.on )
+		return;
+	CBasePlayer *nem = PlayerAt( g_gun.nem );
+	if( !nem || !nem->IsAlive())
+	{
+		g_gun.on = false;
+		Check( false, "radar-gun: the nemesis is gone" );
+		return;
+	}
+	const float el = gpGlobals->time - g_gun.t0;
+	if( el < 4.0f )
+	{
+		if( el > 1.6f )	// the gun is drawn
+		{
+			nem->pev->button |= IN_ATTACK;
+			nem->ItemPostFrame();
+		}
+		return;
+	}
+	g_gun.on = false;
+	nem->pev->button &= ~IN_ATTACK;
+	const int shots = TFRadar_DevNemesisShots() - g_gun.shotsBefore;
+	int records = 0, humanEntries = 0;
+	const float now = gpGlobals->time;
+	for( int r = 1; r <= gpGlobals->maxClients; r++ )
+	{
+		CBasePlayer *c = PlayerAt( r );
+		if( !c || c == nem || ( c->IsAlive() && tf_zombie_server::IsNemesis( c )))
+			continue;
+		float p[3];
+		if( g_TFRadar.Book().Classify( r, nem->entindex(), now, 3.0f, p ) == tf_radar_rules::EnemyState::Heard )
+			records++;
+		if( HumanClient( c ))
+		{
+			TFRadarDevEntry e[TFRADAR_MAX_ENTRIES];
+			int n = 0;
+			float age = 0.0f;
+			LastSent( c, e, n, age );
+			for( int i = 0; i < n; i++ )
+				if( e[i].ent == nem->entindex()) humanEntries++;
+		}
+	}
+	CBasePlayerWeapon *w = nem->m_pActiveItem ? dynamic_cast<CBasePlayerWeapon *>( nem->m_pActiveItem->GetWeaponPtr()) : nullptr;
+	ALERT( at_console, "TFNEMESISTEST radar-gun nemesis=%d weapon=%s radar-shots=%d heard-records-of-non-nemeses=%d entries-holding-him-in-human-messages=%d\n", g_gun.nem, w ? w->m_pWeaponContext->WeaponLogName() : "none", shots, records, humanEntries );
+	Check( shots > 0, "radar-gun: the nemesis really fired (the radar shot rule ran)" );
+	Check( records == 0, "radar-gun: no non-nemesis has a heard-shooter record of the firing nemesis" );
+	Check( humanEntries == 0, "radar-gun: no human client's message holds the firing nemesis" );
+	Check( TFRadar_DevLeakCount() == 0, "radar-gun: the guard dropped nothing (no leak)" );
+	ALERT( at_console, "tf_test_nemesis: radar-gun %d passed, %d failed\n", g_passed, g_failed );
+}
+
 void Cmd_TestNemesis_f( void )
 {
 	g_passed = g_failed = 0;
@@ -723,13 +1027,25 @@ void Cmd_TestNemesis_f( void )
 		TestLeave();
 	else if( !strcmp( stage, "gravity" ))
 		TestGravity();
+	else if( !strcmp( stage, "radar" ))
+		TestRadar();
+	else if( !strcmp( stage, "radar-human" ))
+		TestRadarHuman();
+	else if( !strcmp( stage, "radar-dead" ))
+		TestRadarDead();
+	else if( !strcmp( stage, "radar-classic" ))
+		TestRadarNone( "radar-classic" );
+	else if( !strcmp( stage, "radar-guard" ))
+		TestRadarGuard();
+	else if( !strcmp( stage, "radar-gun" ))
+		TestRadarGun();
 	else if( !strcmp( stage, "classic" ))
 		TestKind( tf_zombie_type::RoundKind::Classic, "classic" );
 	else if( !strcmp( stage, "survivor" ))
 		TestKind( tf_zombie_type::RoundKind::Survivor, "survivor" );
 	else
 	{
-		ALERT( at_console, "usage: tf_test_nemesis <type|pick|heal|hit|shove|death|stand|late|wire|god|kill|leave|gravity|classic|survivor>\n" );
+		ALERT( at_console, "usage: tf_test_nemesis <type|pick|heal|hit|shove|death|stand|late|wire|god|kill|leave|gravity|radar|radar-human|radar-dead|radar-classic|radar-guard|radar-gun|classic|survivor>\n" );
 		return;
 	}
 	ALERT( at_console, "tf_test_nemesis: %d passed, %d failed\n", g_passed, g_failed );

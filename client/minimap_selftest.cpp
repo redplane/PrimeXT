@@ -894,6 +894,67 @@ static void TestHostageShownTo( void )
 	Check( !HostageShownTo( 1, 1, true, false ) && !HostageShownTo( 2, 2, true, false ), "TestHostageShownTo: outside a hostage round: none" );
 }
 
+// P15cs.3: who a living nemesis tracks: a living human other than himself, in a Zombie match, for a living nemesis only
+static void TestNemesisTracking( void )
+{
+	using namespace tf_radar_rules;
+	int wrong = 0, shown = 0, combos = 0;
+	for( int zm = 0; zm < 2; zm++ )
+		for( int rn = 0; rn < 2; rn++ )
+			for( int th = 0; th < 2; th++ )
+				for( int self = 0; self < 2; self++ )
+				{
+					const bool want = zm && rn && th && !self;
+					const bool got = TracksLivingHumans( zm != 0, rn != 0, th != 0, self != 0 );
+					combos++;
+					wrong += got != want ? 1 : 0;
+					shown += got ? 1 : 0;
+				}
+	Check( wrong == 0 && combos == 16 && shown == 1, "TestNemesisTracking: of 16 combinations only (Zombie match, living nemesis receiver, living human target, not himself) tracks" );
+	Check( !TracksLivingHumans( false, true, true, false ), "TestNemesisTracking: outside a Zombie match nobody is tracked (Classic, Survivor and every other game play)" );
+	Check( !TracksLivingHumans( true, false, true, false ), "TestNemesisTracking: a human, a dead nemesis, a spectator or a bot receiver tracks nobody" );
+	Check( !TracksLivingHumans( true, true, false, false ), "TestNemesisTracking: a dead human, a spectator or a zombie is never tracked" );
+	Check( !TracksLivingHumans( true, true, true, true ), "TestNemesisTracking: the nemesis himself is not in his own list" );
+}
+
+// P15cs.3: only an entry with SPOTTED and no other bit is a tracked marker (drawn at any distance); a heard shooter, a monster, the bomb carrier and a stray bit stay as before
+static void TestTrackedMarker( void )
+{
+	using namespace tf_radar_rules;
+	CMinimapMarkers mm;
+	byte buf[256];
+	std::vector<MinimapMarker> out;
+	const int flagsList[] = { kFlagSpotted, kFlagSpotted | kFlagLastKnown, kFlagSpotted | kFlagMonster, kFlagSpotted | kFlagBomb | ( 1 << 4 ), kFlagSpotted | kFlagHostage, kFlagTeammate };
+	const bool wantTracked[] = { true, false, false, false, false, false };
+	bool all = true;
+	for( int i = 0; i < 6; i++ )
+	{
+		int size = BuildRadar( buf, 1, 1, 60, flagsList[i] );
+		mm.ParseRadar( buf, size );
+		mm.SetBombSiteMode( 1 );
+		mm.Collect( out );
+		bool got = false;
+		for( size_t k = 0; k < out.size(); k++ )
+			got = got || out[k].tracked;
+		all = all && got == wantTracked[i];
+	}
+	Check( all, "TestTrackedMarker: only SPOTTED alone is a tracked marker (not LASTKNOWN, MONSTER, a bomb carrier, a stray bit 7 or a teammate)" );
+}
+
+// P15cs.3 (human 2026-12-29: "Only nemesis knows human position on map, human cannot know nemesis's"): a living nemesis's position is in nobody's message but a living nemesis's
+static void TestNemesisHidden( void )
+{
+	using namespace tf_radar_rules;
+	Check( MayHoldNemesisPosition( true, true ), "TestNemesisHidden: a living nemesis may hold another living nemesis" );
+	Check( !MayHoldNemesisPosition( true, false ), "TestNemesisHidden: a human, a dead nemesis, a spectator or any other client never holds a living nemesis" );
+	Check( MayHoldNemesisPosition( false, false ) && MayHoldNemesisPosition( false, true ), "TestNemesisHidden: every other target is unaffected (humans, teammates, monsters, the bomb)" );
+	int forbidden = 0;
+	for( int t = 0; t < 2; t++ )
+		for( int r = 0; r < 2; r++ )
+			forbidden += MayHoldNemesisPosition( t != 0, r != 0 ) ? 0 : 1;
+	Check( forbidden == 1, "TestNemesisHidden: of 4 combinations exactly one is forbidden (living nemesis target, receiver not a living nemesis)" );
+}
+
 // P15cq.7: an entry with kFlagHostage is a hostage marker, never a teammate, enemy, monster or bomb; the flag collides with no other
 static void TestHostageMarkerParse( void )
 {
@@ -970,6 +1031,9 @@ static void Minimap_SelfTest_f( void )
 	TestMarkerColours();
 	TestBotShotNews();
 	TestShareShotNews();
+	TestNemesisTracking();	// P15cs.3
+	TestNemesisHidden();	// P15cs.3
+	TestTrackedMarker();	// P15cs.3
 	TestHostageShownTo();	// P15cq.7
 	TestHostageMarkerParse();	// P15cq.7
 

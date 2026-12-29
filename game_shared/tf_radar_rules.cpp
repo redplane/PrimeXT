@@ -30,6 +30,16 @@ Policy PolicyFor( bool multiplayer, bool hasTeams, bool coop )
 	return p;
 }
 
+bool TracksLivingHumans( bool zombieMatch, bool receiverLivingNemesis, bool targetLivingHuman, bool targetIsReceiver )
+{
+	return zombieMatch && receiverLivingNemesis && targetLivingHuman && !targetIsReceiver;
+}
+
+bool MayHoldNemesisPosition( bool targetLivingNemesis, bool receiverLivingNemesis )
+{
+	return !targetLivingNemesis || receiverLivingNemesis;
+}
+
 bool IsHostageEntry( int flags )
 {
 	return ( flags & kFlagHostage ) != 0 && ( flags & kHostageEntryOtherBits ) == 0;

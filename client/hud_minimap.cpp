@@ -608,7 +608,7 @@ static int Minimap_DrawImpl( void )
 	Tri_GradientRing( L, ringRamp, ringOpacity, bgR / 255.0f, bgG / 255.0f, bgB / 255.0f );
 
 	// markers: teammates (blue dots), enemies heard firing, or spotted NPCs (red diamonds), objectives (lettered badges).
-	// Out of range teammates and objectives are pinned to the rim, enemies are not.
+	// Out of range teammates and objectives are pinned to the rim, enemies are not (P15cs.3: except the humans a living nemesis tracks).
 	struct Badge { int drawX, drawY; char label[4]; };
 	std::vector<Badge> badges;
 	{
@@ -626,7 +626,7 @@ static int Minimap_DrawImpl( void )
 			if( m.type == MinimapMarkerType::Bomb && m.isLocal )
 				pos = Vector2D( 0.0f, 0.0f );
 
-			if(( m.type == MinimapMarkerType::SpottedEnemy || ( bombOnCarrier && m.onEnemy )) && pinned )
+			if(( m.type == MinimapMarkerType::SpottedEnemy || ( bombOnCarrier && m.onEnemy )) && pinned && !m.tracked )	// P15cs.3: a tracked human (the nemesis's view) is pinned to the rim, never dropped
 				continue;
 
 			float sx = cx + pos.x, sy = cy - pos.y;
@@ -642,8 +642,9 @@ static int Minimap_DrawImpl( void )
 				Tri_Hostage( sx, sy, pinned ? 4.5f : 5.5f );
 			else if( m.type == MinimapMarkerType::SpottedEnemy )
 			{
-				Tri_Diamond( sx, sy, 6.0f, 0.03f, 0.04f, 0.06f, 0.95f );
-				Tri_Diamond( sx, sy, 4.5f, MinimapMath::kEnemyRgb[0], MinimapMath::kEnemyRgb[1], MinimapMath::kEnemyRgb[2], 1.0f );
+				const float dr = pinned ? 0.8f : 1.0f;	// a pinned (far) tracked marker is a little smaller, as a pinned teammate is
+				Tri_Diamond( sx, sy, 6.0f * dr, 0.03f, 0.04f, 0.06f, 0.95f );
+				Tri_Diamond( sx, sy, 4.5f * dr, MinimapMath::kEnemyRgb[0], MinimapMath::kEnemyRgb[1], MinimapMath::kEnemyRgb[2], 1.0f );
 			}
 			else if( m.type == MinimapMarkerType::Bomb )
 			{

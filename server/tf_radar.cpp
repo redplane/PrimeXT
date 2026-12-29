@@ -26,12 +26,15 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_hostage_control.h"
 #include "tf_game_mode.h"
 #include "tf_ghost_server.h"
+#include "tf_zombie_server.h"
 #include "gamerules/tf_mode.h"
 #include "weapons/tf_flashbang.h"
 #include "bot/tf_bot_blind.h"
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot.h"
 #include <algorithm>
+#include <chrono>
+#include <stdio.h>
 #include <math.h>
 #include <string.h>
 
@@ -98,11 +101,41 @@ static std::vector<int> g_hostageShown[TFRADAR_MAX_PLAYERS + 1];
 static int g_lastBombState[TFRADAR_MAX_PLAYERS + 1];	// per client: -1 no bomb exists, 0 it exists and the client got no entry, else the BombKind sent (log on change)
 static const char *BombKindName( int k ) { return k == 1 ? "carried" : ( k == 2 ? "dropped" : ( k == 3 ? "planted" : "none" )); }
 
+// P15cs.3: the humans last sent to each client as tracked (the TFRADARNEMESIS change line), the leaks the guard dropped (per client, target and path: logged once) and the budget of the last second
+enum { kPathTeammate = 0, kPathSpotted, kPathHeard, kPathBomb, kPathTracked };
+static const char *PathName( int p ) { return p == kPathTeammate ? "teammate" : ( p == kPathSpotted ? "spotted" : ( p == kPathHeard ? "heard" : ( p == kPathBomb ? "bomb" : "tracked" ))); }
+static std::vector<int> g_trackedShown[TFRADAR_MAX_PLAYERS + 1];
+static unsigned char g_leakLogged[TFRADAR_MAX_PLAYERS + 1][TFRADAR_MAX_PLAYERS + 1];
+static int g_leakCount = 0, g_probeLeaks = 0;
+static bool g_probing = false;
+static int g_nemesisShots = 0;	// shots of a living nemesis the radar saw (the test build reads it)
+static int g_budgetMsgs = 0, g_budgetEntries = 0, g_budgetBytes = 0, g_budgetTracked = 0, g_budgetMaxBytes = 0;
+static double g_budgetMs = 0.0;
+
+// the guard dropped an entry that would have told a client where a living nemesis is; the audit must never show this line outside a probe
+static void LogLeak( int client, int target, int path, int flags )
+{
+	if( g_probing )
+		g_probeLeaks++;
+	else
+		g_leakCount++;
+	if( client < 1 || client > TFRADAR_MAX_PLAYERS || target < 0 || target > TFRADAR_MAX_PLAYERS )
+		return;
+	if( !g_probing )
+	{
+		if( g_leakLogged[client][target] & ( 1 << path ))
+			return;
+		g_leakLogged[client][target] |= ( 1 << path );
+	}
+	ALERT( at_aiconsole, "TFRADARNEMESIS %s client=%d target=%d path=%s flags=%d\n", g_probing ? "probe-leak" : "leak", client, target, PathName( path ), flags );
+}
+
 #ifdef TF_DEV_TESTS
 // the last list each client was sent (the audit checks it) and, per (hearer, shooter), what the last heard shot looked like
 struct SentEntry { int entindex; int flags; Vector origin; };
 static std::vector<SentEntry> g_lastSent[TFRADAR_MAX_PLAYERS + 1];
 static float g_lastSentAt[TFRADAR_MAX_PLAYERS + 1];
+static std::vector<SentEntry> g_probeSent;
 struct ShotTrace { bool valid; float dist, rangeU; bool alive, flashed; };
 static ShotTrace g_shotTrace[TFRADAR_MAX_PLAYERS + 1][TFRADAR_MAX_PLAYERS + 1];
 #endif
@@ -121,6 +154,12 @@ void CTFRadar::Reset( void )
 		v.clear();
 	memset( m_state, 0, sizeof( m_state ));
 	m_lastPolicy = -1;
+	for( auto &v : g_trackedShown )
+		v.clear();
+	memset( g_leakLogged, 0, sizeof( g_leakLogged ));
+	g_leakCount = g_probeLeaks = g_nemesisShots = 0;
+	g_budgetMsgs = g_budgetEntries = g_budgetBytes = g_budgetTracked = g_budgetMaxBytes = 0;
+	g_budgetMs = 0.0;
 #ifdef TF_DEV_TESTS
 	memset( g_shotTrace, 0, sizeof( g_shotTrace ));
 	for( auto &v : g_lastSent )
@@ -310,6 +349,17 @@ void CTFRadar::OnShot( CBasePlayer *shooter, bool suppressed )
 		isBot[i] = FBitSet( pl[i]->pev->flags, FL_FAKECLIENT ) != 0;
 	}
 
+	// P15cs.3 (human 2026-12-29: "human cannot know nemesis's"): a living nemesis's shot is heard by no human, whatever gun he holds; only another living nemesis hears it
+	const bool shooterNemesis = shooter->IsAlive() && tf_zombie_server::IsNemesis( shooter );
+	if( shooterNemesis )
+	{
+		for( int i = 0; i < n; i++ )
+			if( !tf_radar_rules::MayHoldNemesisPosition( true, pl[i]->IsAlive() && tf_zombie_server::IsNemesis( pl[i] )))
+				members[i].alive = false;	// a dead hearer hears nothing (HearResult::Dead): no record for him, no news for a bot
+		g_nemesisShots++;
+		ALERT( at_aiconsole, "TFRADARNEMESIS shot shooter=%d heard-by-humans=0\n", shooter->entindex());
+	}
+
 	const int shooterIdx = shooter->entindex();
 	const int shooterTeam = (int)shooter->m_tfTeam;
 	const float pos[3] = { shooter->pev->origin.x, shooter->pev->origin.y, shooter->pev->origin.z };
@@ -353,7 +403,7 @@ void CTFRadar::OnShot( CBasePlayer *shooter, bool suppressed )
 	}
 }
 
-void CTFRadar::SendTo( CBasePlayer *client, const std::vector<CBaseEntity *> &teammates, const std::vector<CBaseEntity *> &spotted, const std::vector<int> &heardIdx, const std::vector<float> &heardPos, const BombNow &bomb )
+void CTFRadar::SendTo( CBasePlayer *client, const std::vector<CBaseEntity *> &teammates, const std::vector<CBaseEntity *> &spotted, const std::vector<int> &heardIdx, const std::vector<float> &heardPos, const BombNow &bomb, const std::vector<CBaseEntity *> &tracked )
 {
 	// the bomb entry first, then nearest first, at most TFRADAR_MAX_ENTRIES (tf_radar_order)
 	struct Entry { int entindex; int flags; Vector origin; };
@@ -368,8 +418,20 @@ void CTFRadar::SendTo( CBasePlayer *client, const std::vector<CBaseEntity *> &te
 	int bombSent = bomb.exists ? 0 : -1;
 	bool carrierShown = false;
 
-	auto add = [&]( int entindex, int flags, const Vector &origin, bool bombEntry )
+	// P15cs.3 (human 2026-12-29: "Only nemesis knows human position on map, human cannot know nemesis's"): the one place every player entry of every list is added.
+	// An entry that holds the position of a living nemesis is added only for a living nemesis; for anybody else it is dropped and logged as a leak.
+	const bool receiverNemesis = alive && tf_zombie_server::IsNemesis( client );
+	auto add = [&]( int entindex, int flags, const Vector &origin, bool bombEntry, int path )
 	{
+		if( entindex >= 1 && entindex <= gpGlobals->maxClients && !( flags & TFRADAR_FLAG_HOSTAGE ))
+		{
+			CBasePlayer *t = (CBasePlayer *)UTIL_PlayerByIndex( entindex );
+			if( t && t->IsAlive() && !tf_radar_rules::MayHoldNemesisPosition( tf_zombie_server::IsNemesis( t ), receiverNemesis ))
+			{
+				LogLeak( self, entindex, path, flags );
+				return;
+			}
+		}
 		Entry e = { entindex, flags, origin };
 		entries.push_back( e );
 		tf_radar_order::Item it = { ( origin - client->pev->origin ).Length(), bombEntry, (int)entries.size() - 1 };
@@ -381,7 +443,7 @@ void CTFRadar::SendTo( CBasePlayer *client, const std::vector<CBaseEntity *> &te
 		int flags = TFRADAR_FLAG_TEAMMATE;
 		if( bomb.carrier && teammates[i] == bomb.carrier )
 			flags |= tf_bomb_rules::RadarBombFlags( team, alive, knows, rk, false, false );
-		add( ENTINDEX( teammates[i]->edict( )), flags, teammates[i]->pev->origin, ( flags & TFRADAR_FLAG_BOMB ) != 0 );
+		add( ENTINDEX( teammates[i]->edict( )), flags, teammates[i]->pev->origin, ( flags & TFRADAR_FLAG_BOMB ) != 0, kPathTeammate );
 	}
 
 	for( size_t i = 0; i < spotted.size(); i++ )
@@ -400,7 +462,26 @@ void CTFRadar::SendTo( CBasePlayer *client, const std::vector<CBaseEntity *> &te
 		}
 		else
 			continue;
-		add( ENTINDEX( spotted[i]->edict( )), flags, spotted[i]->pev->origin, ( flags & TFRADAR_FLAG_BOMB ) != 0 );
+		add( ENTINDEX( spotted[i]->edict( )), flags, spotted[i]->pev->origin, ( flags & TFRADAR_FLAG_BOMB ) != 0, kPathSpotted );
+	}
+
+	// P15cs.3: a living nemesis's minimap shows every living human live (SPOTTED, never LASTKNOWN, never TEAMMATE), at his real position. The list comes only from Think for a living
+	// nemesis; a list handed to anybody else is a leak and is dropped whole. A human in this list is not sent a second time as a heard shooter.
+	std::vector<int> trackedNow;
+	if( !tracked.empty() && !receiverNemesis )
+	{
+		for( size_t i = 0; i < tracked.size(); i++ )
+			LogLeak( self, ENTINDEX( tracked[i]->edict( )), kPathTracked, TFRADAR_FLAG_SPOTTED );
+	}
+	else
+	{
+		for( size_t i = 0; i < tracked.size(); i++ )
+		{
+			const size_t before = entries.size();
+			add( ENTINDEX( tracked[i]->edict( )), TFRADAR_FLAG_SPOTTED, tracked[i]->pev->origin, false, kPathTracked );
+			if( entries.size() > before )
+				trackedNow.push_back( ENTINDEX( tracked[i]->edict( )));
+		}
 	}
 
 	// P15by.1: the enemies this player heard firing, frozen at the firing position (a carrier already shown above is not shown twice)
@@ -408,7 +489,9 @@ void CTFRadar::SendTo( CBasePlayer *client, const std::vector<CBaseEntity *> &te
 	{
 		if( carrierShown && bomb.carrier && heardIdx[i] == ENTINDEX( bomb.carrier->edict( )))
 			continue;
-		add( heardIdx[i], TFRADAR_FLAG_SPOTTED | TFRADAR_FLAG_LASTKNOWN, Vector( heardPos[i * 3], heardPos[i * 3 + 1], heardPos[i * 3 + 2] ), false );
+		if( std::find( trackedNow.begin(), trackedNow.end(), heardIdx[i] ) != trackedNow.end())
+			continue;	// P15cs.3: already shown live
+		add( heardIdx[i], TFRADAR_FLAG_SPOTTED | TFRADAR_FLAG_LASTKNOWN, Vector( heardPos[i * 3], heardPos[i * 3 + 1], heardPos[i * 3 + 2] ), false, kPathHeard );
 	}
 
 	if( bomb.exists )
@@ -419,14 +502,14 @@ void CTFRadar::SendTo( CBasePlayer *client, const std::vector<CBaseEntity *> &te
 			{
 				const int f = tf_bomb_rules::RadarBombFlags( team, alive, knows, rk, true, false );
 				if( f )
-					add( ENTINDEX( client->edict( )), f, client->pev->origin, true );
+					add( ENTINDEX( client->edict( )), f, client->pev->origin, true, kPathBomb );
 			}
 		}
 		else if( bomb.ent )
 		{
 			const int f = tf_bomb_rules::RadarBombFlags( team, alive, knows, rk, false, false );
 			if( f )
-				add( ENTINDEX( bomb.ent->edict( )), f, bomb.ent->pev->origin, true );
+				add( ENTINDEX( bomb.ent->edict( )), f, bomb.ent->pev->origin, true, kPathBomb );
 		}
 		for( size_t i = 0; i < entries.size(); i++ )
 			if( entries[i].flags & TFRADAR_FLAG_BOMB )
@@ -463,6 +546,21 @@ void CTFRadar::SendTo( CBasePlayer *client, const std::vector<CBaseEntity *> &te
 		}
 	}
 
+	// P15cs.3: the audit line, whenever the set of humans sent to this client as tracked changes (the pick, a death, a disconnect, the round end)
+	if( self >= 1 && self <= TFRADAR_MAX_PLAYERS && !g_probing )
+	{
+		std::vector<int> ids = trackedNow;
+		std::sort( ids.begin(), ids.end());
+		if( ids != g_trackedShown[self] )
+		{
+			char list[TFRADAR_MAX_PLAYERS * 4 + 4] = "";
+			for( size_t i = 0; i < ids.size(); i++ )
+				snprintf( list + strlen( list ), sizeof( list ) - strlen( list ), "%s%d", i ? "," : "", ids[i] );
+			ALERT( at_aiconsole, "TFRADARNEMESIS client=%d tracked=%d ids=%s\n", self, (int)ids.size(), list );
+			g_trackedShown[self] = ids;
+		}
+	}
+
 	if( self >= 1 && self <= TFRADAR_MAX_PLAYERS && g_lastBombState[self] != bombSent )
 	{
 		g_lastBombState[self] = bombSent;
@@ -470,6 +568,17 @@ void CTFRadar::SendTo( CBasePlayer *client, const std::vector<CBaseEntity *> &te
 	}
 
 #ifdef TF_DEV_TESTS
+	if( g_probing )
+	{
+		g_probeSent.clear();
+		for( size_t i = 0; i < order.size(); i++ )
+		{
+			const Entry &e = entries[order[i].id];
+			SentEntry s = { e.entindex, e.flags, e.origin };
+			g_probeSent.push_back( s );
+		}
+		return;	// the probe's message is never written
+	}
 	if( self >= 1 && self <= TFRADAR_MAX_PLAYERS )
 	{
 		g_lastSent[self].clear();
@@ -482,6 +591,16 @@ void CTFRadar::SendTo( CBasePlayer *client, const std::vector<CBaseEntity *> &te
 		g_lastSentAt[self] = gpGlobals->time;
 	}
 #endif
+
+	{	// P15cs.3: the budget of this radar (logged once a second while a nemesis is tracking)
+		const int bytes = 1 + 9 * (int)order.size();
+		g_budgetMsgs++;
+		g_budgetEntries += (int)order.size();
+		g_budgetBytes += bytes;
+		g_budgetTracked += (int)trackedNow.size();
+		if( bytes > g_budgetMaxBytes )
+			g_budgetMaxBytes = bytes;
+	}
 
 	MESSAGE_BEGIN( MSG_ONE_UNRELIABLE, gmsgTFRadar, NULL, client->pev );
 		WRITE_BYTE( (int)order.size( ));
@@ -512,6 +631,7 @@ void CTFRadar::Think( void )
 	if( numReceivers == 0 )
 		return;
 
+	const std::chrono::steady_clock::time_point thinkStart = std::chrono::steady_clock::now();
 	const float now = gpGlobals->time;
 	const tf_radar_rules::Policy pol = CurrentPolicy();
 	LogPolicy( pol.teammates, pol.heardEnemies, pol.monsters, pol.everyoneEnemy );
@@ -644,12 +764,26 @@ void CTFRadar::Think( void )
 			}
 		}
 
-		SendTo( client, teammates, alive ? sideSpotted[side] : none, heardIdx, heardPos, bomb );
+		// P15cs.3: a living nemesis tracks every living human of the Zombie match (the one audience of this list: tf_radar_rules::TracksLivingHumans)
+		std::vector<CBaseEntity *> tracked;
+		if( alive && tf_zombie_server::IsNemesis( client ))
+		{
+			for( int i = 0; i < numMembers; i++ )
+				if( tf_radar_rules::TracksLivingHumans( tf_zombie_server::MatchOn(), true, members[i]->IsAlive() && tf_zombie_server::IsHuman( members[i] ), members[i] == client ))
+					tracked.push_back( members[i] );
+		}
+
+		SendTo( client, teammates, alive ? sideSpotted[side] : none, heardIdx, heardPos, bomb, tracked );
 	}
+	g_budgetMs += std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - thinkStart ).count();
 
 	// developer 2: trace budget of the radar (E6)
 	if( gpGlobals->time - m_flLogTime >= 1.0f )
 	{
+		if( g_budgetTracked > 0 )
+			ALERT( at_aiconsole, "TFRADARBUDGET receivers=%d messages=%d entries=%d bytes=%d max-message-bytes=%d tracked=%d think-ms=%.3f players=%d\n", numReceivers, g_budgetMsgs, g_budgetEntries, g_budgetBytes, g_budgetMaxBytes, g_budgetTracked, g_budgetMs, numMembers );
+		g_budgetMsgs = g_budgetEntries = g_budgetBytes = g_budgetTracked = g_budgetMaxBytes = 0;
+		g_budgetMs = 0.0;
 		if( m_iTraces > 0 )
 			ALERT( at_aiconsole, "TFRadar: %i traces in the last %.1f s\n", m_iTraces, gpGlobals->time - m_flLogTime );
 		m_flLogTime = gpGlobals->time;
@@ -772,6 +906,55 @@ static void Cmd_TestRadarShot_f( void )
 	ALERT( at_console, "tf_test_radar_shot: shot of player %s at (%.0f %.0f %.0f)\n", CMD_ARGV( 1 ), p->pev->origin.x, p->pev->origin.y, p->pev->origin.z );
 }
 
+int TFRadar_DevLastSent( int client, TFRadarDevEntry *out, int cap, float *sentAt )
+{
+	if( sentAt )
+		*sentAt = 0.0f;
+	if( client < 1 || client > TFRADAR_MAX_PLAYERS )
+		return 0;
+	if( sentAt )
+		*sentAt = g_lastSentAt[client];
+	int n = 0;
+	for( size_t i = 0; i < g_lastSent[client].size() && n < cap; i++, n++ )
+	{
+		const SentEntry &s = g_lastSent[client][i];
+		out[n].ent = s.entindex;
+		out[n].flags = s.flags;
+		out[n].org[0] = s.origin.x;
+		out[n].org[1] = s.origin.y;
+		out[n].org[2] = s.origin.z;
+	}
+	return n;
+}
+
+int TFRadar_DevLeakCount( void ) { return g_leakCount; }
+int TFRadar_DevNemesisShots( void ) { return g_nemesisShots; }
+int TFRadar_DevProbeLeaks( void ) { return g_probeLeaks; }
+
+int CTFRadar::DevProbe( CBasePlayer *client, CBasePlayer *nemesis )
+{
+	if( !client || !nemesis )
+		return -1;
+	std::vector<CBaseEntity *> one, none;
+	one.push_back( nemesis );
+	std::vector<int> heardIdx;
+	std::vector<float> heardPos;
+	heardIdx.push_back( nemesis->entindex());
+	heardPos.push_back( nemesis->pev->origin.x );
+	heardPos.push_back( nemesis->pev->origin.y );
+	heardPos.push_back( nemesis->pev->origin.z );
+	BombNow noBomb;
+	g_probing = true;
+	g_probeSent.clear();
+	SendTo( client, one, one, heardIdx, heardPos, noBomb, one );
+	g_probing = false;
+	int held = 0;
+	for( size_t i = 0; i < g_probeSent.size(); i++ )
+		if( g_probeSent[i].entindex == nemesis->entindex())
+			held++;
+	return held;
+}
+
 int TFRadar_DevLastHostages( int client, int *ents, int cap, float *sentAt )
 {
 	if( sentAt )
@@ -829,8 +1012,8 @@ static void Cmd_TestRadarAudit_f( void )
 		const int team = (int)rc->m_tfTeam;
 		const bool teamed = tf_radar_rules::RelationOf( team, team ) == tf_radar_rules::Relation::Teammate;
 		int teammateEntries = 0, playerEntries = 0;
-		bool okTeammates = true, okEnemies = true, okAlive = true, okHostages = true;
-		int hostageEntries = 0;
+		bool okTeammates = true, okEnemies = true, okAlive = true, okHostages = true, okNoNemesis = true, okTracked = true;
+		int hostageEntries = 0, trackedEntries = 0;
 		for( size_t i = 0; i < sent.size(); i++ )
 		{
 			const SentEntry &e = sent[i];
@@ -851,11 +1034,20 @@ static void Cmd_TestRadarAudit_f( void )
 				continue;
 			playerEntries++;
 			CBasePlayer *t = (CBasePlayer *)UTIL_PlayerByIndex( e.entindex );
+			if( t && t->IsAlive() && tf_zombie_server::IsNemesis( t ) && !( rc->IsAlive() && tf_zombie_server::IsNemesis( rc )))
+				okNoNemesis = false;	// P15cs.3: a living nemesis is in nobody's message but a living nemesis's
 			if( e.flags & TFRADAR_FLAG_TEAMMATE )
 			{
 				teammateEntries++;
 				if( !t || !t->IsAlive() || tf_radar_rules::RelationOf( team, (int)t->m_tfTeam ) != tf_radar_rules::Relation::Teammate )
 					okTeammates = false;
+			}
+			else if( e.flags == TFRADAR_FLAG_SPOTTED )
+			{
+				// P15cs.3: a live tracked entry: only a living nemesis gets it, only for a living human, at his real position
+				trackedEntries++;
+				if( !t || !t->IsAlive() || !rc->IsAlive() || !tf_zombie_server::IsNemesis( rc ) || !tf_zombie_server::IsHuman( t ) || ( t->pev->origin - e.origin ).Length() > 20.0f )
+					okTracked = false;
 			}
 			else
 			{
@@ -877,7 +1069,19 @@ static void Cmd_TestRadarAudit_f( void )
 		check( okAlive, ri, "no player entry for a dead receiver" );
 		check( okTeammates, ri, "every teammate entry is a living same-team member" );
 		check( okHostages, ri, UTIL_VarArgs( "every hostage entry (%d) is a living hostage of the team that controls it, for a living member of that team", hostageEntries ));
+		check( okNoNemesis, ri, "no living nemesis in the message of anybody but a living nemesis (P15cs.3)" );
+		check( okTracked, ri, UTIL_VarArgs( "every live tracked entry (%d) is a living human of a living nemesis's message (P15cs.3)", trackedEntries ));
 		check( okEnemies, ri, "every enemy entry is a shooter heard within the hold, range, alive and unflashed" );
+		if( rc->IsAlive() && tf_zombie_server::IsNemesis( rc ) && sent.size() < TFRADAR_MAX_ENTRIES )
+		{
+			int living = 0;
+			for( int i = 0; i < numMembers; i++ )
+				if( members[i] != rc && members[i]->IsAlive() && tf_zombie_server::IsHuman( members[i] ))
+					living++;
+			check( living == trackedEntries, ri, UTIL_VarArgs( "a living nemesis's list holds every living human (%d of %d)", trackedEntries, living ));
+		}
+		else
+			check( trackedEntries == 0, ri, "no live tracked entry for anybody but a living nemesis" );
 		if( pol.teammates && teamed && rc->IsAlive() && sent.size() < TFRADAR_MAX_ENTRIES )
 		{
 			int living = 0;
