@@ -265,7 +265,7 @@ void HoldFire( int mode = 0 )
 		if( !h || h->Following())
 			continue;
 		const Vector feet = ents[i]->pev->origin + Vector( 0, 0, ents[i]->pev->mins.z );
-		if( rebelShoots )
+		if( mode == 1 )
 		{
 			// P15cq.11: the shooting Rebel must be a guard of this hostage's own group (another group's guard sees a target 30 m from its centre beyond the leash and walks back instead of firing)
 			float best = 1e9f;
@@ -346,7 +346,8 @@ void HoldFireCheck( void )
 			Line( "holdfire-rebel-check", passes == 0 && alive && e->pev->health >= g_holdHealth && holds > 0 && g_holdTargetSeen > 0, "mode=held rebel-holds=%d rebel-passes=%d rebel-target-frames=%d hostage-alive=%d health=%.0f (was %.0f)%s", holds, passes, g_holdTargetSeen, alive ? 1 : 0, alive ? e->pev->health : 0.0f, g_holdHealth, holds > 0 && g_holdTargetSeen > 0 ? "" : " (no held shot or the Rebel never targeted the Special Force bot: nothing was shown)" );
 			return;
 		}
-		Line( "holdfire-rebel-check", passes > 0, "rebel-passes=%d (shots a Rebel took with the hostage in the line) sf-holds-meanwhile=%d (other Special Force bots; the plain holdfire stage pins the SF hold) hostage-alive=%d health=%.0f (was %.0f)", passes, holds, alive ? 1 : 0, alive ? e->pev->health : 0.0f, g_holdHealth );
+		// P15cq.11: a Special Force-led hostage does not limit a Rebel: ok when shots were taken through it (rebel-passes) or it was hit (a hunter fires by its own pick, which the pass counter does not see)
+		Line( "holdfire-rebel-check", passes > 0 || !alive || e->pev->health < g_holdHealth, "rebel-passes=%d (shots a Rebel took with the hostage in the line) sf-holds-meanwhile=%d (other Special Force bots; the plain holdfire stage pins the SF hold) hostage-alive=%d health=%.0f (was %.0f)", passes, holds, alive ? 1 : 0, alive ? e->pev->health : 0.0f, g_holdHealth );
 		return;
 	}
 	Line( "holdfire-check", alive && holds > 0 && e->pev->health >= g_holdHealth, "holds=%d hostage-alive=%d health=%.0f (was %.0f)", holds, alive ? 1 : 0, alive ? e->pev->health : 0.0f, g_holdHealth );
