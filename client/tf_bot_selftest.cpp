@@ -29,6 +29,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_combat.h"
 #include "bot/tf_bot_pickup.h"
 #include "bot/tf_bot_weapon_tactics.h"
+#include "bot/tf_bot_trace_budget.h"
+#include "bot/tf_bot_fire_hold.h"
 #include "bot/tf_bot_ghost.h"
 #include "bot/tf_bot_ghost_probe.h"
 #include "bot/tf_bot_zombie.h"
@@ -6078,6 +6080,199 @@ void TestHostageExperience( void )
 	Check( !mf.hostageRound && mf.hostagesAlive == 0 && mf.hostagesRescued == 0 && !mf.vipRound, "mission facts: the old initialiser leaves the hostage fields at their defaults" );
 }
 
+// ---- P15ct.1 ----
+void TestModeSwitchNoHold( void )
+{
+	using namespace tf_trigger;
+	ModeSwitchState st;
+	ModeSwitchIn in = { 7, kFullAuto, kSemi, kSemi | kFullAuto, SwitchBlock::None, 10.0f, true, 0.0f };
+	bool never = true;
+	for( int i = 0; i < 20; i++ )
+	{
+		in.now = 10.0f + 0.1f * i;
+		const ModeSwitchOut o = StepModeSwitch( st, in );
+		never = never && !o.holdFire && !o.press && !st.active;
+	}
+	Check( never, "mode switch: with the target in sight the bot never holds fire and never presses" );
+	in.targetInSight = false; in.sinceSeen = 0.5f; in.now = 20.0f;
+	Check( !StepModeSwitch( st, in ).press && !st.active, "mode switch: no enemy for 0.5 s: no press yet" );
+	in.sinceSeen = 1.0f;
+	ModeSwitchOut o = StepModeSwitch( st, in );
+	Check( o.press && !o.holdFire && o.event == ModeEvent::Started && st.active && st.presses == 1, "mode switch: no enemy for 1.0 s: the first press, the fire is never held" );
+	in.now = 20.3f;
+	Check( !StepModeSwitch( st, in ).press, "mode switch: the next press waits kModeSwitchRetry" );
+	in.now = 20.6f;
+	Check( StepModeSwitch( st, in ).press && st.presses == 2, "mode switch: pressed again after 0.6 s" );
+	in.targetInSight = true; in.now = 20.7f;
+	o = StepModeSwitch( st, in );
+	Check( o.event == ModeEvent::Abandoned && !o.press && !st.active && !o.holdFire, "mode switch: a target in sight abandons the switch, no press" );
+	in.targetInSight = false; in.now = 21.0f; in.sinceSeen = 1.0f;
+	StepModeSwitch( st, in );
+	in.current = kSemi; in.now = 21.1f;
+	o = StepModeSwitch( st, in );
+	Check( o.event == ModeEvent::Ok && !st.active, "mode switch: the wanted mode reached ends it with Ok" );
+	in.current = kSemi; in.now = 21.2f;
+	Check( StepModeSwitch( st, in ).event == ModeEvent::None, "mode switch: already in the wanted mode with no switch active: nothing" );
+	// give up and cooldown
+	ModeSwitchState g;
+	ModeSwitchIn gi = { 7, kFullAuto, kSemi, kSemi | kFullAuto, SwitchBlock::Animation, 30.0f, false, 5.0f };
+	StepModeSwitch( g, gi );
+	gi.now = 31.4f;
+	Check( StepModeSwitch( g, gi ).event == ModeEvent::None && g.active, "mode switch: under 1.5 s no give-up" );
+	gi.now = 31.5f;
+	o = StepModeSwitch( g, gi );
+	Check( o.event == ModeEvent::GaveUp && !g.active && !o.press, "mode switch: 1.5 s without success gives up" );
+	gi.block = SwitchBlock::None; gi.now = 33.0f;
+	Check( !StepModeSwitch( g, gi ).press, "mode switch: no press during the 3 s cooldown" );
+	gi.now = 34.6f;
+	Check( StepModeSwitch( g, gi ).press, "mode switch: pressing is allowed again after the cooldown" );
+	// a deploy or a reload keeps the give-up clock back
+	ModeSwitchState d;
+	ModeSwitchIn di = { 7, kFullAuto, kSemi, kSemi | kFullAuto, SwitchBlock::Deploy, 50.0f, false, 5.0f };
+	StepModeSwitch( d, di );
+	bool noGive = true;
+	for( int i = 1; i <= 30; i++ )
+	{
+		di.now = 50.0f + 0.2f * i;
+		di.block = i % 2 ? SwitchBlock::Deploy : SwitchBlock::Reload;
+		const ModeSwitchOut dout = StepModeSwitch( d, di );
+		noGive = noGive && dout.event != ModeEvent::GaveUp && !dout.press;
+	}
+	Check( noGive && d.active, "mode switch: a deploy or reload block restarts the give-up clock" );
+	// unsupported, wanted 0, weapon change
+	ModeSwitchState u;
+	ModeSwitchIn ui = { 7, kFullAuto, kBurst, kSemi | kFullAuto, SwitchBlock::None, 60.0f, false, 5.0f };
+	Check( !StepModeSwitch( u, ui ).press && !u.active, "mode switch: an unsupported wanted mode does nothing" );
+	ui.wanted = 0;
+	Check( !StepModeSwitch( u, ui ).press && !u.active, "mode switch: wanted 0 does nothing" );
+	ui.wanted = kSemi;
+	StepModeSwitch( u, ui );
+	ui.weaponId = 8; ui.now = 60.05f; ui.current = kSemi;		// the new weapon is already in the wanted mode
+	StepModeSwitch( u, ui );
+	Check( !u.active, "mode switch: a weapon change ends the switch" );
+	ModeSwitchState w;
+	ModeSwitchIn wi = { 7, kFullAuto, kSemi, kSemi | kFullAuto, SwitchBlock::None, 70.0f, false, 5.0f };
+	StepModeSwitch( w, wi );
+	wi.weaponId = 9; wi.now = 70.1f;
+	const ModeSwitchOut wo = StepModeSwitch( w, wi );
+	Check( wo.event == ModeEvent::Started && w.weaponId == 9 && w.presses == 1, "mode switch: after a weapon change a fresh switch starts for the new weapon" );
+}
+
+void TestBurstPauseMoving( void )
+{
+	Check( Near( BurstMaxPause( Difficulty::Easy, true ), 1.0f ) && Near( BurstMaxPause( Difficulty::Normal, true ), 0.6f ) && Near( BurstMaxPause( Difficulty::Hard, true ), 0.35f ) && Near( BurstMaxPause( Difficulty::Expert, true ), 0.2f ), "burst pause: moving 1.0 / 0.6 / 0.35 / 0.2 s by difficulty" );
+	Check( Near( BurstMaxPause( Difficulty::Easy, false ), 1.0f ) && Near( BurstMaxPause( Difficulty::Normal, false ), 1.0f ) && Near( BurstMaxPause( Difficulty::Hard, false ), 1.0f ) && Near( BurstMaxPause( Difficulty::Expert, false ), 1.0f ), "burst pause: standing still 1.0 s for every difficulty" );
+	Check( Near( BurstMaxPause( (Difficulty)9, true ), 0.6f ), "burst pause: an invalid difficulty gives normal" );
+	FireInput f = {};
+	f.canAim = f.inCone = true; f.dist = 500.0f; f.weaponAccuracy = 80.0f; f.tapAccuracy = 50.0f;
+	f.burstLimit = 3; f.resumeAccuracy = 98.0f; f.waiting = true; f.maxPause = 0.2f;
+	f.waited = 0.19f;
+	Check( DecideFire( f ).wait && !DecideFire( f ).attack, "burst pause: waited 0.19 of 0.2: still waiting" );
+	f.waited = 0.2f;
+	Check( DecideFire( f ).attack && !DecideFire( f ).wait, "burst pause: waited 0.2: fires" );
+	f.maxPause = kBurstMaxPause; f.waited = 0.5f;
+	Check( DecideFire( f ).wait, "burst pause: the default max pause keeps the 1 s rule" );
+	f.waited = 1.0f;
+	Check( DecideFire( f ).attack, "burst pause: the default max pause ends at 1 s" );
+}
+
+void TestTraceBudgetShare( void )
+{
+	TraceBudget b;
+	b.SetBudget( 2000 );
+	b.BeginFrame( 0.0f, 20 );
+	Check( b.Share() == 100, "trace budget: 2000 for 20 bots is 100 each" );
+	b.BeginFrame( 0.0f, 0 );
+	Check( b.Share() == 2000, "trace budget: 0 bots counts as 1" );
+	b.BeginFrame( 0.0f, 2000 );
+	Check( b.Share() == kMinTraceShare, "trace budget: the share is at least 3" );
+	TraceBudget c;
+	c.SetBudget( 2000 );
+	c.BeginFrame( 0.0f, 20 );
+	int a = 0;
+	for( int i = 0; i < 150; i++ )
+		a += c.Take( 1, false ) ? 1 : 0;
+	Check( a == 100 && c.Denied() == 50, "trace budget: a bot over its share is refused (100 granted, 50 denied)" );
+	Check( c.Take( 2, false ) && c.Take( 2, false ), "trace budget: another bot still gets its traces" );
+	Check( c.Take( 1, true ) && c.Take( 1, true ) && c.Take( 1, true ), "trace budget: a priority trace is granted over the share" );
+	Check( c.Denied() == 50 && c.Used() == 105, "trace budget: denials and use counted (priority is used, not denied)" );
+	int u, d, n;
+	c.BeginFrame( 0.5f, 20 );
+	Check( c.Used() == 105, "trace budget: the window holds inside 1 s" );
+	Check( !c.WindowClosed( 0.5f, u, d, n ), "trace budget: no closed window inside 1 s" );
+	c.BeginFrame( 1.0f, 20 );
+	Check( c.Used() == 0 && c.Denied() == 0 && c.Take( 1, false ), "trace budget: a new window after 1 s resets the counts and the shares" );
+	Check( c.WindowClosed( 1.0f, u, d, n ) && d == 50 && u == 105 && n == 20, "trace budget: the closed window with denials is reported with its numbers" );
+	Check( !c.WindowClosed( 1.0f, u, d, n ), "trace budget: reported once" );
+	c.BeginFrame( 2.0f, 20 );
+	Check( !c.WindowClosed( 2.0f, u, d, n ), "trace budget: a closed window without a denial is not reported" );
+	c.Take( 1, false );
+	c.BeginFrame( 1.5f, 20 );
+	Check( c.Used() == 0, "trace budget: a time that went backwards starts a new window" );
+	TraceBudget f;
+	f.SetBudget( 10 ); f.SetFirstCome( true ); f.BeginFrame( 0.0f, 5 );
+	int g = 0;
+	for( int i = 0; i < 15; i++ )
+		g += f.Take( 1, false ) ? 1 : 0;
+	Check( g == 10, "trace budget: the old first-come rule grants the whole budget to one bot" );
+}
+
+void TestSeenKeep( void )
+{
+	Memory m;
+	m.Reset();
+	const Vec3 p = { 1, 2, 3 }, p2 = { 9, 9, 9 };
+	m.Note( 5, KnowSource::Seen, p, 1.0f );
+	Check( m.KeepSeen( 5, 1.1f ), "keep: a fresh Seen entry is kept once" );
+	const Entry *e = m.LastKnown( 5 );
+	Check( e && Near( e->time, 1.1f ) && Near( e->pos.x, 1.0f ) && Near( e->firstSeen, 1.0f ), "keep: the time is refreshed, the position and firstSeen are not" );
+	Check( !m.KeepSeen( 5, 1.2f ), "keep: a second keep in a row is refused" );
+	m.Note( 5, KnowSource::Seen, p2, 1.3f );
+	Check( m.KeepSeen( 5, 1.35f ), "keep: a Note resets it" );
+	Check( m.LastKnown( 5 ) && Near( m.LastKnown( 5 )->firstSeen, 1.0f ), "keep: the firstSeen survives (the reaction delay does not run again)" );
+	Check( !m.KeepSeen( 5, 2.0f ), "keep: a stale entry is not kept" );
+	m.Note( 6, KnowSource::LastSeen, p, 1.0f );
+	Check( !m.KeepSeen( 6, 1.0f ) && !m.KeepSeen( 77, 1.0f ), "keep: a non-Seen or unknown entry is not kept" );
+	m.Reset();
+	m.Note( 8, KnowSource::Seen, p, 10.0f );
+	m.KeepSeen( 8, 10.1f );
+	Check( m.CanAimAt( 8, 10.2f, 0.12f ), "keep: CanAimAt after a keep uses the original firstSeen" );
+	Check( !m.CanAimAt( 8, 10.2f, 0.5f ), "keep: the reaction delay still counts from the first sighting" );
+}
+
+void TestFirstSightTurn( void )
+{
+	Check( Near( FirstSightTurnScale( Difficulty::Hard, 20.0f, 0.2f, false ), 2.0f ) && Near( FirstSightTurnScale( Difficulty::Expert, 20.0f, 0.2f, false ), 900.0f / 540.0f, 0.001f ), "first sight turn: hard 2.0, expert 1.67 inside 30 degrees and 1 s" );
+	Check( Near( FirstSightTurnScale( Difficulty::Hard, 30.0f, 0.2f, false ), 2.0f ) && Near( FirstSightTurnScale( Difficulty::Hard, 30.1f, 0.2f, false ), 1.0f ), "first sight turn: 30 degrees counts, 30.1 does not" );
+	Check( Near( FirstSightTurnScale( Difficulty::Expert, 20.0f, 1.0f, false ), 1.0f ) && Near( FirstSightTurnScale( Difficulty::Expert, 20.0f, 0.99f, false ), 900.0f / 540.0f, 0.001f ), "first sight turn: after 1 s the scale is 1" );
+	Check( Near( FirstSightTurnScale( Difficulty::Expert, 20.0f, 0.2f, true ), 1.0f ), "first sight turn: after the first shot the scale is 1" );
+	Check( Near( FirstSightTurnScale( Difficulty::Easy, 5.0f, 0.1f, false ), 1.0f ) && Near( FirstSightTurnScale( Difficulty::Normal, 5.0f, 0.1f, false ), 1.0f ), "first sight turn: easy and normal turn as today" );
+	Check( Near( FirstSightTurnScale( Difficulty::Hard, NAN, 0.1f, false ), 1.0f ) && Near( FirstSightTurnScale( Difficulty::Hard, 5.0f, NAN, false ), 1.0f ), "first sight turn: NaN input gives 1" );
+}
+
+void TestFireHoldLog( void )
+{
+	ContactLog c;
+	c.Begin( 4, 2.0f );
+	Check( c.Dominant() == HoldWhy::None, "hold log: nothing held gives none" );
+	c.Note( HoldWhy::Reaction, 0.3f );
+	c.Note( HoldWhy::Turn, 0.4f );
+	Check( c.Dominant() == HoldWhy::None, "hold log: reaction and turn are never dominant" );
+	c.Note( HoldWhy::Teammate, 0.1f );
+	c.Note( HoldWhy::Burst, 0.5f );
+	c.Note( HoldWhy::Mode, 0.2f );
+	Check( c.Dominant() == HoldWhy::Burst, "hold log: the reason held longest wins" );
+	c.Note( HoldWhy::None, 5.0f );
+	Check( c.Dominant() == HoldWhy::Burst, "hold log: a None note changes nothing" );
+	Check( c.Fire( 3.0f ) && Near( c.firstShot, 3.0f ) && !c.Fire( 4.0f ) && Near( c.firstShot, 3.0f ), "hold log: the first shot is recorded once" );
+	c.Begin( 9, 5.0f );
+	Check( c.target == 9 && c.firstShot < 0.0f && c.Dominant() == HoldWhy::None, "hold log: Begin clears the contact" );
+	Check( !strcmp( HoldWhyName( HoldWhy::None ), "none" ) && !strcmp( HoldWhyName( HoldWhy::Reaction ), "reaction" ) && !strcmp( HoldWhyName( HoldWhy::Turn ), "turn" ) && !strcmp( HoldWhyName( HoldWhy::Mode ), "mode" ) && !strcmp( HoldWhyName( HoldWhy::Burst ), "burst" ), "hold log: names none reaction turn mode burst" );
+	Check( !strcmp( HoldWhyName( HoldWhy::Budget ), "budget" ) && !strcmp( HoldWhyName( HoldWhy::Hostage ), "hostage" ) && !strcmp( HoldWhyName( HoldWhy::Teammate ), "teammate" ) && !strcmp( HoldWhyName( HoldWhy::Leash ), "leash" ) && !strcmp( HoldWhyName( HoldWhy::Other ), "other" ), "hold log: names budget hostage teammate leash other" );
+	Check( !strcmp( HoldWhyName( HoldWhy::Zoom ), "zoom" ) && !strcmp( HoldWhyName( HoldWhy::Tap ), "tap" ) && !strcmp( HoldWhyName( HoldWhy::Release ), "release" ) && !strcmp( HoldWhyName( HoldWhy::Frozen ), "frozen" ), "hold log: names zoom tap release frozen" );
+	Check( !strcmp( HoldWhyName( HoldWhy::NoGun ), "nogun" ) && !strcmp( HoldWhyName( (HoldWhy)99 ), "other" ), "hold log: names nogun and an unknown value is other" );
+}
+
 void BotSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -6193,6 +6388,12 @@ void BotSelfTest_f( void )
 	TestRangeBands();	// P15cf.4
 	TestWeaponKinds();
 	TestWantedMode();
+	TestModeSwitchNoHold();	// P15ct.1
+	TestBurstPauseMoving();
+	TestTraceBudgetShare();
+	TestSeenKeep();
+	TestFirstSightTurn();
+	TestFireHoldLog();
 	TestZoomWant();
 	TestCloseIn();
 	TestFireWhileClosing();

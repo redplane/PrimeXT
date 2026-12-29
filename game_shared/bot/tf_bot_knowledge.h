@@ -21,7 +21,7 @@ constexpr float kForgetServer = 0.5f;		// Q-B12: refreshed every tick anyway
 constexpr float kRadarShotFresh = 3.0f;	// P15by.1: a heard shot (Radar entry) is fresh news for this long (the minimap hold); a Server note does not replace it meanwhile
 constexpr int kServerKnowMax = 8;		// P15y: the Server source notes only the nearest 8 hostile players per tick (a crowded free-for-all must not flood the 16 entries)
 
-struct Entry { int ent; KnowSource src; Vec3 pos; float time, firstSeen; bool carriesC4; };
+struct Entry { int ent; KnowSource src; Vec3 pos; float time, firstSeen; bool carriesC4; unsigned char kept = 0; };	// kept: P15ct.1, a Seen entry kept one think after a refused sight trace (Note resets it)
 
 // P15y: which entry goes first when the memory is full. Server 0 < Heard 1 < Radar / Team / Bomb 2 < LastSeen and a Seen entry stale for kSeenStale 3 < Hit 4 < a fresh Seen 5.
 int EvictionRank( const Entry &e, float now );
@@ -35,6 +35,8 @@ public:
 	void Reset( void );
 	// ent >= 0: one entry per entity (a Seen entry is not downgraded by an equally fresh Radar / Heard note); ent < 0 (Heard, Hit): one entry per source
 	void Note( int ent, KnowSource src, const Vec3 &pos, float now, bool carriesC4 = false );
+	// P15ct.1 (R3): a refused sight trace is not a failed sight: refresh the time (not pos, not firstSeen) of a fresh Seen entry once in a row; false when it cannot be kept
+	bool KeepSeen( int ent, float now );
 	void Age( float now );					// Seen -> LastSeen when stale; forgetting per source
 	bool CanAimAt( int ent, float now, float reaction ) const;	// a fresh Seen entry, first seen at least `reaction` seconds ago
 	const Entry *LastKnown( int ent ) const;

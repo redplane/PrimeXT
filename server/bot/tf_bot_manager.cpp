@@ -850,6 +850,9 @@ void TF_Bot_RegisterHostageTest( void );	// P15cm.6
 void TF_Bot_RegisterFlankTest( void );	// P15cm.7
 void TF_BotFlankTestFrame( void );	// P15cm.7
 void TF_Bot_RegisterTacticsTest( void );	// P15cf.4
+void TF_Bot_RegisterReactionTest( void );	// P15ct.1
+void TF_Bot_ReactionTestFrame( float now );
+void TF_Bot_TacticsTestFrame( float now );
 void TF_Bot_RegisterGhostSfTest( void );	// P15cf.9
 void TF_GhostSf_TestFrame( void );	// P15cf.9
 void TF_Bot_RegisterGhostRebelTest( void );	// P15cf.10
@@ -916,6 +919,7 @@ void tf_bot_manager::RegisterCvars( void )
 	TF_Bot_RegisterFlankTest();	// P15cm.7
 	CVAR_REGISTER( &tf_dev_bot_tactics_log_cvar );
 	TF_Bot_RegisterTacticsTest();
+	TF_Bot_RegisterReactionTest();
 	TF_Bot_RegisterGhostSfTest();
 	TF_Bot_RegisterGhostRebelTest();	// P15cf.10
 	TF_Bot_RegisterCrouchTest();
@@ -1499,9 +1503,12 @@ void tf_bot_manager::Frame( void )
 	tf_bot_zombie_server::Frame();		// P15ci.5: the groups and camp spots of a Zombie countdown
 	tf_bot_cover::Update( gpGlobals->time );		// P15bb.7: shield cover: a follower for every shield holder
 	tf_bot_chat_server::Frame();		// P15co.5: bot chat: spawn tracking, scheduled greetings, the typing queue
+	tf_bot_perception::StartFrame();		// P15ct.1 (R3): the trace-budget window and its share per living bot
 #ifdef TF_DEV_TESTS
 	TF_Bot_SpacingStatsFrame();
 	TF_Bot_RoamTestFrame( gpGlobals->time );
+	TF_Bot_ReactionTestFrame( gpGlobals->time );	// P15ct.1
+	TF_Bot_TacticsTestFrame( gpGlobals->time );
 	TF_Bot_NavMeshTestFrame( gpGlobals->time );	// P15cb.4
 	TF_BotFlankTestFrame();	// P15cm.7
 	TF_Bot_ZReachFrame( gpGlobals->time );	// P15cj

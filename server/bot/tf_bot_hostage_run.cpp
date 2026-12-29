@@ -1130,38 +1130,54 @@ extern cvar_t tf_dev_rebel_old_cvar;
 static int g_leashBackSteps = 0;
 int TF_Bot_LeashBackSteps( void ) { return g_leashBackSteps; }		// P15cq.11: the frames in which a guard walked back because the leash did not allow the chase (tf_test_bot_hostage leash-far / leash-near)
 #endif
-bool CTfBot::GuardLeashStep( CBasePlayer *pl, const tf_bot::Entry &te, float dt )
+int CTfBot::GuardLeashStep( CBasePlayer *pl, const tf_bot::Entry &te, float dt )
 {
 #ifdef TF_DEV_TESTS
 	if( tf_dev_rebel_old_cvar.value > 0.0f )
-		return false;
+		return 0;
 #endif
 	const Vector target( te.pos.x, te.pos.y, te.pos.z );
 	const float myD = ( pl->pev->origin - m_hostageCentre ).Length2D(), tD = ( target - m_hostageCentre ).Length2D();
 	if( LeashAllowsChase( tD, myD ))
-		return false;
+		return 0;
 	const bool melee = pl->m_pActiveItem && ClassOf( pl->m_pActiveItem ) == kClassMelee;
 	if( myD <= kGuardRadius )
 	{
 		if( !melee )
-			return false;		// a gun fires from its post as usual
+			return 0;		// a gun fires from its post as usual
 		Look( pl, target, dt, 1.0f );
 		m_triggerDown = false;
 		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
-		return true;
+		return 1;
 	}
+	return 2;		// P15ct.1 (R4): the walk back is made by GuardLeashMove after the fire decision
+}
+
+// P15ct.1 (R4): beyond the leash the guard walks back to its post with the view on the target; a shot the normal rules allow (`fire`: within the weapon's useful range) leaves with the walk.
+// Only the chase beyond the leash is refused. Task 42 reuses it for the zone holders.
+void CTfBot::GuardLeashMove( CBasePlayer *pl, const tf_bot::Entry &te, unsigned short buttons, bool fire, float dist, float dt )
+{
+	const Vector target( te.pos.x, te.pos.y, te.pos.z );
+	const float myD = ( pl->pev->origin - m_hostageCentre ).Length2D(), tD = ( target - m_hostageCentre ).Length2D();
 	if( gpGlobals->time >= m_leashLogAt )
 	{
 		m_leashLogAt = gpGlobals->time + 2.0f;
-		ALERT( at_console, "TFBOTH leash slot=%d back dist=%.0f target=%.0f\n", m_index, myD / 39.37f, tD / 39.37f );
+		ALERT( at_console, "TFBOTH leash slot=%d back dist=%.0f target=%.0f fire=%d\n", m_index, myD / 39.37f, tD / 39.37f, fire ? 1 : 0 );
 	}
 #ifdef TF_DEV_TESTS
 	g_leashBackSteps++;
 #endif
+	(void)dist;
 	const Vector post = m_campNode >= 0 ? tf_bot_map::Floor( m_campNode ) : m_hostageCentre;
-	m_triggerDown = false;
+	const Face saved = m_face;
+	m_face.on = true;
+	m_face.ent = m_targetEnt;
+	m_face.pos = target;
+	m_triggerDown = fire;
+	if( fire )
+		m_extraButtons |= buttons;
 	WalkTo( pl, post, dt, false, true );
-	return true;
+	m_face = saved;
 }
 
 // D9.2: a node within 15 m of the group that sees one of its entrances (cover and camp spots preferred), not one a teammate holds

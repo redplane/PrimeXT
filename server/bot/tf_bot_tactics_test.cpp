@@ -5,7 +5,9 @@ tf_test_bottactics <bot#> <target#> <stage> [args], every result a line "TFBOTTA
                                        away (the bot's own spot first, then the map's spawns); air: the target hangs 10 m up on a clear line (no route to him)
   place <meters>                       moves the target to that distance from where the bot stands now (a band change)
   reset                                clears the counters of the bot's tactics
-  check mode <semi|auto|burst>         ok when the weapon is in that mode and the bot fired in it
+  hide <seconds>                       P15ct.1: the target is out of sight (notarget) for that long, then visible again: the between-contacts moment where the bot switches the fire mode
+  check nohold                         P15ct.1: ok when the bot fired at once in the mode its weapon had (fires > 0) and pressed no mode switch while the target was in sight (presses == 0)
+  check mode <semi|auto|burst>         ok when the weapon is in that mode and the bot fired in it (after a hide of at least 1 s the bot switched between the contacts and fired in the new mode)
   check zoom                           ok when the bot fired, always zoomed (a scoped gun)
   check hip                            ok when the bot fired, never zoomed
   check close <meters>                 ok when the bot ended within that distance of the target after a cover hop or a rush
@@ -56,6 +58,10 @@ void Line( const char *stage, bool ok, const char *fmt, ... )
 		g_fail++;
 	ALERT( at_console, "TFBOTTACTICSTEST summary pass=%d fail=%d\n", g_pass, g_fail );
 }
+
+float g_hideUntil = 0.0f;
+int g_hideEnt = 0, g_hideBot = 0;
+Vector g_setupTgt = Vector( 0, 0, 0 ), g_setupBot = Vector( 0, 0, 0 );		// where the last setup put the two (hide gives them back there: the fight drifts)
 
 bool FloorSpot( const Vector &spot, CBasePlayer *who, Vector &org )
 {
@@ -147,11 +153,66 @@ const char *ModeName( int m )
 	return m == tf_trigger::kSemi ? "semi" : m == tf_trigger::kFullAuto ? "auto" : m == tf_trigger::kBurst ? "burst" : "none";
 }
 
+// the setup of the gun test: the bot holds only `we` and the knife, the target stands still on a clear line `dist` u away (stand: the bot never walks); false when no spot has the line
+bool DoSetup( CBasePlayer *bot, CBasePlayer *tgt, CTfBot *bb, CTfBot *tb, const tf_weapon_registry::WeaponEntry *we, float dist, bool air, bool stand )
+{
+	bot->RemoveAllItems( FALSE );		// only the gun under test (and the knife): the bot's own weapon choice must not swap it for another
+	if( const tf_weapon_registry::WeaponEntry *kn = tf_weapon_registry::FindByCode( "knife" ))
+		bot->TF_GiveWeapon( *kn );
+	bot->TF_GiveWeapon( *we );
+	bot->SelectItem( we->classname, tf_weapon_switch::How::Instant );
+	bb->ClearKnowledge();
+	bb->SetPaused( false );
+	bb->SetStand( stand );
+	bb->SetDuck( false );
+	bot->pev->health = 1000.0f;
+	bot->pev->flags |= FL_GODMODE;
+	tgt->pev->health = 1000.0f;
+	tgt->pev->flags |= FL_GODMODE;
+	tgt->pev->flags &= ~FL_NOTARGET;
+	if( tb )
+	{
+		tb->ClearKnowledge();
+		tb->SetPaused( true );
+		tb->SetStand( true );
+	}
+	if( INDEXENT( 1 ) && !FNullEnt( INDEXENT( 1 )) && bot->entindex() != 1 && tgt->entindex() != 1 )
+		INDEXENT( 1 )->v.flags |= FL_NOTARGET | FL_GODMODE;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		if( i != bot->entindex() && i != tgt->entindex())
+			if( CTfBot *ob = tf_bot_manager::Find( i ))
+				ob->SetPaused( true );
+	float yaw = 0.0f;
+	if( !Place( bot, tgt, dist, air, false, yaw ))
+	{
+		Line( "setup", false, "no clear line of %.0f u on this map", dist );
+		return false;
+	}
+	if( air )
+	{
+		tgt->pev->movetype = MOVETYPE_NOCLIP;
+		tgt->pev->flags &= ~FL_ONGROUND;
+	}
+	Refill( bot );
+	g_setupTgt = tgt->pev->origin;
+	g_setupBot = bot->pev->origin;
+	bot->pev->velocity = g_vecZero;
+	tgt->pev->velocity = g_vecZero;
+	bb->SetView( yaw );
+	bot->pev->angles = Vector( 0, yaw, 0 );
+	bot->pev->v_angle = bot->pev->angles;
+	bot->pev->fixangle = 1;
+	CVAR_SET_FLOAT( "tf_bot_unlimited_ammo", 1.0f );
+	bb->TestResetTactics();
+	Line( "setup", true, "bot=%d target=%d weapon=%s dist=%.1fm air=%d hostile=%d", bot->entindex(), tgt->entindex(), we->classname, ( tgt->pev->origin - bot->pev->origin ).Length() / kUnitsPerMeter, air ? 1 : 0, tf_bot_perception::IsHostile( bot, tgt ) ? 1 : 0 );
+	return true;
+}
+
 void Cmd_TestBotTactics_f( void )
 {
 	if( CMD_ARGC() < 4 )
 	{
-		ALERT( at_console, "usage: tf_test_bottactics <bot#> <target#> setup <code> <m> [air] [stand] | place <m> | reset | check mode <semi|auto|burst> | check zoom | check hip | check close <m> | check stuck | status\n" );
+		ALERT( at_console, "usage: tf_test_bottactics <bot#> <target#> setup <code> <m> [air] [stand] | place <m> | reset | hide <s> | check nohold | check mode <semi|auto|burst> | check zoom | check hip | check close <m> | check stuck | status\n" );
 		return;
 	}
 	CBasePlayer *bot = (CBasePlayer *)UTIL_PlayerByIndex( atoi( CMD_ARGV( 1 )));
@@ -178,53 +239,18 @@ void Cmd_TestBotTactics_f( void )
 		const float dist = (float)atof( CMD_ARGV( 5 )) * kUnitsPerMeter;
 		const bool air = CMD_ARGC() > 6 && ( !strcmp( CMD_ARGV( 6 ), "air" ) || ( CMD_ARGC() > 7 && !strcmp( CMD_ARGV( 7 ), "air" )));
 		const bool stand = CMD_ARGC() > 6 && ( !strcmp( CMD_ARGV( 6 ), "stand" ) || ( CMD_ARGC() > 7 && !strcmp( CMD_ARGV( 7 ), "stand" )));
-		bot->RemoveAllItems( FALSE );		// only the gun under test (and the knife): the bot's own weapon choice must not swap it for another
-		if( const tf_weapon_registry::WeaponEntry *kn = tf_weapon_registry::FindByCode( "knife" ))
-			bot->TF_GiveWeapon( *kn );
-		bot->TF_GiveWeapon( *we );
-		bot->SelectItem( we->classname, tf_weapon_switch::How::Instant );
-		bb->ClearKnowledge();
-		bb->SetPaused( false );
-		bb->SetStand( stand );
-		bb->SetDuck( false );
-		bot->pev->health = 1000.0f;
-		bot->pev->flags |= FL_GODMODE;
-		tgt->pev->health = 1000.0f;
-		tgt->pev->flags |= FL_GODMODE;
-		tgt->pev->flags &= ~FL_NOTARGET;
-		if( tb )
-		{
-			tb->ClearKnowledge();
-			tb->SetPaused( true );
-			tb->SetStand( true );
-		}
-		if( INDEXENT( 1 ) && !FNullEnt( INDEXENT( 1 )) && bot->entindex() != 1 && tgt->entindex() != 1 )
-			INDEXENT( 1 )->v.flags |= FL_NOTARGET | FL_GODMODE;
-		for( int i = 1; i <= gpGlobals->maxClients; i++ )
-			if( i != bot->entindex() && i != tgt->entindex())
-				if( CTfBot *ob = tf_bot_manager::Find( i ))
-					ob->SetPaused( true );
-		float yaw = 0.0f;
-		if( !Place( bot, tgt, dist, air, false, yaw ))
-		{
-			Line( "setup", false, "no clear line of %.0f u on this map", dist );
-			return;
-		}
-		if( air )
-		{
-			tgt->pev->movetype = MOVETYPE_NOCLIP;
-			tgt->pev->flags &= ~FL_ONGROUND;
-		}
-		Refill( bot );
-		bot->pev->velocity = g_vecZero;
-		tgt->pev->velocity = g_vecZero;
-		bb->SetView( yaw );
-		bot->pev->angles = Vector( 0, yaw, 0 );
-		bot->pev->v_angle = bot->pev->angles;
-		bot->pev->fixangle = 1;
-		CVAR_SET_FLOAT( "tf_bot_unlimited_ammo", 1.0f );
-		bb->TestResetTactics();
-		Line( "setup", true, "bot=%d target=%d weapon=%s dist=%.1fm air=%d hostile=%d", bot->entindex(), tgt->entindex(), we->classname, ( tgt->pev->origin - bot->pev->origin ).Length() / kUnitsPerMeter, air ? 1 : 0, tf_bot_perception::IsHostile( bot, tgt ) ? 1 : 0 );
+		DoSetup( bot, tgt, bb, tb, we, dist, air, stand );
+		return;
+	}
+	if( !strcmp( stage, "hide" ) && CMD_ARGC() >= 5 )
+	{
+		const float secs = (float)atof( CMD_ARGV( 4 ));
+		tgt->pev->flags |= FL_NOTARGET;
+		g_hideEnt = tgt->entindex();
+		g_hideBot = bot->entindex();
+		g_hideUntil = gpGlobals->time + secs;
+		bb->TestResetTactics();		// the counters of the next window start here
+		Line( "hide", true, "target %d hidden for %.1f s", tgt->entindex(), secs );
 		return;
 	}
 	if( !strcmp( stage, "place" ) && CMD_ARGC() >= 5 )
@@ -280,6 +306,11 @@ void Cmd_TestBotTactics_f( void )
 	if( !strcmp( stage, "check" ) && CMD_ARGC() >= 5 )
 	{
 		const char *what = CMD_ARGV( 4 );
+		if( !strcmp( what, "nohold" ))
+		{
+			Line( "nohold", t.fires > 0 && t.presses == 0, "mode=%s band=%s fired=%d presses=%d dist=%.1fm", ModeName( t.curMode ), BandName( t.band ), t.fires, t.presses, distM );
+			return;
+		}
 		if( !strcmp( what, "mode" ) && CMD_ARGC() >= 6 )
 		{
 			const char *e = CMD_ARGV( 5 );
@@ -312,6 +343,35 @@ void Cmd_TestBotTactics_f( void )
 	}
 	ALERT( at_console, "tf_test_bottactics: unknown stage %s\n", stage );
 }
+}
+
+bool TF_Bot_TacticsSetup( int botIdx, int tgtIdx, const char *code, float meters, bool stand )
+{
+	CBasePlayer *bot = (CBasePlayer *)UTIL_PlayerByIndex( botIdx );
+	CBasePlayer *tgt = (CBasePlayer *)UTIL_PlayerByIndex( tgtIdx );
+	CTfBot *bb = bot ? tf_bot_manager::Find( bot->entindex()) : nullptr;
+	const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindByCode( code );
+	if( !bb || !tgt || !we || bot == tgt || !bot->IsAlive() || !tgt->IsAlive())
+		return false;
+	return DoSetup( bot, tgt, bb, tf_bot_manager::Find( tgt->entindex()), we, meters * kUnitsPerMeter, false, stand );
+}
+
+void TF_Bot_TacticsTestFrame( float now )
+{
+	if( g_hideEnt > 0 && now >= g_hideUntil )
+	{
+		CBaseEntity *e = UTIL_PlayerByIndex( g_hideEnt ), *bt = UTIL_PlayerByIndex( g_hideBot );
+		if( e && bt )
+		{
+			UTIL_SetOrigin( e, g_setupTgt );		// back where the setup put them (the fight drifts), the bot's view on him
+			UTIL_SetOrigin( bt, g_setupBot );
+			e->pev->velocity = g_vecZero;
+			bt->pev->velocity = g_vecZero;
+		}
+		if( e )
+			e->pev->flags &= ~FL_NOTARGET;
+		g_hideEnt = 0;
+	}
 }
 
 void TF_Bot_RegisterTacticsTest( void )

@@ -164,3 +164,72 @@ bool Outmatched( const OutmatchIn &in )
 	return in.hisPointsSeenByMe <= 1 && in.myPointsSeenByHim >= 2;
 }
 }
+
+namespace tf_bot
+{
+ModeSwitchOut StepModeSwitch( ModeSwitchState &s, const ModeSwitchIn &in )
+{
+	ModeSwitchOut out = { false, false, ModeEvent::None };
+	if( s.active && in.weaponId != s.weaponId )
+		s.active = false;		// the weapon changed: that switch is over
+	if( in.wanted == 0 )
+	{
+		s.active = false;
+		return out;
+	}
+	if( in.current == in.wanted )
+	{
+		if( s.active )
+		{
+			s.active = false;
+			out.event = ModeEvent::Ok;
+		}
+		return out;
+	}
+	if( !tf_trigger::IsSingleKnownMode( in.wanted ) || ( in.wanted & in.supportedMask ) != in.wanted )
+		return out;		// never ask for a mode the weapon does not have
+	if( in.targetInSight )
+	{
+		if( s.active )
+		{
+			s.active = false;
+			out.event = ModeEvent::Abandoned;
+		}
+		return out;
+	}
+	if( in.now < s.cooldownUntil )
+		return out;
+	if( in.sinceSeen < kModeSwitchQuietS )
+		return out;		// an enemy was seen a moment ago: not between contacts yet
+	if( !s.active )
+	{
+		s.active = true;
+		s.weaponId = in.weaponId;
+		s.from = in.current;
+		s.presses = 0;
+		s.start = in.now;
+		s.lastPress = -100.0f;
+		out.event = ModeEvent::Started;
+	}
+	if( in.now - s.start >= kModeSwitchGiveUp )
+	{
+		s.active = false;
+		s.cooldownUntil = in.now + kModeSwitchCooldown;
+		out.event = ModeEvent::GaveUp;
+		return out;
+	}
+	// a deploy or a reload keeps the switch out and does not count against the give-up (the weapon cannot answer yet); any other block only delays the press
+	if( in.block == tf_trigger::SwitchBlock::Deploy || in.block == tf_trigger::SwitchBlock::Reload )
+	{
+		s.start = in.now;
+		return out;
+	}
+	if( in.block == tf_trigger::SwitchBlock::None && in.now - s.lastPress >= kModeSwitchRetry )
+	{
+		out.press = true;
+		s.lastPress = in.now;
+		s.presses++;
+	}
+	return out;
+}
+}
