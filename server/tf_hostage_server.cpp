@@ -938,6 +938,26 @@ float MemoryRoll( void )
 }
 }
 
+namespace
+{
+constexpr float kTellDelay = 1.0f;
+struct Told { float at = 0.0f; hudtextparms_t parms; char text[160] = {}; } g_told[33];
+}
+
+// P15cq.11: the delayed centre text of a punished human (every frame of a Live round)
+void TellTick( void )
+{
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		if( g_told[i].at <= 0.0f || gpGlobals->time < g_told[i].at )
+			continue;
+		g_told[i].at = 0.0f;
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && p->IsAlive())
+			UTIL_HudMessage( p, g_told[i].parms, g_told[i].text );
+	}
+}
+
 void ApplyPenalty( void )
 {
 	if( g_memory.nPenalised <= 0 )
@@ -969,7 +989,10 @@ void ApplyPenalty( void )
 				tp.x = -1.0f; tp.y = 0.30f; tp.effect = 0;
 				tp.r1 = tp.r2 = 255; tp.g1 = tp.g2 = 120; tp.b1 = tp.b2 = 60; tp.a1 = tp.a2 = 255;
 				tp.fadeinTime = 0.2f; tp.fadeoutTime = 0.5f; tp.holdTime = 5.0f; tp.fxTime = 0.0f; tp.channel = 1;
-				UTIL_HudMessage( p, tp, text );
+				// P15cq.11: the centre text sent in the very frame of the respawn never reached the screen (found by the acceptance screenshots: only the chat note showed): it goes out 1 s later (TellTick)
+				g_told[i].at = gpGlobals->time + kTellDelay;
+				g_told[i].parms = tp;
+				snprintf( g_told[i].text, sizeof( g_told[i].text ), "%s", text );
 				tf_chat_server::Note( tf_chat::Audience::One( i ), text );
 				ALERT( at_console, "TFHOSTAGE penalty-told player=%d reason=%s\n", i, tf_hostage_memory::ReasonName( why[k] ));
 			}

@@ -97,6 +97,7 @@ struct State
 	Role role[33] = {};
 	unsigned char routeOf[33] = {};
 	float holdSeen[33] = {};
+	bool nearNoted[33] = {};		// P15cq.11: the bot was counted in place by distance alone (not seen holding) and that was logged
 	RoutePlan route[tf_bot_flank::kMaxRoutes];
 	int routeN = 0;
 	float nextAt = 0.0f;
@@ -433,7 +434,10 @@ bool Build( const tf_bot::MissionFacts &f, Objective obj, float now )
 	memset( g.role, 0, sizeof( g.role ));
 	memset( g.routeOf, 0, sizeof( g.routeOf ));
 	for( int i = 0; i < 33; i++ )
+	{
 		g.holdSeen[i] = -100.0f;
+		g.nearNoted[i] = false;
+	}
 	for( int k = 0; k < tf_bot_flank::kMaxRoutes; k++ )
 		g.route[k] = RoutePlan();
 	if( sp.kind == tf_bot_flank::PlanKind::Routes )
@@ -649,8 +653,19 @@ void Frame( void )
 				continue;
 			const int r = g.routeOf[slot];
 			living[r]++;
-			if( now - g.holdSeen[slot] <= 1.5f )
+			// P15cq.11: seen holding, or within 8 m of the hold spot (a fight on the way or at the hold keeps a bot from the walk that notes the hold)
+			Vector holdAt;
+			const bool haveHold = HopPoint( slot, HoldHop( slot ), holdAt );
+			const Vector feet = Feet( bots[i] );
+			if( tf_bot_flank::BotInPlace( now - g.holdSeen[slot], haveHold ? ( feet - holdAt ).Length2D() : -1.0f, haveHold ? feet.z - holdAt.z : 0.0f ))
+			{
 				atHold[r]++;
+				if( now - g.holdSeen[slot] > tf_bot_flank::kHoldSeenWindow && !g.nearNoted[slot] )
+				{
+					g.nearNoted[slot] = true;		// counted in place by the 8 m rule only: before P15cq.11 this bot kept its group from being in place
+					ALERT( at_console, "TFBOTFLANK inplace-near slot=%d route=%d dist=%.1f m\n", slot, r + 1, ( feet - holdAt ).Length2D() / tf_bot_flank::kUnitsPerMeter );
+				}
+			}
 		}
 		float holdAge[tf_bot_flank::kMaxRoutes];
 		bool alive[tf_bot_flank::kMaxRoutes];
