@@ -583,6 +583,18 @@ void TestTallyZombieKind()
 		if( t.why == ZombieKindWhy::TieRandom && (int)t.type >= 0 && (int)t.type < 4 ) seen[(int)t.type] = true;
 	}
 	Check( seen[0] && seen[1] && seen[2] && seen[3], "zombie kind: a four-way tie reaches every kind (Classic, Survivor, Nemesis, Mix) over the roll" );
+	{
+		int pn[3] = { z, z, z }, kn[3] = { 2, 2, -1 };
+		t = TallyZombieKind( pn, kn, 3, z, 0.5f );
+		Check( t.voted && t.type == tf_zombie_type::ZombieType::Nemesis && t.why == ZombieKindWhy::Votes && t.counts[2] == 2 && t.counts[3] == 1, "zombie kind: 2 Nemesis / 1 no kind (Mix) -> Nemesis (P15cs.5)" );
+		int pn2[2] = { z, z }, kn2[2] = { 2, -1 };
+		t = TallyZombieKind( pn2, kn2, 2, z, 0.1f );
+		const tf_zombie_type::ZombieType lo = t.type;
+		t = TallyZombieKind( pn2, kn2, 2, z, 0.9f );
+		Check( lo == tf_zombie_type::ZombieType::Nemesis && t.type == tf_zombie_type::ZombieType::Mix && t.why == ZombieKindWhy::TieRandom, "zombie kind: a Nemesis / Mix tie is broken by the roll" );
+		Check( PlayKindCount( 5, 9 ) == 4 && PlayKindCount( 5, 8 ) == 3 && PlayKindCount( 5, 7 ) == 2 && PlayKindCount( 5, 6 ) == 1 && PlayKindCount( 5, 5 ) == 0 && PlayKindCount( 5, 10 ) == 0 && PlayKindCount( -1, 4 ) == 0 && PlayKindCount( 0, 4 ) == 4, "PlayKindCount: 1 to 4 kinds accepted, 0 and 5 not (P15cs.5)" );
+		Check( PlayLabel( GamePlay::Zombie, true, tf_zombie_type::ZombieType::Nemesis ) == "Zombie (Nemesis)", "play label: Zombie (Nemesis)" );
+	}
 	int pv3[2] = { 1, 2 }, kv3[2] = { 1, 1 };
 	t = TallyZombieKind( pv3, kv3, 2, z, 0.5f );
 	Check( !t.voted && t.why == ZombieKindWhy::None && t.counts[0] + t.counts[1] + t.counts[2] + t.counts[3] == 0, "zombie kind: no Zombie voter -> no type" );

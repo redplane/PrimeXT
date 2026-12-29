@@ -71,19 +71,23 @@ void TestRoundKindFor( void )
 {
 	Check( tzt::RoundKindFor( ZombieType::Classic, 0.9f ) == RoundKind::Classic && tzt::RoundKindFor( ZombieType::Classic, 0.0f ) == RoundKind::Classic, "RoundKindFor: Classic is always Classic" );
 	Check( tzt::RoundKindFor( ZombieType::Survivor, 0.0f ) == RoundKind::Survivor && tzt::RoundKindFor( ZombieType::Survivor, 0.99f ) == RoundKind::Survivor, "RoundKindFor: Survivor is always Survivor" );
-	Check( tzt::RoundKindFor( ZombieType::Mix, 0.0f ) == RoundKind::Classic && tzt::RoundKindFor( ZombieType::Mix, 0.49f ) == RoundKind::Classic, "RoundKindFor: Mix below 0.5 is Classic" );
-	Check( tzt::RoundKindFor( ZombieType::Mix, 0.5f ) == RoundKind::Survivor && tzt::RoundKindFor( ZombieType::Mix, 0.99f ) == RoundKind::Survivor, "RoundKindFor: Mix from 0.5 is Survivor" );
+	Check( tzt::RoundKindFor( ZombieType::Mix, 0.0f ) == RoundKind::Classic && tzt::RoundKindFor( ZombieType::Mix, 0.33f ) == RoundKind::Classic, "RoundKindFor: Mix below 1/3 is Classic (P15cs.5)" );
+	Check( tzt::RoundKindFor( ZombieType::Mix, 0.34f ) == RoundKind::Survivor && tzt::RoundKindFor( ZombieType::Mix, 0.66f ) == RoundKind::Survivor, "RoundKindFor: Mix from 1/3 to 2/3 is Survivor" );
+	Check( tzt::RoundKindFor( ZombieType::Mix, 0.67f ) == RoundKind::Nemesis && tzt::RoundKindFor( ZombieType::Mix, 0.99f ) == RoundKind::Nemesis, "RoundKindFor: Mix from 2/3 is Nemesis" );
 	Check( tzt::RoundKindFor( ZombieType::Mix, std::numeric_limits<float>::quiet_NaN()) == RoundKind::Classic, "RoundKindFor: a NaN roll is Classic" );
 	Check( tzt::RoundKindFor( ZombieType::Count, 0.9f ) == RoundKind::Classic, "RoundKindFor: Count is Classic" );
-	int survivors = 0;
+	int survivors = 0, nemeses = 0, classics = 0;
 	unsigned seed = 12345u;
 	for( int i = 0; i < 1000; i++ )
 	{
 		seed = seed * 1664525u + 1013904223u;
 		const float roll = (float)( seed >> 8 ) / 16777216.0f;
-		survivors += tzt::RoundKindFor( ZombieType::Mix, roll ) == RoundKind::Survivor ? 1 : 0;
+		const RoundKind k = tzt::RoundKindFor( ZombieType::Mix, roll );
+		survivors += k == RoundKind::Survivor ? 1 : 0;
+		nemeses += k == RoundKind::Nemesis ? 1 : 0;
+		classics += k == RoundKind::Classic ? 1 : 0;
 	}
-	Check( survivors >= 450 && survivors <= 550, "RoundKindFor: 1000 Mix rolls give both kinds 45 to 55 %" );
+	Check( survivors >= 300 && survivors <= 370 && nemeses >= 300 && nemeses <= 370 && classics >= 300 && classics <= 370, "RoundKindFor: 1000 Mix rolls give each of the three kinds 30 to 37 %" );
 	Check( !strcmp( tzt::RoundKindWord( RoundKind::Classic ), "classic" ) && !strcmp( tzt::RoundKindWord( RoundKind::Survivor ), "survivor" ), "RoundKindWord" );
 	Check( !strcmp( tzt::RoundAnnounce( RoundKind::Classic ), "Classic round" ) && !strcmp( tzt::RoundAnnounce( RoundKind::Survivor ), "Survivor round" ), "RoundAnnounce" );
 }

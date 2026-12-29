@@ -78,7 +78,8 @@ RoundKind RoundKindFor( ZombieType t, float roll )
 		return RoundKind::Nemesis;
 	if( t != ZombieType::Mix || roll != roll )
 		return RoundKind::Classic;
-	return roll < 0.5f ? RoundKind::Classic : RoundKind::Survivor;
+	// P15cs.5: Mix is one third each
+	return roll < ( 1.0f / 3.0f ) ? RoundKind::Classic : ( roll < ( 2.0f / 3.0f ) ? RoundKind::Survivor : RoundKind::Nemesis );
 }
 
 const char *RoundKindWord( RoundKind k )

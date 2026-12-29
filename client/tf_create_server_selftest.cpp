@@ -636,6 +636,9 @@ void TestZombieTypeRow( void )
 	f.zombieType = (tf_zombie_type::ZombieType)77;
 	GamePlan p2;
 	Check( PlanGame( f, true, p2 ) == StartCheck::Ok && p2.zombieType.value == "classic", "ZombieTypeRow: an out-of-range type is Classic" );
+	f.map = "de_dust2_cz"; f.zombieType = tf_zombie_type::ZombieType::Nemesis;
+	GamePlan pn;
+	Check( PlanGame( f, true, pn ) == StartCheck::Ok && pn.zombieType.value == "nemesis" && tf_zombie_type::FromSaved( "mix" ) == tf_zombie_type::ZombieType::Mix && (int)tf_zombie_type::ZombieType::Mix == 3 && tf_zombie_type::FromSaved( "nemesis" ) == tf_zombie_type::ZombieType::Nemesis, "ZombieTypeRow: Nemesis sends tf_zombie_type nemesis; saved mix is index 3 (P15cs.5)" );
 	f.map = ""; f.zombieType = tf_zombie_type::ZombieType::Mix;
 	Check( PlanGame( f, true, p2 ) == StartCheck::NoMap, "ZombieTypeRow: a plan with no map is still NoMap" );
 }

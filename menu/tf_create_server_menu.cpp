@@ -1015,12 +1015,12 @@ std::string CTFCreateServerMenu::DevClick( const char *target )
 		else if( row == "tdmkills" ) { sw = &tdmKills; values = cs::kTdmKills; count = cs::kKillChoiceCount; }
 		else if( row == "ffakills" ) { sw = &ffaKills; values = cs::kFfaKills; count = cs::kKillChoiceCount; }
 		else if( row == "time" ) { sw = &matchTime; values = cs::kMatchMinutes; count = cs::kTimeChoiceCount; }
-		else if( row == "zombietype" )	// P15cr.5: click zombietype:<0 Classic | 1 Survivor | 2 Mix>
+		else if( row == "zombietype" )	// P15cr.5: click zombietype:<0 Classic | 1 Survivor | 2 Nemesis | 3 Mix>
 		{
-			if( value < 0 || value > 2 ) return "refused unknown-value";
+			if( value < 0 || value >= (int)tf_zombie_type::ZombieType::Count ) return "refused unknown-value";
 			if( zombieType.iFlags & QMF_HIDDEN ) return "refused hidden";
 			Point p = zombieType.GetRenderPosition(); Size sz = zombieType.GetRenderSize();
-			UI_MouseMove( p.x + (int)( sz.w * ( value + 0.5f ) / 3 ), p.y + sz.h / 2 );
+			UI_MouseMove( p.x + (int)( sz.w * ( value + 0.5f ) / (int)tf_zombie_type::ZombieType::Count ), p.y + sz.h / 2 );
 			KeyDown( K_MOUSE1 );
 			KeyUp( K_MOUSE1 );
 			return "ok";

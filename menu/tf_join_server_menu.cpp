@@ -330,9 +330,9 @@ void CTFJoinServerMenu::_Init( void )
 	table.SetCharSize( QM_SMALLFONT );
 	table.SetupColumn( COL_LOCK, nullptr, 32.0f, true );
 	table.SetupColumn( COL_FAV, nullptr, 32.0f, true );
-	table.SetupColumn( COL_NAME, "Name", 0.34f );
-	table.SetupColumn( COL_MODE, "Mode", 0.24f );
-	table.SetupColumn( COL_MAP, "Map", 0.20f );
+	table.SetupColumn( COL_NAME, "Name", 0.29f );
+	table.SetupColumn( COL_MODE, "Mode", 0.385f );
+	table.SetupColumn( COL_MAP, "Map", 0.22f );
 	table.SetupColumn( COL_VERSION, "Version", 64.0f, true );
 	table.SetupColumn( COL_PLAYERS, "Players", 72.0f, true );
 	table.SetupColumn( COL_PING, "Ping", 76.0f, true );
@@ -394,13 +394,13 @@ void CTFJoinServerMenu::_Init( void )
 
 void CTFJoinServerMenu::_VidInit( void )
 {
-	tabs.SetRect( 290, 215, 720, 32 );
-	modeLabel.SetRect( 290, 255, 80, 28 );
-	modeFilter.SetRect( 370, 255, 240, 28 );
+	tabs.SetRect( 270, 215, 730, 32 );
+	modeLabel.SetRect( 270, 255, 80, 28 );
+	modeFilter.SetRect( 350, 255, 240, 28 );
 	teamLabel.SetRect( 640, 255, 70, 28 );
 	teamChoice.SetRect( 715, 255, 220, 28 );
-	table.SetRect( 290, 295, 720, 380 );
-	note.SetRect( 290, 685, 720, 28 );
+	table.SetRect( 270, 295, 730, 380 );
+	note.SetRect( 270, 685, 730, 28 );
 }
 
 void CTFJoinServerMenu::Show( void )
