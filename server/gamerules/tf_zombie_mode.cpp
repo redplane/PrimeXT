@@ -364,6 +364,7 @@ protected:
 		ALERT( at_console, "TFZOMBIE round-end winner=%s why=%s kind=%s\n", d.winner == tf_round_rules::Winner::SpecialForce ? "human" : ( zombies ? "zombie" : "draw" ), tf_round_rules::WhyName( d.why ), tf_zombie_type::RoundKindWord( m_kind ));
 		if( d.winner == tf_round_rules::Winner::Rebel || d.winner == tf_round_rules::Winner::SpecialForce )
 			tf_zombie_server::PlayWin( zombies );
+		tf_zombie_server::EndNemesisSprints( "round-end" );	// P15cs.2: a sprint running at the round end stops, the gravity is normal again
 		m_roundActive = false;
 		tf_zombie_server::SetRound( false, m_zphase, 0 );
 	}

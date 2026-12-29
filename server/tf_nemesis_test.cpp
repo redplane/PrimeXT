@@ -13,6 +13,7 @@ tf_nemesis_test.cpp - Tactical Force P15cs.1: tf_test_nemesis (test build only)
   tf_test_nemesis kill humans|nemeses: kills every living human / nemesis and decides the round at once (the TFZOMBIE round-end line is the proof)
   tf_test_nemesis leave:    every living nemesis bot is kicked (a disconnect counts as dead)
   tf_test_nemesis classic | survivor: with those types the round kind is as before and nobody is a nemesis
+  tf_test_nemesis gravity <jump|classic|air|death|round> [sv_gravity]: P15cs.2, the jump height with and without the sprint, a switch in mid-air, the end of the sprint by death / round end
   tf_dev_nemesis_pick <player> (cvar): this player is the first nemesis of the next Nemesis round (0 = random)
   tf_dev_nemesis_cmd <text> (cvar): a console text that runs at the pick of a Nemesis round
 Prints "TFNEMESISTEST ok|FAIL <what>" lines and a summary.
@@ -443,6 +444,250 @@ void TestKind( tf_zombie_type::RoundKind want, const char *name )
 	Check( nemeses == 0 && keys == 0, "kind: nobody is a nemesis and nobody has tfzm 2" );
 }
 
+// ---- P15cs.2: tf_test_nemesis gravity <jump|classic|air|death|round> [sv_gravity] ----
+// A per-frame state machine (TF_Nemesis_TestFrame, called by tf_zombie_server::Frame). The players stand still (xy speed zeroed every frame), god mode on; a "launch" sets the vertical speed of a
+// standing jump (268.3 u/s, the jump speed of PM_Jump) and measures the apex above the take-off from pev->origin every frame.
+//   jump:    nemesis + human jump without the sprint, then the nemesis sprints and both jump again: apex(sprint) / apex(normal) = 1 / 0.8 = 1.25 for the nemesis, 1.00 for the human
+//   classic: the same with a Classic zombie (made from the human, sprinting): factor 1, ratio 1.00
+//   air:     the nemesis jumps; the sprint starts at 0.25 s and ends at 0.60 s (both in mid-air): the vertical speed never steps by more than one frame of gravity
+//   death:   the nemesis sprints and is killed: key back to "0", log why=death
+//   round:   the nemesis sprints and the round is decided (every human killed): key "2", skill over, log why=round-end
+struct GravityRun
+{
+	bool on = false;
+	int mode = 0;	// 1 jump, 2 classic, 3 air, 4 death, 5 round
+	int phase = 0;
+	float t = 0.0f, t0 = 0.0f;
+	int z = 0, h = 0;
+	float hostG = 0.0f, savedG = 0.0f;
+	float z0[2] = { 0, 0 }, max[2] = { 0, 0 }, apex[2][2] = { { 0, 0 }, { 0, 0 } };	// apex[who][0 normal, 1 sprint]
+	float prevVz = 0.0f, prevT = 0.0f, maxStep = 0.0f, maxStepRatio = 0.0f;
+	bool prevOk = false;
+};
+GravityRun g_grav;
+
+void GravityFinish( void )
+{
+	if( g_grav.savedG > 0.0f )
+		CVAR_SET_FLOAT( "sv_gravity", g_grav.savedG );
+	tf_zombie_server::EndNemesisSprints( "test" );
+	g_grav.on = false;
+}
+
+void Launch( CBasePlayer *p, int who )
+{
+	p->pev->velocity = Vector( 0, 0, 268.3f );
+	p->pev->flags &= ~FL_ONGROUND;
+	g_grav.z0[who] = g_grav.max[who] = p->pev->origin.z;
+}
+
+bool Hold( CBasePlayer *p )	// stand still horizontally, unhurtable; true once he is on the floor
+{
+	p->pev->flags |= FL_GODMODE;
+	p->pev->velocity.x = p->pev->velocity.y = 0.0f;
+	return ( p->pev->flags & FL_ONGROUND ) != 0;
+}
+}
+
+void TF_Nemesis_TestFrame( void )
+{
+	GravityRun &g = g_grav;
+	if( !g.on )
+		return;
+	CBasePlayer *z = PlayerAt( g.z ), *h = PlayerAt( g.h );
+	if( !z || ( !z->IsAlive() && g.mode != 4 ))
+	{
+		Check( false, "gravity: the tested player is gone" );
+		GravityFinish();
+		return;
+	}
+	const float now = gpGlobals->time;
+	const float el = now - g.t0;
+	const float grav = CVAR_GET_FLOAT( "sv_gravity" );
+	CBasePlayer *who[2] = { z, h };
+	if( g.mode == 1 || g.mode == 2 )
+	{
+		const bool zOn = Hold( z ), hOn = h ? Hold( h ) : true;
+		if( g.phase == 0 || g.phase == 2 )	// wait on the floor 0.4 s, then launch both
+		{
+			if( el > 0.4f && zOn && hOn )
+			{
+				for( int i = 0; i < 2; i++ )
+					if( who[i] ) Launch( who[i], i );
+				g.phase++;
+				g.t0 = now;
+			}
+		}
+		else	// 1 and 3: in the air
+		{
+			const int s = g.phase == 3 ? 1 : 0;
+			for( int i = 0; i < 2; i++ )
+				if( who[i] && who[i]->pev->origin.z > g.max[i] )
+					g.max[i] = who[i]->pev->origin.z;
+			if(( el > 0.3f && zOn && hOn ) || el > 3.0f )
+			{
+				for( int i = 0; i < 2; i++ )
+					g.apex[i][s] = g.max[i] - g.z0[i];
+				ALERT( at_console, "TFNEMESISTEST gravity %s apex zombie=%.1f human=%.1f air=%.2fs sv_gravity=%.0f\n", s ? "sprint" : "normal", g.apex[0][s], g.apex[1][s], el, grav );
+				g.t0 = now;
+				if( g.phase == 1 )
+				{
+					g.phase = 2;
+					const tf_zombie_class::SkillResult r = tf_zombie_server::TryUseSkill( z );
+					Check( r == tf_zombie_class::SkillResult::Started && tf_zombie_server::SkillActive( z ), "gravity: the sprint started" );
+				}
+				else
+				{
+					const float zr = g.apex[0][0] > 1.0f ? g.apex[0][1] / g.apex[0][0] : 0.0f, hr = g.apex[1][0] > 1.0f ? g.apex[1][1] / g.apex[1][0] : 0.0f;
+					const float want = g.mode == 1 ? 1.25f : 1.0f;
+					ALERT( at_console, "TFNEMESISTEST gravity ratio zombie=%.3f human=%.3f want=%.2f key=%s\n", zr, hr, want, KeyOf( z, tf_speed::kZombiePhysKey ));
+					Check( fabsf( zr - want ) < 0.04f, g.mode == 1 ? "gravity: the nemesis's jump during the sprint is 1.25 x as high" : "gravity: a sprinting Classic zombie jumps as high as without it" );
+					Check( !h || fabsf( hr - 1.0f ) < 0.04f, "gravity: the human's jump is unchanged while a zombie sprints beside him" );
+					Check( !h || fabsf( g.apex[0][0] - g.apex[1][0] ) < 0.04f * g.apex[1][0], "gravity: without the sprint the nemesis and the human jump equally high" );
+					GravityFinish();
+				}
+			}
+		}
+		return;
+	}
+	if( g.mode == 3 )
+	{
+		const bool on = Hold( z );
+		if( g.phase == 0 && el > 0.4f && on )
+		{
+			Launch( z, 0 );
+			g.phase = 1;
+			g.t0 = now;
+			g.prevOk = false;
+			return;
+		}
+		if( g.phase == 0 )
+			return;
+		const float vz = z->pev->velocity.z;
+		if( on )	// the landing (the speed drops to 0) is no switch: only the frames in the air count
+			g.prevOk = false;
+		if( g.prevOk )
+		{
+			const float dt = now - g.prevT, step = fabsf( vz - g.prevVz ), allowed = grav * dt * 1.5f + 3.0f;
+			if( step > g.maxStep ) g.maxStep = step;
+			if( dt > 0.0f && step / ( grav * dt ) > g.maxStepRatio ) g.maxStepRatio = step / ( grav * dt );
+			if( step > allowed )
+				ALERT( at_console, "TFNEMESISTEST gravity air JOLT t=%.3f dvz=%.1f allowed=%.1f\n", el, vz - g.prevVz, allowed );
+		}
+		g.prevVz = vz;
+		g.prevT = now;
+		g.prevOk = !on;
+		if( g.phase == 1 && el >= 0.25f )
+		{
+			const bool ok = tf_zombie_server::TryUseSkill( z ) == tf_zombie_class::SkillResult::Started;
+			Check( ok && !( z->pev->flags & FL_ONGROUND ), "gravity-air: the sprint starts in mid-air" );
+			ALERT( at_console, "TFNEMESISTEST gravity air start t=%.3f vz=%.1f z=%.1f\n", el, vz, z->pev->origin.z - g.z0[0] );
+			g.phase = 2;
+		}
+		else if( g.phase == 2 && el >= 0.60f )
+		{
+			tf_zombie_server::EndNemesisSprints( "test" );
+			ALERT( at_console, "TFNEMESISTEST gravity air end t=%.3f vz=%.1f z=%.1f\n", el, vz, z->pev->origin.z - g.z0[0] );
+			g.phase = 3;
+		}
+		else if( g.phase == 3 && (( on && el > 1.0f ) || el > 3.0f ))
+		{
+			ALERT( at_console, "TFNEMESISTEST gravity air maxstep=%.1f (%.2f frames of gravity)\n", g.maxStep, g.maxStepRatio );
+			Check( g.maxStepRatio < 1.6f, "gravity-air: the vertical speed is continuous at both switches (no jolt, no hop)" );
+			GravityFinish();
+		}
+		return;
+	}
+	// 4 death, 5 round
+	if( g.phase == 0 )
+	{
+		if( el > 0.2f )
+		{
+			const bool ok = tf_zombie_server::TryUseSkill( z ) == tf_zombie_class::SkillResult::Started;
+			Check( ok, "gravity-end: the sprint started" );
+			g.phase = 1;
+			g.t0 = now;
+		}
+	}
+	else if( g.phase == 1 && el > 0.3f )
+	{
+		Check( !strcmp( KeyOf( z, tf_speed::kZombiePhysKey ), "2s" ), "gravity-end: during the sprint the key is 2s" );
+		if( g.mode == 4 )
+		{
+			z->pev->flags &= ~FL_GODMODE;
+			z->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 100000.0f, DMG_GENERIC );
+		}
+		else
+		{
+			for( int i = 1; i <= gpGlobals->maxClients; i++ )
+				if( CBasePlayer *p = PlayerAt( i ))
+					if( p->IsAlive() && tf_zombie_server::IsHuman( p ))
+					{
+						p->pev->flags &= ~FL_GODMODE;
+						p->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 100000.0f, DMG_GENERIC );
+					}
+			tf_zombie_mode::CheckRound();
+		}
+		g.phase = 2;
+		g.t0 = now;
+	}
+	else if( g.phase == 2 && el > 0.2f )
+	{
+		const char *k = KeyOf( z, tf_speed::kZombiePhysKey );
+		ALERT( at_console, "TFNEMESISTEST gravity-end %s key=%s alive=%d skill=%d\n", g.mode == 4 ? "death" : "round", k, z->IsAlive() ? 1 : 0, tf_zombie_server::SkillActive( z ) ? 1 : 0 );
+		if( g.mode == 4 )
+			Check( !z->IsAlive() && !strcmp( k, "0" ), "gravity-end: a nemesis killed during the sprint has key 0 (normal gravity for his body)" );
+		else
+			Check( z->IsAlive() && !strcmp( k, "2" ) && !tf_zombie_server::SkillActive( z ), "gravity-end: the round end stopped the sprint, key 2 (normal gravity)" );
+		GravityFinish();
+	}
+}
+
+namespace
+{
+void TestGravity( void )
+{
+	const char *mode = CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "jump";
+	if( !LiveNemesisRound( "gravity: needs a Live Nemesis round after the pick" ))
+		return;
+	CBasePlayer *z = Pick( true, nullptr );
+	CBasePlayer *h = Pick( false, nullptr );
+	if( !z || !h )
+	{
+		Check( false, "gravity: needs a living nemesis and a living human" );
+		return;
+	}
+	GravityRun &g = g_grav;
+	g = GravityRun();
+	g.mode = !strcmp( mode, "jump" ) ? 1 : !strcmp( mode, "classic" ) ? 2 : !strcmp( mode, "air" ) ? 3 : !strcmp( mode, "death" ) ? 4 : !strcmp( mode, "round" ) ? 5 : 0;
+	if( !g.mode )
+	{
+		Check( false, "gravity: usage tf_test_nemesis gravity <jump|classic|air|death|round> [sv_gravity]" );
+		return;
+	}
+	if( g.mode == 2 )	// the sprinting Classic zombie is the human
+	{
+		z = h;
+		h = Pick( false, z );
+		if( !tf_zombie_server::Zombify( z, tf_zombie_class::ClassId::Classic, 2500, "test" ))
+		{
+			Check( false, "gravity: could not make a Classic zombie" );
+			return;
+		}
+	}
+	if( CMD_ARGC() > 3 && atof( CMD_ARGV( 3 )) > 0.0 )
+	{
+		g.savedG = CVAR_GET_FLOAT( "sv_gravity" );
+		CVAR_SET_FLOAT( "sv_gravity", (float)atof( CMD_ARGV( 3 )));
+	}
+	g.on = true;
+	g.z = z->entindex();
+	g.h = h ? h->entindex() : 0;
+	g.t0 = gpGlobals->time;
+	ALERT( at_console, "TFNEMESISTEST gravity %s zombie=%d human=%d sv_gravity=%.0f\n", mode, g.z, g.h, CVAR_GET_FLOAT( "sv_gravity" ));
+	Check( true, "gravity: the run started (read the TFNEMESISTEST lines that follow)" );
+}
+
 void Cmd_TestNemesis_f( void )
 {
 	g_passed = g_failed = 0;
@@ -476,13 +721,15 @@ void Cmd_TestNemesis_f( void )
 		TestKill();
 	else if( !strcmp( stage, "leave" ))
 		TestLeave();
+	else if( !strcmp( stage, "gravity" ))
+		TestGravity();
 	else if( !strcmp( stage, "classic" ))
 		TestKind( tf_zombie_type::RoundKind::Classic, "classic" );
 	else if( !strcmp( stage, "survivor" ))
 		TestKind( tf_zombie_type::RoundKind::Survivor, "survivor" );
 	else
 	{
-		ALERT( at_console, "usage: tf_test_nemesis <type|pick|heal|hit|shove|death|stand|late|wire|god|kill|leave|classic|survivor>\n" );
+		ALERT( at_console, "usage: tf_test_nemesis <type|pick|heal|hit|shove|death|stand|late|wire|god|kill|leave|gravity|classic|survivor>\n" );
 		return;
 	}
 	ALERT( at_console, "tf_test_nemesis: %d passed, %d failed\n", g_passed, g_failed );
