@@ -18,7 +18,7 @@ constexpr int kFormat = 1, kMaxProfiles = 10, kLoadouts = 3, kNameMax = 24;
 constexpr const char *kFileName = "loadouts.json";
 constexpr const char *kDirEnv = "TF_LOADOUT_DIR";
 
-struct Loadout { std::string slot[tf_loadout_choice::kSlotCount]; int count[tf_loadout_choice::kSlotCount] = {}; };	// stored class names, "" empty; unknown names are kept. count (P15bv.4): the grenade count of a grenade slot (1 when the file has none; a hand-edited out-of-range value is kept, 1..99), 0 for the other slots
+struct Loadout { std::string slot[tf_loadout_choice::kSlotCount]; int count[tf_loadout_choice::kSlotCount] = {}; int mags[tf_loadout_choice::kMagSlots] = {}; };	// stored class names, "" empty; unknown names are kept. count (P15bv.4): the grenade count of a grenade slot (1 when the file has none; a hand-edited out-of-range value is kept, 1..99), 0 for the other slots
 struct Profile { std::string name; int selectedLoadout = 0; Loadout loadouts[kLoadouts]; };	// 0-based in memory, 1-based in the file
 struct Store { std::vector<Profile> profiles; int selectedProfile = -1; };
 
@@ -52,9 +52,12 @@ bool SelectProfile( Store &s, int index );
 bool SelectLoadout( Store &s, int loadout );			// 0-2
 enum class PlaceResult { Placed, NotChoosable, NoProfile, OverBudget };	// OverBudget: P15bv.5, TryPlace only
 // P15bv.4: the count of a grenade slot (1..tf_loadout_choice::kMaxGrenadeCount). Remove (ClearSlot) empties the slot and zeroes the count.
-enum class CountResult { Set, NoProfile, NotGrenadeSlot, Empty, OutOfRange, OverBudget };	// OverBudget: P15bv.5, StepGrenadeCount "+" only
+enum class CountResult { Set, NoProfile, NotGrenadeSlot, Empty, OutOfRange, OverBudget, NotMagSlot };	// OverBudget: P15bv.5, StepGrenadeCount "+" only
 CountResult SetGrenadeCount( Store &s, int loadout, tf_loadout_choice::Slot slot, int count );
 CountResult StepGrenadeCount( Store &s, int loadout, tf_loadout_choice::Slot slot, int delta );	// count + delta, refused below 1 or above the cap
+// P15cr.3: the extra magazines of the Primary and Secondary gun (mags[0], mags[1]; 0 by default; each costs tf_magazines::ExtraCostFor( gun ) points). NotMagSlot: any other slot;
+// Empty: no gun in the slot or a gun with no magazine price; OutOfRange: below 0 or above kMaxExtraMags; OverBudget: "+" only. Placing a different gun in the slot, or clearing it, sets its count to 0.
+CountResult StepExtraMags( Store &s, int loadout, tf_loadout_choice::Slot slot, int delta );
 PlaceResult PlaceWeapon( Store &s, int loadout, const char *classname, tf_loadout_choice::Slot *placed );	// into its own slot, replacing
 bool ClearSlot( Store &s, int loadout, tf_loadout_choice::Slot slot );	// false (nothing changed) for the Melee slot: it is never emptied
 unsigned LoadoutMarks( const Profile &p, const char *classname );	// bit i set = in loadout i + 1

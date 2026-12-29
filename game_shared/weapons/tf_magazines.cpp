@@ -8,6 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #include "tf_magazines.h"
 #include <string.h>
+#include <stdio.h>
 
 namespace tf_magazines
 {
@@ -93,5 +94,39 @@ int SpareRounds( const char *classname )
 int CapFor( int playerLimit, int typeMax )
 {
 	return playerLimit >= 0 ? playerLimit : typeMax;
+}
+
+int ExtraCost( Kind k )
+{
+	switch( k )
+	{
+	case Kind::Pistol: case Kind::SecondaryShotgun: return 1;
+	case Kind::Smg: case Kind::Shotgun: return 2;
+	case Kind::Rifle: case Kind::Marksman: return 3;
+	case Kind::Sniper: return 4;
+	default: return 0;
+	}
+}
+
+int ExtraCostFor( const char *classname )
+{
+	const Row *r = Find( classname );
+	return r ? ExtraCost( r->kind ) : 0;
+}
+
+int SpareText( const char *displayName, int spare, int extra, char *out, int size )
+{
+	if( !out || size <= 0 )
+		return 0;
+	const char *name = displayName ? displayName : "";
+	int n;
+	if( extra > 0 )
+		n = snprintf( out, size, "%s - %d + %d spare magazines", name, spare, extra );
+	else
+		n = snprintf( out, size, "%s - %d spare magazines", name, spare );
+	if( n < 0 ) { out[0] = 0; return 0; }
+	if( n >= size ) n = size - 1;
+	out[n] = 0;
+	return n;
 }
 }
