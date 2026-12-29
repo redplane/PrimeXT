@@ -231,6 +231,7 @@ list(APPEND CLDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_ffa_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_spawn_pick.cpp"	# P15cg.5
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_spawn_file.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_spawn.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_score_panel.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_radar_order.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_radar_rules.cpp"

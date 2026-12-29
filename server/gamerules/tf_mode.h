@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #pragma once
 #include "tf_game_mode.h"
+#include "tf_teams.h"
 #include "bot/tf_bot_types.h"
 
 class CBasePlayer;
@@ -32,6 +33,8 @@ public:
 	virtual const char *PlayerModelKey( CBasePlayer *pl ) const { return nullptr; }	// nullptr = not handled (terror)
 	virtual const char *PlayerModelPath( CBasePlayer *pl ) const { return nullptr; }
 	virtual bool GetPlayerSpawnSpot( CBasePlayer *pl, CBaseEntity *&spot ) { return false; }
+	// P15ct.3: the spawn spot class of a team (the hostage round reverses the two teams' spawns); the default is the team's own class
+	virtual const char *SpawnClassFor( tf_teams::Team t ) const { return tf_teams::SpawnClass( t ); }
 	virtual bool ClientCommand( CBasePlayer *pl, const char *cmd ) { return false; }
 	// P15o: the one path that puts a player on a team, for the jointeam command and for the bots. arg: 0 auto, 1 Rebel, 2 Special Force; why: "command", "bot" ...
 	// Returns true when the mode handled it (a mode without teams: false). A "bot" request is silent (no console message).

@@ -117,7 +117,8 @@ void PlaceHeld( CBasePlayer *pl )
 	const tf_teams::Team team = pl->m_tfTeam;
 	const tf_teams::Team other = team == tf_teams::Team::Rebel ? tf_teams::Team::SpecialForce : ( team == tf_teams::Team::SpecialForce ? tf_teams::Team::Rebel : tf_teams::Team::Unassigned );
 	const char *order[4];
-	const int n = tf_intermission_join::SpotClassOrder( tf_teams::SpawnClass( team ), tf_teams::SpawnClass( other ), order, 4 );
+	const int n = tf_intermission_join::SpotClassOrder( g_pGameRules && g_pGameRules->Mode() ? g_pGameRules->Mode()->SpawnClassFor( team ) : tf_teams::SpawnClass( team ),
+		g_pGameRules && g_pGameRules->Mode() ? g_pGameRules->Mode()->SpawnClassFor( other ) : tf_teams::SpawnClass( other ), order, 4 );
 
 	const char *cls = nullptr;
 	int count = 0;

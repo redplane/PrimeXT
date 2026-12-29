@@ -28,6 +28,7 @@
 #include "tf_mode.h"
 #include "tf_intermission_join.h"
 #include "tf_spawn_file_server.h"
+#include "tf_hostage_spawn_server.h"
 #include "tf_vip_server.h"
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_grenade.h"
@@ -94,6 +95,8 @@ edict_t *CGameRules :: GetPlayerSpawnSpot( CBasePlayer *pPlayer )
 	pPlayer->SetAbsVelocity( g_vecZero );
 	if ( tf_spawn_file_server::IsFilePoint( pSpawnSpot ))
 		tf_spawn_file_server::ApplySpawnView( pPlayer, pSpawnSpot );	// P15bk.1 (D9, D10): the view of a CSDM file point (pitch included, roll 0)
+	else if ( tf_hostage_spawn_server::IsPoint( pSpawnSpot ))
+		tf_hostage_spawn_server::ApplySpawnView( pPlayer, pSpawnSpot );	// P15ct.3: the view of a Rebel point near the rescue zone
 	else
 	{
 		pPlayer->pev->v_angle  = g_vecZero;
