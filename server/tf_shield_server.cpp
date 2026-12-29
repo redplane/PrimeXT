@@ -511,6 +511,23 @@ bool BoxFor( CBasePlayer *pl, tf_shield::Box &out, int &reduction, tf_shield::Ca
 	return ok;
 }
 
+#ifdef TF_DEV_TESTS
+int DrawnPose( CBasePlayer *pl, float ( *out )[4][3], int max )
+{
+	if( !pl || !pl->pev || !out )
+		return 0;
+	const studiohdr_t *hdr = (const studiohdr_t *)GET_MODEL_PTR( pl->edict());
+	if( !hdr || hdr->ident != IDSTUDIOHEADER || hdr->numbones > max )
+		return 0;
+	static matrix3x4 pose[MAXSTUDIOBONES];
+	if( !PosePlayer( pl, hdr, pose ))
+		return 0;
+	for( int i = 0; i < hdr->numbones; i++ )
+		memcpy( out[i], &pose[i].mat[0][0], sizeof( out[i] ));
+	return hdr->numbones;
+}
+#endif
+
 int BodySamples( CBasePlayer *pl, BodySample *out, int max )
 {
 	if( !pl || !pl->pev || !out || max <= 0 )

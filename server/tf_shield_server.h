@@ -49,5 +49,7 @@ extern bool g_lastAnchorOk;
 extern float g_lastShieldBone[4][3];	// the world matrix of the last posed shield bone (matrix3x4 layout)
 extern bool g_forceNoBox;		// test: the boxes are ignored (the unprotected control shot)
 void StartFrame( void );		// tf_dev_shield_draw 1: the box edges of every shield, every 0.1 s
+// P15ct.2: the world bone matrices (matrix3x4 layout) of `pl` posed where the client draws him (PosePlayer); returns the bone count, 0 when the model cannot be posed (tf_dev_hitboxes)
+int DrawnPose( CBasePlayer *pl, float ( *out )[4][3], int max );
 #endif
 }

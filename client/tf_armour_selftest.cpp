@@ -15,7 +15,10 @@ the Free Software Foundation, either version 3 of the License, or
 #include "utils.h"
 #include "tf_armour.h"
 #include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_armour_penetration.h"
+#include "weapons/tf_ballistics.h"
 #include <math.h>
+#include <string.h>
 
 namespace
 {
@@ -92,12 +95,120 @@ void TestArmourAbsorb( void )
 	Check( ratios, "P15bv.3 model: ARMOR_RATIO 0.5 and ARMOR_BONUS 0.5 (CS 1.6 / CS:S)" );
 }
 
-void TestArmourPenetration( void )
+// P15ct.2 (H92, replaces the P15bv.3 "1.0 for every weapon"): one row per gun, the CS ratio, the six TF-only guns on their twins
+void TestArmourPenetrationTable( void )
 {
-	bool all = Near( PenetrationFor( 0 ), 1.0f ) && Near( PenetrationFor( -1 ), 1.0f ) && Near( PenetrationFor( 9999 ), 1.0f );
+	using tf_weapon_registry::WeaponClass;
+	struct Want { const char *cls; float ratio; const char *cs; bool twin; };
+	static const Want want[] =
+	{
+		{ "weapon_hkusp", 1.00f, "usp", false }, { "weapon_glock18", 1.05f, "glock18", false }, { "weapon_p228", 1.25f, "p228", false },
+		{ "weapon_fiveseven", 1.50f, "fiveseven", false }, { "weapon_deagle", 1.50f, "deagle", false }, { "weapon_coltpython", 1.50f, "deagle", true },
+		{ "weapon_elite", 1.05f, "elite", true }, { "weapon_serbu", 1.00f, "m3", true }, { "weapon_tmp", 1.00f, "tmp", false },
+		{ "weapon_m3", 1.00f, "m3", false }, { "weapon_xm1014", 1.00f, "xm1014", false }, { "weapon_mac10", 0.95f, "mac10", false },
+		{ "weapon_mp5navy", 1.00f, "mp5navy", false }, { "weapon_ump45", 1.00f, "ump45", false }, { "weapon_p90", 1.50f, "p90", false },
+		{ "weapon_mp7", 1.50f, "p90", true }, { "weapon_famasg2", 1.40f, "famas", false }, { "weapon_galil", 1.55f, "galil", false },
+		{ "weapon_ak47", 1.55f, "ak47", false }, { "weapon_sg552", 1.40f, "sg552", false }, { "weapon_m4a1", 1.40f, "m4a1", false },
+		{ "weapon_aug", 1.40f, "aug", false }, { "weapon_ar10", 1.45f, "sg550", true }, { "weapon_dragunov", 1.65f, "g3sg1", true },
+		{ "weapon_scout", 1.70f, "scout", false }, { "weapon_awp", 1.95f, "awp", false },
+	};
+	const int n = (int)( sizeof( want ) / sizeof( want[0] ));
+	bool pinned = tf_armour_penetration::Count() == n;
+	for( int i = 0; i < n; i++ )
+	{
+		const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( want[i].cls );
+		const tf_armour_penetration::Row *r = e ? tf_armour_penetration::Find( e->weaponId ) : nullptr;
+		if( !r || !Near( r->ratio, want[i].ratio ) || strcmp( r->csWeapon, want[i].cs ) ||
+			( r->source == tf_armour_penetration::Source::CsTwin ) != want[i].twin )
+		{
+			pinned = false;
+			gEngfuncs.Con_Printf( "  row mismatch: %s\n", want[i].cls );
+		}
+	}
+	Check( pinned, "P15ct.2 table: all 26 rows pinned (ratio, CS weapon, twin flag; the six TF-only guns are twins)" );
+	bool covered = true, noGunNoRow = true, dup = false, range = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
-		all = all && Near( PenetrationFor( tf_weapon_registry::At( i ).weaponId ), 1.0f );
-	Check( all, "P15bv.3 PenetrationFor: 1.0 for every registry weapon and any other id (Q-PEN, the hook stays)" );
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		const bool gun = e.weaponClass == WeaponClass::Pistol || e.weaponClass == WeaponClass::Shotgun || e.weaponClass == WeaponClass::Rifle ||
+			e.weaponClass == WeaponClass::MarksmanRifle || e.weaponClass == WeaponClass::SniperRifle || e.weaponClass == WeaponClass::SubmachineGun;
+		const bool row = tf_armour_penetration::Find( e.weaponId ) != nullptr;
+		if( gun && !row ) { covered = false; gEngfuncs.Con_Printf( "  no armour row: %s\n", e.classname ); }
+		if( !gun && row ) noGunNoRow = false;
+		if( !gun ) gEngfuncs.Con_Printf( "  skipped (not a gun): %s\n", e.classname );
+	}
+	for( int i = 0; i < tf_armour_penetration::Count(); i++ )
+	{
+		const tf_armour_penetration::Row &r = tf_armour_penetration::At( i );
+		if( !( r.ratio > 0.0f && r.ratio <= 2.0f )) range = false;
+		for( int j = i + 1; j < tf_armour_penetration::Count(); j++ )
+			if( tf_armour_penetration::At( j ).weaponId == r.weaponId ) dup = true;
+	}
+	Check( covered, "P15ct.2 table: every gun of the registry has an armour-penetration row (a new gun must add one)" );
+	Check( noGunNoRow, "P15ct.2 table: no row for a grenade, the knife, the shield, the C4, a tool or a dev weapon" );
+	Check( !dup && range, "P15ct.2 table: no duplicate id, every ratio in (0, 2]" );
+	bool dflt = Near( PenetrationFor( 0 ), 1.0f ) && Near( PenetrationFor( -1 ), 1.0f ) && Near( PenetrationFor( 9999 ), 1.0f ) &&
+		Near( tf_armour_penetration::RatioFor( 0 ), 1.0f );
+	const tf_weapon_registry::WeaponEntry *gr = tf_weapon_registry::FindByClassname( "weapon_m61" );
+	dflt = dflt && gr && Near( PenetrationFor( gr->weaponId ), 1.0f );
+	const tf_weapon_registry::WeaponEntry *ak = tf_weapon_registry::FindByClassname( "weapon_ak47" );
+	Check( dflt && ak && Near( PenetrationFor( ak->weaponId ), 1.55f ), "P15ct.2 PenetrationFor: 1.0 without a row (0, -1, 9999, a grenade), the table's ratio with one" );
+}
+
+// the CS rule written independently of tf_armour: health takes 0.5 x ratio (never more than all), the armour loses half of the rest and runs out
+int CsHits( float dmg, float ratio, float armour )
+{
+	float hp = 100.0f;
+	for( int hits = 1; hits <= 100; hits++ )
+	{
+		float share = 0.5f * ratio;
+		if( share > 1.0f ) share = 1.0f;
+		float toHealth = dmg * share, soak = ( dmg - toHealth ) * 0.5f;	// health is lost in whole points, as in the game
+		if( soak > armour ) { toHealth = dmg - armour * 2.0f; armour = 0.0f; }
+		else armour -= soak;
+		hp -= (float)(int)toHealth;
+		if( hp <= 0.0f ) return hits;
+	}
+	return 100;
+}
+
+void TestArmourHitsToKill( void )
+{
+	// 100 HP + 100 Kevlar, chest hits at 20 m: the real damage of every gun against the CS formula
+	const float d20 = 20.0f * 39.37f;
+	bool all = true;
+	int ak = 0, m4 = 0, p90 = 0;
+	gEngfuncs.Con_Printf( "  gun, damage at 20 m, hits at 1.0, hits CS\n" );
+	for( int i = 0; i < tf_armour_penetration::Count(); i++ )
+	{
+		const tf_armour_penetration::Row &r = tf_armour_penetration::At( i );
+		int bt = 0, pellets = 0;
+		const tf_ballistics::BulletDef *def = tf_ballistics::BulletForWeapon( r.weaponId, bt, pellets ) ? tf_ballistics::GetBulletDef( bt ) : nullptr;
+		if( !def ) { all = false; continue; }
+		const float dmg = (float)tf_ballistics::DamageAtDistance( *def, d20 ) * tf_ballistics::PlayerHitgroupMultiplier( tf_ballistics::kHitChest );
+		const int got = HitsToKill( dmg, 100.0f, 100.0f, ArmorKind::Kevlar, tf_ballistics::kHitChest, PenetrationFor( r.weaponId ), tf_damage_kind::Kind::Bullet );
+		const int cs = CsHits( dmg, r.ratio, 100.0f );
+		const int before = HitsToKill( dmg, 100.0f, 100.0f, ArmorKind::Kevlar, tf_ballistics::kHitChest, 1.0f, tf_damage_kind::Kind::Bullet );
+		gEngfuncs.Con_Printf( "  %s, %.0f, %d, %d\n", tf_weapon_registry::FindById( r.weaponId )->classname, dmg, before, cs );
+		if( got != cs ) all = false;
+		if( !strcmp( r.csWeapon, "ak47" )) ak = got;
+		if( !strcmp( r.csWeapon, "m4a1" )) m4 = got;
+		if( !strcmp( r.csWeapon, "p90" ) && r.source == tf_armour_penetration::Source::CsWeapon ) p90 = got;
+	}
+	Check( all, "P15ct.2 hits to kill: every gun on 100 HP + 100 Kevlar, chest at 20 m = the independent CS formula" );
+	Check( ak == 4 && m4 == 5 && p90 == 9, "P15ct.2 hits to kill: AK-47 4, M4A1 5, P90 9 (whole health points: the P90's 17 damage x 0.75 = 12.75 -> 12 a hit; 8 with fractional health, the proposal's figure)" );
+	Check( HitsToKill( 30.0f, 100.0f, 0.0f, ArmorKind::None, 2, 1.55f, tf_damage_kind::Kind::Bullet ) == 4, "P15ct.2 hits to kill: unarmoured, 30 damage = 4 hits (unchanged)" );
+	Check( HitsToKill( 25.0f, 100.0f, 100.0f, ArmorKind::Kevlar, 1, 1.55f, tf_damage_kind::Kind::Bullet ) == 4, "P15ct.2 hits to kill: a head hit without a helmet ignores the armour" );
+	Check( HitsToKill( 25.0f, 100.0f, 100.0f, ArmorKind::KevlarHelmet, 1, 1.55f, tf_damage_kind::Kind::Bullet ) > 4, "P15ct.2 hits to kill: a head hit with a helmet is absorbed" );
+	// the hit that uses up the last armour: 5 armour, 100 damage, ratio 1.0 -> the armour soaks 5 x 2 = 10, health takes 90
+	Result r = Absorb( 100.0f, 5.0f, 2, ArmorKind::Kevlar, false, 1.0f, tf_damage_kind::Kind::Bullet );
+	Check( Near( r.healthDamage, 90.0f ) && Near( r.armourLeft, 0.0f ), "P15ct.2 hits to kill: the hit that runs the armour out gives the rest to health" );
+	// a ratio that would give more than the whole damage is capped
+	r = Absorb( 40.0f, 100.0f, 2, ArmorKind::Kevlar, false, 3.0f, tf_damage_kind::Kind::Bullet );
+	Check( Near( r.healthDamage, 40.0f ) && Near( r.armourLeft, 100.0f ), "P15ct.2 hits to kill: health never takes more than the whole damage" );
+	Check( HitsToKill( 0.0f, 100.0f, 100.0f, ArmorKind::Kevlar, 2, 1.0f, tf_damage_kind::Kind::Bullet ) == 100 &&
+		HitsToKill( 0.0f, 100.0f, 100.0f, ArmorKind::Kevlar, 2, 1.0f, tf_damage_kind::Kind::Bullet, 7 ) == 7, "P15ct.2 hits to kill: 0 damage returns the cap" );
+	Check( HitsToKill( 50.0f, 100.0f, 100.0f, ArmorKind::Kevlar, 2, 1.0f, tf_damage_kind::Kind::Explosion ) == 3, "P15ct.2 hits to kill: explosion still absorbs 2 % only (unchanged)" );
 }
 
 void TestArmourDamageKind( void )
@@ -155,7 +266,8 @@ void ArmourSelfTest_f( void )
 	g_passed = g_failed = 0;
 	TestArmourProtects();
 	TestArmourAbsorb();
-	TestArmourPenetration();
+	TestArmourPenetrationTable();
+	TestArmourHitsToKill();
 	TestArmourDamageKind();
 	TestArmourMelee();
 	gEngfuncs.Con_Printf( "tf_armour_selftest: %d passed, %d failed\n", g_passed, g_failed );
