@@ -1134,6 +1134,70 @@ void ZNoKit( int hi )
 	Line( "nokit", gone == n, "player=%d primaries removed=%d of %d back-id=%d", hi, gone, n, h->TF_BackWeaponId());
 }
 
+// P15cs.4 stages (a nemesis bot). nemesis-target <bot>: it targets a living, reachable human, none reachable is nearer than it by more than the 1.5 s re-pick lag allows
+void ZNemTarget( int bi )
+{
+	CBasePlayer *p;
+	CTfBot *b = ZombieBotOf( bi, p );
+	if( !b || !tf_zombie_server::IsNemesis( p ))
+	{
+		Line( "nemesis-target", false, "no living nemesis bot %d", bi );
+		return;
+	}
+	const CTfBot::ZombieAi &a = b->ZombieNow();
+	CBasePlayer *t = a.target > 0 ? PlayerAt( a.target ) : nullptr;
+	float nearestReach = 1e9f, nearestAny = 1e9f;
+	int unreachableNearer = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *h = PlayerAt( i );
+		if( !h || h == p || !h->IsAlive() || !tf_zombie_server::IsHuman( h ))
+			continue;
+		const float d = ( h->pev->origin - p->pev->origin ).Length();
+		nearestAny = fminf( nearestAny, d );
+		if( tf_bot_zombie_server::HumanApproachable( i, a.comp ))
+			nearestReach = fminf( nearestReach, d );
+		else if( d < a.targetU )
+			unreachableNearer++;
+	}
+	const bool ok = t && t->IsAlive() && tf_zombie_server::IsHuman( t ) && tf_bot_zombie_server::HumanApproachable( a.target, a.comp ) && a.targetU <= nearestReach + 2.0f * 3.0f * 39.37f;
+	Line( "nemesis-target", ok, "bot=%d target=%d target-dist=%.1fm nearest-reachable=%.1fm nearest-any=%.1fm unreachable-nearer-skipped=%d state=%s why=%s", bi, a.target, a.targetU / tf_bot::kUnitsPerMeter, nearestReach / tf_bot::kUnitsPerMeter, nearestAny / tf_bot::kUnitsPerMeter, unreachableNearer, tf_bot::ZombieStateName( a.state ), a.why2 );
+}
+
+// nemesis-sprint <bot>: the sprints so far are at least one per full skill cycle lived (duration + cooldown), and at least one
+void ZNemSprint( int bi )
+{
+	CBasePlayer *p;
+	CTfBot *b = ZombieBotOf( bi, p );
+	const tf_zombie_class::Def *cls = b ? tf_zombie_server::ClassOf( p ) : nullptr;
+	if( !b || !cls || !tf_zombie_server::IsNemesis( p ))
+	{
+		Line( "nemesis-sprint", false, "no living nemesis bot %d", bi );
+		return;
+	}
+	const float cycle = cls->skill.duration + cls->skill.cooldown;
+	const float lived = gpGlobals->time - b->ZombieNow().onAt;
+	const int want = (int)( lived / cycle );
+	const int sprints = b->ZombieNow().sprints;
+	Line( "nemesis-sprint", sprints >= 1 && sprints + 1 >= want, "bot=%d sprints=%d lived=%.0fs cycle=%.0fs cycles-lived=%d", bi, sprints, lived, cycle, want );
+}
+
+// nemesis-heal <bot>: (after tf_test_botzombie zombie hurt <bot> 25 and no human near) it fled, healed and resumed at the class cap (7500 of 10000)
+void ZNemHeal( int bi )
+{
+	CBasePlayer *p;
+	CTfBot *b = ZombieBotOf( bi, p );
+	const tf_zombie_class::Def *cls = b ? tf_zombie_server::ClassOf( p ) : nullptr;
+	if( !b || !cls || !tf_zombie_server::IsNemesis( p ))
+	{
+		Line( "nemesis-heal", false, "no living nemesis bot %d", bi );
+		return;
+	}
+	const int cap = tf_zombie_rules::HealCap( (int)p->pev->max_health, cls->heal.capPercent > 0 ? cls->heal.capPercent : tf_zombie_rules::kHealCapPercent );
+	const CTfBot::ZombieAi &a = b->ZombieNow();
+	Line( "nemesis-heal", a.heals >= 1 && a.resumes >= 1 && (int)p->pev->health <= cap + 1, "bot=%d health=%d/%d cap=%d flees=%d heals=%d resumes=%d state=%s", bi, (int)p->pev->health, (int)p->pev->max_health, cap, a.flees, a.heals, a.resumes, tf_bot::ZombieStateName( a.state ));
+}
+
 void ZombieStages( void )
 {
 	const char *s = CMD_ARGV( 2 );
@@ -1156,6 +1220,9 @@ void ZombieStages( void )
 	else if( !strcmp( s, "blind" ) && CMD_ARGC() >= 4 ) ZBlind( a );
 	else if( !strcmp( s, "blindstay" ) && CMD_ARGC() >= 4 ) ZBlindStay( a );
 	else if( !strcmp( s, "skill" ) && CMD_ARGC() >= 4 ) ZSkill( a );
+	else if( !strcmp( s, "nemesis-target" ) && CMD_ARGC() >= 4 ) ZNemTarget( a );
+	else if( !strcmp( s, "nemesis-sprint" ) && CMD_ARGC() >= 4 ) ZNemSprint( a );
+	else if( !strcmp( s, "nemesis-heal" ) && CMD_ARGC() >= 4 ) ZNemHeal( a );
 	else if( !strcmp( s, "freezehumans" )) ZFreezeHumans();
 	else if( !strcmp( s, "hide" ) && CMD_ARGC() >= 4 ) ZHide( a );
 	else if( !strcmp( s, "freeze" ) && CMD_ARGC() >= 4 ) ZFreeze( a, true );
@@ -1183,7 +1250,7 @@ void Cmd_TestBotZombie_f( void )
 	}
 	if( CMD_ARGC() < 3 || strcmp( CMD_ARGV( 1 ), "human" ))
 	{
-		ALERT( at_console, "usage: tf_test_botzombie zombie status|phase|force|hurt|state|swarmrush|stalkrun|pausecheck|backshot|backshotcheck|healed|surround|highvalue|nohighvalue|nokit|lonescene|lonegroup|parkothers|lookat|frag|fragcheck|fragstay|fragsurvive|blind|blindstay|skill (P15ci.6, P15cp.1); tf_test_botzombie human status|groups|arrived|roles|highground|onhigh|trait <bot> <name>|quiet <group>|hunter <bot> <0|1>|place <bot> <zombie> <m>|huddle <bot> <mate> <mate>|beside <player> <ref> <m>|backaway <bot> <zombie>|mode <bot>|drift <bot>|infect <bot>\n" );
+		ALERT( at_console, "usage: tf_test_botzombie zombie status|phase|force|hurt|state|swarmrush|stalkrun|pausecheck|backshot|backshotcheck|healed|surround|highvalue|nohighvalue|nokit|lonescene|lonegroup|parkothers|lookat|frag|fragcheck|fragstay|fragsurvive|blind|blindstay|skill|nemesis-target|nemesis-sprint|nemesis-heal (P15ci.6, P15cp.1); tf_test_botzombie human status|groups|arrived|roles|highground|onhigh|trait <bot> <name>|quiet <group>|hunter <bot> <0|1>|place <bot> <zombie> <m>|huddle <bot> <mate> <mate>|beside <player> <ref> <m>|backaway <bot> <zombie>|mode <bot>|drift <bot>|infect <bot>\n" );
 		return;
 	}
 	if( !tf_zombie_server::MatchOn())

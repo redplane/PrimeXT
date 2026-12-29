@@ -179,7 +179,8 @@ void TestPick( void )
 			ALERT( at_console, "TFNEMESISTEST pick nemesis=%d health=%.0f max=%.0f armour=%.0f key=%s team=%d\n", i, p->pev->health, p->pev->max_health, p->pev->armorvalue, KeyOf( p, tf_speed::kZombiePhysKey ), (int)p->m_tfTeam );
 			Check( p->pev->health <= 10000.0f && p->pev->max_health == 10000.0f && p->pev->health >= 9000.0f, "pick: a nemesis starts with 10000 HP whatever the player count" );
 			Check( p->pev->armorvalue == 0.0f, "pick: a nemesis has no armour" );
-			Check( !strcmp( KeyOf( p, tf_speed::kZombiePhysKey ), "2" ), "pick: a nemesis has the physics key tfzm 2" );
+			const char *nk = KeyOf( p, tf_speed::kZombiePhysKey );	// P15cs.4: a nemesis bot sprints at once, so the key may already be "2s" (sprint running)
+			Check( !strcmp( nk, "2" ) || !strcmp( nk, "2s" ), "pick: a nemesis has the physics key tfzm 2 (2s while his sprint runs)" );
 			Check( (int)p->m_tfTeam == tf_zombie_rules::kZombieTeam, "pick: a nemesis is on the Zombie side" );
 		}
 		else if( tf_zombie_server::IsHuman( p ))
@@ -194,9 +195,13 @@ void TestPick( void )
 			Check( strcmp( KeyOf( p, tf_speed::kZombiePhysKey ), "2" ) != 0 && strcmp( KeyOf( p, "tfsv" ), "1" ) != 0, "pick: a human has no tfzm 2 and no unlimited reserve (tfsv)" );
 		}
 	}
-	const int want = tf_nemesis_rules::NemesisCount( living );
-	ALERT( at_console, "TFNEMESISTEST pick living=%d nemeses=%d humans=%d want-nemeses=%d\n", living, nemeses, humans, want );
-	Check( nemeses == want, "pick: the nemesis count is the rule's (1 for 2-8, 2 for 9-15, 3 for 16-29, 4 from 30)" );
+	// P15cs.4: the rule is checked against the living count the pick saw (a bot that died or left in the 0.2 s since made `living` differ: the 30-player flake of P15cs.3)
+	int made = 0;
+	const int pickLiving = tf_zombie_server::DevLastNemesisPick( made );
+	const int want = tf_nemesis_rules::NemesisCount( pickLiving > 0 ? pickLiving : living );
+	ALERT( at_console, "TFNEMESISTEST pick living=%d pick-living=%d nemeses=%d made=%d humans=%d want-nemeses=%d\n", living, pickLiving, nemeses, made, humans, want );
+	Check( pickLiving > 0 ? made == want : nemeses == want, "pick: the nemesis count is the rule's (1 for 2-8, 2 for 9-15, 3 for 16-29, 4 from 30) for the living count at pick time" );
+	Check( nemeses <= want, "pick: no more nemeses than the rule's count" );
 	Check( nemeses + humans == living, "pick: every living player is a nemesis or a human (no ordinary zombie)" );
 }
 
@@ -1052,12 +1057,14 @@ void Cmd_TestNemesis_f( void )
 }
 
 cvar_t tf_dev_nemesis_pick = { "tf_dev_nemesis_pick", "0", 0 };	// test build: a player index = that player is the first nemesis of the next Nemesis round (0 = random)
+cvar_t tf_dev_nemesis_hostout = { "tf_dev_nemesis_hostout", "0", 0 };	// test build (P15cs.4): 1 = every human client (the host) watches the Nemesis rounds as an observer, never a candidate (bot-only evidence matches)
 cvar_t tf_dev_nemesis_cmd = { "tf_dev_nemesis_cmd", "", 0 };	// test build: a console text that runs at the pick of a Nemesis round (evidence runs: screenshots at the right moment)
 }
 
 void TF_Nemesis_RegisterTest( void )
 {
 	CVAR_REGISTER( &tf_dev_nemesis_pick );
+	CVAR_REGISTER( &tf_dev_nemesis_hostout );
 	CVAR_REGISTER( &tf_dev_nemesis_cmd );
 	g_engfuncs.pfnAddServerCommand( "tf_test_nemesis", Cmd_TestNemesis_f );
 }

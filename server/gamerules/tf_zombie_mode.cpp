@@ -310,6 +310,13 @@ protected:
 		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
 		{
 			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+#ifdef TF_DEV_TESTS
+			if( p && p->IsPlayer() && !( p->pev->flags & FL_FAKECLIENT ) && m_kind == tf_zombie_type::RoundKind::Nemesis && CVAR_GET_FLOAT( "tf_dev_nemesis_hostout" ) > 0.0f && p->IsAlive() && !( p->m_afPhysicsFlags & PFLAG_OBSERVER ))
+			{
+				p->pev->flags &= ~FL_GODMODE;	// P15cs.4 evidence: the host sits the round out (dies, then spectates like a late joiner), bots only play
+				p->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 100000.0f, DMG_GENERIC );
+			}
+#endif
 			if( p && p->IsPlayer() && m_inRound[i] && p->IsAlive() && !( p->m_afPhysicsFlags & PFLAG_OBSERVER ) && tf_zombie_server::IsHuman( p ))
 				candidates[n++] = i;
 		}

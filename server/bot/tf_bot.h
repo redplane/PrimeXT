@@ -402,6 +402,7 @@ public:
 		bool seenAny = false, seenByTarget = false, runNow = false, rushSwarm = false, allBlocked = false;
 		int comp = -1, stalkFrames = 0, hitBy = 0, straights = 0;		// stalkFrames / stalkMaxSpeed: the frames of the stalk within 20 m and the fastest step there (the stalkrun stage); hitBy (P15cp.2 D2.5): the last human that hit this bot, at hitByAt
 		float compAt = -100.0f, stalkMaxSpeed = 0.0f, stalkLogAt = -100.0f, hitByAt = -100.0f, pauseSince = -1.0f, pauseLogAt = -100.0f, pauseMax = 0.0f, pauseSum = 0.0f, stillSince = -1.0f, straightUntil = 0.0f, onAt = 0.0f;		// onAt: the time this zombie's plan first ran (the swarmrush stage skips bots infected after the pick)		// noHiddenUntil (D2.4): a stalk with no path rushes until then; pauseSince: the test build's pause metric
+		int nemLogged = 0;		// P15cs.4: the last target a nemesis bot logged
 		int hvEnt = 0, hvLogged = 0; float hvSeenAt = -100.0f, hvTakenAt = 0.0f; tf_bot::VisibleKit hvKit = tf_bot::VisibleKit::Light;		// P15cp.5: the lone human taken as high-value, when last seen, what he showed
 		char why2[16] = "";		// the words of the last state change
 		int stateChanges = 0, rushes = 0, flees = 0, heals = 0, resumes = 0, lastStands = 0, dodges = 0;

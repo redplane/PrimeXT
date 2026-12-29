@@ -1210,6 +1210,15 @@ bool IsNemesis( const CBasePlayer *pl )
 	return d && d->id == tf_zombie_class::ClassId::Nemesis && Living( pl );
 }
 
+#ifdef TF_DEV_TESTS
+static int g_devPickLiving = 0, g_devPickMade = 0;
+int DevLastNemesisPick( int &made )
+{
+	made = g_devPickMade;
+	return g_devPickLiving;
+}
+#endif
+
 int SelectNemeses( const int *candidates, int n, const int *previous, int nPrevious, int *picked, int maxPicked, int forced )
 {
 	const tf_zombie_class::Def *cls = tf_zombie_class::Find( tf_zombie_class::ClassId::Nemesis );
@@ -1243,6 +1252,10 @@ int SelectNemeses( const int *candidates, int n, const int *previous, int nPrevi
 		const size_t len = strlen( list );
 		snprintf( list + len, sizeof( list ) - len, "%s%d", len ? "," : "", ids[j] );
 	}
+#ifdef TF_DEV_TESTS
+	g_devPickLiving = n;
+	g_devPickMade = made;
+#endif
 	ALERT( at_console, "TFZOMBIE nemesis-select living=%d count=%d nemeses=%s humans=%d\n", n, count, list, n - made );
 	return made;
 }

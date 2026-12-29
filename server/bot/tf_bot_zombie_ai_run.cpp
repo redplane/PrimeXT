@@ -244,6 +244,8 @@ void CTfBot::ZombieThink( CBasePlayer *pl, float now )
 	}
 	const tf_zombie_class::Def *cls = tf_zombie_server::ClassOf( pl );
 	const int hp = (int)pl->pev->health, start = (int)pl->pev->max_health;
+	const bool isNem = tf_zombie_server::IsNemesis( pl );		// P15cs.4: the nemesis bot's own plan, sprint and heal cap
+	const int capPct = cls && cls->heal.capPercent > 0 ? cls->heal.capPercent : kHealResumePercent;
 	if( !a.on )
 	{
 		a = ZombieAi();
@@ -344,13 +346,13 @@ void CTfBot::ZombieThink( CBasePlayer *pl, float now )
 	else
 	{
 		// ---- 2. heal ----
-		if( a.state == ZombieState::Heal && ZombieResume( hp, start, nearestU ))
+		if( a.state == ZombieState::Heal && ZombieResume( hp, start, nearestU, capPct ))
 		{
 			a.resumes++;
-			ALERT( at_console, "TFBOTZ resume bot=%d health=%d/%d human-dist=%.1fm healed-for=%.1fs why=%s\n", m_index, hp, start, nearestU / kUnitsPerMeter, now - a.healStartAt, hp >= tf_zombie_rules::HealCap( start ) ? "healed" : "human-near" );
+			ALERT( at_console, "TFBOTZ resume bot=%d health=%d/%d human-dist=%.1fm healed-for=%.1fs why=%s\n", m_index, hp, start, nearestU / kUnitsPerMeter, now - a.healStartAt, hp >= tf_zombie_rules::HealCap( start, capPct ) ? "healed" : "human-near" );
 			m_gr.fleeNode = -1;
 			a.arrivedFlee = false;
-			ZombieSetState( ZombieState::Roam, hp >= tf_zombie_rules::HealCap( start ) ? "healed" : "human-near", now );
+			ZombieSetState( ZombieState::Roam, hp >= tf_zombie_rules::HealCap( start, capPct ) ? "healed" : "human-near", now );
 		}
 		// ---- 3. flee ----
 		int packNear = 0;		// P15cp.2 D2.7: the other living zombies within kPackM (a straight line)
@@ -484,7 +486,24 @@ void CTfBot::ZombieThink( CBasePlayer *pl, float now )
 				in.engageU = hs[i].d;
 				engageEnt = hs[i].ent;
 			}
-		if( phase == ZombiePhase::Surprise )
+		if( isNem )
+		{
+			// P15cs.4 D4.1: the nearest reachable human (the straight line x 1.3 stands for the route, as the isolated pick does), re-picked every 1.5 s and when the target is gone
+			if( !humanById( a.target ) || now - a.targetAt >= 1.5f )
+			{
+				NemesisTargetIn nt[kMaxH];
+				for( int i = 0; i < nh; i++ )
+					nt[i] = { hs[i].ent, hs[i].reach, hs[i].d * 1.3f };
+				const int id = PickNearestReachable( nt, nh );
+				a.target = id > 0 ? id : 0;
+				a.targetAt = now;
+			}
+			const Hum *t = humanById( a.target );
+			a.targetU = t ? t->d : 1e9f;
+			a.seenByTarget = t && t->sees;
+			in.haveTarget = t != nullptr;
+		}
+		else if( phase == ZombiePhase::Surprise )
 		{
 			if( !humanById( a.target ) || ( a.state != ZombieState::Rush && now - a.targetAt >= 3.0f ))
 			{
@@ -588,7 +607,17 @@ void CTfBot::ZombieThink( CBasePlayer *pl, float now )
 		ZombiePlanIn inPlan = in;
 		if( !hvActs )
 			inPlan.highValueId = 0;
-		const ZombiePlanOut out = ZombiePlanFor( inPlan );
+		ZombiePlanOut out = ZombiePlanFor( inPlan );
+		if( isNem )
+		{
+			NemesisPlanIn nin = {};
+			nin.haveNearest = in.haveTarget;
+			nin.engageU = inPlan.engageU;
+			nin.highValueId = inPlan.highValueId;
+			nin.currentTargetU = inPlan.currentTargetU;
+			const NemesisPlanOut no = NemesisPlanFor( nin );
+			out = { no.state, false, no.why, no.retargetToEngage, no.retargetToHighValue };
+		}
 		ZombieState want = out.state;
 		const char *why = out.why;
 		bool swarmRush = out.swarmRush;
@@ -640,8 +669,14 @@ void CTfBot::ZombieThink( CBasePlayer *pl, float now )
 			why = "hit";
 			swarmRush = phase == ZombiePhase::Swarm;
 		}
-		a.swarmRush = swarmRush && want == ZombieState::Rush;
+		a.swarmRush = swarmRush && want == ZombieState::Rush && !isNem;
 		ZombieSetState( want, why, now );
+		if( isNem && a.target != a.nemLogged )
+		{
+			a.nemLogged = a.target;
+			if( a.target )
+				ALERT( at_console, "TFBOTZ nemesis-target bot=%d human=%d dist=%.1f why=%s\n", m_index, a.target, a.targetU / kUnitsPerMeter, out.retargetToHighValue ? "highvalue" : ( out.retargetToEngage ? "engage" : "nearest" ));
+		}
 		if( a.state == ZombieState::Rush || a.state == ZombieState::Roam )
 			ZombieHunt( pl, a.target, now );
 	}
@@ -650,11 +685,12 @@ void CTfBot::ZombieThink( CBasePlayer *pl, float now )
 	if( cls && tf_zombie_server::SkillReady( pl ))
 	{
 		const ZombieState ss = a.state == ZombieState::LastStand ? ZombieState::Rush : a.state;
-		if( SkillUseFor( (int)cls->skill.kind, ss, a.swarmRush && a.state == ZombieState::Rush, a.targetU, hp, start, cls->skill.healthCost, true ))
+		const bool nemUse = isNem && cls->skill.kind == tf_zombie_class::SkillKind::Sprint && NemesisSkillUse( true, a.target != 0, ss );
+		if( nemUse || ( !isNem && SkillUseFor( (int)cls->skill.kind, ss, a.swarmRush && a.state == ZombieState::Rush, a.targetU, hp, start, cls->skill.healthCost, true )))
 		{
 			const tf_zombie_class::SkillResult r = tf_zombie_server::TryUseSkill( pl );
-			ALERT( at_console, "TFBOTZ skill bot=%d state=%s result=%s health=%d/%d target-dist=%.1fm swarm=%d\n", m_index, ZombieStateName( a.state ), r == tf_zombie_class::SkillResult::Started ? "started" : r == tf_zombie_class::SkillResult::NotReady ? "not-ready" :
-				r == tf_zombie_class::SkillResult::NoHealth ? "no-health" : "no-skill", hp, start, a.targetU / kUnitsPerMeter, a.swarmRush ? 1 : 0 );
+			ALERT( at_console, "TFBOTZ skill bot=%d state=%s result=%s health=%d/%d target-dist=%.1fm swarm=%d nemesis=%d\n", m_index, ZombieStateName( a.state ), r == tf_zombie_class::SkillResult::Started ? "started" : r == tf_zombie_class::SkillResult::NotReady ? "not-ready" :
+				r == tf_zombie_class::SkillResult::NoHealth ? "no-health" : "no-skill", hp, start, a.targetU / kUnitsPerMeter, a.swarmRush ? 1 : 0, isNem ? 1 : 0 );
 			if( r == tf_zombie_class::SkillResult::Started )
 				a.sprints++;
 		}

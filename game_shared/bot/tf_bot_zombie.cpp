@@ -598,6 +598,45 @@ bool ZombieResume( int health, int startHealth, float nearestHumanU )
 	return startHealth > 0 && health >= tf_zombie_rules::HealCap( startHealth );	// P15cr.1: a zombie never heals above the cap, so the cap is where the heal ends
 }
 
+int PickNearestReachable( const NemesisTargetIn *h, int n )
+{
+	if( !h || n <= 0 )
+		return -1;
+	auto key = []( const NemesisTargetIn &t ) { return ( t.routeU == t.routeU && t.routeU >= 0.0f ) ? t.routeU : 3.0e38f; };		// an unknown route counts last
+	int best = -1;
+	for( int i = 0; i < n; i++ )
+	{
+		if( !h[i].reachable )
+			continue;
+		if( best < 0 || key( h[i] ) < key( h[best] ) || ( key( h[i] ) == key( h[best] ) && h[i].id < h[best].id ))
+			best = i;
+	}
+	return best < 0 ? -1 : h[best].id;
+}
+
+NemesisPlanOut NemesisPlanFor( const NemesisPlanIn &in )
+{
+	if( in.highValueId > 0 && !( in.currentTargetU > 0.0f && in.currentTargetU <= kKeepTargetM * kUnitsPerMeter ))
+		return { ZombieState::Rush, "highvalue", false, true };
+	if( in.engageU == in.engageU && in.engageU <= kEngageM * kUnitsPerMeter )
+		return { ZombieState::Rush, "engage", true, false };
+	if( in.haveNearest )
+		return { ZombieState::Rush, "nearest", false, false };
+	return { ZombieState::Roam, "no-reachable", false, false };
+}
+
+bool NemesisSkillUse( bool ready, bool haveTarget, ZombieState s )
+{
+	return ready && haveTarget && s != ZombieState::Heal;
+}
+
+bool ZombieResume( int health, int startHealth, float nearestHumanU, int capPercent )
+{
+	if( !( nearestHumanU == nearestHumanU ) || nearestHumanU < kHealInterruptM * kUnitsPerMeter )
+		return true;
+	return startHealth > 0 && health >= tf_zombie_rules::HealCap( startHealth, capPercent > 0 ? capPercent : kHealResumePercent );
+}
+
 LastStandWhy LastStand( bool fleeSpotFound, float pathPassesNearHumanU, float nearestHumanU, bool wayOutBlocked )
 {
 	if( !fleeSpotFound )
