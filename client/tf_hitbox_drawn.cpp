@@ -86,11 +86,36 @@ void Note( int ent, const studiohdr_t *hdr, const matrix3x4 *bones, float stair 
 		const mstudiobbox_t *ab = (const mstudiobbox_t *)( (const byte *)hdr + hdr->hitboxindex );
 		AimBox &a = g_aim[ent];
 		a.valid = false;
+		// an arm (groups 4, 5) is aimed at its most distal box (the hand): the upper arm box lies inside the chest boxes; the other groups at their first box
+		int pick = -1;
+		float far2 = -1.0f;
 		for( int i = 0; i < hdr->numhitboxes; i++ )
 			if( ab[i].group == want )
 			{
+				if( want != 4 && want != 5 )
+				{
+					pick = i;
+					break;
+				}
 				const Vector mid( 0.5f * ( ab[i].bbmin[0] + ab[i].bbmax[0] ), 0.5f * ( ab[i].bbmin[1] + ab[i].bbmax[1] ), 0.5f * ( ab[i].bbmin[2] + ab[i].bbmax[2] ));
 				const Vector w = bones[ab[i].bone].VectorTransform( mid );
+				const float dx = w.x - bones[0].GetOrigin().x, dy = w.y - bones[0].GetOrigin().y;
+				if( dx * dx + dy * dy > far2 ) { far2 = dx * dx + dy * dy; pick = i; }
+			}
+		for( int i = 0; i < hdr->numhitboxes && pick >= 0; i++ )
+			if( i == pick )
+			{
+				// the box centre; the head (group 1) is aimed at its upper part: seen from behind and level, the shoulders (chest boxes) cover the lower half of the head box
+				Vector c( 0, 0, 0 ), top = c;
+				float topZ = -1e9f;
+				for( int k = 0; k < 8; k++ )
+				{
+					const Vector corner( ( k & 1 ) ? ab[i].bbmax[0] : ab[i].bbmin[0], ( k & 2 ) ? ab[i].bbmax[1] : ab[i].bbmin[1], ( k & 4 ) ? ab[i].bbmax[2] : ab[i].bbmin[2] );
+					const Vector wc = bones[ab[i].bone].VectorTransform( corner );
+					c = c + wc * 0.125f;
+					if( wc.z > topZ ) { topZ = wc.z; top = wc; }
+				}
+				const Vector w = want == 1 ? c + ( top - c ) * 0.7f : c;
 				a.centre[0][0] = w.x; a.centre[0][1] = w.y; a.centre[0][2] = w.z;
 				a.valid = true;
 				a.time = gEngfuncs.GetClientTime();
