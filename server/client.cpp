@@ -47,6 +47,7 @@
 #include "tf_shield_server.h"
 #ifdef TF_DEV_TESTS
 namespace tf_hitbox_debug { void Frame( void ); }	// server/tf_hitbox_debug.cpp (P15ct.2)
+#include "tf_hitbox_pose.h"	// P15ct.9
 #endif
 #include "customentity.h"
 #include "weapons.h"
@@ -132,6 +133,7 @@ BOOL ClientConnect( edict_t *pEntity, const char *pszName, const char *pszAddres
 {	
 	if( !tf_handshake_server::CheckConnect( pEntity, szRejectReason ))	// P15ax.5: a client outside the accepted Tactical Force versions is refused, however it connects
 		return FALSE;
+	tf_hitbox_pose::ClientConnected( ENTINDEX( pEntity ));	// P15ct.9: a new client in this slot has received nothing yet
 	if( !tf_loadout_server::CheckConnect( pEntity, szRejectReason ))	// P15bv.5: an invalid loadout (over the 10-point budget, a bad item or count, a damaged value) is refused with the reason; bots pass
 		return FALSE;
 #ifdef TF_DEV_TESTS
@@ -864,6 +866,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 	g_TFRadar.Reset();
 	TF_Occlusion_Reset( clientMax, gpGlobals->maxEntities );	// P13q
 	tf_killcam_server::Reset();	// P15ca.14
+	tf_hitbox_pose::MapStart();	// P15ct.9
 	tf_player_marks_server::Reset();	// P15ch.1
 	tf_name_tags_server::Reset();	// P15ca.20
 
@@ -997,6 +1000,7 @@ void TF_PlayerPitch_Frame( void );	// server/tf_player_pitch_test.cpp (P15cc.6)
 #endif
 void StartFrame( void )
 {
+	tf_hitbox_pose::Frame();	// P15ct.9: the stamp of this frame's packets (before the bots run their commands)
 	tf_handshake_server::Reassert();	// P15ax.5
 	tf_locked_server::Enforce( "frame" );	// P15ax.3: a console command, rcon or a config line never changes a locked rule
 //	ALERT( at_console, "SV_Physics( %g, frametime %g )\n", gpGlobals->time, gpGlobals->frametime );
@@ -1711,6 +1715,9 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	state->weaponmodel  = MODEL_INDEX( STRING( ent->v.weaponmodel ) );
 	state->team	= ent->v.team;
 
+	if ( player && ent != host && tfGhost != tf_ghost_server::SendDecision::CameraOnly && occlusion != tf_occlusion::Decision::ShadowOnly )
+		tf_hitbox_pose::NoteSent( ENTINDEX( host ), ENTINDEX( ent ), *state );	// P15ct.9: this client received this player state (the lag compensation of the pose)
+
 	if ( tfGhost == tf_ghost_server::SendDecision::CameraOnly )
 	{
 		// P15cg.2 (D2.2): the entity of a hidden ghost for the camera of the Rebel spectator who watches him: nothing of him can be drawn (no weapon in hand, no back weapon, renderamt 0)
@@ -2258,6 +2265,10 @@ void CmdStart( const edict_t *player, const struct usercmd_s *cmd, unsigned int 
 
 	pl->random_seed = random_seed;
 	TF_Occlusion_StoreLerp( pl->edict(), cmd->lerp_msec );	// P13q: the look-ahead includes the interpolation
+	tf_hitbox_pose::BeginCommand( pl, cmd );	// P15ct.9: the target poses of this command's shots are the ones this shooter's client drew
+#ifdef TF_DEV_TESTS
+	tf_hitbox_debug::ShotLog( pl, cmd, random_seed );
+#endif
 }
 
 /*
@@ -2274,6 +2285,7 @@ void CmdEnd ( const edict_t *player )
 
 	if( !pl )
 		return;
+	tf_hitbox_pose::EndCommand( pl );	// P15ct.9
 	if ( pl->pev->groupinfo != 0 )
 	{
 		UTIL_UnsetGroupTrace();

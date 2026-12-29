@@ -259,6 +259,7 @@ public:
 	virtual void Jump( void );
 	virtual void Duck( void );
 	virtual void PreThink( void );
+	virtual void SetObjectCollisionBox( void );	// P15ct.9: widened for the length of a shot scope (limbs drawn outside the hull box)
 	virtual void PostThink( void );
 	virtual Vector GetGunPosition( void );
 	virtual int TakeHealth( float flHealth, int bitsDamageType );

@@ -18,6 +18,7 @@
 // this implementation handles the linking of the engine to the DLL
 //
 
+#include "tf_hitbox_drawn.h"	// P15ct.9
 #include "tf_weapon_data.h"
 #include "hud.h"
 #include "tf_build.h"
@@ -363,6 +364,10 @@ extern "C" int DLLEXPORT HUD_Key_Event( int down, int keynum, const char *pszCur
 
 extern "C" void DLLEXPORT HUD_PostRunCmd(local_state_t *from, local_state_t *to, usercmd_t *cmd, int runfuncs, double time, unsigned int random_seed)
 {
+#ifdef TF_DEV_TESTS
+	if (runfuncs)
+		tf_hitbox_drawn::Command(random_seed, (cmd->buttons & IN_ATTACK) != 0);	// P15ct.9: tf_dev_hitbox_shotlog
+#endif
 	if (CVAR_GET_FLOAT("cl_lw") > 0.0f) {
 		g_pWeaponPredicting->PostThink(from, to, cmd, runfuncs != 0, time, random_seed);
 	}

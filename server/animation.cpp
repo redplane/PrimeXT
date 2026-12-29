@@ -35,6 +35,7 @@
 #endif
 
 #include "cbase.h"
+#include "tf_hitbox_pose.h"
 
 // Global engine <-> studio model rendering code interface
 float m_poseparameter[MAXSTUDIOPOSEPARAM]; // stub
@@ -112,6 +113,9 @@ int Server_GetBlendingInterface( int version, sv_blending_interface_t **ppinterf
 
 	// Copy in engine helper functions
 	memcpy( &IEngineStudio, pstudio, sizeof( IEngineStudio ));
+
+	// P15ct.9: the player hit boxes are posed by the game (tf_hitbox_pose), not by the engine's own bone code
+	tf_hitbox_pose::Install( ppinterface, transform, (float ( * )[128][3][4])bones );
 
 	// Success
 	return 1;

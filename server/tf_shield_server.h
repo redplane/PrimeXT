@@ -27,7 +27,7 @@ struct BulletStop { CBasePlayer *holder; float fraction; Vector point; tf_shield
 // The nearest shield crossed by start -> end among the alive players except `shooter`; false when none.
 bool InterceptBullet( CBaseEntity *shooter, const Vector &start, const Vector &end, BulletStop &out );
 
-// P15ba.8: the centres of the model hitboxes of `pl` posed where the client draws him (the shield's own PosePlayer), hit group 8 (the CS shield) skipped; the bots aim at these.
+// P15ba.8: the centres of the model hitboxes of `pl` posed where the client draws him (tf_hitbox_pose::PoseNow), hit group 8 (the CS shield) skipped; the bots aim at these.
 // Returns the count written (at most `max`), 0 when the model cannot be posed.
 struct BodySample { int hitgroup; Vector point; };
 int BodySamples( CBasePlayer *pl, BodySample *out, int max );
@@ -49,7 +49,7 @@ extern bool g_lastAnchorOk;
 extern float g_lastShieldBone[4][3];	// the world matrix of the last posed shield bone (matrix3x4 layout)
 extern bool g_forceNoBox;		// test: the boxes are ignored (the unprotected control shot)
 void StartFrame( void );		// tf_dev_shield_draw 1: the box edges of every shield, every 0.1 s
-// P15ct.2: the world bone matrices (matrix3x4 layout) of `pl` posed where the client draws him (PosePlayer); returns the bone count, 0 when the model cannot be posed (tf_dev_hitboxes)
+// P15ct.2: the world bone matrices (matrix3x4 layout) of `pl` posed where the client draws him (tf_hitbox_pose::PoseNow); returns the bone count, 0 when the model cannot be posed (tf_dev_hitboxes)
 int DrawnPose( CBasePlayer *pl, float ( *out )[4][3], int max );
 #endif
 }

@@ -55,6 +55,8 @@ void TF_VmFlash_Retarget( const Vector &pos );	// entity.cpp (P15ca.11)
 #include "tf_weather_client.h"
 #include "tf_zombie_rules.h"
 #include "weapons/tf_occlusion.h"
+#include "tf_hitbox_drawn.h"
+#include "tf_drawn_pose.h"
 #include <vector>
 
 #define LIGHT_INTERP_UPDATE	0.1f
@@ -1454,6 +1456,63 @@ void CStudioModelRenderer :: StudioSetupBones( void )
 		}
 	}
 }
+
+#ifdef TF_DEV_TESTS
+/*
+====================
+TfHitboxNote (P15ct.9)
+
+the world centres of the hit boxes of the remote player just posed (tf_dev_hitbox_shotlog), and the shared pose rule against the renderer's own bones (tf_dev_hitbox_drawncheck)
+====================
+*/
+void CStudioModelRenderer :: TfHitboxNote( void )
+{
+	cl_entity_t *e = RI->currententity;
+	if( !e || e->index < 1 || e->index > 32 || e == gEngfuncs.GetLocalPlayer( ) || !m_pModelInstance )
+		return;
+	tf_hitbox_drawn::Note( e->index, m_pStudioHeader, m_pModelInstance->m_pbones, fabsf( m_flTfStairIn - e->origin[2] ));
+	if( !tf_hitbox_drawn::DrawnCheckOn( ) || e->curstate.renderfx == kRenderFxDeadPlayer )
+		return;
+	static CStudioBoneSetup bs;
+	static matrix3x4 world[MAXSTUDIOBONES];
+	tf_drawn_pose::Inputs in;
+	memset( &in, 0, sizeof( in ));
+	in.sequence = e->curstate.sequence;
+	in.cycle = m_pModelInstance->lerp.frame / m_boneSetup.LocalMaxFrame( in.sequence );
+	in.gaitSequence = e->curstate.gaitsequence;
+	if( in.gaitSequence )
+		in.gaitCycle = m_pModelInstance->lerp.gaitframe / m_boneSetup.LocalMaxFrame( in.gaitSequence );
+	for( int i = 0; i < MAXSTUDIOPOSEPARAM; i++ ) in.poseParams[i] = m_pModelInstance->m_poseparameter[i];
+	for( int i = 0; i < 4; i++ ) in.controllers[i] = m_pModelInstance->m_controller[i];
+	for( int i = 0; i < MAX_SEQBLENDS && in.blendCount < tf_drawn_pose::kMaxBlends; i++ )
+	{
+		const mstudioblendseq_t &b = m_pModelInstance->m_seqblend[i];
+		float fade = b.fadeout <= 0.0f ? 0.2f : b.fadeout;
+		if( !b.blendtime || b.blendtime + fade <= tr.time || b.sequence >= m_pStudioHeader->numseq )
+			continue;
+		float s = 1.0f - ( tr.time - b.blendtime ) / fade;
+		if( s > 0.0f && s <= 1.0f ) s = 3.0f * s * s - 2.0f * s * s * s;
+		else if( s > 1.0f ) s = 1.0f;
+		else continue;
+		tf_drawn_pose::SeqBlend &o = in.blends[in.blendCount++];
+		o.sequence = b.sequence; o.cycle = b.cycle; o.weight = s; o.gaitSeq = b.gaitseq;
+	}
+	const Vector org = StudioGetOrigin(), ang = StudioGetAngles();
+	in.origin[0] = org.x; in.origin[1] = org.y; in.origin[2] = org.z;
+	in.angles[0] = 0.0f; in.angles[1] = ang.y; in.angles[2] = ang.z;
+	if( !tf_drawn_pose::Build( m_pStudioHeader, bs, in, world, MAXSTUDIOBONES ))
+		return;
+	float maxDiff = 0.0f;
+	for( int i = 0; i < m_pStudioHeader->numbones; i++ )
+	{
+		const Vector d = world[i].GetOrigin() - m_pModelInstance->m_pbones[i].GetOrigin();
+		if( d.Length() > maxDiff ) maxDiff = d.Length();
+	}
+	char name[64];
+	COM_FileBase( RI->currentmodel->name, name );
+	tf_hitbox_drawn::ReportCheck( e->index, name, maxDiff );
+}
+#endif
 
 // P15p B: one TFWPOSE line per player when the hand pose changes (developer 2)
 static void TF_LogHandPose( cl_entity_t *e, int seq )
@@ -2968,6 +3027,8 @@ void CStudioModelRenderer :: AddStudioModelToDrawList( cl_entity_t *e, bool upda
 		else StudioSetupBones( );
 
 #ifdef TF_DEV_TESTS
+		if( RI->currententity->player && RI->currentmodel && RP_NORMALPASS( ))
+			TfHitboxNote();	// P15ct.9
 		if( tf_killcam_client::Active() && RI->currententity->player && RI->currentmodel && RP_NORMALPASS( ))
 		{
 			float low = 9999.0f, foot = 9999.0f;
