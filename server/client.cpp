@@ -2202,6 +2202,7 @@ void UpdateClientData ( const struct edict_s *ent, int sendweapons, struct clien
 	cd->weaponanim		= pev->weaponanim;
 	cd->pushmsec		= pev->pushmsec;
 	cd->vuser2.x = player ? (float)tf_viewmodel_opacity::EncodeCode( tf_viewmodel_opacity::SelfAmt( tf_ghost_server::ViewModelAmt( player ), pev->rendermode, pev->renderamt )) : 0.0f;	// P15cg.3: the view model takes the player's own opacity (0 = opaque)
+	cd->vuser2.y = ( player && tf_zombie_server::SkillActive( player )) ? 1.0f : 0.0f;	// P15cr.1: this zombie's sprint is running (the client widens his view)
 	tf_spectate::FillClientData( player, cd );	// P15ca.15: the spectator's iuser1 / iuser2 and, in first person, the watched player's view model
 
 	if (sendweapons && player)

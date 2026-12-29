@@ -725,7 +725,7 @@ void Frame( void )
 			if( g_healCount[i]++ == 0 )
 				g_firstHealAt[i] = gpGlobals->time;
 #endif
-			ALERT( at_console, "TFZOMBIE heal player=%d +%d health=%d\n", i, add, (int)pl->pev->health );
+			ALERT( at_console, "TFZOMBIE heal player=%d +%d health=%d cap=%d\n", i, add, (int)pl->pev->health, tf_zombie_rules::HealCap( (int)pl->pev->max_health ));
 		}
 		g_prevHealth[i] = (int)pl->pev->health;
 		const bool low = tf_zombie_rules::IsLowHealth( (int)pl->pev->health, (int)pl->pev->max_health );
@@ -894,9 +894,12 @@ tf_zombie_class::SkillResult TryUseSkill( CBasePlayer *pl )
 	const tf_zombie_class::SkillResult r = live ? tf_zombie_class::SkillTry( g_skill[i], gpGlobals->time, health, d->skill ) : tf_zombie_class::SkillResult::NotReady;
 	if( r == tf_zombie_class::SkillResult::Started )
 	{
-		pl->pev->health -= (float)d->skill.healthCost;	// D4.4: paid at once; health was above the cost, so he keeps at least 1
-		g_lastHurt[i] = gpGlobals->time;	// the payment counts as hurt: no healing for 3 s
-		g_prevHealth[i] = (int)pl->pev->health;
+		if( d->skill.healthCost > 0 )	// P15cr.1: the Classic sprint is free; a row with a cost still pays at once (D4.4)
+		{
+			pl->pev->health -= (float)d->skill.healthCost;	// health was above the cost, so he keeps at least 1
+			g_lastHurt[i] = gpGlobals->time;	// the payment counts as hurt: no healing for 3 s
+			g_prevHealth[i] = (int)pl->pev->health;
+		}
 		g_skillWasActive[i] = true;
 		if( g_skillSoundOk )
 			EMIT_SOUND( ENT( pl->pev ), CHAN_BODY, d->skillSound, 1.0f, ATTN_NORM );
@@ -905,7 +908,7 @@ tf_zombie_class::SkillResult TryUseSkill( CBasePlayer *pl )
 	}
 	else if( r == tf_zombie_class::SkillResult::NotReady || r == tf_zombie_class::SkillResult::NoHealth )
 		SendCue( pl, r == tf_zombie_class::SkillResult::NotReady ? 1 : 2 );
-	ALERT( at_console, "TFZOMBIE skill player=%d class=%s result=%s health=%d\n", i, d->code, ResultName( r ), (int)pl->pev->health );
+	ALERT( at_console, "TFZOMBIE skill player=%d class=%s result=%s health=%d cost=%d\n", i, d->code, ResultName( r ), (int)pl->pev->health, d->skill.healthCost );
 	return r;
 }
 

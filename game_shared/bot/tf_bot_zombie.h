@@ -13,6 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 #pragma once
 #include "tf_bot_types.h"
 #include "tf_bot_weapon_tactics.h"
+#include "tf_zombie_rules.h"	// P15cr.1: kHealCapPercent, HealCap
 
 namespace tf_bot
 {
@@ -84,8 +85,8 @@ bool HuntOver( bool targetAlive, bool foughtSinceStart, float sinceZombieSeenS, 
 // ---- P15ci.6: the zombie bots (D6.1 - D6.6). Server side: server/bot/tf_bot_zombie_team.cpp (the team) and tf_bot_zombie_ai_run.cpp (one bot) ----
 constexpr float kSwarmShare = 0.40f, kZombieRushM = 20.0f, kSprintRushM = 15.0f;		// Z31, D2.3 (P15cp.2: a stalking zombie runs, and rushes from 20 m, was 5), D6.6 (kRushM is the weapon tactics' own)
 constexpr float kEngageM = 10.0f, kPackM = 15.0f;						// P15cp.2 D2.2 (a human seen within this is attacked on the way), D2.7 (no flee with another zombie this near)
-constexpr float kFleeShare = 0.30f, kHealResumeShare = 0.80f, kNoFleePassM = 5.0f, kCorneredM = 3.0f, kHealInterruptM = 10.0f;	// Z32, D6.4, D6.5
-constexpr int kFleePercent = 30, kHealResumePercent = 80;		// the same shares in whole percent (the rules compare integers)
+constexpr float kFleeShare = 0.30f, kHealResumeShare = 0.50f, kNoFleePassM = 5.0f, kCorneredM = 3.0f, kHealInterruptM = 10.0f;	// Z32, D6.4, D6.5
+constexpr int kFleePercent = 30, kHealResumePercent = tf_zombie_rules::kHealCapPercent;		// the same shares in whole percent (the rules compare integers); P15cr.1: the heal ends at the cap (half the start health), was 80
 constexpr float kGrenadeAvoidM = 1.0f, kGrenadeKeepM = 2.0f;	// D6.6a (the frag's radius plus a metre; 2 m of the target)
 enum class ZombiePhase : unsigned char { Surprise = 0, Swarm };
 enum class ZombieState : unsigned char { Roam = 0, Stalk, Rush, Flee, Heal, LastStand };		// P15cp.2 D2.1: no Gather
@@ -124,12 +125,12 @@ struct ZombiePlanIn
 };
 struct ZombiePlanOut { ZombieState state; bool swarmRush; const char *why; bool retargetToEngage; bool retargetToHighValue; };
 ZombiePlanOut ZombiePlanFor( const ZombiePlanIn &in );	// NaN distances count as far; never returns Flee / Heal / LastStand (those stay in ZombieThink)
-bool ZombieResume( int health, int startHealth, float nearestHumanU );	// D6.4: the heal ends at kHealResumeShare of the start health, or when a human is within kHealInterruptM (NaN counts as near)
+bool ZombieResume( int health, int startHealth, float nearestHumanU );	// D6.4: the heal ends at the heal cap (P15cr.1: half) of the start health, or when a human is within kHealInterruptM (NaN counts as near)
 enum class LastStandWhy : unsigned char { None = 0, NoSpot, Path, Cornered };
 // D6.5: no spot -> NoSpot; a spot whose way passes within kNoFleePassM of a human (pathPassesNearHumanU, the nearest approach on the way) -> Path; a human within kCorneredM and the way out blocked -> Cornered
 LastStandWhy LastStand( bool fleeSpotFound, float pathPassesNearHumanU, float nearestHumanU, bool wayOutBlocked );
 const char *LastStandWhyName( LastStandWhy w );			// "none" "nospot" "path" "cornered"
-// D6.6: the sprint (skillKind 1 = tf_zombie_class::SkillKind::Sprint, 0 = none -> never): ready, health after the cost still above the flee level (a Flee only needs 1 HP left), and a Rush within kSprintRushM
+// D6.6: the sprint (skillKind 1 = tf_zombie_class::SkillKind::Sprint, 0 = none -> never): ready, health after the cost still above the flee level when the skill has a cost (a Flee only needs 1 HP left; P15cr.1: cost 0 asks nothing of the health), and a Rush within kSprintRushM
 // of the target, a swarm rush, or a Flee. NaN distance -> false.
 bool SkillUseFor( int skillKind, ZombieState s, bool swarmRush, float distToTargetU, int health, int startHealth, int cost, bool ready );
 

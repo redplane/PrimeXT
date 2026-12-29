@@ -36,6 +36,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_damage_kind.h"
 #include "tf_knockback.h"
 #include "tf_weather_light.h"
+#include "tf_sprint_fx.h"	// P15cr.1
+#include "tf_sprint_fx_client.h"
 #include <math.h>
 #include <limits>
 #include <string.h>
@@ -257,7 +259,7 @@ void TestClassTable( void )
 	Check( NearF( c->runSpeed, 250.0f ) && NearF( c->walkSpeed, 68.75f ) && NearF( c->crouchFactor, tf_speed::kGhostCrouchFactor ), "class table: run 250, walk 68.75, crouch the ghost's +10 % (Z22)" );
 	Check( NearF( tf_speed::kMinCrouchSpeed * c->crouchFactor, 54.03f, 0.05f ), "class table: the crouch is 54.03 u/s" );
 	Check( c->heal.delay == 3.0f && c->heal.period == 3.0f && c->heal.amount == 300, "class table: heal 300 HP every 3 s after 3 s still and unhurt (Z23)" );
-	Check( c->skill.kind == SkillKind::Sprint && NearF( c->skill.speed, 275.0f ) && c->skill.duration == 10.0f && c->skill.cooldown == 20.0f && c->skill.healthCost == 500, "class table: the skill row (P15ci.4 uses it): Sprint 275 u/s, 10 s, 20 s cooldown, 500 HP" );
+	Check( c->skill.kind == SkillKind::Sprint && NearF( c->skill.speed, 275.0f ) && c->skill.duration == 10.0f && c->skill.cooldown == 20.0f && c->skill.healthCost == 0, "class table: the skill row (P15ci.4 uses it): Sprint 275 u/s, 10 s, 20 s cooldown, 0 HP (P15cr.1: free)" );
 	Check( !strcmp( c->handModel, "models/weapons/zombie-classic/v_zombie-classic.mdl" ) && !strcmp( c->physKey, "1" ) && !strcmp( c->physKeySkill, "1s" ), "class table: the hand model and the physics keys" );
 	bool sounds = c->handWall && c->handStab && c->handDeploy && c->regainSound;
 	for( int i = 0; i < 2; i++ ) sounds = sounds && c->handSlash[i] && strlen( c->handSlash[i] ) < 64;
@@ -316,7 +318,7 @@ void TestHealStep( void )
 		int sum = 0;
 		bool early = false, first = false;
 		float firstAt = -1.0f, secondAt = -1.0f;
-		int health = 1000;
+		int health = 600;
 		for( float t = 10.0f; t <= 17.0f; t += 0.05f )
 		{
 			const int add = HealStep( c, t, -1.0f, true, health, 2500, row );
@@ -333,40 +335,113 @@ void TestHealStep( void )
 	}
 	{	// hurt within 3 s: 0; hurt restarts the stretch
 		HealClock c;
-		HealStep( c, 10.0f, -1.0f, true, 1000, 2500, row );
-		const int a = HealStep( c, 13.0f, 12.0f, true, 1000, 2500, row );
-		const int b = HealStep( c, 14.9f, 12.0f, true, 1000, 2500, row );
-		const int d = HealStep( c, 15.0f, 12.0f, true, 1000, 2500, row );
+		HealStep( c, 10.0f, -1.0f, true, 900, 2500, row );
+		const int a = HealStep( c, 13.0f, 12.0f, true, 900, 2500, row );
+		const int b = HealStep( c, 14.9f, 12.0f, true, 900, 2500, row );
+		const int d = HealStep( c, 15.0f, 12.0f, true, 900, 2500, row );
 		Check( a == 0 && b == 0 && d == 300, "HealStep: hurt at 12 s: nothing at 13 s, nothing at 14.9 s, +300 at 15 s (3 s after the hit)" );
 	}
 	{	// moving: 0 and the stretch starts again
 		HealClock c;
-		HealStep( c, 10.0f, -1.0f, true, 1000, 2500, row );
-		Check( HealStep( c, 12.5f, -1.0f, false, 1000, 2500, row ) == 0 && HealStep( c, 13.5f, -1.0f, true, 1000, 2500, row ) == 0 && HealStep( c, 16.4f, -1.0f, true, 1000, 2500, row ) == 0 && HealStep( c, 16.5f, -1.0f, true, 1000, 2500, row ) == 300,
+		HealStep( c, 10.0f, -1.0f, true, 900, 2500, row );
+		Check( HealStep( c, 12.5f, -1.0f, false, 900, 2500, row ) == 0 && HealStep( c, 13.5f, -1.0f, true, 900, 2500, row ) == 0 && HealStep( c, 16.4f, -1.0f, true, 900, 2500, row ) == 0 && HealStep( c, 16.5f, -1.0f, true, 900, 2500, row ) == 300,
 			"HealStep: moving at 12.5 s: the 3 s start again from the next still frame (13.5 s -> 16.5 s)" );
 	}
 	{	// capped at max; at max 0
 		HealClock c;
-		HealStep( c, 10.0f, -1.0f, true, 2400, 2500, row );
-		Check( HealStep( c, 13.0f, -1.0f, true, 2400, 2500, row ) == 100 && HealStep( c, 16.0f, -1.0f, true, 2500, 2500, row ) == 0 && HealStep( c, 20.0f, -1.0f, true, 2600, 2500, row ) == 0, "HealStep: capped at his start health (+100 from 2400 of 2500), 0 at or above it" );
+		HealStep( c, 10.0f, -1.0f, true, 1100, 2500, row );
+		const int a = HealStep( c, 13.0f, -1.0f, true, 1100, 2500, row ), b = HealStep( c, 16.0f, -1.0f, true, 1250, 2500, row );
+		Check( a == 150 && b == 0, "HealStep (P15cr.1): from 1100 of 2500 +150 at the first tick (to the cap 1250), then 0" );
+		HealClock c2;
+		HealStep( c2, 10.0f, -1.0f, true, 1000, 2500, row );
+		Check( HealStep( c2, 13.0f, -1.0f, true, 1000, 2500, row ) == 250, "HealStep (P15cr.1): from 1000 of 2500 +250 (the cap, not +300)" );
+		HealClock c3;
+		HealStep( c3, 10.0f, -1.0f, true, 1300, 2500, row );
+		Check( HealStep( c3, 13.0f, -1.0f, true, 1300, 2500, row ) == 0 && HealStep( c3, 20.0f, -1.0f, true, 2500, 2500, row ) == 0 && HealStep( c3, 30.0f, -1.0f, true, 1250, 2500, row ) == 0 && HealStep( c3, 40.0f, -1.0f, true, 2600, 2500, row ) == 0, "HealStep (P15cr.1): at 1250, 1300, 2500 and above of 2500: never heals" );
+		HealClock c4;
+		HealStep( c4, 10.0f, -1.0f, true, 2400, 5000, row );
+		Check( HealStep( c4, 13.0f, -1.0f, true, 2400, 5000, row ) == 100, "HealStep (P15cr.1): a first zombie 2400 of 5000 gets +100 (to 2500)" );
 	}
 	{	// dead, NaN time, clock reset
 		HealClock c;
-		HealStep( c, 10.0f, -1.0f, true, 1000, 2500, row );
+		HealStep( c, 10.0f, -1.0f, true, 900, 2500, row );
 		const float nan = std::numeric_limits<float>::quiet_NaN();
 		Check( HealStep( c, 14.0f, -1.0f, true, 0, 2500, row ) == 0 && c.quietSince < 0.0f, "HealStep: a dead zombie heals nothing and the clock resets" );
-		HealStep( c, 20.0f, -1.0f, true, 1000, 2500, row );
+		HealStep( c, 20.0f, -1.0f, true, 900, 2500, row );
 		const float q = c.quietSince;
-		Check( HealStep( c, nan, -1.0f, true, 1000, 2500, row ) == 0 && c.quietSince == q, "HealStep: a NaN time gives 0 and leaves the clock alone" );
+		Check( HealStep( c, nan, -1.0f, true, 900, 2500, row ) == 0 && c.quietSince == q, "HealStep: a NaN time gives 0 and leaves the clock alone" );
 	}
 	Check( MaxSpeedCvarRaise( false, 100.0f ) == 0.0f && MaxSpeedCvarRaise( true, 320.0f ) == 0.0f && MaxSpeedCvarRaise( true, 275.0f ) == 0.0f && NearF( MaxSpeedCvarRaise( true, 250.0f ), 275.0f ) && NearF( MaxSpeedCvarRaise( true, 100.0f ), 275.0f ),
 		"MaxSpeedCvarRaise: only in a match and only below 275 (the skill speed)" );
 }
 
+void TestHealCap( void )
+{
+	using namespace tf_zombie_rules;
+	Check( kHealCapPercent == 50 && HealCap( 2500 ) == 1250 && HealCap( 5000 ) == 2500 && HealCap( 8000 ) == 4000 && HealCap( 3001 ) == 1500 && HealCap( 0 ) == 0 && HealCap( -5 ) == 0 && HealCap( 1 ) == 0, "HealCap (P15cr.1): 2500 -> 1250, 5000 -> 2500, 8000 -> 4000, 3001 -> 1500, 0 and -5 -> 0" );
+}
+
+void TestSprintFx( void )
+{
+	using namespace tf_sprint_fx;
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	{	// on at 10: 0 at the change, 0.5 at 0.15 s, 1 from 0.3 s
+		Ramp r;
+		Note( r, true, 10.0f );
+		Check( NearF( Level( r, 10.0f ), 0.0f ) && NearF( Level( r, 10.15f ), 0.5f, 0.01f ) && NearF( Level( r, 10.3f ), 1.0f ) && NearF( Level( r, 20.0f ), 1.0f ) && NearF( FovAdd( r, 10.0f ), 0.0f ) && NearF( FovAdd( r, 11.0f ), 15.0f ), "SprintFx: on: level 0, 0.5 at 0.15 s, 1 from 0.3 s; the FOV add 0 then 15" );
+		// off at 12: 1 -> 0.4 at 0.3 s, 0 from 0.5 s
+		Note( r, false, 12.0f );
+		Check( NearF( Level( r, 12.0f ), 1.0f ) && NearF( Level( r, 12.3f ), 0.4f, 0.01f ) && NearF( Level( r, 12.5f ), 0.0f ) && NearF( Level( r, 13.0f ), 0.0f ) && NearF( FovAdd( r, 13.0f ), 0.0f ), "SprintFx: off: 1 -> 0.4 at 0.3 s, 0 from 0.5 s, the view is exactly the player's after it" );
+		const float before = Level( r, 20.0f );
+		Note( r, false, 21.0f );
+		Check( before == Level( r, 21.0f ) && !r.on, "SprintFx: the same value again changes nothing" );
+	}
+	{	// a flip mid-ramp is continuous
+		Ramp r;
+		Note( r, true, 5.0f );
+		Note( r, false, 5.1f );	// level 1/3
+		float worst = 0.0f;
+		for( float t = 5.0f; t < 6.0f; t += 0.001f )
+		{
+			const float d = fabsf( Level( r, t + 0.001f ) - Level( r, t ));
+			if( d > worst ) worst = d;
+		}
+		Check( worst < 0.05f && NearF( Level( r, 5.1f ), 0.3333f, 0.01f ), "SprintFx: a flip mid-ramp keeps the level (no jump above 0.05 between two 1 ms samples)" );
+		Ramp q;
+		Note( q, true, 1.0f );
+		Note( q, false, 1.2f );
+		Note( q, true, 1.3f );	// level 0.667 - 0.1/0.5 = 0.4667
+		Check( NearF( Level( q, 1.3f ), 0.4667f, 0.01f ) && NearF( Level( q, 1.4f ), 0.8f, 0.01f ), "SprintFx: on -> off -> on: continuous from the current level" );
+	}
+	{	// NaN
+		Ramp r;
+		Note( r, true, nan );
+		Check( !r.on && Level( r, nan ) == 0.0f && FovAdd( r, nan ) == 0.0f, "SprintFx: a NaN time is ignored and gives level 0" );
+		Note( r, true, 1.0f );
+		Check( Level( r, nan ) == 0.0f, "SprintFx: Level at a NaN time is 0" );
+	}
+	{	// streaks: always in the band, alpha 0 at level 0, <= 0.35, never in the centre
+		bool band = true, alphaOk = true, zero = true, moved = false;
+		for( int i = 0; i < kStreakCount; i++ )
+			for( int k = 0; k < 50; k++ )
+			{
+				const float now = 3.0f + k * 0.0137f;
+				const Streak s = StreakAt( i, now, 1.0f, 16.0f / 9.0f );
+				const float r0 = sqrtf( powf(( s.x0 - 0.5f ) / 0.5f, 2.0f ) + powf(( s.y0 - 0.5f ) / 0.5f, 2.0f )), r1 = sqrtf( powf(( s.x1 - 0.5f ) / 0.5f, 2.0f ) + powf(( s.y1 - 0.5f ) / 0.5f, 2.0f ));
+				if( r0 < kBandInner - 0.001f || r0 > kBandOuter + 0.001f || r1 < kBandInner - 0.001f || r1 > kBandOuter + 0.001f ) band = false;
+				if( s.alpha < 0.0f || s.alpha > kStreakAlpha + 0.0001f ) alphaOk = false;
+				if( StreakAt( i, now, 0.0f, 1.0f ).alpha != 0.0f ) zero = false;
+				if( StreakAt( i, now + 0.1f, 1.0f, 1.0f ).x1 != s.x1 ) moved = true;
+			}
+		Check( band && alphaOk && zero && moved, "SprintFx: 24 streaks x 50 times: inside radius 0.42..0.75, alpha 0 at level 0 and at most 0.35, and they move" );
+		Check( StreakAt( -1, 1.0f, 1.0f, 1.0f ).alpha == 0.0f && StreakAt( kStreakCount, 1.0f, 1.0f, 1.0f ).alpha == 0.0f && StreakAt( 0, nan, 1.0f, 1.0f ).alpha == 0.0f, "SprintFx: an index out of range or a NaN time gives no streak" );
+	}
+}
+
 void TestSkillClock( void )
 {
 	using namespace tf_zombie_class;
-	const SkillRow row = Find( ClassId::Classic )->skill;	// Sprint, 10 s, 20 s, 500 HP
+	const SkillRow row = Find( ClassId::Classic )->skill;	// Sprint, 10 s, 20 s, 0 HP (P15cr.1)
 	const float nan = std::numeric_limits<float>::quiet_NaN();
 	{	// Ready -> Started at 501 HP, Active until +10
 		SkillClock c;
@@ -398,16 +473,28 @@ void TestSkillClock( void )
 		SkillTry( c, 0.0f, 1000, row );
 		Check( SkillTry( c, 30.5f, 1000, row ) == SkillResult::Started && NearF( c.until, 40.5f ), "SkillTry: a press after the whole cooldown (clock never ticked) starts again" );
 	}
-	{	// health: strictly above the cost
+	{	// P15cr.1: the Classic sprint is free: any health starts it
+		const int hp[3] = { 1, 500, 2500 };
+		for( int k = 0; k < 3; k++ )
+		{
+			SkillClock c;
+			Check( SkillTry( c, 1.0f, hp[k], row ) == SkillResult::Started && c.state == SkillState::Active, "SkillTry (P15cr.1): the free sprint starts at 1, 500 and 2500 HP" );
+		}
+	}
+	{	// the generic rule stays for a row with a cost: strictly above the cost
+		SkillRow paid = row;
+		paid.healthCost = 500;
 		SkillClock c;
-		Check( SkillTry( c, 1.0f, 500, row ) == SkillResult::NoHealth && c.state == SkillState::Ready, "SkillTry: 500 HP is refused (NoHealth), the clock stays Ready" );
-		Check( SkillTry( c, 1.0f, 10, row ) == SkillResult::NoHealth && SkillTry( c, 1.0f, 0, row ) == SkillResult::NoHealth && SkillTry( c, 1.0f, -5, row ) == SkillResult::NoHealth && c.state == SkillState::Ready, "SkillTry: 10, 0 and negative HP are refused" );
-		Check( SkillTry( c, 1.0f, 501, row ) == SkillResult::Started, "SkillTry: 501 HP starts (he keeps 1)" );
+		Check( SkillTry( c, 1.0f, 500, paid ) == SkillResult::NoHealth && c.state == SkillState::Ready, "SkillTry: a row with cost 500: 500 HP is refused (NoHealth), the clock stays Ready" );
+		Check( SkillTry( c, 1.0f, 10, paid ) == SkillResult::NoHealth && SkillTry( c, 1.0f, 0, paid ) == SkillResult::NoHealth && SkillTry( c, 1.0f, -5, paid ) == SkillResult::NoHealth && c.state == SkillState::Ready, "SkillTry: a row with a cost: 10, 0 and negative HP are refused" );
+		Check( SkillTry( c, 1.0f, 501, paid ) == SkillResult::Started, "SkillTry: a row with cost 500: 501 HP starts" );
 	}
 	{	// NotReady comes before NoHealth (a cooldown with low health is NotReady)
 		SkillClock c;
 		SkillTry( c, 0.0f, 1000, row );
-		Check( SkillTry( c, 1.0f, 10, row ) == SkillResult::NotReady, "SkillTry: Active with 10 HP is NotReady (the clock is asked first)" );
+		SkillRow paid = row;
+		paid.healthCost = 500;
+		Check( SkillTry( c, 1.0f, 10, paid ) == SkillResult::NotReady, "SkillTry: Active with 10 HP on a row with a cost is NotReady (the clock is asked first)" );
 	}
 	{	// NaN keeps the state
 		SkillClock c;
@@ -910,20 +997,20 @@ void TestHealInputs( void )
 	const tf_zombie_class::HealRow row = { 3.0f, 3.0f, 300 };
 	{	// still from 10, nothing else: +300 at 13
 		HealClock c;
-		HealStep( c, 10.0f, { true, -1.0f, -1.0f }, 1000, 2500, row );
-		const int a = HealStep( c, 12.9f, { true, -1.0f, -1.0f }, 1000, 2500, row ), b = HealStep( c, 13.0f, { true, -1.0f, -1.0f }, 1000, 2500, row );
+		HealStep( c, 10.0f, { true, -1.0f, -1.0f }, 900, 2500, row );
+		const int a = HealStep( c, 12.9f, { true, -1.0f, -1.0f }, 900, 2500, row ), b = HealStep( c, 13.0f, { true, -1.0f, -1.0f }, 900, 2500, row );
 		Check( a == 0 && b == 300, "HealInputs: still from 10 s, no hurt, no attack: +300 at 13 s (as today)" );
 	}
 	{	// attack at 12: 0 at 14.9, +300 at 15
 		HealClock c;
-		HealStep( c, 10.0f, { true, -1.0f, -1.0f }, 1000, 2500, row );
-		const int a = HealStep( c, 12.5f, { true, -1.0f, 12.0f }, 1000, 2500, row ), b = HealStep( c, 14.9f, { true, -1.0f, 12.0f }, 1000, 2500, row ), d = HealStep( c, 15.0f, { true, -1.0f, 12.0f }, 1000, 2500, row );
+		HealStep( c, 10.0f, { true, -1.0f, -1.0f }, 900, 2500, row );
+		const int a = HealStep( c, 12.5f, { true, -1.0f, 12.0f }, 900, 2500, row ), b = HealStep( c, 14.9f, { true, -1.0f, 12.0f }, 900, 2500, row ), d = HealStep( c, 15.0f, { true, -1.0f, 12.0f }, 900, 2500, row );
 		Check( a == 0 && b == 0 && d == 300, "HealInputs: a swing at 12 s: nothing at 14.9 s, +300 at 15 s" );
 	}
 	{	// hurt 12, attack 13: +300 at 16
 		HealClock c;
-		HealStep( c, 10.0f, { true, -1.0f, -1.0f }, 1000, 2500, row );
-		const int a = HealStep( c, 15.0f, { true, 12.0f, 13.0f }, 1000, 2500, row ), b = HealStep( c, 15.9f, { true, 12.0f, 13.0f }, 1000, 2500, row ), d = HealStep( c, 16.0f, { true, 12.0f, 13.0f }, 1000, 2500, row );
+		HealStep( c, 10.0f, { true, -1.0f, -1.0f }, 900, 2500, row );
+		const int a = HealStep( c, 15.0f, { true, 12.0f, 13.0f }, 900, 2500, row ), b = HealStep( c, 15.9f, { true, 12.0f, 13.0f }, 900, 2500, row ), d = HealStep( c, 16.0f, { true, 12.0f, 13.0f }, 900, 2500, row );
 		Check( a == 0 && b == 0 && d == 300, "HealInputs: hurt at 12 s and a swing at 13 s: +300 at 16 s (the latest counts)" );
 	}
 	{	// hurt every 2 s from 10 to 20: 0 throughout, first heal at 23
@@ -933,7 +1020,7 @@ void TestHealInputs( void )
 		for( float t = 10.0f; t <= 24.0f; t += 0.1f )
 		{
 			if( t >= 10.0f && t <= 20.05f && fmodf( t - 10.0f, 2.0f ) < 0.05f ) last = t;
-			const int add = HealStep( c, t, { true, last, -1.0f }, 1000, 2500, row );
+			const int add = HealStep( c, t, { true, last, -1.0f }, 900, 2500, row );
 			sum += add;
 			if( add > 0 && firstAt < 0 ) firstAt = t;
 		}
@@ -941,28 +1028,28 @@ void TestHealInputs( void )
 	}
 	{	// move restarts (still false), then from the next still frame
 		HealClock c;
-		HealStep( c, 10.0f, { true, -1.0f, -1.0f }, 1000, 2500, row );
-		HealStep( c, 12.5f, { false, -1.0f, -1.0f }, 1000, 2500, row );
-		HealStep( c, 12.6f, { true, -1.0f, -1.0f }, 1000, 2500, row );
-		const int a = HealStep( c, 15.5f, { true, -1.0f, -1.0f }, 1000, 2500, row ), b = HealStep( c, 15.6f, { true, -1.0f, -1.0f }, 1000, 2500, row );
+		HealStep( c, 10.0f, { true, -1.0f, -1.0f }, 900, 2500, row );
+		HealStep( c, 12.5f, { false, -1.0f, -1.0f }, 900, 2500, row );
+		HealStep( c, 12.6f, { true, -1.0f, -1.0f }, 900, 2500, row );
+		const int a = HealStep( c, 15.5f, { true, -1.0f, -1.0f }, 900, 2500, row ), b = HealStep( c, 15.6f, { true, -1.0f, -1.0f }, 900, 2500, row );
 		Check( a == 0 && b == 300, "HealInputs: moving at 12.5 s restarts the stretch (+300 3 s after he is still again)" );
 	}
 	{	// hurt between two ticks: tick at 13, hurt at 14 -> next at 17
 		HealClock c;
-		HealStep( c, 10.0f, { true, -1.0f, -1.0f }, 1000, 2500, row );
-		const int t1 = HealStep( c, 13.0f, { true, -1.0f, -1.0f }, 1000, 2500, row );
-		const int a = HealStep( c, 16.0f, { true, 14.0f, -1.0f }, 1300, 2500, row ), b = HealStep( c, 16.9f, { true, 14.0f, -1.0f }, 1300, 2500, row ), d = HealStep( c, 17.0f, { true, 14.0f, -1.0f }, 1300, 2500, row );
+		HealStep( c, 10.0f, { true, -1.0f, -1.0f }, 900, 2500, row );
+		const int t1 = HealStep( c, 13.0f, { true, -1.0f, -1.0f }, 900, 2500, row );
+		const int a = HealStep( c, 16.0f, { true, 14.0f, -1.0f }, 900, 2500, row ), b = HealStep( c, 16.9f, { true, 14.0f, -1.0f }, 900, 2500, row ), d = HealStep( c, 17.0f, { true, 14.0f, -1.0f }, 900, 2500, row );
 		Check( t1 == 300 && a == 0 && b == 0 && d == 300, "HealInputs: a hit between two heals (13 s, hit 14 s): the next heal at 17 s" );
 	}
 	{	// dead, NaN, old signature
 		HealClock c;
-		HealStep( c, 10.0f, { true, -1.0f, -1.0f }, 1000, 2500, row );
+		HealStep( c, 10.0f, { true, -1.0f, -1.0f }, 900, 2500, row );
 		const int dead = HealStep( c, 14.0f, { true, -1.0f, -1.0f }, 0, 2500, row );
 		HealClock c2, c3;
-		HealStep( c2, 10.0f, -1.0f, true, 1000, 2500, row );
-		HealStep( c3, 10.0f, { true, -1.0f, -1.0f }, 1000, 2500, row );
-		const int o = HealStep( c2, 13.0f, 11.0f, true, 1000, 2500, row ), n = HealStep( c3, 13.0f, { true, 11.0f, -1.0f }, 1000, 2500, row );
-		const int nanv = HealStep( c3, std::numeric_limits<float>::quiet_NaN(), { true, -1.0f, -1.0f }, 1000, 2500, row );
+		HealStep( c2, 10.0f, -1.0f, true, 900, 2500, row );
+		HealStep( c3, 10.0f, { true, -1.0f, -1.0f }, 900, 2500, row );
+		const int o = HealStep( c2, 13.0f, 11.0f, true, 900, 2500, row ), n = HealStep( c3, 13.0f, { true, 11.0f, -1.0f }, 900, 2500, row );
+		const int nanv = HealStep( c3, std::numeric_limits<float>::quiet_NaN(), { true, -1.0f, -1.0f }, 900, 2500, row );
 		Check( dead == 0 && c.quietSince < 0 && o == n && nanv == 0, "HealInputs: dead gives 0 and resets; NaN time gives 0; the old signature equals lastAttack -1" );
 	}
 }
@@ -1020,6 +1107,8 @@ void ZombieSelfTest_f( void )
 	TestFromPhysKey();
 	TestClampHealth();
 	TestHealStep();
+	TestHealCap();	// P15cr.1
+	TestSprintFx();	// P15cr.1
 	TestZombieSpeed();
 	TestSkillClock();
 	TestSkillText();
@@ -1046,8 +1135,15 @@ void ZombieSelfTest_f( void )
 }
 }
 
+// P15cr.1 (evidence): the sprint effect's level and the FOV it adds now
+static void SprintFxLevel_f( void )
+{
+	gEngfuncs.Con_Printf( "TFSPRINTFX level=%.3f fovadd=%.2f time=%.3f\n", tf_sprint_fx_client::LevelNow(), tf_sprint_fx_client::FovAdd(), gEngfuncs.GetClientTime());
+}
+
 void TF_Zombie_RegisterSelfTest( void )
 {
+	gEngfuncs.pfnAddCommand( "tf_sprintfx_level", SprintFxLevel_f );
 	gEngfuncs.pfnAddCommand( "tf_zombie_selftest", ZombieSelfTest_f );
 }
 
