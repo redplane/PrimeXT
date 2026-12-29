@@ -61,8 +61,15 @@ float ZoneDistance( const float p[3], const tf_hostage_rules::Zone *zones, int n
 
 bool Allowed( const float p[3], const tf_hostage_rules::Zone *zones, int nz, const float ( *hostages )[3], int nh )
 {
+	// never inside a zone, with a margin of half a player hull: a Rebel who steps a few units from his spawn must not be in a zone either
 	if( tf_hostage_rules::InsideAny( zones, nz, p ))
 		return false;
+	for( int k = 0; k < 4; k++ )
+	{
+		const float q[3] = { p[0] + ( k & 1 ? kZoneMargin : -kZoneMargin ), p[1] + ( k & 2 ? kZoneMargin : -kZoneMargin ), p[2] };
+		if( tf_hostage_rules::InsideAny( zones, nz, q ))
+			return false;
+	}
 	for( int i = 0; i < nh; i++ )
 	{
 		const float dx = p[0] - hostages[i][0], dy = p[1] - hostages[i][1], dz = p[2] - hostages[i][2];

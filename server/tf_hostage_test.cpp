@@ -3642,13 +3642,13 @@ bool RunSpawns( const char *what )
 			return true;
 		}
 		host->pev->movetype = MOVETYPE_NOCLIP;
-		UTIL_SetOrigin( host, target->pev->origin + Vector( -150.0f, 0, 110.0f ));
-		const Vector look = ( target->pev->origin - host->pev->origin );
-		host->pev->v_angle = UTIL_VecToAngles( look );
-		host->pev->v_angle.x = -host->pev->v_angle.x;
-		host->pev->angles = host->pev->v_angle;
+		const float yaw = target->pev->v_angle.y, rad = yaw * 3.14159265f / 180.0f;
+		const Vector at = target->pev->origin + Vector( -cosf( rad ) * 120.0f, -sinf( rad ) * 120.0f, 30.0f );
+		UTIL_SetOrigin( host, at );
+		host->pev->v_angle = Vector( 5.0f, yaw, 0.0f );
+		host->pev->angles = Vector( 5.0f, yaw, 0.0f );
 		host->pev->fixangle = TRUE;
-		Line( what, true, "host above the %s start at (%.0f %.0f %.0f)", rebel ? "Rebel" : "Special Force", target->pev->origin.x, target->pev->origin.y, target->pev->origin.z );
+		Line( what, true, "host behind the %s start at (%.0f %.0f %.0f)", rebel ? "Rebel" : "Special Force", target->pev->origin.x, target->pev->origin.y, target->pev->origin.z );
 		return true;
 	}
 	tf_hostage_rules::Zone zones[16];

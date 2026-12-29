@@ -455,6 +455,8 @@ void TestHostageSpawnSources( void )
 	  Check( !Allowed( inBrush, all, 3, nullptr, 0 ) && !Allowed( inPoint, all, 3, nullptr, 0 ) && !Allowed( inSpawn, all, 3, nullptr, 0 ) && Allowed( free1, all, 3, nullptr, 0 ), "HostageSpawn Allowed: refuses inside a brush zone, a point zone and a spawn-fallback cylinder" );
 	  const float h[1][3] = { { 300.0f + 1.9f * M, 300.0f, 36.0f } }, h2[1][3] = { { 300.0f + 2.1f * M, 300.0f, 36.0f } };
 	  Check( !Allowed( free1, all, 3, h, 1 ) && Allowed( free1, all, 3, h2, 1 ), "HostageSpawn Allowed: refuses within 1.9 m of a hostage, accepts 2.1 m" ); }
+	{ const float edge10[3] = { 110.0f, 50.0f, 50.0f }, edge20[3] = { 120.0f, 50.0f, 50.0f };
+	  Check( !Allowed( edge10, zones, 1, nullptr, 0 ) && Allowed( edge20, zones, 1, nullptr, 0 ), "HostageSpawn Allowed: keeps 16 u outside a zone (10 u refused, 20 u accepted)" ); }
 	// Collect: order, the 64 u rule, the cap, requireNear
 	{ Point in[5] = {};
 	  const float xs[5] = { 300.0f, 330.0f, 500.0f, 5000.0f, 700.0f };

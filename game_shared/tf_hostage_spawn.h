@@ -22,6 +22,7 @@ constexpr float kZoneHeight = 3.0f * kUnitsPerMeter;	// H85: at most this above 
 constexpr int kMinPoints = 8;				// H85: stop adding sources once this many points exist
 constexpr float kNearHostage = 2.0f * kUnitsPerMeter;	// never within 2 m of a hostage
 constexpr float kNavGap = 96.0f;			// navigation points at least this far apart
+constexpr float kZoneMargin = 16.0f;			// Allowed keeps this far outside a zone (flat)
 constexpr float kKeepGap = 64.0f;			// Collect: a point within this of a kept point is skipped (tf_spawn_pick::kTakenRadius)
 constexpr int kMaxPoints = 64;
 constexpr int kGenTarget = 12;			// Addendum A: the generator fills up to this many points (8 stays the "too few" threshold)
