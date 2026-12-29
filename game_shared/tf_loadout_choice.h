@@ -15,9 +15,10 @@ namespace tf_loadout_choice
 
 enum class Slot : unsigned char { Primary = 0, Secondary, Melee, Explosive, Flash, Armor };	// P15bv.2: Armor is the sixth slot (Kevlar or Kevlar + Helmet; not a weapon)
 constexpr int kSlotCount = 6;
-constexpr int kWireVersion = 3;	// BuildWire writes it; ParseWire also reads 1 (no armour field) and 2 (no grenade counts)
+constexpr int kWireVersion = 4;	// the newest version; ParseWire reads 1 (no armour field), 2 (no grenade counts), 3 and 4 (P15cr.3: the two extra-magazine counts)
+constexpr int kBaseWireVersion = 3;	// BuildWire writes 3 exactly as before, and 4 only when an extra-magazine count is not 0 (a 0 / 0 wire stays byte-identical)
 constexpr int kMinWireVersion = 1;
-int WireFieldCount( int version );	// P15bv.2, P15bv.4: 1 -> 6, 2 -> 7, 3 -> 9, any other version 0
+int WireFieldCount( int version );	// P15bv.2, P15bv.4, P15cr.3: 1 -> 6, 2 -> 7, 3 -> 9, 4 -> 11, any other version 0
 constexpr int kMaxWireLength = 79;	// P15bv.4: was 63 (the longest v3 wire is 64: 60 + the two counts)
 constexpr int kMaxTokenLength = 16;
 constexpr const char *kUserInfoKey = "_tfl";	// a "_" key is never sent to the other clients by the engine
@@ -49,7 +50,11 @@ const char *ReplacementFor( const char *classname );	// "weapon_glock17" -> "wea
 constexpr int kMaxGrenadeCount = 5, kDefaultGrenadeCount = 1;
 bool IsGrenadeSlot( Slot s );				// Explosive, Flash
 // nullptr = empty; count is 0 for an empty slot, 1 for a filled weapon or armour slot, 1..kMaxGrenadeCount for a filled grenade slot (ParseWire sets it; a hand-built Loadout sets it for a grenade slot)
-struct Loadout { const Choice *slot[kSlotCount]; int count[kSlotCount]; };
+// P15cr.3: extraMags = the extra magazines bought for the gun of the Primary (index 0) and Secondary (index 1) slot; each costs tf_magazines::ExtraCostFor( gun ) points
+constexpr int kMagSlots = 2;
+constexpr int kMaxExtraMags = 10;	// the parse sanity cap (= kBudget; the budget is the only real limit)
+int MagSlotIndex( Slot s );		// Primary 0, Secondary 1, any other slot -1
+struct Loadout { const Choice *slot[kSlotCount]; int count[kSlotCount]; int extraMags[kMagSlots]; };
 
 // P15bv.2: the armour of a loadout (the Armor slot: item_kevlar or item_assaultsuit; they are not weapons, never in the weapon registry)
 enum class ArmorKind : unsigned char { None = 0, Kevlar, KevlarHelmet };

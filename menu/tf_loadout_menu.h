@@ -37,6 +37,7 @@ public:
 	int PointsLeft( void ) const { return m_pointsLeft; }
 	bool PointsLow( void ) const { return m_barLow; }
 	bool OnGrenadeCount( tf_loadout_choice::Slot slot, int delta );	// P15bv.4: the "-" and "+" of a grenade cell (1 to 5); pre-join only; false when refused (the status line says why)
+	bool OnExtraMags( tf_loadout_choice::Slot slot, int delta );	// P15cr.3: the "-" and "+" of a magazine card (Primary or Secondary slot); pre-join only; false when refused (the status line says why)
 	bool OnTab( int loadout );				// 0-2
 	bool OnFilter( tf_loadout_choice::Filter f );
 	bool OnScroll( int notches );				// P15bv.1: the wheel; notches > 0 scroll down. false when the tab does not scroll or the screen is in game
@@ -110,6 +111,8 @@ private:
 	CMenuAction m_rowBg[tf_loadout_choice::kSlotCount], m_rowKind[tf_loadout_choice::kSlotCount], m_rowName[tf_loadout_choice::kSlotCount], m_rowRemove[tf_loadout_choice::kSlotCount];
 	CMenuAction m_filterBtn[tf_loadout_choice::kFilterCount];
 	CMenuAction m_cntMinus[2], m_cntPlus[2];
+	CMenuAction m_magMinus[tf_loadout_choice::kMagSlots], m_magPlus[tf_loadout_choice::kMagSlots];	// P15cr.3: the "-" and "+" laid over the two magazine cards of the Equipment filter
+	int m_magCardK[tf_loadout_choice::kMagSlots] = { -1, -1 };	// the card widget that shows each magazine card now (-1 = none)
 	CMenuAction m_rowCost[tf_loadout_choice::kSlotCount], m_cardCost[tf_menu_style::kVisibleCards];	// P15bv.5: the points of a filled slot / of a catalogue item, right-aligned on the title line
 	CMenuAction m_barTrack, m_barFill, m_barText;	// P15bv.5: the points bar		// P15bv.4: the count buttons of the explosive (0) and flash (1) cells
 	CMenuAction m_card[tf_menu_style::kVisibleCards], m_cardKind[tf_menu_style::kVisibleCards], m_cardMark[tf_menu_style::kVisibleCards];
@@ -130,7 +133,7 @@ private:
 
 	// text buffers (the items keep pointers)
 	char m_profText[96] = "", m_rowText[tf_loadout_choice::kSlotCount][80] = {}, m_cardText[tf_menu_style::kVisibleCards][40] = {}, m_markText[tf_menu_style::kVisibleCards][40] = {},
-		m_kindText[tf_menu_style::kVisibleCards][24] = {}, m_confirmText[96] = "", m_alertText[260] = "", m_statusText[200] = "", m_editMsgText[64] = "", m_noProfileText[96] = "",
+		m_kindText[tf_menu_style::kVisibleCards][40] = {}, m_confirmText[96] = "", m_alertText[260] = "", m_statusText[200] = "", m_editMsgText[64] = "", m_noProfileText[96] = "",
 		m_inUseText[48] = "", m_stateText[120] = "", m_hintText[200] = "";
 	const char *m_cardClass[tf_menu_style::kVisibleCards] = {};
 	bool m_banZombie = false;				// P15ci.1: the context is "zombie": only the shield is not available
