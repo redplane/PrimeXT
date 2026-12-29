@@ -257,6 +257,13 @@ PushWhy ShouldPushRoutes( const float *holdAge, const bool *groupAlive, int rout
 	return PushWhy::None;
 }
 
+bool BotInPlace( float sinceHoldSeen, float flat2D, float dz )
+{
+	if( sinceHoldSeen >= 0.0f && sinceHoldSeen <= kHoldSeenWindow )
+		return true;
+	return flat2D >= 0.0f && flat2D <= kInPlaceRadius && fabsf( dz ) <= kInPlaceHeight;
+}
+
 bool FlankFitsBomb( float bombLeft, float flankTravel, float defuseTime )
 {
 	return tf_bot::DefuseFeasible( bombLeft, flankTravel + kFlankExtraTimeBomb, defuseTime );

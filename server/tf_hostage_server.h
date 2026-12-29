@@ -98,6 +98,7 @@ bool HoldSpot( CBaseEntity *hostage, Vector &out );
 int FollowingDeaths( void );					// the hostages that died while following, this map
 void OnRoundBegun( void );					// the mode's OnRoundBegun (after the respawns and the bots' kit): ApplyPenalty, then RoundStartRolls
 void ApplyPenalty( void );					// P15cq.4 (H58, H59, H62): every player punished at a hostage death (any team, human or bot), certain: secondary + melee only; the list is consumed (next round only); a human is told (centre text 5 s and a chat note to him only)
+void TellTick( void );					// P15cq.11: every frame of a Live round: the centre text of a punished human goes out 1 s after his respawn
 void RoundStartRolls( void );					// H32: every living hostage rolls once per remembered Special Force killer: 50 % refuses him
 #ifdef TF_DEV_TESTS
 bool DevLastSent( int &alive, int &rescued, int &dead, int &killer );	// P15cm.5: the values of the last TFHostage counts send and the last killer index sent (0 = none yet); false before the first send

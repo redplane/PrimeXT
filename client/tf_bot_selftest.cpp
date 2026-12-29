@@ -5814,6 +5814,16 @@ void TestShouldPushRoutes( void )
 	Check( !strcmp( fl::PushWhyName( W::AllInPlace ), "all-in-place" ) && !strcmp( fl::PushWhyName( W::GroupDown ), "group-down" ), "push routes: the reason names" );
 }
 
+void TestBotInPlace( void )
+{
+	namespace fl = tf_bot_flank;
+	Check( fl::BotInPlace( 0.5f, 900.0f, 0.0f ) && fl::BotInPlace( 1.5f, 900.0f, 500.0f ), "in place: seen holding within 1.5 s is in place wherever the numbers say" );
+	Check( !fl::BotInPlace( 1.6f, 900.0f, 0.0f ) && !fl::BotInPlace( 100.0f, -1.0f, 0.0f ), "in place: seen holding longer ago and far (or no distance) is not in place" );
+	Check( fl::BotInPlace( 100.0f, 8.0f * 39.37f, 0.0f ) && !fl::BotInPlace( 100.0f, 8.0f * 39.37f + 1.0f, 0.0f ), "in place: within 8 m of the hold spot counts (a fight stopped the walk), 8 m + 1 u does not" );
+	Check( fl::BotInPlace( 100.0f, 100.0f, -80.0f ) && !fl::BotInPlace( 100.0f, 100.0f, 81.0f ) && !fl::BotInPlace( 100.0f, 100.0f, -81.0f ), "in place: within 80 u of the hold height only (another floor is not in place)" );
+	Check( fl::BotInPlace( -1.0f, 50.0f, 0.0f ) && !fl::BotInPlace( -1.0f, -1.0f, 0.0f ), "in place: never seen holding (negative time) uses the distance only" );
+}
+
 void TestAssignRoles( void )
 {
 	namespace fl = tf_bot_flank;
@@ -6191,6 +6201,7 @@ void BotSelfTest_f( void )
 	TestAssignRoles();
 	TestShouldPush();
 	TestShouldPushRoutes();
+	TestBotInPlace();
 	TestFlankFitsBomb();
 	TestFlankHops();
 	TestFlankArrivesInTime();

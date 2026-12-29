@@ -30,6 +30,9 @@ constexpr float kHopLength = 12.0f * kUnitsPerMeter;		// a flanker walks the sec
 constexpr float kFlankTravelSlack = 1.3f;			// P15cm.7b (H47): a flanker walks about this much longer than the straight run (hops, doors, fights)
 constexpr int kMaxRoutes = 3;					// P15cq.10 (H68): up to three routes to the objective
 constexpr float kMaxSharedShare = 0.25f;			// two routes are distinct when their last 15 m share at most this part of the length (both ways)
+constexpr float kHoldSeenWindow = 1.5f;			// P15cq.11: a bot was seen holding at its hold spot this recently (seconds)
+constexpr float kInPlaceRadius = 8.0f * kUnitsPerMeter;		// P15cq.11: a bot within this distance of its hold spot (a fight on the way or at the hold stopped its walk) counts as in place
+constexpr float kInPlaceHeight = 80.0f;			// ... and within this height of it
 constexpr int kMaxTail = 64;					// links kept of a route tail
 
 struct Link { int from, to; };					// undirected: (a,b) == (b,a)
@@ -68,6 +71,9 @@ PushWhy ShouldPush( float holdAge, float planAge, int flankersPlanned, int flank
 // with no bot dealt is passed alive and in place); planAge = seconds since the plan was made. First reason that holds: a group lost its last bot -> GroupDown; every group in place -> AllInPlace;
 // the first group in place for kPushTimeout s (the largest holdAge) or planAge >= kHardCap -> Timeout; else None. routes <= 0 -> None
 PushWhy ShouldPushRoutes( const float *holdAge, const bool *groupAlive, int routes, float planAge );
+// P15cq.11: a living route bot counts as in place at its hold spot when it was seen holding within kHoldSeenWindow s (sinceHoldSeen), or it stands within kInPlaceRadius (flat) and kInPlaceHeight of
+// the hold spot (flat2D, dz = feet minus hold height): a fight on the way, or at the hold, no longer keeps a group from counting as in place. A negative distance = unknown (not in place by distance)
+bool BotInPlace( float sinceHoldSeen, float flat2D, float dz );
 // bomb defuse (H36): the flank is used only when DefuseFeasible( bombLeft, flankTravel + kFlankExtraTimeBomb, defuseTime )
 bool FlankFitsBomb( float bombLeft, float flankTravel, float defuseTime );
 // P15cm.7b (H47): a planted-bomb retake flanks only when the flankers can still arrive and the bomb can still be defused: bombLeft > flankTravel x kFlankTravelSlack + holdTravel (the walk of the nearest bot at

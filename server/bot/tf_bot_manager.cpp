@@ -522,10 +522,17 @@ void Cmd_List_f( void )
 void Cmd_DevPause_f( void )
 {
 	const bool p = atoi( CMD_ARGV( 1 )) != 0;
+	// P15cq.11: tf_dev_bot_pause <0|1> [sf|rebel]: only the bots of that team (the evidence runs of the Rebel defence pause the Special Force bots)
+	const char *only = CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "";
 	for( int i = 1; i <= MaxClients(); i++ )
 		if( g_bots[i] )
+		{
+			CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( *only && ( !pl || pl->m_tfTeam != ( !strcmp( only, "sf" ) ? tf_teams::Team::SpecialForce : tf_teams::Team::Rebel )))
+				continue;
 			g_bots[i]->SetPaused( p );
-	ALERT( at_console, "tf_dev_bot_pause: %d\n", p ? 1 : 0 );
+		}
+	ALERT( at_console, "tf_dev_bot_pause: %d %s\n", p ? 1 : 0, *only ? only : "all" );
 }
 
 void Cmd_DevInfo_f( void )

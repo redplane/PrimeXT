@@ -1126,6 +1126,10 @@ void CTfBot::GuardStrayMove( CBasePlayer *pl, float dt )
 #ifdef TF_DEV_TESTS
 extern cvar_t tf_dev_rebel_old_cvar;
 #endif
+#ifdef TF_DEV_TESTS
+static int g_leashBackSteps = 0;
+int TF_Bot_LeashBackSteps( void ) { return g_leashBackSteps; }		// P15cq.11: the frames in which a guard walked back because the leash did not allow the chase (tf_test_bot_hostage leash-far / leash-near)
+#endif
 bool CTfBot::GuardLeashStep( CBasePlayer *pl, const tf_bot::Entry &te, float dt )
 {
 #ifdef TF_DEV_TESTS
@@ -1151,6 +1155,9 @@ bool CTfBot::GuardLeashStep( CBasePlayer *pl, const tf_bot::Entry &te, float dt 
 		m_leashLogAt = gpGlobals->time + 2.0f;
 		ALERT( at_console, "TFBOTH leash slot=%d back dist=%.0f target=%.0f\n", m_index, myD / 39.37f, tD / 39.37f );
 	}
+#ifdef TF_DEV_TESTS
+	g_leashBackSteps++;
+#endif
 	const Vector post = m_campNode >= 0 ? tf_bot_map::Floor( m_campNode ) : m_hostageCentre;
 	m_triggerDown = false;
 	WalkTo( pl, post, dt, false, true );

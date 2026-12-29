@@ -10,6 +10,7 @@ tf_test_bot_hostage <stage> [args], every result a line "TFBOTHTEST stage=<s> ..
   guard                      ok when every Rebel bot holds within 15 m of its group (P15cq.9: every Rebel bot guards)
   holdfire-rebel / holdfire-rebel-check   a Rebel shoots at a Special Force bot with a Held hostage in the line: ok when it held fire (P15cq.9, H63)
   holdfire-rebel-sf          the same with the hostage led by Special Force (SetLeader): "holdfire-rebel-check" is ok when the Rebel fired through it
+  leash-far / leash-near / leash-check   P15cq.11: a guard 19 m from its group with a frozen Special Force target 30 m (far) or 19 m (near) from the group: far = it walks back to within 15 m (TFBOTH leash), near = no walk back; it never goes beyond 23 m
   hunt-setup [last]          a frozen Special Force bot leads a hostage 6 m from a Rebel guard ("last": every other hostage is killed first); the team picks hunters (TFBOTH hunt lines)
   hunt-check [none]          ok when 1 to half of the living Rebel bots are hunters (none: when there are no hunters left); hunt-end ends the rescue (the hostage loses its leader)
   stray-setup / stray-check  a brave hostage is made Lost behind a Rebel guard (its Special Force leader is killed): the guard fetches it (TFBOTH stray fetch, lead, home)
@@ -44,11 +45,14 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot_perception.h"
 #include "bot/tf_bot_hostage.h"
+#include "bot/tf_bot_map.h"
 #include "nav/tf_nav_world.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdarg.h>
 #include <math.h>
+
+int TF_Bot_LeashBackSteps( void );		// tf_bot_hostage_run.cpp (P15cq.11)
 
 namespace
 {
@@ -233,7 +237,7 @@ void Place( CBasePlayer *p, const Vector &feet, const Vector &lookDir )
 	p->pev->fixangle = 1;
 }
 
-int g_passBase = 0;
+int g_passBase = 0, g_holdRebelSlot = 0, g_holdSfSlot = 0, g_holdTargetSeen = 0;
 bool g_rebelShoots = false;
 int g_holdMode = 0;		// 0 a Special Force bot shoots, 1 a Rebel shoots and the hostage is Held (it holds fire: P15cq.9), 2 a Rebel shoots and Special Force leads the hostage (it fires)
 void HoldFire( int mode = 0 )
@@ -261,6 +265,25 @@ void HoldFire( int mode = 0 )
 		if( !h || h->Following())
 			continue;
 		const Vector feet = ents[i]->pev->origin + Vector( 0, 0, ents[i]->pev->mins.z );
+		if( mode == 1 )
+		{
+			// P15cq.11: the shooting Rebel must be a guard of this hostage's own group (another group's guard sees a target 30 m from its centre beyond the leash and walks back instead of firing)
+			float best = 1e9f;
+			for( int j = 1; j <= gpGlobals->maxClients; j++ )
+			{
+				CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( j );
+				Vector c;
+				CTfBot *gb = tf_bot_manager::Find( j );
+				if( !p || !p->IsPlayer() || !p->IsAlive() || !gb || gb->MissionRole() != tf_bot::Role::GuardHostages || p->m_tfTeam != tf_teams::Team::Rebel || !tf_bot_team::HostageGroupCentre( tf_bot_team::HostageGuardGroup( j ), c ))
+					continue;
+				const float d = ( c - ents[i]->pev->origin ).Length2D();
+				if( d < best )
+				{
+					best = d;
+					rebel = p;
+				}
+			}
+		}
 		for( int k = 0; k < 8; k++ )
 		{
 			const float a = (float)k * 45.0f * 3.14159265f / 180.0f;
@@ -282,7 +305,11 @@ void HoldFire( int mode = 0 )
 			{
 				sf->pev->flags |= FL_FROZEN | FL_GODMODE;		// P15cm.6b (H37): the Rebel is the shooter, the Special Force bot the frozen target behind the hostage: the Rebel fires, the hostage may be hit
 				rebel->pev->takedamage = DAMAGE_NO;
-				rebel->pev->flags |= FL_FROZEN;		// it stays where the stage put it (a guard walks back to its post otherwise: the hostage would not be in the line any more); a frozen bot still fires
+				CTfBot *rb = tf_bot_manager::Find( rebel->entindex());
+				if( mode == 1 && rb )
+					rb->SetStand( true );		// P15cq.11: a Held hostage: the Rebel stays where the stage put it (a guard walks back to its post otherwise) but still sees, aims and fires (rebel-target-frames counts it)
+				else
+					rebel->pev->flags |= FL_FROZEN;		// a hostage Special Force leads: the guard would become a hunter and chase; frozen it keeps the line (a frozen bot still fires)
 			}
 			else
 			{
@@ -290,9 +317,13 @@ void HoldFire( int mode = 0 )
 				sf->pev->takedamage = DAMAGE_NO;
 			}
 			g_holdBase = tf_bot_perception::HostageHolds();
+			g_holdRebelSlot = rebel->entindex();
+			g_holdSfSlot = sf->entindex();
+			g_holdTargetSeen = 0;
 			g_holdHostage = ents[i]->entindex();
 			g_holdHealth = ents[i]->pev->health;
-			Line( "holdfire", true, "hostage=%d sf=%d rebel=%d dir=%d holds-before=%d hostage-health=%.0f", g_holdHostage, sf->entindex(), rebel->entindex(), k * 45, g_holdBase, g_holdHealth );
+			CTfBot *rbLine = tf_bot_manager::Find( rebel->entindex());
+			Line( "holdfire", true, "hostage=%d sf=%d rebel=%d (%s) dir=%d holds-before=%d hostage-health=%.0f", g_holdHostage, sf->entindex(), rebel->entindex(), rbLine ? rbLine->RoleLogName() : "?", k * 45, g_holdBase, g_holdHealth );
 			return;
 		}
 	}
@@ -311,10 +342,12 @@ void HoldFireCheck( void )
 		{
 			// P15cq.9 (H63): the hostage is Held: a Rebel bot holds fire with it in the line, whatever the stage's other bots do
 			// ok = no Rebel shot went through the Held hostage and it is unhurt; holds > 0 shows a shot was really held (the bots of the stage may not get a line on each other: then holds is 0 and the rule is shown by the self-test and the natural rounds)
-			Line( "holdfire-rebel-check", passes == 0 && alive && e->pev->health >= g_holdHealth, "mode=held rebel-holds=%d rebel-passes=%d hostage-alive=%d health=%.0f (was %.0f)", holds, passes, alive ? 1 : 0, alive ? e->pev->health : 0.0f, g_holdHealth );
+			// P15cq.11: meaningful only when the Rebel really had the Special Force bot as its target (target-frames > 0) and a shot was held (holds > 0): then no shot went through the Held hostage and it is unhurt
+			Line( "holdfire-rebel-check", passes == 0 && alive && e->pev->health >= g_holdHealth && holds > 0 && g_holdTargetSeen > 0, "mode=held rebel-holds=%d rebel-passes=%d rebel-target-frames=%d hostage-alive=%d health=%.0f (was %.0f)%s", holds, passes, g_holdTargetSeen, alive ? 1 : 0, alive ? e->pev->health : 0.0f, g_holdHealth, holds > 0 && g_holdTargetSeen > 0 ? "" : " (no held shot or the Rebel never targeted the Special Force bot: nothing was shown)" );
 			return;
 		}
-		Line( "holdfire-rebel-check", passes > 0, "rebel-passes=%d (shots a Rebel took with the hostage in the line) sf-holds-meanwhile=%d (other Special Force bots; the plain holdfire stage pins the SF hold) hostage-alive=%d health=%.0f (was %.0f)", passes, holds, alive ? 1 : 0, alive ? e->pev->health : 0.0f, g_holdHealth );
+		// P15cq.11: a Special Force-led hostage does not limit a Rebel: ok when shots were taken through it (rebel-passes) or it was hit (a hunter fires by its own pick, which the pass counter does not see)
+		Line( "holdfire-rebel-check", passes > 0 || !alive || e->pev->health < g_holdHealth, "rebel-passes=%d (shots a Rebel took with the hostage in the line) sf-holds-meanwhile=%d (other Special Force bots; the plain holdfire stage pins the SF hold) hostage-alive=%d health=%.0f (was %.0f)", passes, holds, alive ? 1 : 0, alive ? e->pev->health : 0.0f, g_holdHealth );
 		return;
 	}
 	Line( "holdfire-check", alive && holds > 0 && e->pev->health >= g_holdHealth, "holds=%d hostage-alive=%d health=%.0f (was %.0f)", holds, alive ? 1 : 0, alive ? e->pev->health : 0.0f, g_holdHealth );
@@ -462,6 +495,132 @@ void StrayCheck( void )
 				onTrip++;
 		}
 	Line( "stray-check", h && ( h->ControlNow() == tf_hostage_control::Control::Held || h->ControlNow() == tf_hostage_control::Control::LedByRebel || h->ControlNow() == tf_hostage_control::Control::GoingHome || onTrip > 0 ), "hostage=%d control=%s following=%d bots-on-the-trip=%d", g_strayHostage, h ? tf_hostage_control::ControlName( h->ControlNow()) : "gone", h && h->Following() ? 1 : 0, onTrip );
+}
+
+// ---- P15cq.11: the leash of a Rebel guard (D9.3): leash-far / leash-near, then leash-check ----
+// leash-far: the guard is put about 19 m from its group's centre (beyond its 15 m area, inside the 23 m leash) and a frozen Special Force bot stands 25 to 34 m from the centre in its view: it may not chase, it walks back to its post (TFBOTH leash).
+// leash-near: the guard is put near its post and the Special Force bot stands 17 to 21 m from the centre (inside the leash): no walk back is counted; either way the guard never goes beyond 23 m.
+int g_leashGuard = 0, g_leashBase = 0;
+bool g_leashFar = false;
+float g_leashMax = 0.0f, g_leashStartD = 0.0f, g_leashT0 = 0.0f;
+Vector g_leashCentre;
+
+bool FloorAt( float x, float y, float refZ, Vector &feet )
+{
+	TraceResult tr;
+	UTIL_TraceLine( Vector( x, y, refZ + 60.0f ), Vector( x, y, refZ - 240.0f ), ignore_monsters, nullptr, &tr );
+	if( tr.fStartSolid || tr.flFraction >= 1.0f )
+		return false;
+	feet = tr.vecEndPos;
+	return true;
+}
+
+// a guard spot G (a graph node's floor gMin..gMax m from the centre C) and a target spot T (another node's floor tMin..tMax m from C) with a clear line between them (both within 30 u of one height)
+bool FindLeashSpots( const Vector &C, float gMin, float gMax, float tMin, float tMax, Vector &G, Vector &T )
+{
+	const float m = 39.37f;
+	int cand[256];
+	const int n = tf_nav_world::Graph().NearestCandidates( tf_nav_world::FromVector( C ), tf_bot_nav::kMask, tMax * m, cand, 256 );
+	for( int i = 0; i < n; i++ )
+	{
+		const Vector g = tf_bot_map::Floor( cand[i] );
+		const float gD = ( Vector( g.x, g.y, C.z ) - C ).Length2D() / m;
+		if( gD < gMin || gD > gMax )
+			continue;
+		for( int j = 0; j < n; j++ )
+		{
+			const Vector t = tf_bot_map::Floor( cand[j] );
+			const float tD = ( Vector( t.x, t.y, C.z ) - C ).Length2D() / m;
+			if( i == j || tD < tMin || tD > tMax || fabsf( t.z - g.z ) > 30.0f || ( t - g ).Length2D() < 5.0f * m )
+				continue;
+			if( !ClearLine( g + Vector( 0, 0, 38 ), t + Vector( 0, 0, 38 )))
+				continue;
+			G = g;
+			T = t;
+			return true;
+		}
+	}
+	return false;
+}
+
+void LeashSetup( bool isFar )
+{
+	CBasePlayer *guard = nullptr;
+	Vector centre;
+	for( int i = 1; i <= gpGlobals->maxClients && !guard; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		CTfBot *b = tf_bot_manager::Find( i );
+		if( p && b && p->IsAlive() && p->m_tfTeam == tf_teams::Team::Rebel && b->MissionRole() == tf_bot::Role::GuardHostages && tf_bot_team::HostageGroupCentre( tf_bot_team::HostageGuardGroup( i ), centre ) )
+			guard = p;
+	}
+	CBasePlayer *sf = FirstBot( tf_teams::Team::SpecialForce );
+	const char *name = isFar ? "leash-far" : "leash-near";
+	if( !guard || !sf )
+	{
+		Line( name, false, "needs a Rebel guard (guard=%d) and a Special Force bot (sf=%d)", guard ? 1 : 0, sf ? 1 : 0 );
+		return;
+	}
+	const float m = 39.37f;
+	Vector gFeet, tFeet;
+	if( !FindLeashSpots( centre, isFar ? 16.5f : 6.0f, isFar ? 21.5f : 12.0f, isFar ? 25.0f : 17.0f, isFar ? 34.0f : 21.0f, gFeet, tFeet ))
+	{
+		Line( name, false, "no pair of graph nodes round the group's centre with a clear line between them (guard 16.5-21.5 m / 6-12 m, target 25-34 m / 17-21 m from the centre)" );
+		return;
+	}
+	for( int j = 1; j <= gpGlobals->maxClients; j++ )
+	{
+		CBasePlayer *o = (CBasePlayer *)UTIL_PlayerByIndex( j );
+		if( o && o != sf && o->IsPlayer() && o->IsAlive() && o->m_tfTeam == tf_teams::Team::SpecialForce )
+			o->pev->flags |= FL_FROZEN | FL_GODMODE;		// the other Special Force bots stay out of it
+	}
+	guard->pev->flags |= FL_GODMODE;		// the frozen target fires at the guard if it can: the stage is about where the guard walks, not whether it lives
+	Place( guard, gFeet, ( tFeet - gFeet ).Normalize());
+	Place( sf, tFeet, ( gFeet - tFeet ).Normalize());
+	sf->pev->flags |= FL_FROZEN | FL_GODMODE;
+	sf->pev->takedamage = DAMAGE_NO;
+	g_leashGuard = guard->entindex();
+	g_leashFar = isFar;
+	g_leashCentre = centre;
+	g_leashBase = TF_Bot_LeashBackSteps();
+	g_leashStartD = ( guard->pev->origin - centre ).Length2D();
+	g_leashMax = g_leashStartD;
+	g_leashT0 = gpGlobals->time;
+	Line( name, true, "guard=%d put %.1f m from its group's centre, Special Force target %d %.1f m from the centre and %.1f m from the guard in its view (the leash allows a chase while both are within 23 m)", g_leashGuard, g_leashStartD / m, sf->entindex(),
+		( Vector( tFeet.x, tFeet.y, centre.z ) - centre ).Length2D() / m, ( tFeet - gFeet ).Length2D() / m );
+}
+
+void LeashThink( void )
+{
+	if( g_holdRebelSlot > 0 && g_rebelShoots )
+		if( CTfBot *rb = tf_bot_manager::Find( g_holdRebelSlot ))
+			if( rb->TestTargetEnt() == g_holdSfSlot )
+				g_holdTargetSeen++;		// P15cq.11: the frames in which the shooting Rebel had the Special Force bot as its target (the stage proves nothing when it never did)
+	if( g_leashGuard <= 0 )
+		return;
+	CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( g_leashGuard );
+	if( !p || !p->IsAlive())
+		return;
+	const float d = ( p->pev->origin - g_leashCentre ).Length2D();
+	if( d > g_leashMax )
+		g_leashMax = d;
+}
+
+void LeashCheck( void )
+{
+	CBasePlayer *p = g_leashGuard > 0 ? (CBasePlayer *)UTIL_PlayerByIndex( g_leashGuard ) : nullptr;
+	if( !p || !p->IsAlive())
+	{
+		Line( "leash-check", false, "the guard %d is gone or dead", g_leashGuard );
+		return;
+	}
+	const float m = 39.37f, now = ( p->pev->origin - g_leashCentre ).Length2D();
+	const int steps = TF_Bot_LeashBackSteps() - g_leashBase;
+	const float cap = tf_bot::kGuardRadius + 8.0f * m + 48.0f;		// the 15 m area, the 8 m leash and a node radius
+	const bool never = g_leashMax <= cap;
+	const bool ok = g_leashFar ? ( never && steps > 0 && now <= tf_bot::kGuardRadius + 48.0f ) : ( never && steps == 0 );
+	Line( "leash-check", ok, "%s: walk-back frames=%d, now %.1f m from the centre (start %.1f m), farthest %.1f m (cap %.1f m: it never followed beyond the leash)", g_leashFar ? "far target (30 m): it walks back to within 15 m" : "near target (19 m): no walk back",
+		steps, now / m, g_leashStartD / m, g_leashMax / m, cap / m );
 }
 
 // the number of links and nodes of a route a hostage cannot take
@@ -941,6 +1100,9 @@ void Cmd_f( void )
 	else if( !strcmp( stage, "hunt-setup" )) HuntSetup( CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "last" ));
 	else if( !strcmp( stage, "hunt-check" )) HuntCheck( CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "none" ));
 	else if( !strcmp( stage, "hunt-end" )) HuntEnd();
+	else if( !strcmp( stage, "leash-far" )) LeashSetup( true );
+	else if( !strcmp( stage, "leash-near" )) LeashSetup( false );
+	else if( !strcmp( stage, "leash-check" )) LeashCheck();
 	else if( !strcmp( stage, "stray-setup" )) StraySetup();
 	else if( !strcmp( stage, "stray-check" )) StrayCheck();
 	else if( !strcmp( stage, "lead-links" )) LeadLinks();
@@ -988,6 +1150,7 @@ void TF_BotHostageTestFrame( void )
 	RescueThink();
 	ShotsThink();
 	FreezeThink();
+	LeashThink();
 	for( int i = 0; i < g_nJobs; )
 	{
 		if( g_jobs[i].at > gpGlobals->time )

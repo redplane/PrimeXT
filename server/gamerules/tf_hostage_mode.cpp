@@ -128,6 +128,11 @@ protected:
 		return tf_hostage_server::ResetRound();
 	}
 
+	void OnRoundTick( void ) override
+	{
+		tf_hostage_server::TellTick();	// P15cq.11
+	}
+
 	void OnRoundBegun( void ) override
 	{
 		tf_hostage_server::OnRoundBegun();	// P15cm.4: after the respawns AND the bots' kit (tf_bot_manager::OnRoundStart gives it): the last-hostage penalty, then the refusal rolls
