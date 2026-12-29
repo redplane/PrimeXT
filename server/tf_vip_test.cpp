@@ -632,8 +632,10 @@ bool RunEquipStage( const char *what, CBasePlayer *vip, int formerIdx )
 		int mx = 0;
 		const bool complete = KitComplete( vip, why, sizeof( why ));
 		const int reserve = ReserveOfClass( vip, "weapon_deagle", &mx );
+		// a bot VIP raises the ballistic shield as cover right after spawning (P15ba.8, by design): the weapon in hand is checked for a human VIP only (human 2026-12-29)
+		const bool botVip = ( vip->pev->flags & FL_FAKECLIENT ) != 0;
 		const int m61 = ReserveOfClass( vip, "weapon_m61" ), fb = ReserveOfClass( vip, "weapon_flashbang" );
-		ReportStage( "kit", complete && ActiveIsClass( vip, tf_vip_rules::kKitInHand ) && reserve == tf_magazines::SpareRounds( "weapon_deagle" ) && m61 == 1 && fb == 1 && (int)vip->pev->armorvalue == 200 && vip->ArmourCap() == 200,
+		ReportStage( "kit", complete && ( botVip || ActiveIsClass( vip, tf_vip_rules::kKitInHand )) && reserve == tf_magazines::SpareRounds( "weapon_deagle" ) && m61 == 1 && fb == 1 && (int)vip->pev->armorvalue == 200 && vip->ArmourCap() == 200,
 			"complete=%d(%s) active=%s deagle-reserve=%d/%d m61=%d flashbang=%d armour=%.0f cap=%d", complete ? 1 : 0, why, vip->m_pActiveItem ? STRING( vip->m_pActiveItem->pev->classname ) : "none",
 			reserve, mx, m61, fb, vip->pev->armorvalue, vip->ArmourCap());
 	}
