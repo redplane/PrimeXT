@@ -274,8 +274,8 @@ int Landmarks( CBasePlayer *bot, std::string *names, Landmark *out, int cap )
 	}
 	const tf_teams::Team mine = bot->m_tfTeam;
 	const tf_teams::Team theirs = mine == tf_teams::Team::Rebel ? tf_teams::Team::SpecialForce : tf_teams::Team::Rebel;
-	add( "at our spawn", CentreOfClass( tf_teams::SpawnClass( mine )));
-	add( "at their spawn", CentreOfClass( tf_teams::SpawnClass( theirs )));
+	add( "at our spawn", CentreOfClass( g_pGameRules && g_pGameRules->Mode() ? g_pGameRules->Mode()->SpawnClassFor( mine ) : tf_teams::SpawnClass( mine )));
+	add( "at their spawn", CentreOfClass( g_pGameRules && g_pGameRules->Mode() ? g_pGameRules->Mode()->SpawnClassFor( theirs ) : tf_teams::SpawnClass( theirs )));
 	const int vip = tf_mode::Active() ? tf_mode::Active()->VipIndex() : 0;
 	if( vip > 0 )
 		if( CBasePlayer *v = PlayerAt( vip ))

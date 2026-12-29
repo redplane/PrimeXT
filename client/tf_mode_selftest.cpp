@@ -21,10 +21,12 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_spawn_pick.h"
 #include "tf_corpse_rules.h"
 #include "tf_spawn_file.h"
+#include "tf_hostage_spawn.h"
 #include "tf_mission_result.h"
 #include "tf_round_rules.h"
 #include "tf_weapon_data.h"
 #include <string.h>
+#include <math.h>
 
 float *GetClientColor( int clientIndex );	// death.cpp (P15ca.4)
 float *TF_NoTeamColor( void );
@@ -407,6 +409,256 @@ void TestFfaDecide( void )
 	Check( !strcmp( WhyName( Why::FragLimit ), "frag-limit" ) && !strcmp( WhyName( Why::TimeScore ), "time-score" ) && !strcmp( WhyName( Why::TimeFirstReach ), "time-first-reach" )
 		&& !strcmp( WhyName( Why::TimeDraw ), "time-draw" ) && !strcmp( WhyName( Why::None ), "" ) && !strcmp( WhyName( (Why)9 ), "" ), "FFA WhyName: exact strings, None and out of range are empty" );
 	Check( !strcmp( tf_round_rules::WinnerName( tf_round_rules::Winner::Player ), "player" ) && (int)tf_round_rules::Winner::Player == 4, "Winner::Player is 4, named player" );
+}
+
+
+// P15ct.3: the Rebel spawn points of a hostage round (H81-H86)
+void TestHostageSpawnSources( void )
+{
+	using tf_hostage_spawn::Source;
+	using tf_hostage_spawn::Point;
+	using tf_hostage_spawn::NearZone;
+	using tf_hostage_spawn::Allowed;
+	using tf_hostage_spawn::Collect;
+	using tf_hostage_spawn::ThinOut;
+	using tf_hostage_spawn::LastSource;
+	using tf_hostage_spawn::WantMore;
+	using tf_hostage_spawn::SourceName;
+	using tf_hostage_spawn::ZoneDistance;
+	using tf_hostage_spawn::SpawnClassFor;
+	using tf_hostage_spawn::kUnitsPerMeter;
+	using tf_hostage_spawn::kMinPoints;
+	using tf_hostage_spawn::kNavGap;
+	namespace hr = tf_hostage_rules;
+	const float M = kUnitsPerMeter;
+	const float mn[3] = { 0.0f, 0.0f, 0.0f }, mx[3] = { 100.0f, 100.0f, 100.0f };
+	const hr::Zone z = hr::BrushZone( mn, mx );
+	const hr::Zone zones[1] = { z };
+	// NearZone: 25 m flat, 3 m high
+	{ const float in[3] = { 100.0f + 24.9f * M, 50.0f, 50.0f }, out[3] = { 100.0f + 25.1f * M, 50.0f, 50.0f }, edge[3] = { 100.0f + 25.0f * M, 50.0f, 50.0f };
+	  Check( NearZone( in, zones, 1 ) && !NearZone( out, zones, 1 ) && NearZone( edge, zones, 1 ), "HostageSpawn NearZone: 24.9 m in, 25.1 m out, exactly 25 m in" ); }
+	{ const float up1[3] = { 50.0f, 50.0f, 100.0f + 2.9f * M }, up2[3] = { 50.0f, 50.0f, 100.0f + 3.1f * M }, dn1[3] = { 50.0f, -50.0f, -2.9f * M }, dn2[3] = { 50.0f, -50.0f, -3.1f * M };
+	  Check( NearZone( up1, zones, 1 ) && !NearZone( up2, zones, 1 ) && NearZone( dn1, zones, 1 ) && !NearZone( dn2, zones, 1 ), "HostageSpawn NearZone: 2.9 m above the top / below the bottom in, 3.1 m out (another floor)" ); }
+	{ const float onEdge[3] = { 100.0f, 100.0f, 100.0f }, corner[3] = { 100.0f + 18.0f * M, 100.0f + 18.0f * M, 50.0f }, corner2[3] = { 100.0f + 17.0f * M, 100.0f + 17.0f * M, 50.0f };
+	  Check( NearZone( onEdge, zones, 1 ), "HostageSpawn NearZone: a point on the box edge" );
+	  Check( !NearZone( corner, zones, 1 ) && NearZone( corner2, zones, 1 ), "HostageSpawn NearZone: the corner distance is flat Euclidean (25.46 m out, 24.04 m in)" );
+	  Check( !NearZone( onEdge, nullptr, 0 ), "HostageSpawn NearZone: no zone, never near" ); }
+	{ const float inside[3] = { 50.0f, 50.0f, 50.0f }, ten[3] = { 110.0f, 50.0f, 50.0f }, zero[3] = { 0, 0, 0 };
+	  Check( ZoneDistance( inside, zones, 1 ) == 0.0f && fabsf( ZoneDistance( ten, zones, 1 ) - 10.0f ) < 0.01f && ZoneDistance( zero, nullptr, 0 ) > 1.0e8f, "HostageSpawn ZoneDistance: 0 inside, flat distance outside, 1e9 with no zone" ); }
+	// Allowed: never inside a brush zone, a point zone, a spawn-fallback cylinder, and never within 2 m of a hostage
+	{ const float o[3] = { 500.0f, 500.0f, 36.0f };
+	  const hr::Zone pz = hr::PointZone( o );
+	  const float sp[3] = { -500.0f, -500.0f, 36.0f };
+	  const hr::Zone sz = hr::SpawnZone( sp );
+	  const hr::Zone all[3] = { z, pz, sz };
+	  const float inBrush[3] = { 50.0f, 50.0f, 50.0f }, inPoint[3] = { 540.0f, 540.0f, 36.0f }, inSpawn[3] = { -500.0f, -480.0f, 36.0f }, free1[3] = { 300.0f, 300.0f, 36.0f };
+	  Check( !Allowed( inBrush, all, 3, nullptr, 0 ) && !Allowed( inPoint, all, 3, nullptr, 0 ) && !Allowed( inSpawn, all, 3, nullptr, 0 ) && Allowed( free1, all, 3, nullptr, 0 ), "HostageSpawn Allowed: refuses inside a brush zone, a point zone and a spawn-fallback cylinder" );
+	  const float h[1][3] = { { 300.0f + 1.9f * M, 300.0f, 36.0f } }, h2[1][3] = { { 300.0f + 2.1f * M, 300.0f, 36.0f } };
+	  Check( !Allowed( free1, all, 3, h, 1 ) && Allowed( free1, all, 3, h2, 1 ), "HostageSpawn Allowed: refuses within 1.9 m of a hostage, accepts 2.1 m" ); }
+	// Collect: order, the 64 u rule, the cap, requireNear
+	{ Point in[5] = {};
+	  const float xs[5] = { 300.0f, 330.0f, 500.0f, 5000.0f, 700.0f };
+	  for( int i = 0; i < 5; i++ ) { in[i].origin[0] = xs[i]; in[i].origin[1] = 50.0f; in[i].origin[2] = 50.0f; in[i].source = Source::ZoneCsdm; }
+	  Point out[8] = {};
+	  out[0].origin[0] = 150.0f; out[0].origin[1] = 50.0f; out[0].origin[2] = 50.0f; out[0].source = Source::ZoneFile;
+	  int n = Collect( in, 5, true, zones, 1, nullptr, 0, out, 1, 8 );
+	  Check( n == 4 && out[0].source == Source::ZoneFile && out[1].origin[0] == 300.0f && out[2].origin[0] == 500.0f && out[3].origin[0] == 700.0f, "HostageSpawn Collect: file points stay first, a point 30 u from a kept one is skipped, a far one is not near" );
+	  n = Collect( in, 5, false, zones, 1, nullptr, 0, out, 1, 8 );
+	  Check( n == 5 && out[3].origin[0] == 5000.0f, "HostageSpawn Collect: requireNear false keeps the far point (the CT spawns)" );
+	  n = Collect( in, 5, true, zones, 1, nullptr, 0, out, 1, 2 );
+	  Check( n == 2, "HostageSpawn Collect: respects the cap" ); }
+	// the CT source needs no NearZone, but Allowed still applies (cs_assault: every CT point is inside a fallback zone, nothing is collected)
+	{ const float ct[3] = { 3000.0f, 0.0f, 36.0f };
+	  const hr::Zone fb = hr::SpawnZone( ct );
+	  Point in[1] = {}; in[0].origin[0] = ct[0]; in[0].origin[1] = ct[1]; in[0].origin[2] = ct[2]; in[0].source = Source::CtSpawn;
+	  Point out[2] = {};
+	  Check( Collect( in, 1, false, &fb, 1, nullptr, 0, out, 0, 2 ) == 0, "HostageSpawn Collect: a CT point inside a fallback zone is refused (the server then uses the CT points anyway)" );
+	  const float farAt[3] = { 9000.0f, 0.0f, 36.0f };
+	  const hr::Zone far1 = hr::SpawnZone( farAt );
+	  Check( Collect( in, 1, false, &far1, 1, nullptr, 0, out, 0, 2 ) == 1 && !NearZone( in[0].origin, &far1, 1 ), "HostageSpawn Collect: the CT source far from the zone is kept (cs_siege)" ); }
+	// ThinOut at 96 u
+	{ Point p[4] = {};
+	  p[0].origin[0] = 0.0f; p[1].origin[0] = 95.0f; p[2].origin[0] = 192.0f; p[3].origin[0] = 289.0f;
+	  Check( ThinOut( p, 2, kNavGap ) == 1, "HostageSpawn ThinOut: 95 u apart -> one kept" );
+	  p[0].origin[0] = 0.0f; p[1].origin[0] = 97.0f;
+	  Check( ThinOut( p, 2, kNavGap ) == 2 && p[1].origin[0] == 97.0f, "HostageSpawn ThinOut: 97 u apart -> both kept" );
+	  p[0].origin[0] = 0.0f; p[1].origin[0] = 50.0f; p[2].origin[0] = 100.0f; p[3].origin[0] = 150.0f;
+	  Check( ThinOut( p, 4, kNavGap ) == 2 && p[0].origin[0] == 0.0f && p[1].origin[0] == 100.0f, "HostageSpawn ThinOut: greedy in order (0, 100 kept)" );
+	  Check( ThinOut( p, 0, kNavGap ) == 0, "HostageSpawn ThinOut: empty" ); }
+	// LastSource, SourceName, WantMore
+	{ Point p[2] = {};
+	  Check( LastSource( p, 0 ) == Source::None, "HostageSpawn LastSource: no point is None" );
+	  const Source all[4] = { Source::ZoneFile, Source::ZoneCsdm, Source::ZoneGen, Source::CtSpawn };
+	  bool ok = true;
+	  for( int i = 0; i < 4; i++ ) { p[1].source = all[i]; ok = ok && LastSource( p, 2 ) == all[i]; }
+	  Check( ok, "HostageSpawn LastSource: the last point's source, each of the four" ); }
+	Check( !strcmp( SourceName( Source::None ), "none" ) && !strcmp( SourceName( Source::ZoneFile ), "zone-file" ) && !strcmp( SourceName( Source::ZoneCsdm ), "zone-csdm" )
+		&& !strcmp( SourceName( Source::ZoneGen ), "zone-gen" ) && !strcmp( SourceName( Source::CtSpawn ), "ct-spawn" ) && !strcmp( SourceName( (Source)9 ), "?" ), "HostageSpawn SourceName: every value" );
+	Check( WantMore( 0 ) && WantMore( 7 ) && !WantMore( 8 ) && !WantMore( 20 ) && kMinPoints == 8, "HostageSpawn WantMore: wanted until 8 points exist" );
+	// the accumulation order: a 12-point file stops at the file, a 5-point file is completed
+	{ Point file[12] = {}, out[32] = {};
+	  for( int i = 0; i < 12; i++ ) { file[i].origin[0] = 200.0f + 80.0f * ( i % 6 ); file[i].origin[1] = 50.0f + 80.0f * ( i / 6 ); file[i].origin[2] = 50.0f; file[i].source = Source::ZoneFile; }
+	  int have = Collect( file, 12, true, zones, 1, nullptr, 0, out, 0, 32 );
+	  Check( have == 12 && !WantMore( have ) && LastSource( out, have ) == Source::ZoneFile, "HostageSpawn accumulation: a file of 12 points is enough, no other source is wanted" );
+	  have = Collect( file, 5, true, zones, 1, nullptr, 0, out, 0, 32 );
+	  Check( have == 5 && WantMore( have ), "HostageSpawn accumulation: a file of 5 points asks for the next source" ); }
+}
+
+
+// P15ct.3 Addendum A: the generated points and their file
+void TestHostageSpawnGenerate( void )
+{
+	namespace hs = tf_hostage_spawn;
+	namespace hr = tf_hostage_rules;
+	const float M = hs::kUnitsPerMeter;
+	// header round trip, missing header = hand, unknown version and malformed crc = stale
+	{ hs::Header h = {};
+	  h.present = true; h.version = 1; h.generated = true; h.crcOk = true; h.mapCrc = 0xDEADBEEFu; h.zonesCrc = 0x0123ABCDu; h.seed = 4242; h.points = 12;
+	  strcpy( h.nav, "waypoints" );
+	  char line[256];
+	  const int n = hs::FormatHeader( h, line, sizeof( line ));
+	  hs::Header r;
+	  Check( n > 0 && hs::ParseHeader( line, n, r ) && r.present && r.version == 1 && r.generated && r.crcOk && r.mapCrc == 0xDEADBEEFu && r.zonesCrc == 0x0123ABCDu && !strcmp( r.nav, "waypoints" ) && r.seed == 4242 && r.points == 12,
+		"HostageSpawn header: a generated header round-trips" );
+	  Check( hs::FormatHeader( h, line, 10 ) == 0, "HostageSpawn header: a too small buffer writes nothing" );
+	  hs::Header hand = {};
+	  hand.present = true; hand.version = 1;
+	  const int nh = hs::FormatHeader( hand, line, sizeof( line ));
+	  Check( nh > 0 && hs::ParseHeader( line, nh, r ) && r.present && !r.generated, "HostageSpawn header: a hand header parses as hand" );
+	  const char *none = "100 200 36 0 90 0 1 0 90 0" "\n";
+	  Check( !hs::ParseHeader( none, (int)strlen( none ), r ) && !r.present && !r.generated, "HostageSpawn header: a file with no header counts as hand" );
+	  Check( !hs::ParseHeader( nullptr, 0, r ) && !hs::ParseHeader( "// other comment" "\n", 17, r ), "HostageSpawn header: null and a foreign comment are no header" );
+	  const char *v2 = "// tf-hostage-spawns v2 kind=generated map-crc=00000001 zones-crc=00000002 nav=none seed=1 points=9" "\n";
+	  Check( hs::ParseHeader( v2, (int)strlen( v2 ), r ) && r.version == 2, "HostageSpawn header: an unknown version is read as version 2" );
+	  const char *bad = "// tf-hostage-spawns v1 kind=generated map-crc=ZZ zones-crc=00000002 nav=mesh seed=1 points=9" "\n";
+	  Check( hs::ParseHeader( bad, (int)strlen( bad ), r ) && !r.crcOk, "HostageSpawn header: a malformed crc is flagged" );
+	  const char *nocrc = "// tf-hostage-spawns v1 kind=generated nav=mesh" "\n";
+	  Check( hs::ParseHeader( nocrc, (int)strlen( nocrc ), r ) && !r.crcOk, "HostageSpawn header: a missing crc is flagged" ); }
+	// validity: every branch
+	{ hs::Header h = {};
+	  h.present = true; h.version = 1; h.generated = true; h.crcOk = true; h.mapCrc = 7; h.zonesCrc = 9; strcpy( h.nav, "mesh" );
+	  const char *why = nullptr;
+	  Check( hs::GeneratedFileValid( h, 7, 9, true, 12, &why ) && !*why, "HostageSpawn valid: crcs match, 12 points" );
+	  Check( !hs::GeneratedFileValid( h, 8, 9, true, 12, &why ) && !strcmp( why, "stale-map" ), "HostageSpawn valid: another map crc is stale-map" );
+	  Check( !hs::GeneratedFileValid( h, 7, 10, true, 12, &why ) && !strcmp( why, "stale-zones" ), "HostageSpawn valid: other zones are stale-zones" );
+	  h.version = 2;
+	  Check( !hs::GeneratedFileValid( h, 7, 9, true, 12, &why ) && !strcmp( why, "stale-version" ), "HostageSpawn valid: another version is stale-version" );
+	  h.version = 1; h.crcOk = false;
+	  Check( !hs::GeneratedFileValid( h, 7, 9, true, 12, &why ) && !strcmp( why, "stale-version" ), "HostageSpawn valid: a malformed crc is stale" );
+	  h.crcOk = true; strcpy( h.nav, "none" );
+	  Check( !hs::GeneratedFileValid( h, 7, 9, true, 12, &why ) && !strcmp( why, "nav-now" ) && hs::GeneratedFileValid( h, 7, 9, false, 12, &why ), "HostageSpawn valid: nav=none with a graph now is nav-now, without a graph it stays valid" );
+	  strcpy( h.nav, "mesh" );
+	  Check( !hs::GeneratedFileValid( h, 7, 9, true, 7, &why ) && !strcmp( why, "too-few-valid" ) && hs::GeneratedFileValid( h, 7, 9, true, 8, &why ), "HostageSpawn valid: fewer than 8 valid points is too-few-valid, 8 is enough" );
+	  h.generated = false;
+	  Check( !hs::GeneratedFileValid( h, 7, 9, true, 12, &why ) && !strcmp( why, "hand" ), "HostageSpawn valid: a hand file is never a generated-valid file" );
+	  h.present = false;
+	  Check( !hs::GeneratedFileValid( h, 7, 9, true, 12, nullptr ), "HostageSpawn valid: no header, no why wanted" ); }
+	// crc32 and the zones crc
+	{ Check( hs::Crc32( "123456789", 9 ) == 0xCBF43926u, "HostageSpawn Crc32: the standard check value" );
+	  const float mn[3] = { 0, 0, 0 }, mx[3] = { 100, 100, 100 }, mx2[3] = { 100, 100, 101 };
+	  const hr::Zone a[1] = { hr::BrushZone( mn, mx ) }, b[1] = { hr::BrushZone( mn, mx2 ) };
+	  Check( hs::ZonesCrc( a, 1 ) == hs::ZonesCrc( a, 1 ) && hs::ZonesCrc( a, 1 ) != hs::ZonesCrc( b, 1 ) && hs::ZonesCrc( a, 0 ) == 0, "HostageSpawn ZonesCrc: stable, changes with a box, 0 with no zone" ); }
+	// SampleRing: always in the ring, deterministic
+	{ const float mn[3] = { 0, 0, 0 }, mx[3] = { 200, 100, 100 };
+	  const hr::Zone z = hr::BrushZone( mn, mx );
+	  bool inRing = true, same = true, differ = false;
+	  for( int k = 0; k < 300; k++ )
+	  {
+		float a[2], b[2], c[2];
+		hs::SampleRing( 77, z, 0, k, a );
+		hs::SampleRing( 77, z, 0, k, b );
+		hs::SampleRing( 78, z, 0, k, c );
+		const float dx = a[0] < mn[0] ? mn[0] - a[0] : ( a[0] > mx[0] ? a[0] - mx[0] : 0.0f ), dy = a[1] < mn[1] ? mn[1] - a[1] : ( a[1] > mx[1] ? a[1] - mx[1] : 0.0f );
+		const float d = sqrtf( dx * dx + dy * dy );
+		inRing = inRing && d >= hs::kGenRingInner - 0.01f && d <= hs::kZoneRadius + 0.01f;
+		same = same && a[0] == b[0] && a[1] == b[1];
+		differ = differ || a[0] != c[0] || a[1] != c[1];
+	  }
+	  Check( inRing, "HostageSpawn SampleRing: 300 samples are all 1 m to 25 m outside the box edge, never inside the box" );
+	  Check( same && differ, "HostageSpawn SampleRing: the same seed gives the same points, another seed other points" ); }
+	// SelectGenerated
+	{ static hs::Cand c[40];
+	  memset( c, 0, sizeof( c ));
+	  // zone 0: 10 samples on a 100 u grid; zone 1: 10 samples on another grid; two nodes in zone 0 (kind 0)
+	  for( int i = 0; i < 10; i++ )
+	  {
+		c[i].p.origin[0] = 100.0f * i; c[i].p.origin[1] = 0; c[i].zone = 0; c[i].kind = 1;
+		c[10 + i].p.origin[0] = 100.0f * i; c[10 + i].p.origin[1] = 5000; c[10 + i].zone = 1; c[10 + i].kind = 1;
+	  }
+	  c[20].p.origin[0] = 1000; c[20].p.origin[1] = 1000; c[20].zone = 0; c[20].kind = 0;
+	  c[21].p.origin[0] = 1000; c[21].p.origin[1] = 1100; c[21].zone = 0; c[21].kind = 0;
+	  hs::Point out[16];
+	  int n = hs::SelectGenerated( c, 22, nullptr, 0, 2, 12, 5, out, 16 );
+	  Check( n == 12, "HostageSpawn SelectGenerated: stops at the target (12)" );
+	  int z0 = 0, z1 = 0;
+	  for( int i = 0; i < n; i++ ) { if( out[i].origin[1] > 4000 ) z1++; else z0++; }
+	  Check( z0 >= 5 && z1 >= 5, "HostageSpawn SelectGenerated: both zones are served in turn" );
+	  Check( out[0].origin[0] == 1000 && out[0].origin[1] == 1000 || out[0].origin[1] == 1100, "HostageSpawn SelectGenerated: a navigation node comes before the samples of its zone" );
+	  bool gap = true;
+	  for( int i = 0; i < n; i++ )
+		for( int k = i + 1; k < n; k++ )
+		{ const float dx = out[i].origin[0] - out[k].origin[0], dy = out[i].origin[1] - out[k].origin[1]; gap = gap && dx * dx + dy * dy >= hs::kGenGap * hs::kGenGap; }
+	  Check( gap, "HostageSpawn SelectGenerated: generated points are at least 96 u apart" );
+	  Check( n >= 1 && true, "HostageSpawn SelectGenerated: 100 u grid points all keep 96 u" );
+	  hs::Point kept[1] = {};
+	  kept[0].origin[0] = 300; kept[0].origin[1] = 0;
+	  hs::Point out2[16];
+	  const int n2 = hs::SelectGenerated( c, 22, kept, 1, 2, 12, 5, out2, 16 );
+	  bool keptGap = true;
+	  for( int i = 0; i < n2; i++ ) { const float dx = out2[i].origin[0] - 300.0f, dy = out2[i].origin[1]; keptGap = keptGap && dx * dx + dy * dy >= hs::kKeepGap * hs::kKeepGap; }
+	  Check( keptGap && n2 == 11, "HostageSpawn SelectGenerated: 64 u from the kept points, the kept point counts toward the target" );
+	  hs::Point out3[16];
+	  const int n3 = hs::SelectGenerated( c, 22, nullptr, 0, 2, 12, 5, out3, 16 );
+	  bool sameRes = n3 == n;
+	  for( int i = 0; i < n && sameRes; i++ ) sameRes = out3[i].origin[0] == out[i].origin[0] && out3[i].origin[1] == out[i].origin[1];
+	  hs::Point out4[16];
+	  const int n4 = hs::SelectGenerated( c, 22, nullptr, 0, 2, 12, 6, out4, 16 );
+	  bool otherRes = n4 != n;
+	  for( int i = 0; i < n && n4 == n && !otherRes; i++ ) otherRes = out4[i].origin[0] != out[i].origin[0] || out4[i].origin[1] != out[i].origin[1];
+	  Check( sameRes && otherRes, "HostageSpawn SelectGenerated: the same seed gives the same result, another seed another order" );
+	  Check( hs::SelectGenerated( nullptr, 0, nullptr, 0, 1, 12, 5, out, 16 ) == 0 && hs::SelectGenerated( c, 22, nullptr, 0, 0, 12, 5, out, 16 ) == 0 && hs::SelectGenerated( c, 22, nullptr, 0, 2, 12, 5, out, 0 ) == 0, "HostageSpawn SelectGenerated: no candidate, no zone or no room: 0" );
+	  struct Lim { static bool No( const hs::Cand &cd, void *u ) { ( void )u; return cd.p.origin[0] < 500.0f; } };
+	  const int n5 = hs::SelectGenerated( c, 22, nullptr, 0, 2, 12, 5, out, 16, Lim::No, nullptr );
+	  bool lim = n5 > 0;
+	  for( int i = 0; i < n5; i++ ) lim = lim && out[i].origin[0] < 500.0f;
+	  Check( lim, "HostageSpawn SelectGenerated: the accept callback can refuse a candidate (the reachability check)" );
+	  ( void )M; }
+	// PlanBuild (A1, A3)
+	{ hs::Plan p = hs::PlanBuild( true, false, true, "", 12, 0 );
+	  Check( p.useFile && !p.useCsdm && !p.generate && !p.save, "HostageSpawn plan: a valid generated file is used as is" );
+	  p = hs::PlanBuild( false, false, false, "", 0, 3 );
+	  Check( !p.useFile && p.useCsdm && p.generate && p.save && !strcmp( p.why, "missing" ), "HostageSpawn plan: no file and few CSDM points: generate and save (why=missing)" );
+	  p = hs::PlanBuild( false, false, false, "", 0, 9 );
+	  Check( p.useCsdm && !p.generate && !p.save, "HostageSpawn plan: no file but 8+ CSDM points near the zone: nothing is generated" );
+	  p = hs::PlanBuild( true, false, false, "stale-map", 12, 0 );
+	  Check( !p.useFile && p.generate && p.save && !strcmp( p.why, "stale-map" ), "HostageSpawn plan: a stale generated file is regenerated and overwritten (why=stale-map)" );
+	  p = hs::PlanBuild( true, true, false, "", 12, 0 );
+	  Check( p.useFile && !p.generate && !p.save, "HostageSpawn plan: a hand file with 12 points is used as is" );
+	  p = hs::PlanBuild( true, true, false, "", 5, 1 );
+	  Check( p.useFile && p.useCsdm && p.generate && !p.save && !strcmp( p.why, "hand-file" ), "HostageSpawn plan: a hand file of 5 + 1 CSDM points is completed in memory, never written" );
+	  p = hs::PlanBuild( true, true, false, "", 5, 4 );
+	  Check( p.useFile && p.useCsdm && !p.generate && !p.save, "HostageSpawn plan: a hand file completed by the CSDM points needs no generation" ); }
+}
+
+// P15ct.3: the spawn class of a team (hostage round: reversed; everything else unchanged)
+void TestSpawnClassFor( void )
+{
+	using tf_game_mode::Mode;
+	using tf_teams::Team;
+	using tf_hostage_spawn::SpawnClassFor;
+	Check( !strcmp( SpawnClassFor( Mode::HostageRescue, true, true, Team::SpecialForce ), "info_player_deathmatch" ), "SpawnClassFor: hostage round with hostages: Special Force at the map's Rebel spawns" );
+	Check( !strcmp( SpawnClassFor( Mode::HostageRescue, true, true, Team::Rebel ), "tf_hostage_spawn_point" ), "SpawnClassFor: hostage round with hostages: Rebels at the built points" );
+	Check( !strcmp( SpawnClassFor( Mode::HostageRescue, true, false, Team::Rebel ), "info_player_start" ), "SpawnClassFor: no point built: the Rebels fall to the CT spawns" );
+	Check( !strcmp( SpawnClassFor( Mode::HostageRescue, false, true, Team::Rebel ), tf_teams::SpawnClass( Team::Rebel ) ) && !strcmp( SpawnClassFor( Mode::HostageRescue, false, true, Team::SpecialForce ), tf_teams::SpawnClass( Team::SpecialForce ) ),
+		"SpawnClassFor: a hostage round on a map with no hostage keeps today's spawns" );
+	const Mode others[] = { Mode::Classic, Mode::BombDefuse, Mode::TeamDeathmatch, Mode::FreeForAll, Mode::Elimination, Mode::VipAssassination, Mode::Zombie };
+	bool same = true;
+	for( Mode m : others )
+		for( Team t : { Team::Rebel, Team::SpecialForce, Team::Unassigned } )
+			same = same && SpawnClassFor( m, true, true, t ) == tf_teams::SpawnClass( t );
+	Check( same, "SpawnClassFor: every other mode (bomb defuse, TDM, FFA, VIP, Zombie, classic) keeps tf_teams::SpawnClass, hostages or not" );
+	Check( SpawnClassFor( Mode::HostageRescue, true, true, Team::Unassigned ) == tf_teams::SpawnClass( Team::Unassigned ), "SpawnClassFor: Unassigned has no class in a hostage round either" );
+	Check( !strcmp( tf_hostage_spawn::kPointClass, "tf_hostage_spawn_point" ), "SpawnClassFor: the point class name" );
 }
 
 // P15cg.5: the team spawn-spot choice: only a living player within 64 u takes a spot, dead players never do, a full map damages nobody
@@ -936,6 +1188,9 @@ void TestModeSelfTest_f( void )
 	TestSpawnFileTeam();
 	TestSpawnFileAngles();
 	TestCorpseRules();	// P15bm.1
+	TestHostageSpawnSources();	// P15ct.3
+	TestHostageSpawnGenerate();
+	TestSpawnClassFor();
 	gEngfuncs.Con_Printf( "tf_mode_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

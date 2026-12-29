@@ -12,6 +12,7 @@ tf_test_hostage <stage> (the stages of P15cm.1 are in gamerules/tf_hostage_mode.
   models        P15cq.2: 12 hostages of each characteristic are spawned beside the first hostage: each shows a model of its pool (both variants seen), skin 0, body 0, and every sequence role resolved; then they are removed
   lost-<coward|neutral|brave>   P15cq.5 (H70 to H72): the leader of the hostage is killed: the coward runs about and cowers, the neutral and the brave take cover; a Rebel sends them home (see the stage's comment)
   voice        the voice gap: a hostage is hurt twice within 3 s: one pain line; a death line is always played
+P15ct.3 stages: spawns (every living Rebel stands within 25 m of a zone, outside every zone and 2 m from a hostage, every living Special Force player at an info_player_deathmatch point, nobody within 32 u of another; the Rebel start positions of every call are kept to show they differ between rounds), spawns-reset (forget them), spawns-cam rebel|sf (the host, noclip, above the first start of that team).
 P15cq.1 stages: weapons (the loadout and pick-up verdicts of a Rebel and a Special Force bot for an AK-47, an M61, a flashbang, an AWP, an MP5 and a USP, through the mode hook and the real pick-up guard), weapons-check (no player carries a weapon his loadout bans: run it after a round restart), botpickup [enemy] (a Rebel bot with an MP5 and an AWP 8 m and an M4A1 12 m away takes the M4A1; with an enemy in sight it does not move)
 P15cm.3b stages (cs_office on its waypoints, a map with no .pwf on the navigation mesh): nav-source, link-crouch|drop|jump [k], link-refused [k] [ladder], blocked [k]; tf_dev_hostage_links prints the link inventory
 tf_dev_hostage_info prints one TFHOSTAGE info line per hostage; tf_dev_hostage_trait <entity index|all> <coward|neutral|brave> forces the characteristic.
@@ -31,6 +32,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "tf_hostage_server.h"
+#include "tf_hostage_spawn_server.h"
+#include "tf_hostage_spawn.h"
 #include "tf_radar.h"
 #include "tf_radar_rules.h"
 #include "tf_hostage_rules.h"
@@ -3608,8 +3611,115 @@ bool RunMemory( const char *what )
 }
 }
 
+
+// ---- P15ct.3 (H81-H86): the reversed spawns of a hostage round ----
+float g_spawnSeen[64][3];
+int g_spawnSeenN = 0, g_spawnCalls = 0;
+
+bool RunSpawns( const char *what )
+{
+	namespace hs = tf_hostage_spawn;
+	if( !strcmp( what, "spawns-reset" ))
+	{
+		g_spawnSeenN = g_spawnCalls = 0;
+		Line( what, true, "history cleared" );
+		return true;
+	}
+	if( !strcmp( what, "spawns-cam" ))
+	{
+		const bool rebel = CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "rebel" );
+		CBasePlayer *host = HumanHost();
+		CBasePlayer *target = nullptr;
+		for( int i = 1; i <= gpGlobals->maxClients && i < 33 && !target; i++ )
+		{
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( p && p != host && p->IsPlayer() && p->IsAlive() && p->m_tfTeam == ( rebel ? tf_teams::Team::Rebel : tf_teams::Team::SpecialForce ))
+				target = p;
+		}
+		if( !host || !target )
+		{
+			Line( what, false, "needs a human host and a living %s", rebel ? "Rebel" : "Special Force player" );
+			return true;
+		}
+		host->pev->movetype = MOVETYPE_NOCLIP;
+		UTIL_SetOrigin( host, target->pev->origin + Vector( -150.0f, 0, 110.0f ));
+		const Vector look = ( target->pev->origin - host->pev->origin );
+		host->pev->v_angle = UTIL_VecToAngles( look );
+		host->pev->v_angle.x = -host->pev->v_angle.x;
+		host->pev->angles = host->pev->v_angle;
+		host->pev->fixangle = TRUE;
+		Line( what, true, "host above the %s start at (%.0f %.0f %.0f)", rebel ? "Rebel" : "Special Force", target->pev->origin.x, target->pev->origin.y, target->pev->origin.z );
+		return true;
+	}
+	tf_hostage_rules::Zone zones[16];
+	const int nz = tf_hostage_server::Zones( zones, 16 );
+	float hostages[tf_hostage_server::kMaxRecords][3];
+	const int nh = tf_hostage_server::RecordOrigins( hostages, tf_hostage_server::kMaxRecords );
+	const bool ctSource = tf_hostage_spawn_server::LastBuiltSource() == hs::Source::CtSpawn;
+	int rebels = 0, nearOk = 0, sf = 0, atDm = 0, atT = 0, bad = 0;
+	Vector pos[33];
+	int np = 0;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !p || !p->IsPlayer() || !p->IsAlive())
+			continue;
+		const float o[3] = { p->pev->origin.x, p->pev->origin.y, p->pev->origin.z };
+		const int badBefore = bad;
+		pos[np++] = p->pev->origin;
+		if( p->m_tfTeam == tf_teams::Team::Rebel )
+		{
+			rebels++;
+			const bool ok = ctSource || ( hs::NearZone( o, zones, nz ) && hs::Allowed( o, zones, nz, hostages, nh ));
+			if( ok )
+				nearOk++;
+			else
+				bad++;
+			if( g_spawnSeenN < 64 )
+			{
+				bool known = false;
+				for( int k = 0; k < g_spawnSeenN && !known; k++ )
+					known = ( Vector( g_spawnSeen[k][0], g_spawnSeen[k][1], g_spawnSeen[k][2] ) - p->pev->origin ).Length() < 32.0f;
+				if( !known )
+				{
+					g_spawnSeen[g_spawnSeenN][0] = o[0]; g_spawnSeen[g_spawnSeenN][1] = o[1]; g_spawnSeen[g_spawnSeenN][2] = o[2];
+					g_spawnSeenN++;
+				}
+			}
+		}
+		else if( p->m_tfTeam == tf_teams::Team::SpecialForce )
+		{
+			sf++;
+			bool at = false;
+			CBaseEntity *e = nullptr;
+			while( !at && ( e = UTIL_FindEntityByClassname( e, "info_player_deathmatch" )) != nullptr )
+				at = ( e->pev->origin - p->pev->origin ).Length() < 40.0f;
+			if( at )
+				atDm++;
+			else
+				bad++;
+		}
+		else
+			continue;
+		if( bad > badBefore )
+			ALERT( at_console, "TFHOSTAGETEST spawns detail: player=%d team=%d at=(%.0f %.0f %.0f) dist-zone=%.1f\n", i, (int)p->m_tfTeam, o[0], o[1], o[2], tf_hostage_spawn_server::ZoneDistanceM( p->pev->origin ));
+	}
+	bool apart = true;
+	for( int a = 0; a < np; a++ )
+		for( int b = a + 1; b < np; b++ )
+			apart = apart && ( pos[a] - pos[b] ).Length() >= 32.0f;
+	g_spawnCalls++;
+	Line( what, rebels > 0 && sf > 0 && bad == 0 && apart, "rebels=%d near=%d sf=%d atDm=%d atT=%d apart=%d source=%s points=%d calls=%d distinct=%d", rebels, nearOk, sf, atDm, atT, apart ? 1 : 0,
+		hs::SourceName( tf_hostage_spawn_server::LastBuiltSource()), tf_hostage_spawn_server::Count(), g_spawnCalls, g_spawnSeenN );
+	return true;
+}
+
 bool Run( const char *what )
 {
+	if( !strncmp( what, "spawns", 6 ))
+		return RunSpawns( what );
+	if( !strcmp( what, "spawngen" ))
+		return tf_hostage_spawn_server::RunGenTest( what );
 	if( !strncmp( what, "control-host", 12 ))
 	{
 		// P15cq.3: the human host (a Rebel) is put in front of the first hostage (near), 8 m or more away on a route the hostage can walk (far), or back at its hold spot (home); the script presses Use itself

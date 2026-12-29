@@ -58,6 +58,7 @@ protected:
 	int PlayersOnTeams( void );
 	void CountTeams( CBasePlayer *except, int counts[3] );
 	void ApplyTeam( CBasePlayer *pl, Team team, const char *reason, bool killed );
+	virtual int SpotStart( Team team, int count, int cursor ) { return cursor; }	// P15ct.3: where the spot search starts (round robin; the hostage round starts a Rebel at a random spot)
 	CBaseEntity *PickSpot( CBasePlayer *pl, Team team, const char *cls );	// a free spot of the class (P15ci.1: protected, the Zombie mode picks by the look team)
 
 private:

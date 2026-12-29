@@ -176,6 +176,7 @@ void BeginMap( void )
 	float spawns[kMaxZones][3];
 	int nSpawns = 0;
 	e = nullptr;
+	// H29 (P15ct.3): the fallback zone stays 4 m round info_player_start (the map's CT spawn, now the Rebels' side), never round the swapped Special Force spawn (info_player_deathmatch, beside the hostages)
 	while(( e = UTIL_FindEntityByClassname( e, tf_teams::SpawnClass( tf_teams::Team::SpecialForce ))) != nullptr && nSpawns < kMaxZones )
 	{
 		spawns[nSpawns][0] = e->pev->origin.x;
@@ -202,6 +203,25 @@ void NoteMapHostage( const Record &r )
 }
 
 int RecordCount( void ) { return g_recordCount; }
+int Zones( tf_hostage_rules::Zone *out, int cap )
+{
+	int n = 0;
+	for( ; n < g_zoneCount && n < cap; n++ )
+		out[n] = g_zones[n];
+	return n;
+}
+
+int RecordOrigins( float ( *out )[3], int cap )
+{
+	int n = 0;
+	for( ; n < g_recordCount && n < cap; n++ )
+	{
+		out[n][0] = g_records[n].origin.x;
+		out[n][1] = g_records[n].origin.y;
+		out[n][2] = g_records[n].origin.z;
+	}
+	return n;
+}
 int RescuedCount( void ) { return g_rescued; }
 #ifdef TF_DEV_TESTS
 namespace { int g_botRescues = 0; }

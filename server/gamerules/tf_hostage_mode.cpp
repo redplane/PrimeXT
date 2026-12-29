@@ -21,6 +21,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_hostage_rules.h"
 #include "tf_hostage_ban.h"
 #include "tf_hostage_server.h"
+#include "tf_hostage_spawn_server.h"
+#include "tf_hostage_spawn.h"
 #include "npc/npc_hostage.h"
 #include <string.h>
 #include <stdio.h>
@@ -29,10 +31,30 @@ the Free Software Foundation, either version 3 of the License, or
 class CHostageMode : public CTeamRoundModeBase
 {
 public:
-	CHostageMode() { tf_hostage_server::Clear(); }	// created in InstallGameRules (worldspawn), before the map's entities: the records of this map start empty
+	CHostageMode() { tf_hostage_server::Clear(); tf_hostage_spawn_server::Clear(); }	// created in InstallGameRules (worldspawn), before the map's entities: the records of this map start empty
 	tf_game_mode::Mode Kind() const override { return tf_game_mode::Mode::HostageRescue; }
 	const char *GetGameDescription() const override { return "Tactical Force - Hostage Rescue"; }
 	bool KeepsHostages() const override { return true; }
+
+	// P15ct.3 (H81-H86): in a hostage round on a map with hostages the teams' spawns are reversed: Special Force start at the map's Rebel spawns (beside the hostages), the Rebels at random points near a rescue zone
+	bool Swapped() const { return tf_hostage_server::RecordCount() > 0; }
+	const char *SpawnClassFor( tf_teams::Team t ) const override
+	{
+		return tf_hostage_spawn::SpawnClassFor( Kind(), Swapped(), tf_hostage_spawn_server::Count() > 0, t );
+	}
+	int SpotStart( Team team, int count, int cursor ) override
+	{
+		return team == Team::Rebel && Swapped() && count > 0 ? RANDOM_LONG( 0, count - 1 ) : cursor;	// a random free point at every Rebel spawn: the Rebels start in different places each round
+	}
+	bool GetPlayerSpawnSpot( CBasePlayer *pl, CBaseEntity *&spot ) override
+	{
+		tf_hostage_spawn_server::EnsureBuilt();
+		const bool ok = CTeamRoundModeBase::GetPlayerSpawnSpot( pl, spot );
+		if( ok && spot )
+			ALERT( at_aiconsole, "TFHOSTAGE spawn player=%d team=%s source=%s dist-zone=%.1f\n", pl->entindex(), pl->m_tfTeam == Team::Rebel ? "rebel" : "sf", tf_hostage_spawn_server::SpotSourceName( spot ),
+				tf_hostage_spawn_server::ZoneDistanceM( spot->GetAbsOrigin()));
+		return ok;
+	}
 
 	// P15cm.7b (H48), P15cq.1 (H54-H56): the loadout of a Rebel holds only secondaries, shotguns, sub machine guns, the knife, the shield and the frag; Special Force carries no frag (humans and bots, spawn)
 	bool WeaponBanned( const CBasePlayer *pl, int weaponId ) const override
@@ -262,6 +284,11 @@ void CHostageMode::RunStage( const char *what )
 			have ? tf_hostage_server::InRescueZone( c ) : 0, have ? tf_hostage_server::InRescueZone( farPt ) : 0 );
 		return;
 	}
+	if( !strncmp( what, "spawns", 6 ) || !strcmp( what, "spawngen" ))	// P15ct.3: the spawn checks read the positions at the start of a round (any phase)
+	{
+		tf_hostage_test::Run( what );
+		return;
+	}
 	if( m_phase != Phase::Live || h.total <= 0 || h.alive <= 0 )
 	{
 		Report( what, false, "needs a Live round with a living hostage (phase=%d hostages=%d alive=%d)", (int)m_phase, h.total, h.alive );
@@ -439,6 +466,7 @@ void RegisterCvars( void )
 #ifdef TF_DEV_TESTS
 	g_engfuncs.pfnAddServerCommand( "tf_test_hostage", Cmd_TestHostage_f );
 	tf_hostage_test::RegisterCommands();
+	tf_hostage_spawn_server::RegisterCommands();
 #endif
 }
 

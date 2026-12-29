@@ -194,14 +194,14 @@ bool CTeamModeBase::GetPlayerSpawnSpot( CBasePlayer *pl, CBaseEntity *&spot )
 		return false;
 	const Team team = pl->m_tfTeam;
 	const Team other = team == Team::Rebel ? Team::SpecialForce : Team::Rebel;
-	spot = PickSpot( pl, team, tf_teams::SpawnClass( team ));
+	spot = PickSpot( pl, team, SpawnClassFor( team ));
 	if( !spot )
 	{
-		spot = PickSpot( pl, team, tf_teams::SpawnClass( other ));
+		spot = PickSpot( pl, team, SpawnClassFor( other ));
 		if( spot && !m_fallbackLogged[(int)team] )
 		{
 			m_fallbackLogged[(int)team] = true;
-			ALERT( at_console, "TFTEAM spawn fallback team=%s class=%s\n", tf_team_mode::LogName( team ), tf_teams::SpawnClass( other ));
+			ALERT( at_console, "TFTEAM spawn fallback team=%s class=%s\n", tf_team_mode::LogName( team ), SpawnClassFor( other ));
 		}
 	}
 	if( spot )
@@ -316,7 +316,7 @@ CBaseEntity *CTeamModeBase::PickSpot( CBasePlayer *pl, Team team, const char *cl
 	if( n == 0 )
 		return nullptr;
 	bool fallback = false;
-	const int pick = tf_spawn_pick::Pick( nearest, n, m_cursor[(int)team] % n, fallback );
+	const int pick = tf_spawn_pick::Pick( nearest, n, SpotStart( team, n, m_cursor[(int)team] % n ), fallback );
 	m_cursor[(int)team] = ( pick + 1 ) % n;
 	if( fallback )
 		ALERT( at_console, "TFTEAM spawn crowded player=%d team=%s class=%s spots=%d nearest=%.0f (least crowded spot, nobody damaged)\n", pl ? pl->entindex() : 0,
