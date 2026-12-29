@@ -28,6 +28,7 @@
 #include "stringlib.h"
 #include "tf_eye_height.h"
 #include "weapons/tf_speed.h"
+#include "tf_zombie_class.h"
 
 // g-cont. Damn! stupid valve coders!!!
 #ifdef CLIENT_DLL
@@ -546,6 +547,15 @@ int PM_ClipVelocity( Vector in, Vector normal, Vector &out, float overbounce )
 	return blocked;
 }
 
+// P15cs.2: the gravity factor of this frame (the nemesis's sprint 0.8, every other player 1): read from the physics key tfzm, which the server's pmove and the
+// client prediction both have, so both sides step the same gravity. Set once at the start of PM_PlayerMove so every gravity step of the frame agrees.
+static float s_tfGravityScale = 1.0f;
+
+static float PM_TfGravityScale( void )
+{
+	return tf_zombie_class::GravityFactorFromPhysKey( pmove->PM_Info_ValueForKey( pmove->physinfo, tf_speed::kZombiePhysKey ));
+}
+
 void PM_AddCorrectGravity ()
 {
 	float	ent_gravity;
@@ -560,7 +570,7 @@ void PM_AddCorrectGravity ()
 
 	// Add gravity so they'll be in the correct position during movement
 	// yes, this 0.5 looks wrong, but it's not.  
-	pmove->velocity[2] -= (ent_gravity * pmove->movevars->gravity * 0.5 * pmove->frametime );
+	pmove->velocity[2] -= (ent_gravity * s_tfGravityScale * pmove->movevars->gravity * 0.5 * pmove->frametime );
 	pmove->velocity[2] += pmove->basevelocity[2] * pmove->frametime;
 	pmove->basevelocity[2] = 0;
 
@@ -581,7 +591,7 @@ void PM_FixupGravityVelocity ()
 		ent_gravity = 1.0;
 
 	// Get the correct velocity for the end of the dt 
-  	pmove->velocity[2] -= (ent_gravity * pmove->movevars->gravity * pmove->frametime * 0.5 );
+  	pmove->velocity[2] -= (ent_gravity * s_tfGravityScale * pmove->movevars->gravity * pmove->frametime * 0.5 );
 
 	PM_CheckVelocity();
 }
@@ -2065,7 +2075,7 @@ void PM_AddGravity ()
 		ent_gravity = 1.0;
 
 	// Add gravity incorrectly
-	pmove->velocity[2] -= (ent_gravity * pmove->movevars->gravity * pmove->frametime );
+	pmove->velocity[2] -= (ent_gravity * s_tfGravityScale * pmove->movevars->gravity * pmove->frametime );
 	pmove->velocity[2] += pmove->basevelocity[2] * pmove->frametime;
 	pmove->basevelocity[2] = 0;
 	PM_CheckVelocity();
@@ -2761,7 +2771,19 @@ void PM_PlayerMove ( qboolean server )
 	physent_t *pLadder = NULL;
 
 	// Are we running server code?
-	pmove->server = server;                
+	pmove->server = server;
+
+	s_tfGravityScale = PM_TfGravityScale();	// P15cs.2
+#if defined( CLIENT_DLL ) && defined( TF_DEV_TESTS )
+	{
+		static float s_last = 1.0f;
+		if( s_last != s_tfGravityScale )
+		{
+			s_last = s_tfGravityScale;
+			pmove->Con_DPrintf( "TFZOMBIE gravity-pred factor=%.2f\n", s_last );
+		}
+	}
+#endif
 
 	// Adjust speeds etc.
 	PM_CheckParamters();

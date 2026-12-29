@@ -245,6 +245,23 @@ void TestNemesisTexts( void )
 	Check( sr::MixLine( true, 1, RoundKind::Nemesis ) && !strcmp( sr::MixLine( true, 1, RoundKind::Nemesis ), "Nemesis round" ) && sr::MixLine( false, 1, RoundKind::Nemesis ) == nullptr, "MixLine: 'Nemesis round' in a Mix match" );
 }
 
+// P15cs.2: the gravity factor of the key and the apex of a fixed-speed jump
+void TestNemesisGravity( void )
+{
+	Check( NearF( zc::GravityFactorFromPhysKey( "2s" ), 0.8f ), "GravityFactorFromPhysKey( 2s ) is 0.8" );
+	const char *others[] = { "2", "1", "1s", "0", "", nullptr, "x", "3s", "22s" };
+	bool all = true;
+	for( const char *k : others )
+		all = all && zc::GravityFactorFromPhysKey( k ) == 1.0f;
+	Check( all, "GravityFactorFromPhysKey: 2, 1, 1s, 0, empty, nullptr, x, 3s, 22s are 1" );
+	const float v = 268.3f, gs[] = { 800.0f, 600.0f };
+	for( float g : gs )
+	{
+		const float normal = v * v / ( 2.0f * g ), lighter = v * v / ( 2.0f * 0.8f * g );
+		Check( fabsf( lighter / normal - 1.25f ) < 0.001f, g == 800.0f ? "jump apex at gravity 800: 1.25 x with the sprint" : "jump apex at gravity 600: 1.25 x with the sprint" );
+	}
+}
+
 void TestHealthCells( void )
 {
 	using namespace hud_panels;
@@ -284,6 +301,7 @@ void NemesisSelfTest_f( void )
 	TestNemesisDamage();
 	TestNemesisShove();
 	TestNemesisTexts();
+	TestNemesisGravity();
 	TestHealthCells();
 	gEngfuncs.Con_Printf( "tf_nemesis_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }

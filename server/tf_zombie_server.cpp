@@ -423,6 +423,8 @@ void Precache( void )
 
 namespace
 {
+const char *g_gravityWhy = nullptr;	// P15cs.2: set by EndNemesisSprints around its key sync (the reason of the log line)
+
 void SyncClassKey( CBasePlayer *pl )
 {
 	if( !pl || !pl->edict())
@@ -435,9 +437,15 @@ void SyncClassKey( CBasePlayer *pl )
 		return;
 	if( want[0] == '0' && ( !have || !have[0] ))	// never set: reads as "0" already
 		return;
+	const float gravityWas = tf_zombie_class::GravityFactorFromPhysKey( have ), gravityNow = tf_zombie_class::GravityFactorFromPhysKey( want );
 	g_engfuncs.pfnSetPhysicsKeyValue( pl->edict(), tf_speed::kZombiePhysKey, want );
 	if( g_matchOn )
 		ALERT( at_console, "TFZOMBIE speedkey player=%d value=%s\n", pl->entindex(), want );
+	if( gravityWas != gravityNow )	// P15cs.2: the nemesis's sprint changes his gravity (the movement code reads this key on both sides)
+	{
+		const char *why = g_gravityWhy ? g_gravityWhy : ( gravityNow != 1.0f ? "sprint" : ( Living( pl ) ? "end" : "death" ));
+		ALERT( at_console, "TFZOMBIE gravity player=%d factor=%.2f why=%s\n", pl->entindex(), gravityNow, why );
+	}
 }
 }
 
@@ -495,6 +503,21 @@ void SetLookModel( CBasePlayer *pl )
 	else
 		UTIL_SetSize( pl->pev, VEC_HULL_MIN, VEC_HULL_MAX );
 }
+}
+
+void EndNemesisSprints( const char *why )
+{
+	for( int i = 1; i < kMaxP && i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *pl = PlayerAt( i );
+		const tf_zombie_class::Def *d = pl ? ClassOf( pl ) : nullptr;
+		if( !d || d->skillGravity == 1.0f || !Living( pl ) || !SkillActive( pl ))
+			continue;
+		ResetSkill( i, why );
+		g_gravityWhy = why;
+		SyncClassKey( pl );	// the key is back to "2" at once: normal gravity from the next movement frame
+		g_gravityWhy = nullptr;
+	}
 }
 
 bool Zombify( CBasePlayer *pl, tf_zombie_class::ClassId c, int startHealth, const char *why )
@@ -681,6 +704,7 @@ void Frame( void )
 {
 #ifdef TF_DEV_TESTS
 	TF_Zombie_TestFrame();
+	TF_Nemesis_TestFrame();
 #endif
 	RefuseFrame();	// a Zombie match refused for a missing file: the server is stopped or the host sent back to the menu
 	if( !g_matchOn )

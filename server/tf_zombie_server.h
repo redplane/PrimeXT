@@ -99,6 +99,9 @@ bool NoteGrenadeDamage( const CBasePlayer *victim, const CBaseEntity *attacker, 
 // below 1), else it does nothing but a "not ready" / "not enough health" cue on his screen. P15ci.6 calls it for the bots. Logs "TFZOMBIE skill player=<n> class=<code> result=<started|not-ready|no-health|no-skill> health=<h>".
 // NoSkill for anybody who is no living zombie. A human's IN_ALT1 is never seen here (the fire-mode switch is unchanged).
 tf_zombie_class::SkillResult TryUseSkill( CBasePlayer *pl );
+// ---- P15cs.2 ----
+// Ends the running sprint of every living zombie whose class changes the gravity (the nemesis), restores his normal gravity at once and logs "TFZOMBIE gravity ... why=<why>" (the round end calls it)
+void EndNemesisSprints( const char *why );
 bool SkillActive( const CBasePlayer *pl );	// a living zombie whose skill is running now (the sprint: 275 u/s)
 bool SkillReady( const CBasePlayer *pl );	// a living zombie whose skill could start now as far as the clock goes (health and the round are not asked)
 void OnButtons( CBasePlayer *pl );	// PostThink: the IN_ALT1 edge of a living zombie calls TryUseSkill
@@ -149,6 +152,7 @@ void DevResetHeal( CBasePlayer *pl );	// the clock and the counters start again 
 }
 
 #ifdef TF_DEV_TESTS
+void TF_Nemesis_TestFrame( void );	// server/tf_nemesis_test.cpp: the per-frame state of tf_test_nemesis gravity (P15cs.2)
 void TF_Zombie_TestFrame( void );	// server/tf_zombie_test.cpp: the per-frame trace of tf_test_zombie knocktrace (called by tf_zombie_server::Frame)
 void TF_Survivor_RegisterTest( void );	// server/tf_survivor_test.cpp: tf_test_survivor
 void TF_Nemesis_RegisterTest( void );	// server/tf_nemesis_test.cpp: tf_test_nemesis (P15cs.1)
