@@ -145,6 +145,7 @@ void TestZombieTypeFilter( void )
 	m.Handshake( "z:1", true, za, Verdict::Accepted );
 	Answer ya = Ans( Gameplay::TeamRounds, "0000000000000c02" );
 	ya.zombie = true;	// an older server: no type
+	ya.zombieType = -1;
 	m.Handshake( "y:1", true, ya, Verdict::Accepted );
 	const Row &z = *m.Find( "z:1" ), &y = *m.Find( "y:1" );
 	Check( Model::Passes( z, "Zombie" ) && Model::Passes( y, "Zombie" ) && !Model::Passes( z, "Team rounds" ) && !Model::Passes( z, "Ghost" ), "Passes: the Zombie filter matches every Zombie type (P15cr.5)" );

@@ -247,7 +247,7 @@ void TestStateText()
 	Check( ParseStateText( "0 0 0 0 0", back ) && back.stage == Stage::None && back.counts.empty(), "state text: the initial value" );
 	Check( !ParseStateText( "junk", back ) && back.stage == Stage::None, "state text: junk" );
 	Check( !ParseStateText( "1 2 3", back ) && !ParseStateText( "1 9 3 0 0", back ) && !ParseStateText( "1 2 -3 0 0", back ) && !ParseStateText( nullptr, back ) && !ParseStateText( "1 2 3 4 5x", back ), "state text: short, stage out of range, negative time, null, trailing junk" );
-	Check( !ParseStateText( "1 2 3 4 5 1 1 1 1 1 1 1", back ), "state text: more than 6 counts" );
+	Check( !ParseStateText( "1 2 3 4 5 1 1 1 1 1 1 1 1 1", back ) && ParseStateText( "1 2 3 4 5 1 1 1 1 1 1 1 1", back ) && back.counts.size() == 8 && !ParseStateText( "1 3 3 4 5 1 1 1 1 1 1 1", back ), "state text: more than 8 counts in the Play stage (P15cr.5: 8 are allowed), more than 6 in the Map stage" );
 	std::vector<std::string> o = SplitOptions( "Default;de_dust2;;x" );
 	Check( o.size() == 4 && o[0] == "Default" && o[2].empty() && o[3] == "x", "split options: items, empty item kept" );
 	Check( SplitOptions( "" ).empty() && SplitOptions( nullptr ).empty() && SplitOptions( "a;" ).size() == 2, "split options: empty, null, trailing separator" );
@@ -560,7 +560,7 @@ void TestPlayVoterDone()
 	Check( !PlayVoterDone( -1, 1, z ) && !PlayVoterDone( -1, -1, z ), "play voter: no play pick has not voted" );
 	Check( PlayVoterDone( 4, -1, -1 ) && !PlayVoterDone( -1, -1, -1 ), "play voter: Zombie not offered, every play pick counts" );
 	// EarlyClose with that rule: one human of two done keeps the stage open
-	Check( Near( EarlyClose( 20.0f, 5.0f, 2, PlayVoterDone( z, -1, z ) ? 2 : 1 ), 20.0f ) && Near( EarlyClose( 20.0f, 5.0f, 2, PlayVoterDone( z, 0, z ) ? 2 : 1 ), 6.0f ) == false, "play voter: a Zombie voter without a kind keeps the stage open" );
+	Check( Near( EarlyClose( 20.0f, 5.0f, 2, 1 + ( PlayVoterDone( z, -1, z ) ? 1 : 0 )), 20.0f ) && Near( EarlyClose( 20.0f, 5.0f, 2, 1 + ( PlayVoterDone( z, 0, z ) ? 1 : 0 )), 6.0f ), "play voter: a Zombie voter without a kind keeps the stage open" );
 	Check( Near( EarlyClose( 20.0f, 5.0f, 1, PlayVoterDone( z, 1, z ) ? 1 : 0 ), 6.0f ), "play voter: with a kind the stage closes 1 s later" );
 }
 
