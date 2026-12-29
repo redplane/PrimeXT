@@ -74,6 +74,7 @@ struct MinimapMarker
 	bool			onEnemy;	// P15i: a carried bomb on a spotted enemy's diamond (Special Force view), not on a teammate's dot
 	bool			isLocal;	// P15i: a Bomb marker of the local player (he carries it): drawn at the disc centre
 	bool			lastKnown;	// P15by.1: an enemy heard firing: frozen at the firing position (the message origin, never the entity origin)
+	bool			tracked;	// P15cs.3: a live enemy a living nemesis tracks (flags exactly SPOTTED): drawn at any distance, pinned to the rim when out of range
 };
 
 #define MINIMAP_MAX_RADAR_ENTRIES	64

@@ -67,4 +67,10 @@ private:
 bool BotGetsShotNews( const Policy &policy, HearResult r );
 // results[i] is the Hears() result of members[i]; isBot[i] says if it is a bot. Marks outTold[i]; returns how many are marked.
 int ShareShotNews( const Member *members, int n, const HearResult *results, const bool *isBot, bool *outTold );
+// P15cs.3: a living nemesis's minimap lists every living human at his real position (the human-named exception to the anti-wallhack radar rule, for a living nemesis only).
+// zombieMatch: a Zombie match is on; receiverLivingNemesis: the receiver is a living nemesis; the target is a living human other than the receiver.
+bool TracksLivingHumans( bool zombieMatch, bool receiverLivingNemesis, bool targetLivingHuman, bool targetIsReceiver );
+// P15cs.3 (human 2026-12-29: "Only nemesis knows human position on map, human cannot know nemesis's"): the position of a living nemesis is in no radar message
+// to anybody but a living nemesis (a human alive, dead or spectating, a dead nemesis, any other client). One rule, applied to every entry of every message.
+bool MayHoldNemesisPosition( bool targetLivingNemesis, bool receiverLivingNemesis );
 }

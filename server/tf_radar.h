@@ -42,7 +42,14 @@ private:
 	bool IsSpottedBy( CBaseEntity *viewer, CBaseEntity *target );
 	// P15i: the bomb that exists now (tf_bomb_vis::Current), asked once per tick
 	struct BombNow { bool exists = false; int kind = 0; CBaseEntity *ent = nullptr; CBasePlayer *carrier = nullptr; };	// kind: tf_bomb_rules::BombKind
-	void SendTo( CBasePlayer *client, const std::vector<CBaseEntity *> &teammates, const std::vector<CBaseEntity *> &spotted, const std::vector<int> &heardIdx, const std::vector<float> &heardPos, const BombNow &bomb );
+	// P15cs.3: tracked = the living humans a living nemesis's minimap shows live (SPOTTED only); empty for everybody else. Every entry passes the nemesis guard (tf_radar_rules::MayHoldNemesisPosition).
+	void SendTo( CBasePlayer *client, const std::vector<CBaseEntity *> &teammates, const std::vector<CBaseEntity *> &spotted, const std::vector<int> &heardIdx, const std::vector<float> &heardPos, const BombNow &bomb, const std::vector<CBaseEntity *> &tracked );
+public:
+#ifdef TF_DEV_TESTS
+	// P15cs.3 (test build): hands this client a message in which every list holds the nemesis (teammate, spotted, heard, tracked); the guard must drop every entry (logs probe-leak lines)
+	int DevProbe( CBasePlayer *client, CBasePlayer *nemesis );	// returns how many entries of the probe message hold the nemesis (must be 0 for a client that is not a living nemesis)
+#endif
+private:
 	void LogPolicy( bool teammates, bool enemies, bool monsters, bool everyone );
 	void ForgetLogged( int player, const char *why );
 
@@ -70,6 +77,12 @@ bool IsFlashed( CBasePlayer *pl, float now );		// P15by.1 D8: the afterimage bli
 }
 
 #ifdef TF_DEV_TESTS
+// P15cs.3 (test build): the entries of the last message to this client (entity, flags, origin as sent); returns how many (at most cap); sentAt = the game time of that message (0 = none yet)
+struct TFRadarDevEntry { int ent; int flags; float org[3]; };
+int TFRadar_DevLastSent( int client, TFRadarDevEntry *out, int cap, float *sentAt );
+int TFRadar_DevLeakCount( void );	// every leak the guard dropped since the map load (a probe counts separately: TFRadar_DevProbeLeaks)
+int TFRadar_DevProbeLeaks( void );
+int TFRadar_DevNemesisShots( void );	// shots of a living nemesis that reached the radar rule (FireBullets)
 // P15cq.7 (test build): the hostage entity indexes in the last list sent to this client (the message as written); returns how many (at most cap); sentAt = the game time of that list (0 = none sent yet)
 int TFRadar_DevLastHostages( int client, int *ents, int cap, float *sentAt );
 #endif
