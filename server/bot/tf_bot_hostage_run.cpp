@@ -537,9 +537,17 @@ void CTfBot::HostageCallStep( CBasePlayer *pl, float dt )
 	{
 		CBaseEntity *l = h->Leader();
 		const bool follows = h->Following() && l == pl;
+		CBasePlayer *other = l && l->IsPlayer() && l != pl ? (CBasePlayer *)l : nullptr;
+		const bool taken = h->Following() && other && other->IsAlive() && other->m_tfTeam == tf_teams::Team::SpecialForce && h->StrictRescuer();	// P15ct.7 (H97): it follows another living Special Force member: the call result is `taken`
 		m_callJudgeAt = 0.0f;
 		if( follows )
 			m_callFails = 0;
+		else if( taken )
+		{
+			m_refusedBy.Add( m_callEnt );		// judged like a refusal: no lock, it looks for another hostage
+			m_callFails = 0;
+			ALERT( at_console, "TFBOTH refused slot=%d ent=%d (it follows another Special Force member: taken)\n", m_index, m_callEnt );
+		}
 		else if( h->Cowering() || h->PausedByFight())
 		{
 			m_callHoldUntil = now + kCallBackoff;		// it hides again after a gunfight: no refusal, the next call waits until the shooting is over
@@ -597,7 +605,15 @@ void CTfBot::HostageLeadStep( CBasePlayer *pl, float dt )
 		CNpcHostage *h = dynamic_cast<CNpcHostage *>( ents[i] );
 		if( !h || !h->Following() || h->Leader() != pl )
 			continue;
-		const float d = ( HostageFeet( h ) - feet ).Length();
+		float d = ( HostageFeet( h ) - feet ).Length();
+		if( tf_hostage_server::StrictFollowOn())
+		{
+			// P15ct.7: a follower walks his trail in single file: its lag is how far it is behind its place along the trail (a follower around a corner is not lagging)
+			const float straight = d;
+			d = tf_hostage_follow::SlotDistance( h->FileOrderNow()) + h->TrailLag();
+			if( d > straight )
+				d = straight;
+		}
 		if( h->NoRouteFor( now ) >= tf_hostage_rules::kNoRouteCallBack && !hasStranded )
 		{
 			hasStranded = true;		// P15cm.6b: a follower has had no route to this bot for 5 s: go back to it (it has a route again once he is near)

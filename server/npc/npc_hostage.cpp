@@ -360,12 +360,16 @@ void CNpcHostage::RaiseControl( tf_hostage_control::Event e, int leader )
 
 void CNpcHostage::SetLeader( CBaseEntity *leader )
 {
+	if( m_bFollowing )
+		EndFollowStats( leader ? "re-set" : "cleared" );
 	m_hLeader = leader;
 	m_bFollowing = leader ? 1 : 0;
 	m_bPaused = 0;
 	m_bCowering = 0;
 	m_coverPhase = 0;
 	m_zrPhase = ZrPhase::Off;
+	if( leader )
+		ResetFollowState( leader, gpGlobals->time );	// P15ct.7: a test or a mode sets a leader without a call: the trail starts here
 	// P15cq.3: the control state follows the leader's team (a test or a mode sets a leader without a call)
 	m_hCtlLeader = leader;
 	m_homeArmed = false;
@@ -413,6 +417,8 @@ void CNpcHostage::Killed( entvars_t *pevAttacker, int iGib )
 		m_deathLeader = m_control.leader;
 	}
 	m_bDying = 1;
+	if( first && m_bFollowing )
+		EndFollowStats( "killed" );
 	if( first )
 		Say( tf_hostage_rules::Voice::Death );	// H7: a death line is always allowed
 	BaseClass::Killed( pevAttacker, iGib );
@@ -433,6 +439,7 @@ void CNpcHostage::Rescue( void )
 		return;
 	m_bRescued = 1;
 	const bool alone = m_control.now == tf_hostage_control::Control::EscapingAlone;	// P15cq.6: it ran to the zone by itself
+	EndFollowStats( "rescued" );
 	RaiseControl( tf_hostage_control::Event::Rescued );
 	CBaseEntity *leader = m_hLeader;
 	CBasePlayer *player = leader && leader->IsPlayer() ? (CBasePlayer *)leader : nullptr;
@@ -460,6 +467,7 @@ void CNpcHostage::MonsterThink( void )
 		return;
 	KeepLeaderCrouch();		// P15cq.2 (H69): it ducks while its leader ducks
 	ApplyPose( gpGlobals->time );	// after the base think: the idle schedule may have picked its own sequence
+	TrailGait();			// P15ct.7: the walk or run animation follows the pace of a trail walk
 	if( MovingNow())
 		m_flMovingAt = gpGlobals->time;
 	else if( m_bDucked && !m_bLeaderDuck && gpGlobals->time - m_flMovingAt > 0.5f )
@@ -493,6 +501,8 @@ float CNpcHostage::WantedSpeed( bool run ) const
 {
 	if( m_bDucked )
 		return tf_speed::kMinCrouchSpeed;		// P15cm.3b: a crouched man's speed (the leader's crouch speed: it keeps up)
+	if( run && m_bFollowing && m_catchUp )
+		return tf_speed::kBaseMaxSpeed * tf_hostage_follow::kCatchUpFactor;	// P15ct.7 (H101): behind its place it catches up at 1.15 x a man's run
 	return run ? tf_speed::kBaseMaxSpeed : tf_speed::kMinMaxSpeed;	// a hostage moves at a man's run / walk (H23)
 }
 
@@ -654,7 +664,7 @@ void CNpcHostage::KeepLeaderCrouch( void )
 {
 	CBaseEntity *l = m_hLeader;
 	const bool leaderDucked = m_bFollowing && l && l->IsPlayer() && FBitSet( l->pev->flags, FL_DUCKING );
-	if( leaderDucked )
+	if( leaderDucked || ( m_bFollowing && m_trailDuck ))	// P15ct.7 (H99): also on a stretch of his trail where he ducked
 	{
 		if( !m_bDucked )
 			SetDucked( true );
@@ -662,9 +672,8 @@ void CNpcHostage::KeepLeaderCrouch( void )
 	}
 	else if( m_bLeaderDuck )
 	{
-		m_bLeaderDuck = 0;
-		if( m_bDucked )
-			SetDucked( false );		// the standing hull must fit; if not it stays ducked and the idle rule stands it up later
+		if( !m_bDucked || SetDucked( false ))
+			m_bLeaderDuck = 0;		// the standing hull must fit; if not it stays ducked and this tries again (P15ct.7: a follower is always moving, the idle rule would never stand it up)
 	}
 }
 
@@ -710,7 +719,7 @@ void CNpcHostage::ApplyPose( float now )
 	{
 		if( backing )
 			want = Seq::WalkBack;
-		else if( m_movementActivity == ACT_RUN )
+		else if( gpGlobals->time - m_trailMovedAt < 0.25f ? m_trailRun != 0 : m_movementActivity == ACT_RUN )
 			want = scaredNow ? Seq::RunScared : Seq::Run;
 		else
 			want = scaredNow ? Seq::WalkScared : Seq::Walk;
@@ -823,6 +832,8 @@ const tf_nav::ILinkCost *CNpcHostage::PathLinkCost( void ) const
 
 bool CNpcHostage::MovingNow( void ) const
 {
+	if( gpGlobals->time - m_trailMovedAt < 0.25f )
+		return true;		// P15ct.7: it walked its rescuer's trail this moment (no route is running)
 	return m_curMove != tf_hostage_rules::FollowMove::Stand && m_curMove != tf_hostage_rules::FollowMove::Wait && m_movementGoal != MOVEGOAL_NONE
 		&& ( m_movementActivity == ACT_WALK || m_movementActivity == ACT_RUN );
 }
@@ -1002,6 +1013,8 @@ void CNpcHostage::OnBodyInTheWay( CBaseEntity *body, const tf_nav::Steer &s )
 	m_nBlocked++;
 	CBaseEntity *leader = m_hLeader;
 	const bool isLeader = leader && body == leader;
+	CNpcHostage *fellow = dynamic_cast<CNpcHostage *>( body );
+	const bool sameFile = fellow && fellow->m_bFollowing && m_bFollowing && (CBaseEntity *)fellow->m_hLeader == (CBaseEntity *)m_hLeader && StrictRescuer();	// P15ct.7 (H100): a follower of the same rescuer is in its file: no tie-break, no queue
 	bool slid = false, found = false, avoided = false;
 	float newLen = 0.0f, oldLen = 0.0f;
 	if( !isLeader )
@@ -1029,7 +1042,7 @@ void CNpcHostage::OnBodyInTheWay( CBaseEntity *body, const tf_nav::Steer &s )
 	const BlockedAction act = OnBlocked( isLeader, slid, blockedFor, found, newLen, oldLen );
 	if( avoided && act != BlockedAction::Reroute )
 		m_navBlacklist.Remove( s.blockedFrom, s.blockedTo );	// nothing to avoid: it waits for the body to move
-	if( !isLeader && !slid && blockedFor >= kYieldAfter && act != BlockedAction::Reroute && ResolveBlock( body, now, blockedFor ))
+	if( !isLeader && !slid && !sameFile && blockedFor >= kYieldAfter && act != BlockedAction::Reroute && ResolveBlock( body, now, blockedFor ))
 		return;
 	if( act == BlockedAction::Wait )
 		m_blockWaitUntil = now + 1.0f;
@@ -1318,6 +1331,8 @@ bool CNpcHostage::FightNearNow( Vector &markPos, float window ) const
 
 void CNpcHostage::StartFollowing( CBasePlayer *leader, bool takeover )
 {
+	if( m_bFollowing )
+		EndFollowStats( takeover ? "taken-over" : "re-called" );
 	m_hLeader = leader;
 	m_hCtlLeader = leader;
 	m_homeArmed = false;
@@ -1330,6 +1345,8 @@ void CNpcHostage::StartFollowing( CBasePlayer *leader, bool takeover )
 	m_lastFollow = tf_hostage_rules::FollowMove::Stand;
 	m_curMove = tf_hostage_rules::FollowMove::Stand;
 	m_calmedAt = gpGlobals->time;
+	m_handoverUntil = 0.0f;
+	ResetFollowState( leader, gpGlobals->time );
 	ClearSchedule();
 	ALERT( at_console, "TFHOSTAGE follow ent=%d leader=%d trait=%s takeover=%d\n", entindex(), leader ? leader->entindex() : 0, tf_hostage_rules::TraitName( m_trait ), takeover ? 1 : 0 );
 	if( leader )
@@ -1342,6 +1359,8 @@ void CNpcHostage::StopFollowing( const char *why )
 		return;
 	CBaseEntity *l = m_hLeader;
 	ALERT( at_console, "TFHOSTAGE unfollow ent=%d leader=%d why=%s\n", entindex(), l ? l->entindex() : 0, why );
+	EndFollowStats( why );
+	m_trailDuck = 0;
 	m_bFollowing = m_bPaused = 0;
 	m_hLeader = nullptr;
 	m_lastFollow = tf_hostage_rules::FollowMove::Stand;
@@ -1363,6 +1382,11 @@ void CNpcHostage::Call( CBasePlayer *pl, bool fromCrosshair )
 	CBaseEntity *curLeader = m_hLeader;
 	f.callerIsLeader = m_bFollowing && curLeader && curLeader == pl;
 	f.controlLedBySf = m_control.now == tf_hostage_control::Control::LedBySf;	// P15cq.3 (H76): a Rebel cannot take a hostage a Special Force member leads
+	{
+		// P15ct.7 (H97): while it follows its living Special Force rescuer, another member's call is Taken (no take-over)
+		CBasePlayer *cl = curLeader && curLeader->IsPlayer() ? (CBasePlayer *)curLeader : nullptr;
+		f.followsOtherSf = StrictRescuer() && cl && cl != pl && cl->IsAlive() && cl->m_tfTeam == tf_teams::Team::SpecialForce;
+	}
 	f.dist = ( centre - eye ).Length();
 	f.lineOfSight = fromCrosshair;
 	if( !fromCrosshair )
@@ -1431,6 +1455,9 @@ void CNpcHostage::Call( CBasePlayer *pl, bool fromCrosshair )
 	case CallResult::Locked:
 		Gesture( tf_hostage_rules::Seq::No );	// P15cq.2: a locked caller sees it shake its head
 		break;
+	case CallResult::Taken:
+		Gesture( tf_hostage_rules::Seq::No );	// P15ct.7 (H97): it follows its rescuer: a head shake, no voice, no lock
+		break;
 	default:	// OutOfReach: nothing
 		break;
 	}
@@ -1456,6 +1483,24 @@ void CNpcHostage::ServiceLeader( float now )
 	if( !why )
 		return;
 	const Vector deathSpot = l ? l->pev->origin : GetAbsOrigin();	// P15cq.5 (D5.4): where the leader stood when he died (a leaver: where it stands)
+	const bool wasStrict = c == Control::LedBySf && m_bFollowing && StrictRescuer();	// P15ct.7 (H104): only a hostage that followed him is handed over (one he had stopped stays and is Lost)
+	const int oldLeader = m_control.leader;
+	if( wasStrict )
+	{
+		// his followers are handed over in the order of his file, so they join the end of the new leader's file in their old order
+		CNpcHostage *sib[32];
+		const int n = tf_hostage_server::FollowersOf( oldLeader, sib, 32 );
+		bool me = false;
+		for( int i = 0; i < n; i++ )
+		{
+			sib[i]->TryHandover( now, why );
+			me = me || sib[i] == this;
+		}
+		if( !me )
+			TryHandover( now, why );
+		if( m_bFollowing && m_control.leader != oldLeader )
+			return;		// it follows somebody else now
+	}
 	StopFollowing( why );	// nothing to do when it was only stopped
 	m_hCtlLeader = nullptr;
 	RaiseControl( !strcmp( why, "leader-dead" ) ? Event::LeaderDied : Event::LeaderLeft );
@@ -1464,7 +1509,79 @@ void CNpcHostage::ServiceLeader( float now )
 		m_leaderDeathSpot = deathSpot;
 		m_lostSpotSet = true;
 		m_lostActive = false;	// ServiceLost starts the plan of its trait at the next move service
+		if( wasStrict )
+		{
+			m_handoverUntil = now + tf_hostage_follow::kHandoverWindow;	// H104: a Special Force member who arrives within 2 s still gets it before its plan starts
+			m_handoverFrom = oldLeader;
+		}
 	}
+}
+
+// H104: the nearest other living Special Force member within 10 m of the hostage with a line of sight from its eyes to his body takes it at once, with no roll and whatever its trait
+bool CNpcHostage::TryHandover( float now, const char *why )
+{
+	using namespace tf_hostage_follow;
+	if( pev->deadflag != DEAD_NO || ( pev->flags & FL_KILLME ) || m_bRescued || m_bDying )
+		return false;
+	const bool lateWindow = m_control.now == tf_hostage_control::Control::Lost && now < m_handoverUntil;
+	const bool following = m_control.now == tf_hostage_control::Control::LedBySf && m_bFollowing;
+	if( !following && !lateWindow )
+		return false;
+	const int oldLeader = lateWindow ? m_handoverFrom : m_control.leader;
+	HandoverCand cand[33];
+	CBasePlayer *who[33];
+	int n = 0;
+	const Vector eye = pev->origin + pev->view_ofs;
+	for( int i = 1; i <= gpGlobals->maxClients && n < 33; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !p || !p->IsPlayer() || p->pev->flags & FL_KILLME )
+			continue;
+		HandoverCand &c = cand[n];
+		who[n] = p;
+		c.alive = p->IsAlive();
+		c.specialForce = p->m_tfTeam == tf_teams::Team::SpecialForce;
+		c.isOldLeader = i == oldLeader;
+		c.refusedByHostage = Refuses( p );
+		c.dist = ( Vector( p->pev->origin.x, p->pev->origin.y, p->pev->absmin.z ) - GetAbsOrigin()).Length();
+		c.lineOfSight = false;
+		if( c.alive && c.specialForce && !c.isOldLeader && c.dist <= kHandoverReach )
+		{
+			TraceResult tr;
+			UTIL_TraceLine( eye, ( p->pev->absmin + p->pev->absmax ) * 0.5f, ignore_monsters, ignore_glass, edict(), &tr );
+			c.lineOfSight = tr.flFraction >= 1.0f || tr.pHit == p->edict();
+		}
+		n++;
+	}
+	const int pick = PickHandover( cand, n );
+	if( pick < 0 )
+		return false;
+	CBasePlayer *to = who[pick];
+	ALERT( at_console, "TFHOSTAGE handover ent=%d from=%d to=%d dist=%.1fm trait=%s why=%s late=%d\n", entindex(), oldLeader, to->entindex(), cand[pick].dist / kUnitsPerMeter, tf_hostage_rules::TraitName( m_trait ), why, lateWindow ? 1 : 0 );
+	tf_hostage_server::NoteHandover();
+	m_handoverUntil = 0.0f;
+	StartFollowing( to, true );
+	Gesture( tf_hostage_rules::Seq::Yes );
+	Say( tf_hostage_rules::Voice::Obeyed, true );
+	return true;
+}
+
+bool CNpcHostage::StrictRescuer( void ) const
+{
+	return tf_hostage_server::StrictFollowOn() && tf_hostage_follow::StrictRescue( m_bFollowing != 0, m_control.now == tf_hostage_control::Control::LedBySf );
+}
+
+int CNpcHostage::FileOrderNow( void )
+{
+	if( !m_bFollowing )
+		return 0;
+	CNpcHostage *sib[32];
+	const int n = tf_hostage_server::FollowersOf( m_control.leader, sib, 32 );
+	int rank = 0;
+	for( int i = 0; i < n; i++ )
+		if( sib[i] != this && sib[i]->m_followKey < m_followKey )
+			rank++;
+	return rank;
 }
 
 // H77: a Rebel-led hostage that has been taken out of its 3 m circle and is back in it is Held again (it stays there)
@@ -2092,6 +2209,11 @@ void CNpcHostage::ServiceFight( float now )
 		}
 		return;
 	}
+	if( StrictRescuer())
+	{
+		m_bPaused = 0;		// P15ct.7 (H98): no pause and no flight while it follows its Special Force rescuer (the scared follow pose shows the fight)
+		return;
+	}
 	switch( ReactToFight( m_trait, m_bFollowing != 0 ))
 	{
 	case FightReaction::FleeToCover:
@@ -2230,10 +2352,12 @@ void CNpcHostage::StepCoverPick( float now )
 		m_cand[pick].pathLen, m_candCount, m_candCursor );
 }
 
-void CNpcHostage::MoveTo( tf_hostage_rules::FollowMove mv, const Vector &goal )
+void CNpcHostage::MoveTo( tf_hostage_rules::FollowMove mv, const Vector &goal, bool follow )
 {
 	using tf_hostage_rules::FollowMove;
 	const float now = gpGlobals->time;
+	const float replanMove = follow ? 39.37f : kReplanMove;		// P15ct.7 (H99): a following goal is planned again when it moved 1 m (not 5 m)
+	const float replanGap = follow ? 0.5f : kReplanGap;
 	if( mv == FollowMove::Stand || mv == FollowMove::Wait )
 	{
 		if( m_curMove != FollowMove::Stand )
@@ -2247,13 +2371,26 @@ void CNpcHostage::MoveTo( tf_hostage_rules::FollowMove mv, const Vector &goal )
 	}
 	// P15cm.3b: walking to running (or back) on the same route only changes the speed: planning again from the nearest waypoint every time it crossed 5 m made a hostage that hovered there walk back and forth
 	if( m_curMove != mv && ( m_curMove == FollowMove::Walk || m_curMove == FollowMove::Run ) && ( mv == FollowMove::Walk || mv == FollowMove::Run ) && m_movementGoal != MOVEGOAL_NONE
-		&& ( goal - m_moveGoal ).Length() <= kReplanMove && now < m_nextReplan )
+		&& ( goal - m_moveGoal ).Length() <= replanMove && now < m_nextReplan )
 	{
 		m_curMove = mv;
 		m_movementActivity = mv == FollowMove::Run ? ACT_RUN : ACT_WALK;
 		return;
 	}
-	const bool changed = m_curMove != mv || ( goal - m_moveGoal ).Length() > kReplanMove || now >= m_nextReplan;
+	if( follow && m_curMove != FollowMove::Stand )
+	{
+		// a jump, a drop, a crouch passage or a narrow doorway of the route it walks runs to its end (planning again every half metre of the rescuer's march restarted it): at most 3 s
+		int lf = -1, lt = -1;
+		const bool special = m_bAir || ( m_navFollower.Active() && m_navFollower.CurrentLink( lf, lt ) && lf >= 0 && lt >= 0 && tf_hostage_server::LinkNarrow( lf, lt ));
+		if( !special )
+			m_linkHoldUntil = 0.0f;
+		else if( m_linkHoldUntil <= 0.0f )
+			m_linkHoldUntil = now + 3.0f;
+		if( special && now < m_linkHoldUntil && m_curMove == mv )
+			return;
+	}
+	const bool endedShort = follow && now >= m_nextReplan && MovementIsComplete() && ( goal - GetAbsOrigin()).Length2D() > 40.0f;	// P15ct.7: the walk ended short of the goal
+	const bool changed = m_curMove != mv || ( goal - m_moveGoal ).Length() > replanMove || ( follow ? endedShort : now >= m_nextReplan );
 	if( !changed )
 		return;
 	if( m_curMove == FollowMove::Stand )
@@ -2261,7 +2398,7 @@ void CNpcHostage::MoveTo( tf_hostage_rules::FollowMove mv, const Vector &goal )
 	m_curMove = mv;
 	m_moveGoal = goal;
 	m_vecMoveGoal = goal;
-	m_nextReplan = now + kReplanGap;
+	m_nextReplan = now + replanGap;
 	ClearSchedule();	// GetSchedule gives the walk or run schedule: BuildRoute to the goal, then the walk
 }
 
@@ -2274,6 +2411,47 @@ Schedule_t *CNpcHostage::GetSchedule( void )
 	if( m_curMove == tf_hostage_rules::FollowMove::Run )
 		return &slHostageRun[0];
 	return GetScheduleOfType( SCHED_IDLE_STAND );
+}
+
+// the doorway: the leader walks into it from within 1 m: it steps 32 u aside, to the free side, at most once a second. true = a side walk is running (m_sideGoal until m_sideUntil)
+bool CNpcHostage::DoorwayStep( float now, CBaseEntity *l, const Vector &lf, const Vector &me )
+{
+	using namespace tf_hostage_rules;
+	// the doorway: the leader walks into it from within 1 m: it steps 32 u aside, to the free side, at most once a second
+	Vector flat( me.x - lf.x, me.y - lf.y, 0.0f );
+	const float flatLen = flat.Length();
+	if( flatLen > 1.0f && now >= m_sideUntil )
+	{
+		flat = flat * ( 1.0f / flatLen );
+		const Vector lv = l->pev->velocity;
+		const float toward = lv.x * flat.x + lv.y * flat.y;
+		if( BlocksLeader( flatLen, toward ) && now >= m_nextSideStep )
+		{
+			const Vector side( -flat.y, flat.x, 0.0f );
+			char why[2][64] = { "", "" };		// what blocked each side (named in the log line when neither is free)
+			for( int k = 0; k < 2; k++ )
+			{
+				const Vector dest = me + side * ( k == 0 ? kSideStep : -kSideStep );
+				TraceResult tr;
+				TRACE_MONSTER_HULL( edict(), me + Vector( 0, 0, 1 ), dest + Vector( 0, 0, 1 ), dont_ignore_monsters, edict(), &tr );
+				snprintf( why[k], sizeof( why[k] ), "frac=%.2f%s%s %s", tr.flFraction, tr.fStartSolid ? " startsolid" : "", tr.fAllSolid ? " allsolid" : "", tr.pHit ? STRING( tr.pHit->v.classname ) : "world" );
+				if( tr.flFraction >= 1.0f && !tr.fStartSolid && !tr.fAllSolid )
+				{
+					m_sideGoal = dest;
+					m_sideUntil = now + 1.0f;
+					m_nextSideStep = now + kSideStepGap;
+					ALERT( at_console, "TFHOSTAGE sidestep ent=%d leader=%d to=(%.0f %.0f %.0f)\n", entindex(), l->entindex(), dest.x, dest.y, dest.z );
+					break;
+				}
+			}
+			if( now >= m_nextSideStep && now >= m_sideUntil )		// P15cq.2a: neither side is free (another body or a wall within 32 u): said once a second, not silent
+			{
+				m_nextSideStep = now + kSideStepGap;
+				ALERT( at_console, "TFHOSTAGE sidestep-blocked ent=%d leader=%d dist=%.0f toward=%.0f: no free side within %.0f u (left %s, right %s)\n", entindex(), l->entindex(), flatLen, toward, kSideStep, why[0], why[1] );
+			}
+		}
+	}
+	return now < m_sideUntil;
 }
 
 void CNpcHostage::ServiceMove( float now )
@@ -2322,6 +2500,12 @@ void CNpcHostage::ServiceMove( float now )
 	}
 	if( !m_bFollowing && m_control.now == tf_hostage_control::Control::Lost )
 	{
+		if( now < m_handoverUntil )
+		{
+			if( !TryHandover( now, "window" ))	// P15ct.7 (H104): a Special Force member who arrives within 2 s of the death still gets it
+				MoveTo( FollowMove::Stand, GetAbsOrigin());
+			return;
+		}
 		ServiceLost( now );	// P15cq.5: the plan of its trait
 		return;
 	}
@@ -2330,7 +2514,8 @@ void CNpcHostage::ServiceMove( float now )
 		MoveTo( FollowMove::Stand, GetAbsOrigin());
 		return;
 	}
-	if( now < m_blockWaitUntil )
+	const bool moveStrict = tf_hostage_server::StrictFollowOn();	// P15ct.7 (H103): every led hostage moves by the trail rules
+	if( !moveStrict && now < m_blockWaitUntil )
 	{
 		MoveTo( FollowMove::Stand, GetAbsOrigin());		// H43: a body that is not its leader blocks it and there is no better way: it waits a second, then tries again
 		return;
@@ -2340,6 +2525,17 @@ void CNpcHostage::ServiceMove( float now )
 		return;
 	const Vector lf( l->pev->origin.x, l->pev->origin.y, l->pev->absmin.z );
 	const Vector me = GetAbsOrigin();
+	NoteTrail( now, l, lf );
+	if( moveStrict )
+	{
+		if( DoorwayStep( now, l, lf, me ) || now < m_sideUntil )
+		{
+			MoveTo( FollowMove::Walk, m_sideGoal );
+			return;
+		}
+		ServiceStrict( now, l, lf, me );
+		return;
+	}
 	const float dist = ( lf - me ).Length();
 	const bool hasPath = now - m_lastPathFail > kPathFailMemory;
 	if( hasPath || dist <= kFollowNear )
@@ -2360,40 +2556,7 @@ void CNpcHostage::ServiceMove( float now )
 		}
 	}
 
-	// the doorway: the leader walks into it from within 1 m: it steps 32 u aside, to the free side, at most once a second
-	Vector flat( me.x - lf.x, me.y - lf.y, 0.0f );
-	const float flatLen = flat.Length();
-	if( flatLen > 1.0f && now >= m_sideUntil )
-	{
-		flat = flat * ( 1.0f / flatLen );
-		const Vector lv = l->pev->velocity;
-		const float toward = lv.x * flat.x + lv.y * flat.y;
-		if( BlocksLeader( flatLen, toward ) && now >= m_nextSideStep )
-		{
-			const Vector side( -flat.y, flat.x, 0.0f );
-			char why[2][64] = { "", "" };		// what blocked each side (named in the log line when neither is free)
-			for( int k = 0; k < 2; k++ )
-			{
-				const Vector dest = me + side * ( k == 0 ? kSideStep : -kSideStep );
-				TraceResult tr;
-				TRACE_MONSTER_HULL( edict(), me + Vector( 0, 0, 1 ), dest + Vector( 0, 0, 1 ), dont_ignore_monsters, edict(), &tr );
-				snprintf( why[k], sizeof( why[k] ), "frac=%.2f%s%s %s", tr.flFraction, tr.fStartSolid ? " startsolid" : "", tr.fAllSolid ? " allsolid" : "", tr.pHit ? STRING( tr.pHit->v.classname ) : "world" );
-				if( tr.flFraction >= 1.0f && !tr.fStartSolid && !tr.fAllSolid )
-				{
-					m_sideGoal = dest;
-					m_sideUntil = now + 1.0f;
-					m_nextSideStep = now + kSideStepGap;
-					ALERT( at_console, "TFHOSTAGE sidestep ent=%d leader=%d to=(%.0f %.0f %.0f)\n", entindex(), l->entindex(), dest.x, dest.y, dest.z );
-					break;
-				}
-			}
-			if( now >= m_nextSideStep && now >= m_sideUntil )		// P15cq.2a: neither side is free (another body or a wall within 32 u): said once a second, not silent
-			{
-				m_nextSideStep = now + kSideStepGap;
-				ALERT( at_console, "TFHOSTAGE sidestep-blocked ent=%d leader=%d dist=%.0f toward=%.0f: no free side within %.0f u (left %s, right %s)\n", entindex(), l->entindex(), flatLen, toward, kSideStep, why[0], why[1] );
-			}
-		}
-	}
+	DoorwayStep( now, l, lf, me );
 	if( now < m_sideUntil )
 	{
 		MoveTo( FollowMove::Walk, m_sideGoal );
@@ -2627,4 +2790,538 @@ void CNpcHostage::ServiceCues( float now )
 		}
 		m_grenadeSaid = grenadeNear;
 	}
+}
+
+//=========================================================
+// P15ct.7 (H96 to H104): the strict follow
+//=========================================================
+namespace
+{
+double g_followSeq = 0.0;		// the file key of the next follow: a hostage's place in the file of its rescuer (a smaller key stands nearer to him)
+
+Vector PV( const tf_hostage_follow::TrailPoint &p ) { return Vector( p.pos[0], p.pos[1], p.pos[2] ); }
+
+unsigned char TrailFlagsOf( CBaseEntity *l )
+{
+	unsigned char f = 0;
+	if( FBitSet( l->pev->flags, FL_DUCKING ))
+		f |= tf_hostage_follow::kTrailDucked;
+	if( l->pev->waterlevel >= 2 )
+		f |= tf_hostage_follow::kTrailWater;
+	if( l->pev->movetype == MOVETYPE_FLY )
+		f |= tf_hostage_follow::kTrailLadder;
+	else if( !FBitSet( l->pev->flags, FL_ONGROUND ) && l->pev->waterlevel < 2 )
+		f |= tf_hostage_follow::kTrailAir;
+	return f;
+}
+}
+
+void CNpcHostage::ResetFollowState( CBaseEntity *leader, float now )
+{
+	m_followKey = ++g_followSeq;
+	m_followStart = now;
+	m_trail.Clear();
+	m_trailIdx = 0;
+	m_followMode = tf_hostage_follow::Mode::Stand;
+	m_followLag = m_leaderSpeed = m_followSpeed = 0.0f;
+	m_lastFollowThink = now;
+	m_followDt = 0.1f;
+	m_progressAt = now;
+	m_progressPos = GetAbsOrigin();
+	m_graphAheadUntil = m_directVetoUntil = 0.0f;
+	m_recoverLogged = 0;
+	m_trailDuck = 0;
+	m_followSettled = 0;
+	m_trailMovedAt = -100.0f;
+	m_catchUp = 0;
+	if( leader )
+	{
+		const Vector lf( leader->pev->origin.x, leader->pev->origin.y, leader->pev->absmin.z );
+		m_trail.Sample( &lf.x, now, TrailFlagsOf( leader ));
+		m_leaderPrev = lf;
+	}
+	BeginFollowStats( now );
+}
+
+void CNpcHostage::BeginFollowStats( float now )
+{
+	CBaseEntity *l = m_hLeader;
+	m_fsOn = 1;
+	m_fsLag.Clear();
+	m_fsStart = now;
+	m_fsStandBehind = m_fsStandRun = m_fsStandRunMax = 0.0f;
+	for( float &t : m_fsMode )
+		t = 0.0f;
+	for( int &r : m_fsRecover )
+		r = 0;
+	m_fsStalls = 0;
+	m_fsLeader = l ? l->entindex() : 0;
+}
+
+void CNpcHostage::EndFollowStats( const char *why )
+{
+	if( !m_fsOn )
+		return;
+	m_fsOn = 0;
+	using tf_hostage_follow::Mode;
+	using tf_hostage_follow::Recover;
+	ALERT( at_console, "TFHOSTAGE follow-stats ent=%d leader=%d secs=%.1f lag-avg=%.2f lag-p95=%.2f lag-max=%.2f stand-behind=%.1f modes=direct:%.1f,trail:%.1f,graph:%.1f stalls=%d recover=slide:%d,graph-ahead:%d,hop:%d why=%s strict=%d samples=%d\n",
+		entindex(), m_fsLeader, gpGlobals->time - m_fsStart, m_fsLag.Avg(), m_fsLag.P95(), m_fsLag.Max(), m_fsStandBehind, m_fsMode[(int)Mode::Direct], m_fsMode[(int)Mode::Trail], m_fsMode[(int)Mode::Graph], m_fsStalls,
+		m_fsRecover[(int)Recover::Slide], m_fsRecover[(int)Recover::GraphAhead], m_fsRecover[(int)Recover::Hop], why ? why : "", tf_hostage_server::StrictFollowOn() ? 1 : 0, m_fsLag.Count());
+}
+
+// every think while it follows: the rescuer's position into the trail (H99), his speed, and the lag statistics (the excess along the trail beyond its place, from the nearest trail point to it)
+void CNpcHostage::NoteTrail( float now, CBaseEntity *l, const Vector &lf )
+{
+	using namespace tf_hostage_follow;
+	float dt = now - m_lastFollowThink;
+	if( dt <= 0.0f || dt > 0.3f )
+		dt = 0.1f;
+	m_followDt = dt;
+	m_lastFollowThink = now;
+	const int droppedBefore = m_trail.Dropped();
+	const int r = m_trail.Sample( &lf.x, now, TrailFlagsOf( l ));
+	if( r == 2 )
+		m_trailIdx = 0;		// a teleport or a respawn: the trail starts again here
+	else
+	{
+		m_trailIdx -= m_trail.Dropped() - droppedBefore;
+		if( m_trailIdx < 0 )
+			m_trailIdx = 0;
+	}
+	Vector d = lf - m_leaderPrev;
+	d.z = 0.0f;
+	m_leaderPrev = lf;
+	const float step = d.Length();
+	const float inst = step > kTrailCut ? 0.0f : step / dt;
+	const float a = dt / 0.15f > 1.0f ? 1.0f : dt / 0.15f;
+	m_leaderSpeed += ( inst - m_leaderSpeed ) * a;
+	if( !tf_hostage_server::StrictFollowOn())
+		m_followMode = Mode::Graph;
+	// the statistics
+	const Vector me = GetAbsOrigin();
+	const float slot = SlotDistance( FileOrderNow());
+	const int cnt = m_trail.Count();
+	float exc = ( lf - me ).Length() - slot;
+	if( cnt > 0 )
+	{
+		const float headGap = ( PV( m_trail.At( cnt - 1 )) - lf ).Length();
+		const float reach = 8.0f * kUnitsPerMeter;
+		const int k = m_trail.Nearest( &me.x, 0, reach );
+		if( k >= 0 )
+			exc = ( PV( m_trail.At( k )) - me ).Length() + m_trail.LengthFromPoint( k ) + headGap - slot;
+	}
+	m_followLag = exc;
+	if( !m_fsOn )
+		return;
+	const bool moving = MovingNow();
+	m_fsMode[(int)m_followMode] += dt;
+	if( !m_followSettled && exc <= 1.5f * kUnitsPerMeter )
+		m_followSettled = 1;
+	if( m_followSettled && m_leaderSpeed > kMovingSpeed )
+		m_fsLag.Add( exc / kUnitsPerMeter );
+	if( m_followSettled && !Blinded() && exc > kUnitsPerMeter && !moving )
+	{
+		m_fsStandBehind += dt;
+		m_fsStandRun += dt;
+		if( m_fsStandRun > m_fsStandRunMax )
+			m_fsStandRunMax = m_fsStandRun;
+	}
+	else
+		m_fsStandRun = 0.0f;
+}
+
+// a straight walk to `to` the hull takes: every 24 u a floor within 30 u below and no wall in the hull's way (a step of up to 18 u is walked up)
+static int g_scWhy = 0;
+bool CNpcHostage::StraightClear( const Vector &to, bool allowLeap )
+{
+	g_scWhy = 0;
+	const Vector me = GetAbsOrigin();
+	Vector d( to.x - me.x, to.y - me.y, 0.0f );
+	const float len = d.Length();
+	if( len < 12.0f )
+		return true;
+	d = d * ( 1.0f / len );
+	Vector cur = me;
+	const int n = (int)ceilf( len / 24.0f );
+	const bool drop = allowLeap && to.z < me.z - 18.0f && to.z > me.z - tf_hostage_rules::kMaxDrop - 12.0f && len <= 168.0f;	// a landing below: the last stretch is a step off an edge
+	const bool hop = allowLeap && to.z > me.z + 18.0f && to.z <= me.z + tf_hostage_rules::kMaxJumpRise + 2.0f && len <= tf_hostage_rules::kMaxJumpGap;	// a landing on a step the walk cannot climb: the last stretch is a hop
+	for( int i = 1; i <= n; i++ )
+	{
+		const float at = fminf( 24.0f * i, len );
+		const Vector p( me.x + d.x * at, me.y + d.y * at, cur.z );
+		TraceResult fl;
+		UTIL_TraceLine( p + Vector( 0, 0, 20 ), p - Vector( 0, 0, 30 ), ignore_monsters, ignore_glass, edict(), &fl );
+		const bool noFloor = fl.fStartSolid || fl.flFraction >= 1.0f;
+		if( noFloor && !drop && !hop )
+			{ g_scWhy = 1; return false; }
+		if(( drop || hop ) && ( i == n || noFloor ))
+		{
+			// the edge (no floor under this step, or the end of the walk): the landing needs a floor within 12 u of the point and room for the hull; the walk to the edge, the hull at its own height, is free
+			TraceResult land, tr;
+			UTIL_TraceLine( Vector( to.x, to.y, to.z + 24.0f ), Vector( to.x, to.y, to.z - 12.0f ), ignore_monsters, ignore_glass, edict(), &land );
+			if( land.fStartSolid || land.flFraction >= 1.0f )
+				{ g_scWhy = 2; return false; }
+			TRACE_MONSTER_HULL( edict(), cur + Vector( 0, 0, 2 ), Vector( p.x, p.y, cur.z + 2.0f ), ignore_monsters, edict(), &tr );
+			if( tr.fStartSolid || tr.fAllSolid || tr.flFraction < 1.0f )
+				{ g_scWhy = 3; return false; }
+			TRACE_MONSTER_HULL( edict(), Vector( to.x, to.y, to.z + 2.0f ), Vector( to.x, to.y, to.z + 2.0f ), ignore_monsters, edict(), &tr );
+			return !( tr.fStartSolid || tr.fAllSolid );
+		}
+		const Vector nxt( p.x, p.y, fl.vecEndPos.z + 1.0f );
+		if( nxt.z > cur.z + 18.0f )
+			{ g_scWhy = 4; return false; }		// a rise of more than a step: the engine's walk cannot climb it
+		TraceResult tr;
+		if( nxt.z < cur.z - 2.0f )
+		{
+			// a step down: the hull moves along at its own height, then falls onto the lower floor (a slanting trace would clip the lip)
+			TRACE_MONSTER_HULL( edict(), cur + Vector( 0, 0, 2 ), Vector( p.x, p.y, cur.z + 2.0f ), ignore_monsters, edict(), &tr );
+			if( tr.fStartSolid || tr.fAllSolid || tr.flFraction < 1.0f )
+				{ g_scWhy = 5; return false; }
+			TRACE_MONSTER_HULL( edict(), Vector( p.x, p.y, cur.z + 2.0f ), nxt + Vector( 0, 0, 2 ), ignore_monsters, edict(), &tr );
+		}
+		else
+		{
+			const float raise = nxt.z - cur.z > 2.0f ? 18.0f : 2.0f;
+			TRACE_MONSTER_HULL( edict(), cur + Vector( 0, 0, raise ), nxt + Vector( 0, 0, raise ), ignore_monsters, edict(), &tr );
+		}
+		if( tr.fStartSolid || tr.fAllSolid || tr.flFraction < 1.0f )
+			{ g_scWhy = 6; return false; }
+		cur = nxt;
+	}
+	return true;
+}
+
+// the trail goes down a ledge (the rescuer walked off it) or up a step the walk cannot climb: a hostage steps off or hops as a person does, toward the landing point, with the horizontal speed that reaches it (never above
+// a hard run); the airborne steering then takes it to the landing (DriveTrail)
+bool CNpcHostage::TrailLeap( const Vector &to )
+{
+	const Vector me = GetAbsOrigin();
+	const float dz = to.z - me.z;		// > 0 up, < 0 down
+	Vector d( to.x - me.x, to.y - me.y, 0.0f );
+	const float flat = d.Length();
+	const bool down = dz <= -18.0f && dz >= -tf_hostage_rules::kMaxDrop && flat <= 168.0f;
+	const bool up = dz >= 18.0f && dz <= tf_hostage_rules::kMaxJumpRise + 2.0f && flat <= tf_hostage_rules::kMaxJumpGap;
+	if(( !down && !up ) || !FBitSet( pev->flags, FL_ONGROUND ))
+		return false;
+	float gravity = CVAR_GET_FLOAT( "sv_gravity" );
+	if( !( gravity > 100.0f ))
+		gravity = 800.0f;
+	float vz = 0.0f, t;
+	if( up )
+	{
+		vz = sqrtf( 2.0f * gravity * ( dz + 10.0f ));
+		const float disc = vz * vz - 2.0f * gravity * dz;
+		t = ( vz + sqrtf( disc > 0.0f ? disc : 0.0f )) / gravity;
+	}
+	else
+		t = sqrtf( 2.0f * -dz / gravity );
+	float hs = flat > 1.0f ? flat / ( t > 0.1f ? t : 0.1f ) : 0.0f;
+	const float maxHs = tf_speed::kBaseMaxSpeed * tf_hostage_follow::kCatchUpFactor;
+	hs = hs > maxHs ? maxHs : ( hs < tf_speed::kMinMaxSpeed ? tf_speed::kMinMaxSpeed : hs );
+	const Vector dir = flat > 1.0f ? d * ( 1.0f / flat ) : Vector( 0, 0, 0 );
+	pev->flags &= ~FL_ONGROUND;
+	pev->groundentity = nullptr;
+	pev->velocity = Vector( dir.x * hs, dir.y * hs, vz );
+	m_bAir = 1;
+	m_bAirJump = up ? 1 : 0;
+	ALERT( at_console, "TFHOSTAGE trail-leap ent=%d %s from=(%.0f %.0f %.0f) to=(%.0f %.0f %.0f) rise=%.0f hs=%.0f@NL@", entindex(), up ? "up" : "down", me.x, me.y, me.z, to.x, to.y, to.z, dz, hs );
+	return true;
+}
+
+// walks toward its place at `speed` along the trail (or straight to the place point): the budget of this think (speed x dt) is spent point by point, so the spacing of the points never caps the pace
+void CNpcHostage::DriveTrail( float now, float dt, float speed, int placeIdx, bool direct )
+{
+	if( speed < 1.0f )
+		return;
+	tf_npc_move::Agent a = MoveAgent();
+	a.stanceSpeed = speed;
+	m_followSpeed = speed;
+	const Vector start = GetAbsOrigin();
+	if( m_bAir )
+	{
+		if( FBitSet( pev->flags, FL_ONGROUND ))
+			m_bAir = 0;		// it landed
+		else
+		{
+			tf_npc_move::AirSteer( a, PV( m_trail.At( direct ? placeIdx : m_trailIdx )));		// a step off a ledge: it steers to the landing in the air
+			m_trailMovedAt = now;
+			m_trailRun = 1;
+			return;
+		}
+	}
+	float budget = speed * dt;
+	for( int guard = 0; guard < 8 && budget > 1.0f; guard++ )
+	{
+		const Vector tgt = PV( m_trail.At( direct ? placeIdx : m_trailIdx ));
+		Vector d = tgt - GetAbsOrigin();
+		d.z = 0.0f;
+		const float dist = d.Length();
+		if( dist < 6.0f )
+		{
+			if( !direct && m_trailIdx < placeIdx )
+			{
+				m_trailIdx++;
+				continue;
+			}
+			break;
+		}
+		const float stepLen = fminf( budget, dist );
+		const Vector before = GetAbsOrigin();
+		const bool moved = tf_npc_move::WalkToward( a, tgt, stepLen / speed );
+		const float got = ( GetAbsOrigin() - before ).Length2D();
+		budget -= got > 0.5f ? got : stepLen;
+		if( !moved || got < stepLen * 0.5f )
+		{
+			if( fabsf( tgt.z - before.z ) >= 18.0f && TrailLeap( tgt ))
+				m_trailMovedAt = now;	// the walk stopped at an edge or a step and the trail goes down or up: it steps off or hops
+			break;
+		}
+	}
+	m_trailRun = tf_hostage_follow::RunGait( speed ) ? 1 : 0;
+	if(( GetAbsOrigin() - start ).Length2D() > 1.0f )
+		m_trailMovedAt = now;
+}
+
+void CNpcHostage::TrailGait( void )
+{
+	if( !m_bFollowing || gpGlobals->time - m_trailMovedAt >= 0.25f || m_followSpeed < 1.0f )
+		return;
+	if( m_flGroundSpeed > 1.0f )
+	{
+		const float rate = m_followSpeed / m_flGroundSpeed;
+		pev->framerate = rate < 0.2f ? 0.2f : ( rate > 4.0f ? 4.0f : rate );
+	}
+	else
+		pev->framerate = 1.0f;
+}
+
+void CNpcHostage::ServiceStrict( float now, CBaseEntity *l, const Vector &lf, const Vector &me )
+{
+	using namespace tf_hostage_follow;
+	const float dt = m_followDt;
+	const int cnt = m_trail.Count();
+	const float slot = SlotDistance( FileOrderNow());
+	if( cnt < 1 )
+	{
+		m_followMode = Mode::Graph;
+		GraphMoveStrict( now, l, lf, me, lf, tf_speed::kBaseMaxSpeed );
+		return;
+	}
+	if( m_trailIdx >= cnt )
+		m_trailIdx = cnt - 1;
+	if( m_trailIdx < 0 )
+		m_trailIdx = 0;
+	const float headGap = ( PV( m_trail.At( cnt - 1 )) - lf ).Length();
+	int placeIdx = m_trail.PointBehindHead( fmaxf( 0.0f, slot - headGap ));
+	if( placeIdx < 0 )
+		placeIdx = cnt - 1;
+	// the slack of the place point: it is the oldest point within the slot, so its trail distance to him is at most the slot (0 to 16 u less)
+	const float baseSlack = m_trail.LengthFromPoint( placeIdx ) + headGap - slot;
+	// a trail that loops back on itself (he turned, he is boxed in): its place is never inside his own body, the nearest point behind him that is 48 u or more from him
+	while( placeIdx > 0 && ( PV( m_trail.At( placeIdx )) - lf ).Length2D() < 48.0f )
+		placeIdx--;
+	const Vector place = PV( m_trail.At( placeIdx ));
+	const bool leaderMoving = m_leaderSpeed > kMovingSpeed;
+	// it has passed the points it came to
+	while( m_trailIdx < placeIdx && ( PV( m_trail.At( m_trailIdx )) - me ).Length2D() < 24.0f && fabsf( m_trail.At( m_trailIdx ).pos[2] - me.z ) < 40.0f )
+		m_trailIdx++;
+	// a jump or a ledge: the points in the air are not walked to, the landing is (a drop it steps off, a step it hops onto: TrailLeap)
+	while( !m_bAir && m_trailIdx < placeIdx && ( m_trail.At( m_trailIdx ).flags & kTrailAir ))
+		m_trailIdx++;
+	if( m_trailIdx > placeIdx )
+		m_trailIdx = placeIdx;
+	// the excess against its place (the trail point `slot` behind him): standing at it is the same whatever trail point it was heading for
+	const float excessPlace = ( place - me ).Length() + baseSlack;
+	float excess = excessPlace;
+	ModeIn in;
+	in.leaderMoving = leaderMoving;
+	in.directClear = in.onTrail = false;
+	in.nextSegmentWalkable = true;
+	in.trailCut = cnt < 2;
+	bool direct = false;
+	if( excessPlace <= kSlotTolerance && !leaderMoving )
+		m_trailIdx = placeIdx;		// it stands at its place: the trail it walks on starts here
+	else
+	{
+		const Vector dp = place - me;
+		if( now >= m_directVetoUntil && dp.Length2D() <= kDirectReach && fabsf( dp.z ) <= kDirectRise && StraightClear( place ))
+		{
+			in.directClear = direct = true;
+			m_trailIdx = placeIdx;		// the straight walk skips the points between: the trail it walks on starts at its place
+		}
+		else
+		{
+			// it may cut straight to a later point of the trail within 3 m (at most 4 tries a think, nearest the place first)
+			int tries = 0;
+			for( int k = placeIdx; k > m_trailIdx && tries < 4; k-- )
+			{
+				const Vector kp = PV( m_trail.At( k ));
+				if(( kp - me ).Length2D() > kShortcutReach || kp.z - me.z > tf_hostage_rules::kMaxJumpRise + 2.0f || me.z - kp.z > tf_hostage_rules::kMaxDrop )
+					continue;		// within 3 m, at most a hop up or a drop down (TrailLeap)
+				tries++;
+				if( StraightClear( kp, true ))
+				{
+					m_trailIdx = k;
+					break;
+				}
+			}
+			const Vector tp = PV( m_trail.At( m_trailIdx ));
+			in.onTrail = ( tp - me ).Length2D() <= kShortcutReach && tp.z - me.z <= tf_hostage_rules::kMaxJumpRise + 2.0f && me.z - tp.z <= tf_hostage_rules::kMaxDrop && ( ( tp - me ).Length2D() < 24.0f || StraightClear( tp, true ));
+			in.nextSegmentWalkable = !m_trail.SegmentFlagged( m_trailIdx, placeIdx < m_trailIdx + 12 ? placeIdx : m_trailIdx + 12, kTrailLadder | kTrailWater );
+			excess = ( tp - me ).Length() + m_trail.LengthFromPoint( m_trailIdx ) - m_trail.LengthFromPoint( placeIdx ) + baseSlack;
+		}
+	}
+	in.excess = excess;
+	Mode mode = DecideMode( in );
+	if( mode != Mode::Stand && now < m_graphAheadUntil )
+		mode = Mode::Graph;		// the recovery ladder: the graph to a point 3 m further on
+	m_followMode = mode;
+	// the stuck ladder (H102)
+	const bool shouldMove = mode != Mode::Stand && ( excess > kSlotTolerance || leaderMoving ) && !Blinded();
+	if( !shouldMove || ( me - m_progressPos ).Length() >= kStallProgress )
+	{
+		m_progressAt = now;
+		m_progressPos = me;
+		m_recoverLogged = 0;
+	}
+	const Recover rec = shouldMove ? RecoverStep( now - m_progressAt ) : Recover::None;
+	if( (int)rec > m_recoverLogged )
+	{
+		m_recoverLogged = (int)rec;
+		if( rec == Recover::Slide )
+		{
+			m_fsStalls++;
+			if( mode == Mode::Direct )
+				m_directVetoUntil = now + 4.0f;		// the straight walk looked clear and was not: the trail or the graph until it is past
+		}
+		m_fsRecover[(int)rec]++;
+		ALERT( at_console, "TFHOSTAGE stuck ent=%d leader=%d mode=%s step=%s for=%.1fs excess=%.1fm at=(%.0f %.0f %.0f)\n", entindex(), l->entindex(), ModeName( mode ), RecoverName( rec ), now - m_progressAt, excess / kUnitsPerMeter, me.x, me.y, me.z );
+		if( rec == Recover::GraphAhead )
+		{
+			m_graphAheadUntil = now + 2.5f;
+			m_directVetoUntil = now + 4.0f;
+			mode = m_followMode = Mode::Graph;
+		}
+		else if( rec == Recover::Hop )
+		{
+			m_nextHop = 0.0f;
+			if( HopToward( lf, now ))
+			{
+				m_progressAt = now;		// the ladder starts again after the hop
+				m_progressPos = me;
+				m_recoverLogged = 0;
+				return;
+			}
+		}
+	}
+	if( tf_npc_spawner::DebugLevel() >= 2 && now >= m_nextTrack )
+	{
+		m_nextTrack = now + 1.0f;
+		ALERT( at_console, "TFHOSTAGE trail ent=%d mode=%s excess=%.1fm speed=%.0f leader-speed=%.0f order=%d idx=%d/%d place=%d me=(%.0f %.0f %.0f) idxpt=(%.0f %.0f %.0f) placept=(%.0f %.0f %.0f) leader=(%.0f %.0f %.0f) clearplace=%d why=%d ontrail=%d walkable=%d cut=%d veto=%d ahead=%d\n", entindex(), ModeName( mode ), excess / kUnitsPerMeter, m_followSpeed, m_leaderSpeed, FileOrderNow(), m_trailIdx, cnt, placeIdx,
+			me.x, me.y, me.z, m_trail.At( m_trailIdx ).pos[0], m_trail.At( m_trailIdx ).pos[1], m_trail.At( m_trailIdx ).pos[2], place.x, place.y, place.z, lf.x, lf.y, lf.z, in.directClear ? 1 : 0, g_scWhy, in.onTrail ? 1 : 0, in.nextSegmentWalkable ? 1 : 0, in.trailCut ? 1 : 0, now < m_directVetoUntil ? 1 : 0, now < m_graphAheadUntil ? 1 : 0 );
+	}
+	if( mode == Mode::Stand )
+	{
+		m_followSpeed = 0.0f;
+		m_trailDuck = 0;
+		if( m_curMove != tf_hostage_rules::FollowMove::Stand )
+			MoveTo( tf_hostage_rules::FollowMove::Stand, me );
+		EndTurn();
+		if(( lf - me ).Length2D() > 24.0f && ( lf - me ).Length() <= tf_hostage_rules::kFollowFar )
+			FaceTowards( lf );
+		return;
+	}
+	const float speed = FollowSpeed( m_leaderSpeed, excess, m_bDucked != 0 );
+	if( mode == Mode::Graph )
+	{
+		// the rejoin point: its place, or the first point after a stretch it cannot walk (a ladder, water); 3 m further on while the recovery ladder runs
+		Vector goal = place;
+		int gi = placeIdx;
+		if( now < m_graphAheadUntil )
+		{
+			gi = m_trailIdx;
+			const float base = m_trail.LengthFromPoint( m_trailIdx );
+			while( gi + 1 < cnt && base - m_trail.LengthFromPoint( gi ) < kGraphAhead )
+				gi++;
+			goal = PV( m_trail.At( gi ));
+		}
+		else if( m_trail.SegmentFlagged( m_trailIdx, placeIdx, kTrailLadder | kTrailWater ))
+		{
+			int e = m_trailIdx;
+			while( e < cnt && !( m_trail.At( e ).flags & ( kTrailLadder | kTrailWater )))
+				e++;
+			while( e < cnt && ( m_trail.At( e ).flags & ( kTrailLadder | kTrailWater | kTrailAir )))
+				e++;
+			goal = e < cnt ? PV( m_trail.At( e )) : lf;
+		}
+		m_trailDuck = 0;
+		GraphMoveStrict( now, l, lf, me, goal, speed );
+		return;
+	}
+	// Direct or Trail: it walks itself, no route
+	if( m_curMove != tf_hostage_rules::FollowMove::Stand )
+		MoveTo( tf_hostage_rules::FollowMove::Stand, me );
+	EndTurn();
+	m_noRouteSince = -1.0f;
+	int duckTo = direct ? placeIdx : ( m_trailIdx + 3 < placeIdx ? m_trailIdx + 3 : placeIdx );
+	m_trailDuck = m_trail.SegmentFlagged( m_trailIdx, duckTo, kTrailDucked ) ? 1 : 0;
+	if( rec == Recover::Slide && !direct && m_trailIdx + 3 < cnt )
+		m_trailIdx = m_trailIdx + 3 <= placeIdx ? m_trailIdx + 3 : m_trailIdx;	// the slide: aim a little further on, from another angle
+	DriveTrail( now, dt, speed, placeIdx, direct );
+}
+
+// the graph fallback: today's route walk to a goal on or ahead of the trail (the rejoin point), with the narrow-link queue, the body blocks and the no-route hop
+void CNpcHostage::GraphMoveStrict( float now, CBaseEntity *l, const Vector &lf, const Vector &me, const Vector &goal, float speed )
+{
+	using namespace tf_hostage_rules;
+	if( now < m_blockWaitUntil )
+	{
+		MoveTo( FollowMove::Stand, me );		// H43: a body that is not in its file blocks it and there is no better way: it waits a second, then tries again
+		return;
+	}
+	const Vector toGoal = goal - me;
+	const float flat = toGoal.Length2D();
+	const float dist = ( lf - me ).Length();
+	const bool hasPath = now - m_lastPathFail > kPathFailMemory;
+	if( hasPath || flat <= 24.0f )
+		m_noRouteSince = -1.0f;
+	else if( m_noRouteSince < 0.0f )
+		m_noRouteSince = now;
+	m_catchUp = speed > tf_speed::kBaseMaxSpeed ? 1 : 0;
+	m_followSpeed = speed;
+	FollowMove mv = ( flat <= 24.0f && fabsf( toGoal.z ) <= 40.0f ) ? FollowMove::Stand : ( !hasPath ? FollowMove::Wait : ( tf_hostage_follow::RunGait( speed ) ? FollowMove::Run : FollowMove::Walk ));
+	if( mv == FollowMove::Wait && NoRouteHop( NoRouteFor( now ), dist ) && now >= m_nextHop && now >= m_sideUntil )
+	{
+		m_nextHop = now + kHopGap;
+		if( !HopToward( lf, now ))
+		{
+			CBaseEntity *b = BodyInTheWay( lf );
+			if( b && b != l && NoRouteFor( now ) >= kYieldAfter )
+				ResolveBlock( b, now, NoRouteFor( now ));
+		}
+	}
+	if( mv != m_lastFollow )
+		ALERT( at_aiconsole, "TFHOSTAGE follow-step ent=%d dist=%.1fm move=%s->%s path=%d goal=(%.0f %.0f %.0f)\n", entindex(), dist / kInchesPerMeter, FollowMoveName( m_lastFollow ), FollowMoveName( mv ), hasPath ? 1 : 0, goal.x, goal.y, goal.z );
+	m_lastFollow = mv;
+	if( mv == FollowMove::Stand || mv == FollowMove::Wait )
+	{
+		EndTurn();
+		MoveTo( FollowMove::Stand, me );
+		if( mv == FollowMove::Wait )
+		{
+			m_nWait++;
+			if( now - m_noPathLogged > 10.0f )
+			{
+				m_noPathLogged = now;
+				ALERT( at_console, "TFHOSTAGE wait ent=%d leader=%d why=no-route dist=%.1fm goal=(%.0f %.0f %.0f) at=(%.0f %.0f %.0f)\n", entindex(), l->entindex(), dist / kInchesPerMeter, goal.x, goal.y, goal.z, me.x, me.y, me.z );
+			}
+		}
+		if( dist <= kFollowFar && dist > 24.0f )
+			FaceTowards( lf );
+		return;
+	}
+	if( WaitForTurn( now ))
+		return;		// P15cm.7d (H51): its turn at a narrow link has not come
+	MoveTo( mv, goal, true );
 }

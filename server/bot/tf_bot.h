@@ -116,6 +116,13 @@ public:
 	void SetDuck( bool d ) { m_forceDuck = d; }
 	void SetViewPitch( float pitch ) { m_viewPitch = pitch; }	// test build (P15cc.6): the pitch a paused bot looks at
 	void SetView( float yaw ) { m_viewYaw = yaw; m_viewPitch = 0.0f; m_viewInit = true; }	// test build: turn it to this yaw now
+#ifdef TF_DEV_TESTS
+	// P15ct.7 (test build): the real player movement of a leader the stage drives: toward `point` at a run (cap 0), a walk (cap = tf_speed::kMinMaxSpeed) or a crouch, no teleport; jumps when it is stuck
+	void DevDrive( const Vector &point, float cap, bool duck, bool direct = false ) { m_devDriveOn = true; m_devDrivePt = point; m_devDriveCap = cap; m_devDriveDuck = duck; m_devDriveDirect = direct; }
+	void DevDriveStop( void ) { m_devDriveOn = false; m_moveCap = 0.0f; }
+	bool DevDriveOn( void ) const { return m_devDriveOn; }
+	void DevDriveStep( CBasePlayer *pl, float dt );
+#endif
 	// phase D: class, preference, the round primary, the unlimited reserve
 	tf_bot::BotClass Class( void ) const { return m_class; }
 	float Preference( void ) const { return m_pref; }
@@ -605,6 +612,10 @@ private:
 	bool m_paused = false;
 	bool m_kicking = false;
 	bool m_forceDuck = false;
+	bool m_devDriveOn = false, m_devDriveDuck = false, m_devDriveDirect = false;		// P15ct.7 (test build): DevDrive
+	Vector m_devDrivePt, m_devDriveGoal;
+	float m_devDriveCap = 0.0f, m_devDriveStuckAt = 0.0f;
+	Vector m_devDriveLast;
 	bool m_stand = false;
 	bool m_pressLogged = false;
 	float m_respawnAt = 0.0f;

@@ -215,6 +215,13 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 			ALERT( at_console, "TFBOT accuracy slot=%d difficulty=%s range=%.0f-%.0f bolt-expert=%s\n", m_index, tf_bot::Name( m_difficulty ), acc.low, acc.high, bolt );
 		}
 	}
+#ifdef TF_DEV_TESTS
+	if( m_devDriveOn )
+	{
+		DevDriveStep( pl, dt );		// P15ct.7: a stage drives this bot (its leader) by real player movement
+		return;
+	}
+#endif
 	if( m_paused || tf_mode::RoundFrozen() || tf_intermission_server::IsHeld( pl ))	// P15bi.2 (D4): a bot held during the intermission waits for the map change
 	{
 		Send( pl, 0.0f, 0.0f, 0.0f, m_forceDuck ? tf_bot::kBtnDuck : 0, dt );

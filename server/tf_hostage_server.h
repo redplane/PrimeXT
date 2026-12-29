@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_hostage.h"
 
 class CBasePlayer;
+class CNpcHostage;
 
 namespace tf_hostage_server
 {
@@ -52,6 +53,14 @@ bool ZoneCentre( int i, Vector &out );		// the middle of zone i (tests)
 struct RadarHostage { int ent; Vector origin; int radarTeam; };	// P15cq.7 (H75): radarTeam 0 nobody, 1 Rebels, 2 Special Force (tf_hostage_control::RadarTeamFor)
 int RadarList( RadarHostage *out, int cap );			// P15cq.7: every living, not rescued hostage with its entity index, origin and controlling team (once per radar think)
 int HostageEntities( CBaseEntity **out, int max );	// the living hostage_entity entities (not dead, not rescued)
+// P15ct.7 (H96 to H104): the strict follow. StrictFollowOn: always true in the real game; the test-build cvar tf_dev_hostage_strict (default 1, 0 = the follow of before this task) for the before / after evidence
+bool StrictFollowOn( void );
+#ifdef TF_DEV_TESTS
+extern cvar_t tf_dev_hostage_strict;
+#endif
+int FollowersOf( int leaderIndex, CNpcHostage **out, int cap );	// the living hostages that follow that player, by their place in his file (the order they started following)
+void NoteHandover( void );					// H104: one hostage was handed over to another Special Force member (counted per round, logged with the next round start)
+int Handovers( void );						// the hand-overs of the round so far
 // P15cm.3b (H42, H44): the link view of a hostage's route search (no link into a kNodeNoHostage node, none through a breakable, only the links a person takes: tf_hostage_rules::HostageMayTake);
 // the one object CNpcHostage::PathLinkCost returns and a Special Force bot that leads hostages plans with (P15cm.6)
 const tf_nav::ILinkCost *HostageLinkCost( void );
