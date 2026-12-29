@@ -222,9 +222,9 @@ void Far( int n )
 	Say( "far", farPose && !hit, "far-pose=%d trace-through-him-hit=%d far-poses=%d", farPose ? 1 : 0, hit ? 1 : 0, tf_hitbox_pose::GetStats().farPoses );
 }
 
-// face <shooter#> <target#> [dist] [yaw]: the shooter `dist` u (default 500) in front of the target along `yaw` (default 0, then every 20 degrees until the spot, the line of sight and 160 u of running room both ways are clear),
+// face <shooter#> <target#> [dist] [yaw] [away]: the shooter `dist` u (default 500) in front of the target along `yaw` (default 0, then every 20 degrees until the spot, the line of sight and 160 u of running room both ways are clear),
 // looking at his chest; the target faces the shooter's side along the same axis (a client: fixangle; a bot: tf_dev_bot_place), ready for a shuttle (tf_dev_bot_shuttle, +forward / +back on the host)
-void Face( int shooterN, int targetN, float dist, float yaw0 )
+void Face( int shooterN, int targetN, float dist, float yaw0, int away )
 {
 	CBasePlayer *s = Player( shooterN ), *t = Player( targetN );
 	if( !s || !t || s == t )
@@ -255,6 +255,8 @@ void Face( int shooterN, int targetN, float dist, float yaw0 )
 		if( tr.flFraction >= 1.0f || tr.fStartSolid )
 			continue;
 		const Vector spot( want.x, want.y, tr.vecEndPos.z + 37.0f );
+		if( fabsf( spot.z - T.z ) > 10.0f )
+			continue;	// level ground: the shooter's eye is about at the target's chest (a shot from far below or above crosses other boxes first)
 		UTIL_TraceHull( spot, spot, ignore_monsters, human_hull, s->edict(), &tr );
 		if( tr.fStartSolid || tr.fAllSolid )
 			continue;
@@ -271,13 +273,13 @@ void Face( int shooterN, int targetN, float dist, float yaw0 )
 		if( targetIsBot )
 		{
 			char cmd[128];
-			snprintf( cmd, sizeof( cmd ), "tf_dev_bot_place %d %.1f %.1f %.1f %.1f\n", targetN, T.x, T.y, T.z, yaw );
+			snprintf( cmd, sizeof( cmd ), "tf_dev_bot_place %d %.1f %.1f %.1f %.1f\n", targetN, T.x, T.y, T.z, away ? yaw + 180.0f : yaw );
 			SERVER_COMMAND( cmd );
 		}
 		else
 		{
-			t->pev->angles = Vector( 0, yaw, 0 );
-			t->pev->v_angle = Vector( 0, yaw, 0 );
+			t->pev->angles = Vector( 0, away ? yaw + 180.0f : yaw, 0 );
+			t->pev->v_angle = Vector( 0, away ? yaw + 180.0f : yaw, 0 );
 			t->pev->fixangle = 1;
 		}
 		Say( "face", true, "shooter=%d at (%.0f %.0f %.0f) target=%d yaw=%.0f dist=%.0f", shooterN, spot.x, spot.y, spot.z, targetN, yaw, dist );
@@ -368,6 +370,8 @@ void Bring( int n, int to, float radius )
 		if( tr.flFraction >= 1.0f || tr.fStartSolid )
 			continue;
 		const Vector spot( want.x, want.y, tr.vecEndPos.z + 37.0f );
+		if( fabsf( spot.z - t->pev->origin.z ) > 10.0f )
+			continue;	// level with the player it is brought to
 		UTIL_TraceHull( spot, spot, ignore_monsters, human_hull, p->edict(), &tr );
 		if( tr.fStartSolid || tr.fAllSolid )
 			continue;
@@ -446,7 +450,7 @@ void Cmd_TestHitbox_f( void )
 		}
 		When( a, cmd );
 	}
-	else if( !strcmp( stage, "face" )) Face( a, b, CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 500.0f, CMD_ARGC() > 5 ? (float)atof( CMD_ARGV( 5 )) : 0.0f );
+	else if( !strcmp( stage, "face" )) Face( a, b, CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 500.0f, CMD_ARGC() > 5 ? (float)atof( CMD_ARGV( 5 )) : 0.0f, CMD_ARGC() > 6 ? atoi( CMD_ARGV( 6 )) : 0 );
 	else ALERT( at_console, "usage: tf_test_hitbox <setup|memo <p#>|scope <target#>|context <shooter#> <target#>|far <target#>>\n" );
 }
 }
