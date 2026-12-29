@@ -126,6 +126,16 @@ struct ZombiePlanIn
 struct ZombiePlanOut { ZombieState state; bool swarmRush; const char *why; bool retargetToEngage; bool retargetToHighValue; };
 ZombiePlanOut ZombiePlanFor( const ZombiePlanIn &in );	// NaN distances count as far; never returns Flee / Heal / LastStand (those stay in ZombieThink)
 bool ZombieResume( int health, int startHealth, float nearestHumanU );	// D6.4: the heal ends at the heal cap (P15cr.1: half) of the start health, or when a human is within kHealInterruptM (NaN counts as near)
+// ---- P15cs.4: the nemesis bots (D4.1 - D4.3) ----
+// A nemesis goes for the NEAREST reachable human (never a hidden stalk): routeU is the route length to him (NaN or negative = unknown, counts last).
+struct NemesisTargetIn { int id; bool reachable; float routeU; };
+int PickNearestReachable( const NemesisTargetIn *h, int n );	// the reachable one with the shortest route, ties by the lower id; unknown routes only when no known one exists; -1 none
+struct NemesisPlanIn { bool haveNearest; float nearestU; float engageU; int highValueId; float currentTargetU; };
+struct NemesisPlanOut { ZombieState state; const char *why; bool retargetToEngage; bool retargetToHighValue; };	// state Rush or Roam only
+// rows, first match wins: a lone human it sees (P15cp.5, unless about to hit the current target), a seen reachable human within kEngageM, Rush the nearest reachable one; none -> Roam (it hunts toward the nearest human)
+NemesisPlanOut NemesisPlanFor( const NemesisPlanIn &in );
+bool NemesisSkillUse( bool ready, bool haveTarget, ZombieState s );	// D4.2: the sprint is free: ready and a target and not healing
+bool ZombieResume( int health, int startHealth, float nearestHumanU, int capPercent );	// D4.3: the class's heal cap (Nemesis 75); capPercent <= 0 means kHealResumePercent
 enum class LastStandWhy : unsigned char { None = 0, NoSpot, Path, Cornered };
 // D6.5: no spot -> NoSpot; a spot whose way passes within kNoFleePassM of a human (pathPassesNearHumanU, the nearest approach on the way) -> Path; a human within kCorneredM and the way out blocked -> Cornered
 LastStandWhy LastStand( bool fleeSpotFound, float pathPassesNearHumanU, float nearestHumanU, bool wayOutBlocked );

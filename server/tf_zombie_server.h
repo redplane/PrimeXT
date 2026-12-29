@@ -139,6 +139,7 @@ int SelectNemeses( const int *candidates, int n, const int *previous, int nPrevi
 // D4.7: end of Frame: the physics key tfsv ("1" for a living survivor, "0" otherwise, only on a change) and every survivor's gun raised to at least one full load of reserve
 void SurvivorFrame( void );
 #ifdef TF_DEV_TESTS
+int DevLastNemesisPick( int &made );	// P15cs.4: the living count the last Nemesis pick saw and how many nemeses it made (the pick stage checks the rule against these, not the count 0.2 s later)
 float DevSkillTimeLeft( const CBasePlayer *pl );	// test build: seconds left of the Active or Cooldown state (0 Ready), for tf_test_zombie skill
 #endif
 #ifdef TF_DEV_TESTS

@@ -5163,6 +5163,78 @@ void TestPickHighValue( void )
 	( void )m;
 }
 
+// P15cs.4: the nemesis bots (D4.1 - D4.3)
+void TestNemesisPickNearest( void )
+{
+	NemesisTargetIn h[4] = { { 1, true, 900.0f }, { 2, true, 400.0f }, { 3, false, 100.0f }, { 4, true, 400.0f } };
+	Check( PickNearestReachable( h, 4 ) == 2, "nemesis pick: the shortest reachable route wins, an unreachable nearer one is skipped, ties by the lower id" );
+	h[1].reachable = false; h[3].reachable = false;
+	Check( PickNearestReachable( h, 4 ) == 1, "nemesis pick: the next reachable one when the nearest is unreachable" );
+	h[0].routeU = -1.0f; h[3].reachable = true;
+	Check( PickNearestReachable( h, 4 ) == 4, "nemesis pick: an unknown route (negative) counts last" );
+	h[3].routeU = NAN;
+	Check( PickNearestReachable( h, 4 ) == 1, "nemesis pick: two unknown routes, the lower id" );
+	h[0].reachable = false; h[3].reachable = false;
+	Check( PickNearestReachable( h, 4 ) == -1, "nemesis pick: none reachable -> -1" );
+	Check( PickNearestReachable( nullptr, 3 ) == -1 && PickNearestReachable( h, 0 ) == -1, "nemesis pick: no list -> -1" );
+}
+
+void TestNemesisPlan( void )
+{
+	const float m = kUnitsPerMeter;
+	NemesisPlanIn in = {};
+	in.haveNearest = true; in.nearestU = 30.0f * m; in.engageU = 1e9f; in.currentTargetU = 1e9f;
+	NemesisPlanOut o = NemesisPlanFor( in );
+	Check( o.state == ZombieState::Rush && !strcmp( o.why, "nearest" ) && !o.retargetToEngage && !o.retargetToHighValue, "nemesis plan: no one near -> Rush the nearest reachable human (never a stalk)" );
+	in.engageU = 9.9f * m;
+	o = NemesisPlanFor( in );
+	Check( o.state == ZombieState::Rush && o.retargetToEngage && !strcmp( o.why, "engage" ), "nemesis plan: a seen reachable human at 9.9 m is engaged" );
+	in.engageU = 10.1f * m;
+	Check( !NemesisPlanFor( in ).retargetToEngage, "nemesis plan: a human at 10.1 m is not engaged (the nearest is rushed)" );
+	in.engageU = 5.0f * m; in.highValueId = 7;
+	o = NemesisPlanFor( in );
+	Check( o.retargetToHighValue && !o.retargetToEngage && !strcmp( o.why, "highvalue" ), "nemesis plan: the lone human comes first" );
+	in.currentTargetU = 2.9f * m;
+	o = NemesisPlanFor( in );
+	Check( !o.retargetToHighValue && o.retargetToEngage, "nemesis plan: a current target about to be hit (2.9 m) keeps the plan" );
+	in = {}; in.haveNearest = false; in.engageU = 1e9f; in.currentTargetU = 1e9f;
+	o = NemesisPlanFor( in );
+	Check( o.state == ZombieState::Roam && !strcmp( o.why, "no-reachable" ), "nemesis plan: no reachable human -> Roam toward the nearest" );
+	in.engageU = NAN; in.haveNearest = true;
+	Check( NemesisPlanFor( in ).state == ZombieState::Rush && !NemesisPlanFor( in ).retargetToEngage, "nemesis plan: a NaN engage distance counts as far" );
+	bool never = true;
+	for( int hv = 0; hv < 2; hv++ )
+		for( int hn = 0; hn < 2; hn++ )
+			for( int e = 0; e < 3; e++ )
+			{
+				NemesisPlanIn x = {}; x.haveNearest = hn != 0; x.highValueId = hv; x.engageU = e == 0 ? 1.0f : ( e == 1 ? 1e9f : 20.0f * m ); x.currentTargetU = 1e9f;
+				const ZombieState st = NemesisPlanFor( x ).state;
+				never = never && ( st == ZombieState::Rush || st == ZombieState::Roam );
+			}
+	Check( never, "nemesis plan: only Rush or Roam, never Stalk, Flee, Heal or LastStand" );
+}
+
+void TestNemesisSkillUse( void )
+{
+	Check( NemesisSkillUse( true, true, ZombieState::Rush ), "nemesis skill: ready with a target -> sprint" );
+	Check( NemesisSkillUse( true, true, ZombieState::Flee ) && NemesisSkillUse( true, true, ZombieState::Roam ), "nemesis skill: also while fleeing or roaming" );
+	Check( !NemesisSkillUse( false, true, ZombieState::Rush ), "nemesis skill: not ready -> no" );
+	Check( !NemesisSkillUse( true, false, ZombieState::Rush ), "nemesis skill: no target -> no" );
+	Check( !NemesisSkillUse( true, true, ZombieState::Heal ), "nemesis skill: healing -> no" );
+}
+
+void TestZombieResumeCap( void )
+{
+	const float farU = 40.0f * kUnitsPerMeter;
+	Check( !ZombieResume( 7499, 10000, farU, 75 ), "resume cap: 7499 / 10000 with no human near keeps healing" );
+	Check( ZombieResume( 7500, 10000, farU, 75 ), "resume cap: 7500 resumes" );
+	Check( ZombieResume( 3000, 10000, 9.0f * kUnitsPerMeter, 75 ), "resume cap: a human at 9 m resumes" );
+	Check( !ZombieResume( 3000, 10000, 10.5f * kUnitsPerMeter, 75 ), "resume cap: a human at 10.5 m does not" );
+	Check( ZombieResume( 5000, 10000, farU ) && !ZombieResume( 4999, 10000, farU ), "resume cap: the 3-argument overload still ends at 50 %" );
+	Check( ZombieResume( 5000, 10000, farU, 0 ) && !ZombieResume( 4999, 10000, farU, 0 ), "resume cap: capPercent 0 means 50 %" );
+	Check( ZombieResume( 100, 10000, NAN, 75 ), "resume cap: a NaN distance counts as near" );
+}
+
 void TestZombiePlanForHighValue( void )
 {
 	const float m = kUnitsPerMeter;
@@ -6181,6 +6253,10 @@ void BotSelfTest_f( void )
 	TestHumanAlone();
 	TestPickHighValue();
 	TestZombiePlanForHighValue();
+	TestNemesisPickNearest();
+	TestNemesisPlan();
+	TestNemesisSkillUse();
+	TestZombieResumeCap();
 	TestDecideMeleeApproachUnaimed();
 	TestZombieFleeResume();
 	TestLastStand();
