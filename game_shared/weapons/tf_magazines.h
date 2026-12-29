@@ -33,4 +33,10 @@ int SpareRounds( const char *classname );	// SpareAtSpawn( kind ) * magazine; 0 
 constexpr int kMaxReserve = 999;	// the most a reserve is set to and sent (3 HUD digits)
 
 int CapFor( int playerLimit, int typeMax );	// playerLimit >= 0 ? playerLimit : typeMax
+
+// P15cr.3 (human 2026-12-29): the loadout points one extra magazine costs, by the kind of the slot's gun
+int ExtraCost( Kind k );		// Pistol 1, Smg 2, Rifle 3, Marksman 3, Sniper 4, Shotgun 2, SecondaryShotgun 1, None 0
+int ExtraCostFor( const char *classname );	// 0 when not in the table
+// the slot row of the loadout screen: "AK-47 - 2 + 1 spare magazines" (extra > 0), "AK-47 - 2 spare magazines" (extra 0); returns the length, out always terminated
+int SpareText( const char *displayName, int spare, int extra, char *out, int size );
 }

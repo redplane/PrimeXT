@@ -24,7 +24,7 @@ struct EquipScope
 };
 int GiveSpare( CBasePlayer *pl, const char *classname, int extraMags );	// reserve and limit += ( spare + extraMags ) * magazine (clamped to kMaxReserve), class counted; returns the rounds added (task 29 passes extraMags)
 void BeforeNewGun( CBasePlayer *pl, int weaponId );	// D2.6: a gun of a type his loadout did not give raises that type's limit by its spare rounds, once per class
-void OnGunRemoved( CBasePlayer *pl, const char *classname );	// a loadout gun removed by a rule (hostage penalty): its spare leaves the limit and the reserve is clamped to it
+void OnGunRemoved( CBasePlayer *pl, const char *classname, int extraMags = 0 );	// a loadout gun removed by a rule (hostage penalty): its spare leaves the limit and the reserve is clamped to it
 int CapFor( const CBasePlayer *pl, int ammoIndex, int typeMax );
 void NoteCapRefusal( CBasePlayer *pl, int ammoIndex, int have );	// "TFMAG cap" at most once a second per player
 void LogSpawn( CBasePlayer *pl );			// the TFMAG spawn lines (end of Equip)

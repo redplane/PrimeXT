@@ -133,7 +133,7 @@ void BeforeNewGun( CBasePlayer *pl, int weaponId )
 	ALERT( at_console, "TFMAG raise player=%d weapon=%s type=%s limit=%d->%d\n", pl->entindex(), e->classname, CBaseWeaponContext::AmmoInfoArray[idx].pszName, old, limit );
 }
 
-void OnGunRemoved( CBasePlayer *pl, const char *classname )
+void OnGunRemoved( CBasePlayer *pl, const char *classname, int extraMags )
 {
 	if( !Limited( pl ))
 		return;
@@ -142,7 +142,7 @@ void OnGunRemoved( CBasePlayer *pl, const char *classname )
 	if( !row || !TypeOf( classname, &idx, &wid ) || !( pl->m_tfMagCounted & Bit( wid )))
 		return;
 	pl->m_tfMagCounted &= ~Bit( wid );
-	int limit = pl->m_tfAmmoLimit[idx] - tf_magazines::SpareRounds( classname );
+	int limit = pl->m_tfAmmoLimit[idx] - tf_magazines::SpareRounds( classname ) - ( extraMags > 0 ? extraMags : 0 ) * row->magazine;
 	if( limit < 0 )
 		limit = 0;
 	pl->m_tfAmmoLimit[idx] = limit;
