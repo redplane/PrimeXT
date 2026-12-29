@@ -8,6 +8,7 @@ tf_survivor_test.cpp - Tactical Force P15cr.4: tf_test_survivor (test build only
   tf_test_survivor late <player>: a player who joined after the pick is not a living human or zombie of the round (he spectates)
   tf_test_survivor classic:  in a Classic round no player has tfsv "1" and a survivor never exists
   tf_test_survivor god:      every survivor takes no damage (FL_GODMODE), for the clock evidence
+  tf_test_survivor leave:    every living survivor bot is kicked (a disconnect counts as dead)
   tf_test_survivor kill survivors|zombies: kills every living survivor / zombie and decides the round at once (the TFZOMBIE round-end line is the proof)
   tf_dev_survivor_pick <player> (cvar): this player is the first survivor of the next Survivor round (0 = random)
 Prints "TFSURVIVORTEST ok|FAIL <what>" lines and a summary.
@@ -36,6 +37,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_gun_weapon.h"
 #include "weapons/knife.h"
 #include "tf_loadout_server.h"
+#include "bot/tf_bot_manager.h"
 #include <string.h>
 #include <stdlib.h>
 
@@ -207,6 +209,7 @@ void TestHit( void )
 		return;
 	}
 	tf_loadout_server::ApplyArmour( v, tf_loadout_choice::ArmorKind::KevlarHelmet );
+	v->pev->flags &= ~FL_GODMODE;
 	v->pev->health = 100.0f;
 	const float armourBefore = v->pev->armorvalue;
 	Face( z, v );
@@ -233,6 +236,7 @@ void TestDeath( void )
 	}
 	Check( tf_zombie_server::KillIconFor( z ) && !strcmp( tf_zombie_server::KillIconFor( z ), "zombie_infect" ), "death: the zombie's kill icon is the hand" );
 	Check( tf_zombie_server::KillIconFor( v ) == nullptr, "death: a survivor's kill keeps the weapon's own name" );
+	v->pev->flags &= ~FL_GODMODE;
 	v->pev->health = 1.0f;
 	v->pev->armorvalue = 0.0f;
 	const float fragsBefore = z->pev->frags;
@@ -348,6 +352,25 @@ void TestKill( void )
 	ALERT( at_console, "TFSURVIVORTEST kill %s killed=%d\n", zombies ? "zombies" : "survivors", n );
 }
 
+// every living survivor except the host leaves the server at once (a disconnect counts as dead: the round is decided in the same frame)
+void TestLeave( void )
+{
+	if( !LiveSurvivorRound( "leave: needs a Live Survivor round after the pick" ))
+		return;
+	int n = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = PlayerAt( i );
+		if( !p || !p->IsAlive() || !tf_zombie_server::IsSurvivor( p ) || !( p->pev->flags & FL_FAKECLIENT ))
+			continue;
+		ALERT( at_console, "TFSURVIVORTEST leave survivor=%d name=%s\n", i, STRING( p->pev->netname ));
+		n += tf_bot_manager::Kick( STRING( p->pev->netname ), "test" );	// the bot disconnects now (a console kick would queue behind the commands that are waiting)
+	}
+	Check( n > 0, "leave: a survivor bot was kicked" );
+	if( CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "quit" ))
+		SERVER_COMMAND( "wait 300\nquit\n" );	// queued behind the kick, so the kick is not stuck behind a pending quit
+}
+
 void Cmd_TestSurvivor_f( void )
 {
 	g_passed = g_failed = 0;
@@ -375,20 +398,24 @@ void Cmd_TestSurvivor_f( void )
 		TestGod();
 	else if( !strcmp( stage, "kill" ))
 		TestKill();
+	else if( !strcmp( stage, "leave" ))
+		TestLeave();
 	else
 	{
-		ALERT( at_console, "usage: tf_test_survivor <type|pick|hit|death|reserve|late|classic|god|kill>\n" );
+		ALERT( at_console, "usage: tf_test_survivor <type|pick|hit|death|reserve|late|classic|god|kill|leave>\n" );
 		return;
 	}
 	ALERT( at_console, "tf_test_survivor: %d passed, %d failed\n", g_passed, g_failed );
 }
 
-cvar_t tf_dev_survivor_pick = { "tf_dev_survivor_pick", "0", 0 };	// test build: a player index = that player is the first survivor of the next Survivor round (0 = random)
+cvar_t tf_dev_survivor_pick = { "tf_dev_survivor_pick", "0", 0 };
+cvar_t tf_dev_survivor_cmd = { "tf_dev_survivor_cmd", "", 0 };	// test build: a console text that runs at the pick of a Survivor round (evidence runs: screenshots at the right moment)	// test build: a player index = that player is the first survivor of the next Survivor round (0 = random)
 }
 
 void TF_Survivor_RegisterTest( void )
 {
 	CVAR_REGISTER( &tf_dev_survivor_pick );
+	CVAR_REGISTER( &tf_dev_survivor_cmd );
 	g_engfuncs.pfnAddServerCommand( "tf_test_survivor", Cmd_TestSurvivor_f );
 }
 #endif // TF_DEV_TESTS

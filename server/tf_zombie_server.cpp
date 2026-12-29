@@ -75,6 +75,7 @@ int g_sentLeft[kMaxP];
 // P15cr.4: the kind of the round (Classic / Survivor), what each client was last sent (kind | Mix flag << 1)
 tf_zombie_type::RoundKind g_kind = tf_zombie_type::RoundKind::Classic;
 int g_sentKind[kMaxP];
+int g_survivorUser[kMaxP];	// the engine user id of each player picked as a survivor this round (0 none): a late joiner or a new player in a freed slot is none
 // P15ci.4: the skill clock of each player, the IN_ALT1 latch (a held key presses once), what each client was last sent, the last cue
 tf_zombie_class::SkillClock g_skill[kMaxP];
 bool g_altDown[kMaxP];
@@ -201,6 +202,7 @@ void BeginMap( const tf_game_mode::Resolution &res )
 		g_sentKind[i] = -1;
 	}
 	g_kind = tf_zombie_type::RoundKind::Classic;
+	memset( g_survivorUser, 0, sizeof( g_survivorUser ));
 	g_roundLive = false;
 	g_phase = tf_zombie_rules::ZPhase::Countdown;
 	g_countdownLeft = 0;
@@ -1091,6 +1093,7 @@ bool NoteGrenadeDamage( const CBasePlayer *victim, const CBaseEntity *attacker, 
 void BeginRound( tf_zombie_type::RoundKind k )
 {
 	g_kind = g_matchOn ? k : tf_zombie_type::RoundKind::Classic;
+	memset( g_survivorUser, 0, sizeof( g_survivorUser ));
 	if( !g_matchOn )
 		return;
 	for( int i = 1; i < kMaxP && i <= gpGlobals->maxClients; i++ )
@@ -1105,7 +1108,9 @@ tf_zombie_type::RoundKind RoundKind( void )
 
 bool IsSurvivor( const CBasePlayer *pl )
 {
-	return g_matchOn && g_kind == tf_zombie_type::RoundKind::Survivor && IsHuman( pl ) && Living( pl ) && RoundLive() && g_phase == tf_zombie_rules::ZPhase::Live;
+	const int i = pl ? const_cast<CBasePlayer *>( pl )->entindex() : 0;
+	return g_matchOn && g_kind == tf_zombie_type::RoundKind::Survivor && i > 0 && i < kMaxP && g_survivorUser[i] != 0 && GETPLAYERUSERID( const_cast<CBasePlayer *>( pl )->edict()) == g_survivorUser[i]
+		&& IsHuman( pl ) && Living( pl ) && RoundLive() && g_phase == tf_zombie_rules::ZPhase::Live;
 }
 
 int SelectSurvivors( const int *candidates, int n, const int *previous, int nPrevious, int *picked, int maxPicked, int forced )
@@ -1134,6 +1139,8 @@ int SelectSurvivors( const int *candidates, int n, const int *previous, int nPre
 	int made = 0;
 	for( int j = 0; j < k; j++ )
 	{
+		if( CBasePlayer *sp = PlayerAt( ids[j] ))
+			g_survivorUser[ids[j]] = GETPLAYERUSERID( sp->edict());
 		picked[made++] = ids[j];
 		const size_t len = strlen( list );
 		snprintf( list + len, sizeof( list ) - len, "%s%d", len ? "," : "", ids[j] );

@@ -320,6 +320,10 @@ protected:
 			forced = (int)CVAR_GET_FLOAT( "tf_dev_survivor_pick" );
 #endif
 			m_nCurSurv = tf_zombie_server::SelectSurvivors( candidates, n, m_prevSurv, m_nPrevSurv, m_curSurv, 4, forced );
+#ifdef TF_DEV_TESTS
+			if( const char *cmd = CVAR_GET_STRING( "tf_dev_survivor_cmd" ); cmd && cmd[0] )	// evidence runs: this console text runs at the pick
+				SERVER_COMMAND( UTIL_VarArgs( "%s\n", cmd ));
+#endif
 		}
 		else
 		{

@@ -122,13 +122,12 @@ void CBasePlayerGun::CompleteReload()
 {
 	// P11f: the same arithmetic as when the reload started (the clip does not change in between), with the chamber rule
 	const int j = RoundsToReload();
-#ifndef CLIENT_DLL
-	ALERT( at_aiconsole, "TFRELOAD done clip=%d reserve=%d\n", m_iClip + j, ReserveAmmo() - j );
-#endif
-
 	// Add them to the clip
 	SetClip( Clip() + j );
 	SetReserveAmmo( ReserveAmmo() - j );
+#ifndef CLIENT_DLL
+	ALERT( at_aiconsole, "TFRELOAD done clip=%d reserve=%d\n", Clip(), ReserveAmmo());	// P15cr.4: the real values (a survivor's reserve does not go down)
+#endif
 }
 
 void CBasePlayerGun::StepBurst()
