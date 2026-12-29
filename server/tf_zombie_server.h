@@ -126,6 +126,13 @@ bool IsSurvivor( const CBasePlayer *pl );
 int SelectSurvivors( const int *candidates, int n, const int *previous, int nPrevious, int *picked, int maxPicked, int forced );
 // D4.5: the kill-feed icon of a kill by this player: "zombie_infect" (the hand) when he is a living zombie of a Zombie match, else nullptr (the weapon's own name)
 const char *KillIconFor( const CBasePlayer *killer );
+// ---- P15cs.1: the Nemesis round (D1.5) ----
+// a living nemesis (the Nemesis class row, a living zombie of the Zombie side)
+bool IsNemesis( const CBasePlayer *pl );
+// the pick of a Nemesis round: tf_nemesis_rules::NemesisCount( n ) nemeses (the previous round's skipped while enough others remain) are zombified in place with 10000 HP (class Nemesis, why "nemesis");
+// everybody else stays human with his loadout; logs "TFZOMBIE nemesis-select living=<n> count=<k> nemeses=<ids> humans=<n-k>". Returns the number of nemeses (0: fewer than 2 candidates).
+// `forced` (test build, tf_dev_nemesis_pick) is the player index that must be a nemesis, 0 none.
+int SelectNemeses( const int *candidates, int n, const int *previous, int nPrevious, int *picked, int maxPicked, int forced );
 // D4.7: end of Frame: the physics key tfsv ("1" for a living survivor, "0" otherwise, only on a change) and every survivor's gun raised to at least one full load of reserve
 void SurvivorFrame( void );
 #ifdef TF_DEV_TESTS
@@ -144,6 +151,7 @@ void DevResetHeal( CBasePlayer *pl );	// the clock and the counters start again 
 #ifdef TF_DEV_TESTS
 void TF_Zombie_TestFrame( void );	// server/tf_zombie_test.cpp: the per-frame trace of tf_test_zombie knocktrace (called by tf_zombie_server::Frame)
 void TF_Survivor_RegisterTest( void );	// server/tf_survivor_test.cpp: tf_test_survivor
+void TF_Nemesis_RegisterTest( void );	// server/tf_nemesis_test.cpp: tf_test_nemesis (P15cs.1)
 void TF_Zombie_RegisterTest( void );	// server/tf_zombie_test.cpp: tf_test_zombie
 class CBasePlayer;
 bool TF_Zombie_ChaseDrive( CBasePlayer *pl, float &yaw, float &forward, float &side );	// server/tf_zombie_test.cpp: tf_test_zombie chase drives the zombie bot straight at the human (CTfBot::Send)

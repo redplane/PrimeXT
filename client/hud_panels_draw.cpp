@@ -335,10 +335,10 @@ static void DrawNumber( BakedGlyph *set, const hud_style::Rect &field, int dw, i
 {
 	if( field.w <= 0 || field.h <= 0 ) return;
 	const int v = clip ? DisplayClip( value ) : ( value < 0 ? 0 : ( value > cap ? cap : value ));	// P15ci.2: the cap is 1000 but the HP row's
-	const int n = Digits( v );
-	int div = n == 4 ? 1000 : ( n == 3 ? 100 : ( n == 2 ? 10 : 1 ));
+	const int n = cap > kMaxDisplay && !clip ? DigitsWide( v ) : Digits( v );	// P15cs.1: the HP row may hold 5 digits
+	int div = n == 5 ? 10000 : ( n == 4 ? 1000 : ( n == 3 ? 100 : ( n == 2 ? 10 : 1 )));
 	for( int i = 0; i < n; i++, div /= 10 )
-		DrawGlyph( set[( v / div ) % 10], DigitX( field, dw, v, i, rightAlign ), field.y, r, g, b );
+		DrawGlyph( set[( v / div ) % 10], rightAlign ? field.x + field.w - ( n - i ) * dw : DigitX( field, dw, v, i, rightAlign ), field.y, r, g, b );
 }
 
 #ifdef TF_DEV_TESTS
@@ -359,7 +359,7 @@ static void TestValues( int &hp, int &ac, int &clip, int &reserve )
 void HUD_DrawHealthPanel( int health, int armour, int hpR, int hpG, int hpB )
 {
 	const Metrics m = HUD_PanelMetrics();
-	const HealthLayout L = LayoutHealth( m );
+	const HealthLayout L = LayoutHealth( m, HealthCellsFor( tf_zombie_hud::MaxHealth()));	// P15cs.1: a fifth cell for a nemesis (10000 HP)
 	EnsureHealthBaked( L );
 
 #ifdef TF_DEV_TESTS

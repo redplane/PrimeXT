@@ -29,7 +29,9 @@ constexpr float kZombieShoveInterval = 0.75f;					// at most one shove per zombi
 constexpr float kZombieStaggerSeconds = 0.25f, kZombieStaggerFactor = 0.2f;	// after a shove his run is a fifth of his speed for 0.25 s
 float ZombieShoveSpeed( tf_damage_kind::Kind k, float damage );	// u/s; 0 for concussion, other, damage <= 0 and NaN
 float ZombieShoveMax( tf_damage_kind::Kind k );			// u/s cap along the push direction; 0 for kinds that never shove
-struct ShoveIn { tf_damage_kind::Kind kind; float damage; float vx, vy; float awayX, awayY; float now; float lastShoveAt; };	// away need not be unit; lastShoveAt < 0 = never
+// away need not be unit; lastShoveAt < 0 = never. P15cs.1: strength scales the push and its cap after the linear share and the quarter floor (a nemesis 0.5; a NaN or non-positive strength shoves nothing);
+// stagger false leaves staggerUntil 0 (a nemesis is never staggered). The defaults keep every older aggregate as it was.
+struct ShoveIn { tf_damage_kind::Kind kind; float damage; float vx, vy; float awayX, awayY; float now; float lastShoveAt; float strength = 1.0f; bool stagger = true; };
 struct ShoveOut { bool shoved; float vx, vy; float push; float staggerUntil; };	// vz is never part of it: the caller keeps it
 ShoveOut ZombieShove( const ShoveIn &in );	// shoved false (velocity unchanged) inside the interval, for a zero direction or a 0 push
 

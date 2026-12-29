@@ -18,7 +18,7 @@ enum class Winner : unsigned char { None = 0, Rebel, SpecialForce, Draw, Player 
 enum class Why : unsigned char { None = 0, TargetBombed, BombDefused, SfEliminated, RebelsEliminated, AllDead, TargetSaved, TimeUp,
 	VipEscaped, VipAssassinated, VipNotEscaped, HumansInfected, ZombiesEliminated,
 	HostagesRescued, HostagesNotRescued, LastHostageKilled, HostagesDead,
-	SurvivorsKilled };	// P15az.7: TimeUp (a team-round draw by the clock); P15ba.2: the three VIP reasons (appended); P15ci.1: HumansInfected, ZombiesEliminated (appended); P15cm.1: the four hostage reasons (appended); P15cr.4: SurvivorsKilled (appended last)
+	SurvivorsKilled, HumansKilled };	// P15az.7: TimeUp (a team-round draw by the clock); P15ba.2: the three VIP reasons (appended); P15ci.1: HumansInfected, ZombiesEliminated (appended); P15cm.1: the four hostage reasons (appended); P15cr.4: SurvivorsKilled; P15cs.1: HumansKilled (appended last)
 enum class VipState : unsigned char { None = 0, Alive, Escaped, Dead };	// P15ba.2: None = no VIP this round
 
 // the players who take part in the round (a player who joined late and waits for the next round is not counted)

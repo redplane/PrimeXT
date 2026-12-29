@@ -2890,6 +2890,7 @@ void GameDLLInit( void )
 	TF_Ghost_RegisterTest();	// P15cf.2: tf_test_ghostmatch
 	TF_Zombie_RegisterTest();	// P15ci.1: tf_test_zombie
 	TF_Survivor_RegisterTest();	// P15cr.4: tf_test_survivor
+	TF_Nemesis_RegisterTest();	// P15cs.1: tf_test_nemesis
 	tf_weather_server::RegisterDevCommands();	// P15ck.2: tf_dev_weather*, tf_test_weather
 	CVAR_REGISTER( &tf_dev_grenade_fuse );	// P15ac
 	tf_eye_server::RegisterDev();	// P15z: tf_dev_eye_* cvars

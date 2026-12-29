@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_zombie_server.h"
 #include "tf_zombie_type_server.h"
 #include "tf_survivor_rules.h"
+#include "tf_nemesis_rules.h"
 #include "bot/tf_bot_chat_server.h"
 #include "tf_team_choice.h"
 #include "tf_spawn_pick.h"
@@ -227,6 +228,8 @@ protected:
 		const tf_zombie_rules::ZombieCounts z = { c.sf, c.sfAlive, c.rebels, c.rebelsAlive, m_roundActive && m_zphase == tf_zombie_rules::ZPhase::Live };
 		if( m_kind == tf_zombie_type::RoundKind::Survivor )
 			return tf_survivor_rules::Decide( z, clockExpired );	// P15cr.4
+		if( m_kind == tf_zombie_type::RoundKind::Nemesis )
+			return tf_nemesis_rules::Decide( z, clockExpired );	// P15cs.1
 		return tf_zombie_rules::DecideZombie( z, clockExpired );
 	}
 	const char *MatchKind( void ) const override { return "zombie"; }
@@ -253,6 +256,12 @@ protected:
 			memcpy( m_prevSurv, m_curSurv, sizeof( m_prevSurv ));
 			m_nPrevSurv = m_nCurSurv;
 			m_nCurSurv = 0;
+		}
+		if( m_nCurNem > 0 )	// P15cs.1: the last Nemesis round's nemeses are skipped by the next pick while enough others remain
+		{
+			memcpy( m_prevNem, m_curNem, sizeof( m_prevNem ));
+			m_nPrevNem = m_nCurNem;
+			m_nCurNem = 0;
 		}
 		m_kind = tf_zombie_type_server::NextRoundKind( m_round );	// P15cr.4 (D4.2): Classic, Survivor, or the Mix roll of this round
 		tf_zombie_server::SetRound( false, m_zphase, 0 );
@@ -314,7 +323,18 @@ protected:
 			return;
 		}
 		int forced = 0;
-		if( m_kind == tf_zombie_type::RoundKind::Survivor )	// P15cr.4 (D4.3): a few survivors stay humans, everybody else becomes a zombie
+		if( m_kind == tf_zombie_type::RoundKind::Nemesis )	// P15cs.1 (D1.5): a few nemeses are picked, everybody else stays human
+		{
+#ifdef TF_DEV_TESTS
+			forced = (int)CVAR_GET_FLOAT( "tf_dev_nemesis_pick" );
+#endif
+			m_nCurNem = tf_zombie_server::SelectNemeses( candidates, n, m_prevNem, m_nPrevNem, m_curNem, 4, forced );
+#ifdef TF_DEV_TESTS
+			if( const char *cmd = CVAR_GET_STRING( "tf_dev_nemesis_cmd" ); cmd && cmd[0] )	// evidence runs: this console text runs at the pick
+				SERVER_COMMAND( UTIL_VarArgs( "%s\n", cmd ));
+#endif
+		}
+		else if( m_kind == tf_zombie_type::RoundKind::Survivor )	// P15cr.4 (D4.3): a few survivors stay humans, everybody else becomes a zombie
 		{
 #ifdef TF_DEV_TESTS
 			forced = (int)CVAR_GET_FLOAT( "tf_dev_survivor_pick" );
@@ -378,6 +398,7 @@ private:
 	// P15cr.4: the kind of this round and the survivors of this and the last round
 	tf_zombie_type::RoundKind m_kind = tf_zombie_type::RoundKind::Classic;
 	int m_curSurv[4] = { 0, 0, 0, 0 }, m_prevSurv[4] = { 0, 0, 0, 0 }, m_nCurSurv = 0, m_nPrevSurv = 0;
+	int m_curNem[4] = { 0, 0, 0, 0 }, m_prevNem[4] = { 0, 0, 0, 0 }, m_nCurNem = 0, m_nPrevNem = 0;	// P15cs.1: the nemeses of this and the last Nemesis round
 
 	static float CountdownSeconds( void )
 	{

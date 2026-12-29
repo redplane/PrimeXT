@@ -14,6 +14,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_name_tags.h"
 #include "tf_tdm_rules.h"
 #include "tf_name_tags_client.h"
+#include "tf_nemesis_rules.h"
+#include "tf_zombie_hud.h"
 #include "tf_killcam_client.h"
 #include "tf_flash_effect.h"
 #include "tf_spectate_client.h"
@@ -194,7 +196,9 @@ void Draw( float flTime )
 			const Vector org = usingTrack ? Vector( trackPos[0], trackPos[1], trackPos[2] ) : Vector( ent->origin.x, ent->origin.y, ent->origin.z );
 			const Vector head( org.x, org.y, org.z + HeadHeight( duck ));
 			const Vector anchor( org.x, org.y, org.z + AnchorHeight( duck ));
-			CleanName( g_PlayerInfoList[i].name, d.name, sizeof( d.name ), kMaxNamePx, MeasureName );
+			char tagged[96];	// P15cs.1: a fellow nemesis's tag reads "Nemesis <name>" (a teammate's tag is shown to a teammate only)
+			tf_nemesis_rules::TagName( g_PlayerInfoList[i].name, tf_zombie_hud::TeammatesAreNemeses(), tagged, sizeof( tagged ));
+			CleanName( tagged, d.name, sizeof( d.name ), kMaxNamePx, MeasureName );
 			Vector scr;
 			c.behindCamera = WorldToScreen( anchor, scr ) != 0;
 			int w = 0, h = 0;

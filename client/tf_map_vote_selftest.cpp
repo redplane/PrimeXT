@@ -231,7 +231,7 @@ void TestWire()
 	unsigned char shortCounts[6] = { 2, 0, 0, 0, 3, 1 };
 	Check( !Decode( shortCounts, 6, s, secs, my, win, c, strs, cx, o ), "wire: counts cut short are rejected" );
 	Check( Encode( Stage::Play, 1.0f, 0, 0, counts, 3, &ctx, &opts, buf, 10 ) < 0, "wire: a small output buffer is refused" );
-	Check( Encode( Stage::Play, 1.0f, 0, 0, counts, 9, nullptr, nullptr, buf, 192 ) < 0 && Encode( Stage::Play, 1.0f, 0, 0, counts, 3, nullptr, nullptr, nullptr, 192 ) < 0, "wire: too many options and a null buffer are refused" );
+	Check( Encode( Stage::Play, 1.0f, 0, 0, counts, 10, nullptr, nullptr, buf, 192 ) < 0 && Encode( Stage::Play, 1.0f, 0, 0, counts, 3, nullptr, nullptr, nullptr, 192 ) < 0, "wire: too many options and a null buffer are refused (P15cs.1: the Play stage holds nine)" );
 	len = Encode( Stage::Play, 900.0f, 300, -3, nullptr, 2, nullptr, nullptr, buf, 192 );
 	Decode( buf, len, s, secs, my, win, c, strs, cx, o );
 	Check( Near( secs, 63.75f ) && my == 255 && win == 0 && c.size() == 2 && c[0] == 0, "wire: seconds and votes are clamped, null counts are zero" );
@@ -247,7 +247,7 @@ void TestStateText()
 	Check( ParseStateText( "0 0 0 0 0", back ) && back.stage == Stage::None && back.counts.empty(), "state text: the initial value" );
 	Check( !ParseStateText( "junk", back ) && back.stage == Stage::None, "state text: junk" );
 	Check( !ParseStateText( "1 2 3", back ) && !ParseStateText( "1 9 3 0 0", back ) && !ParseStateText( "1 2 -3 0 0", back ) && !ParseStateText( nullptr, back ) && !ParseStateText( "1 2 3 4 5x", back ), "state text: short, stage out of range, negative time, null, trailing junk" );
-	Check( !ParseStateText( "1 2 3 4 5 1 1 1 1 1 1 1 1 1", back ) && ParseStateText( "1 2 3 4 5 1 1 1 1 1 1 1 1", back ) && back.counts.size() == 8 && !ParseStateText( "1 3 3 4 5 1 1 1 1 1 1 1", back ), "state text: more than 8 counts in the Play stage (P15cr.5: 8 are allowed), more than 6 in the Map stage" );
+	Check( !ParseStateText( "1 2 3 4 5 1 1 1 1 1 1 1 1 1 1", back ) && ParseStateText( "1 2 3 4 5 1 1 1 1 1 1 1 1 1", back ) && back.counts.size() == 9 && !ParseStateText( "1 3 3 4 5 1 1 1 1 1 1 1", back ), "state text: more than 9 counts in the Play stage (P15cs.1: 9 are allowed), more than 6 in the Map stage" );
 	std::vector<std::string> o = SplitOptions( "Default;de_dust2;;x" );
 	Check( o.size() == 4 && o[0] == "Default" && o[2].empty() && o[3] == "x", "split options: items, empty item kept" );
 	Check( SplitOptions( "" ).empty() && SplitOptions( nullptr ).empty() && SplitOptions( "a;" ).size() == 2, "split options: empty, null, trailing separator" );
@@ -292,7 +292,7 @@ void TestWeatherTimeline()
 	Check( !strcmp( StageName( Stage::Weather ), "weather" ) && (int)Stage::Weather == 6 && (int)Stage::Show == 4 && (int)Stage::Finished == 5, "weather stage: name; the old wire values keep their numbers" );
 	Check( Order( Stage::None ) < Order( Stage::Result ) && Order( Stage::Result ) < Order( Stage::Play ) && Order( Stage::Play ) < Order( Stage::Map ) && Order( Stage::Map ) < Order( Stage::Weather )
 		&& Order( Stage::Weather ) < Order( Stage::Show ) && Order( Stage::Show ) < Order( Stage::Finished ), "weather stage: Order is chronological although the value 6 is not" );
-	Check( KnownStage( 0 ) && KnownStage( 6 ) && KnownStage( 7 ) && !KnownStage( 8 ) && !KnownStage( 77 ) && !KnownStage( -1 ) && MaxOptionsFor( Stage::Weather ) == 11 && MaxOptionsFor( Stage::Map ) == 6 && MaxOptionsFor( Stage::Play ) == 8, "weather stage: known stage bytes and option limits" );
+	Check( KnownStage( 0 ) && KnownStage( 6 ) && KnownStage( 7 ) && !KnownStage( 8 ) && !KnownStage( 77 ) && !KnownStage( -1 ) && MaxOptionsFor( Stage::Weather ) == 11 && MaxOptionsFor( Stage::Map ) == 6 && MaxOptionsFor( Stage::Play ) == 9, "weather stage: known stage bytes and option limits" );
 }
 
 void TestWeatherOptions()
@@ -547,7 +547,7 @@ void TestPlayContext()
 	Check( ParsePlayContext( "Default", name, count ) && name == "Default" && count == -1, "play context: the old format (no '|') means every option is a play" );
 	Check( !ParsePlayContext( "Zombie|", name, count ) && !ParsePlayContext( "Zombie|x", name, count ) && !ParsePlayContext( "Zombie|6", name, count ) && !ParsePlayContext( "Zombie|123", name, count ) && count == -1, "play context: a missing, bad or too large count is refused" );
 	Check( ParsePlayContext( "Ghost|0", name, count ) && count == 0, "play context: zero plays parses" );
-	Check( kZombieKinds == 3 && kMaxPlayStageOptions == 8 && MaxOptionsFor( Stage::Play ) == 8 && MaxOptionsFor( Stage::Map ) == kMaxOptions && MaxOptionsFor( Stage::Team ) == kMaxOptions && MaxOptionsFor( Stage::Weather ) == kMaxWeatherOptions, "play stage: 5 plays + 3 kinds, the other stages keep their limits" );
+	Check( kZombieKinds == 4 && kMaxPlayStageOptions == 9 && MaxOptionsFor( Stage::Play ) == 9 && MaxOptionsFor( Stage::Map ) == kMaxOptions && MaxOptionsFor( Stage::Team ) == kMaxOptions && MaxOptionsFor( Stage::Weather ) == kMaxWeatherOptions, "play stage: 5 plays + 4 kinds (P15cs.1: Nemesis), the other stages keep their limits" );
 }
 
 void TestPlayVoterDone()
@@ -555,7 +555,7 @@ void TestPlayVoterDone()
 	const int z = 4;
 	Check( !PlayVoterDone( z, -1, z ), "play voter: Zombie without a kind has not voted" );
 	Check( PlayVoterDone( z, 0, z ) && PlayVoterDone( z, 1, z ) && PlayVoterDone( z, 2, z ), "play voter: Zombie with a kind has voted" );
-	Check( !PlayVoterDone( z, 3, z ) && !PlayVoterDone( z, 9, z ), "play voter: a kind out of range is not a vote" );
+	Check( PlayVoterDone( z, 3, z ) && !PlayVoterDone( z, 4, z ) && !PlayVoterDone( z, 9, z ), "play voter: the fourth kind (Mix) is a vote, a kind out of range is not" );
 	Check( PlayVoterDone( 0, -1, z ) && PlayVoterDone( 3, 2, z ), "play voter: another play has voted with or without a kind" );
 	Check( !PlayVoterDone( -1, 1, z ) && !PlayVoterDone( -1, -1, z ), "play voter: no play pick has not voted" );
 	Check( PlayVoterDone( 4, -1, -1 ) && !PlayVoterDone( -1, -1, -1 ), "play voter: Zombie not offered, every play pick counts" );
@@ -567,34 +567,34 @@ void TestPlayVoterDone()
 void TestTallyZombieKind()
 {
 	const int z = 4;
-	int pv[4] = { z, z, z, 1 }, kv[4] = { 1, 1, 2, 0 };
+	int pv[4] = { z, z, z, 1 }, kv[4] = { 1, 1, 3, 0 };
 	ZombieKindTally t = TallyZombieKind( pv, kv, 4, z, 0.5f );
-	Check( t.voted && t.type == tf_zombie_type::ZombieType::Survivor && t.why == ZombieKindWhy::Votes && t.counts[0] == 0 && t.counts[1] == 2 && t.counts[2] == 1, "zombie kind: 2 Survivor / 1 Mix -> Survivor, a non-Zombie voter ignored" );
+	Check( t.voted && t.type == tf_zombie_type::ZombieType::Survivor && t.why == ZombieKindWhy::Votes && t.counts[0] == 0 && t.counts[1] == 2 && t.counts[3] == 1, "zombie kind: 2 Survivor / 1 Mix -> Survivor, a non-Zombie voter ignored" );
 	int pv2[2] = { z, z }, kv2[2] = { 1, -1 };
 	t = TallyZombieKind( pv2, kv2, 2, z, 0.0f );
-	Check( t.voted && t.counts[1] == 1 && t.counts[2] == 1 && t.type == tf_zombie_type::ZombieType::Survivor && t.why == ZombieKindWhy::TieRandom, "zombie kind: a Zombie voter with no kind counts for Mix; the tie is broken by the roll (0.0 -> Survivor)" );
+	Check( t.voted && t.counts[1] == 1 && t.counts[3] == 1 && t.type == tf_zombie_type::ZombieType::Survivor && t.why == ZombieKindWhy::TieRandom, "zombie kind: a Zombie voter with no kind counts for Mix; the tie is broken by the roll (0.0 -> Survivor)" );
 	t = TallyZombieKind( pv2, kv2, 2, z, 0.99f );
 	Check( t.type == tf_zombie_type::ZombieType::Mix && t.why == ZombieKindWhy::TieRandom, "zombie kind: the same tie, roll 0.99 -> Mix" );
-	int kvAll[3] = { 0, 1, 2 }, pvAll[3] = { z, z, z };
-	bool seen[3] = { false, false, false };
-	for( int i = 0; i < 30; i++ )
+	int kvAll[4] = { 0, 1, 2, 3 }, pvAll[4] = { z, z, z, z };
+	bool seen[4] = { false, false, false, false };
+	for( int i = 0; i < 40; i++ )
 	{
-		t = TallyZombieKind( pvAll, kvAll, 3, z, i / 30.0f );
-		if( t.why == ZombieKindWhy::TieRandom && (int)t.type >= 0 && (int)t.type < 3 ) seen[(int)t.type] = true;
+		t = TallyZombieKind( pvAll, kvAll, 4, z, i / 40.0f );
+		if( t.why == ZombieKindWhy::TieRandom && (int)t.type >= 0 && (int)t.type < 4 ) seen[(int)t.type] = true;
 	}
-	Check( seen[0] && seen[1] && seen[2], "zombie kind: a three-way tie reaches every kind over the roll" );
+	Check( seen[0] && seen[1] && seen[2] && seen[3], "zombie kind: a four-way tie reaches every kind (Classic, Survivor, Nemesis, Mix) over the roll" );
 	int pv3[2] = { 1, 2 }, kv3[2] = { 1, 1 };
 	t = TallyZombieKind( pv3, kv3, 2, z, 0.5f );
-	Check( !t.voted && t.why == ZombieKindWhy::None && t.counts[0] + t.counts[1] + t.counts[2] == 0, "zombie kind: no Zombie voter -> no type" );
+	Check( !t.voted && t.why == ZombieKindWhy::None && t.counts[0] + t.counts[1] + t.counts[2] + t.counts[3] == 0, "zombie kind: no Zombie voter -> no type" );
 	t = TallyZombieKind( pv2, kv2, 2, -1, 0.5f );
 	Check( !t.voted, "zombie kind: Zombie not offered -> no type" );
 	t = TallyZombieKind( nullptr, nullptr, 2, z, 0.5f );
 	Check( !t.voted, "zombie kind: null picks -> no type" );
 	t = TallyZombieKind( pv2, nullptr, 2, z, 0.5f );
-	Check( t.voted && t.type == tf_zombie_type::ZombieType::Mix && t.why == ZombieKindWhy::Votes && t.counts[2] == 2, "zombie kind: null kind picks -> every Zombie voter counts for Mix" );
+	Check( t.voted && t.type == tf_zombie_type::ZombieType::Mix && t.why == ZombieKindWhy::Votes && t.counts[3] == 2, "zombie kind: null kind picks -> every Zombie voter counts for Mix" );
 	int kvBad[2] = { 7, -5 };
 	t = TallyZombieKind( pv2, kvBad, 2, z, 0.5f );
-	Check( t.voted && t.counts[2] == 2, "zombie kind: a kind out of range counts for Mix" );
+	Check( t.voted && t.counts[3] == 2, "zombie kind: a kind out of range counts for Mix" );
 	Check( !strcmp( ZombieKindWhyName( ZombieKindWhy::Votes ), "votes" ) && !strcmp( ZombieKindWhyName( ZombieKindWhy::TieRandom ), "tie-random" ) && !strcmp( ZombieKindWhyName( ZombieKindWhy::None ), "none" ) && !ZombieKindWhyName( (ZombieKindWhy)9 )[0], "zombie kind: why names" );
 	Check( PlayLabel( GamePlay::Zombie, true, tf_zombie_type::ZombieType::Survivor ) == "Zombie (Survivor)" && PlayLabel( GamePlay::Zombie, true, tf_zombie_type::ZombieType::Mix ) == "Zombie (Mix)" && PlayLabel( GamePlay::Zombie, true, tf_zombie_type::ZombieType::Classic ) == "Zombie (Classic)", "play label: Zombie with a voted type" );
 	Check( PlayLabel( GamePlay::Zombie, false, tf_zombie_type::ZombieType::Survivor ) == "Zombie" && PlayLabel( GamePlay::Ghost, true, tf_zombie_type::ZombieType::Survivor ) == "Ghost" && PlayLabel( GamePlay::Default, false, tf_zombie_type::ZombieType::Classic ) == "Default", "play label: no type voted or another play keeps the play name" );
@@ -612,26 +612,26 @@ void TestTallyZombieKind()
 
 void TestPlayStageEncode()
 {
-	std::vector<std::string> opts = { "Default", "Team Deathmatch", "Free For All", "Ghost", "Zombie", "Classic", "Survivor", "Mix" };
-	const int counts[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+	std::vector<std::string> opts = { "Default", "Team Deathmatch", "Free For All", "Ghost", "Zombie", "Classic", "Survivor", "Nemesis", "Mix" };
+	const int counts[9] = { 1, 2, 3, 4, 5, 6, 7, 8, 9 };
 	const std::string ctx = PlayContext( "Team Deathmatch", 5 );
 	unsigned char buf[192];
 	const int mine = PackWeatherVote( 5, 2 );
-	const int len = Encode( Stage::Play, 8.0f, mine, 0, counts, 8, &ctx, &opts, buf, sizeof( buf ));
+	const int len = Encode( Stage::Play, 8.0f, mine, 0, counts, 9, &ctx, &opts, buf, sizeof( buf ));
 	Stage s; float secs; int my, win; std::vector<int> c; bool strs; std::string cx; std::vector<std::string> o;
-	Check( len > 0 && len <= 192 && Decode( buf, len, s, secs, my, win, c, strs, cx, o ) && s == Stage::Play && o == opts && c.size() == 8 && cx == ctx, "play stage: 5 plays + 3 kinds encode and decode within 192 bytes" );
+	Check( len > 0 && len <= 192 && Decode( buf, len, s, secs, my, win, c, strs, cx, o ) && s == Stage::Play && o == opts && c.size() == 9 && cx == ctx, "play stage: 5 plays + 4 kinds encode and decode within 192 bytes" );
 	int pp, kp;
 	UnpackWeatherVote( (unsigned char)my, pp, kp );
 	Check( pp == 5 && kp == 2 && opts[pp - 1] == "Zombie" && opts[5 + kp - 1] == "Survivor", "play stage: the packed myVote decodes to (Zombie, Survivor)" );
 	opts.push_back( "x" );
-	Check( Encode( Stage::Play, 1.0f, 0, 0, counts, 9, nullptr, nullptr, buf, 192 ) < 0, "play stage: nine options are refused" );
+	Check( Encode( Stage::Play, 1.0f, 0, 0, counts, 10, nullptr, nullptr, buf, 192 ) < 0, "play stage: ten options are refused" );
 	// the worst case in bytes: the longest names
-	std::vector<std::string> worst = { "Default", "Team Deathmatch", "Free For All", "Ghost", "Zombie", "Classic", "Survivor", "Mix" };
-	Check( Encode( Stage::Play, 1.0f, 0, 0, counts, 8, &ctx, &worst, buf, 192 ) < 120, "play stage: the message is well under the 192 byte limit" );
+	std::vector<std::string> worst = { "Default", "Team Deathmatch", "Free For All", "Ghost", "Zombie", "Classic", "Survivor", "Nemesis", "Mix" };
+	Check( Encode( Stage::Play, 1.0f, 0, 0, counts, 9, &ctx, &worst, buf, 192 ) < 130, "play stage: the message is well under the 192 byte limit" );
 	// the cvar bridge carries the context with its '|'
-	const State st = { 3, Stage::Play, 8.0f, mine, 0, { 1, 2, 3, 4, 5, 6, 7, 8 } };
+	const State st = { 3, Stage::Play, 8.0f, mine, 0, { 1, 2, 3, 4, 5, 6, 7, 8, 9 } };
 	State back;
-	Check( ParseStateText( StateText( st ).c_str(), back ) && back.myVote == mine && back.counts.size() == 8, "play stage: the state text round trips with eight counts" );
+	Check( ParseStateText( StateText( st ).c_str(), back ) && back.myVote == mine && back.counts.size() == 9, "play stage: the state text round trips with nine counts" );
 	const std::vector<std::string> split = SplitOptions(( ctx + ";Default;Zombie;Classic" ).c_str());
 	Check( split.size() == 4 && split[0] == "Team Deathmatch|5", "play stage: the context with '|' survives the options text" );
 }

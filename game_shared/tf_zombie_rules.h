@@ -37,8 +37,8 @@ tf_round_rules::Decision DecideZombie( const ZombieCounts &c, bool clockExpired 
 int FilterHumanLoadout( tf_loadout_choice::Loadout &l );
 
 // ---- P15ci.2 ----
-// Z13 / D2.2: the wire carries a player's health in 14 signed bits (game_dir/delta.lst `health`, max 8191): every zombie health is clamped to 1 .. kMaxWireHealth (NaN counts as 1).
-constexpr int kMaxWireHealth = 8191;
+// Z13 / D2.2 (P15cs.1: 15 bits): the wire carries a player's health in 15 signed bits (game_dir/delta.lst `health`, max 8191): every zombie health is clamped to 1 .. kMaxWireHealth (NaN counts as 1).
+constexpr int kMaxWireHealth = 16383;	// P15cs.1: 15 signed bits (a nemesis has 10000 HP); was 14 bits, 8191
 int ClampHealth( int h );
 // the stock `Health` HUD message keeps its one byte: min( health, 255 ), never negative
 int StockHealthByte( int h );
@@ -52,6 +52,7 @@ int HealStep( HealClock &c, float now, float lastHurt, bool still, int health, i
 // adds only what is left to the cap and nothing at or above it; a zombie above the cap keeps his health (never lowered).
 constexpr int kHealCapPercent = 50;
 int HealCap( int startHealth );	// startHealth * kHealCapPercent / 100 (integer); 0 for startHealth <= 0
+int HealCap( int startHealth, int percent );	// P15cs.1: startHealth * percent / 100 (integer), percent clamped to 100; 0 for startHealth <= 0 or percent <= 0 (a Nemesis: 10000, 75 -> 7500)
 // P15ci.8 (human 2026-12-25): a zombie heals only while he is still (`still`), has not attacked (lastAttack = the time of his last slash or stab, -1 never) and has not been hurt (lastHurt) for row.delay seconds:
 // the quiet stretch starts at the latest of becoming still, lastHurt and lastAttack. Same rules as the overload above otherwise (lastAttack -1 is exactly that overload).
 struct HealInputs { bool still; float lastHurt; float lastAttack; };

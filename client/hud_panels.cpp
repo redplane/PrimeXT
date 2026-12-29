@@ -229,9 +229,22 @@ int CommonDigit( int screenW, int screenH )
 	return D;
 }
 
-HealthLayout LayoutHealth( const Metrics &m )
+int HealthCellsFor( int maxHealth )
+{
+	return maxHealth > 9999 ? kHealthCells + 1 : kHealthCells;
+}
+
+int DigitsWide( int value )
+{
+	const int v = value < 0 ? 0 : ( value > kMaxHealthDisplay ? kMaxHealthDisplay : value );
+	return v >= 10000 ? 5 : ( v >= 1000 ? 4 : ( v >= 100 ? 3 : ( v >= 10 ? 2 : 1 )));
+}
+
+HealthLayout LayoutHealth( const Metrics &m, int cells )
 {
 	HealthLayout L;
+	if( cells < kHealthCells )
+		cells = kHealthCells;
 	const int bw = BoxW( m.screenW ), bh = BoxH( m.screenH ), M = Margin( m.screenH );
 	L.box = Rect{ M, m.screenH - M - bh, bw, bh };
 	const int h1 = bh / 2;
@@ -244,7 +257,13 @@ HealthLayout LayoutHealth( const Metrics &m )
 
 	const int vestW = MaxI( 2, RoundI( (float)D * kVestAspect ));
 	const int colW = MaxI( D, vestW );
-	const int content = HealthContentWidth( D );
+	if( cells > kHealthCells )	// P15cs.1: five cells: the digits get narrower (the height stays the common one) until the content fits the box
+	{
+		const int avail = bw - 2 * PadOf( bh ) - colW - GapOf( D );
+		if( cells * L.digitW > avail )
+			L.digitW = MaxI( 2, avail / cells );
+	}
+	const int content = colW + GapOf( D ) + cells * L.digitW;
 	const int x0 = L.box.x + ( bw - content ) / 2;
 	const Rect *strips[2] = { &L.acStrip, &L.hpStrip };
 	Rect *icons[2] = { &L.acIcon, &L.hpIcon };
@@ -254,7 +273,7 @@ HealthLayout LayoutHealth( const Metrics &m )
 	{
 		const Rect &s = *strips[i];
 		*icons[i] = Rect{ x0 + ( colW - iw[i] ) / 2, s.y + ( s.h - D ) / 2, iw[i], D };
-		*fields[i] = Rect{ x0 + colW + GapOf( D ), s.y + ( s.h - D ) / 2, kHealthCells * L.digitW, D };
+		*fields[i] = Rect{ x0 + colW + GapOf( D ), s.y + ( s.h - D ) / 2, cells * L.digitW, D };
 	}
 	return L;
 }

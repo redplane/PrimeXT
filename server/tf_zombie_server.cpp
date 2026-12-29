@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_zombie_rules.h"
 #include "tf_zombie_mode.h"
 #include "tf_survivor_rules.h"
+#include "tf_nemesis_rules.h"
 #include "tf_zombie_type_server.h"
 #include "weapons/tf_gun_weapon.h"
 #include "tf_zombie_assets.h"
@@ -561,10 +562,15 @@ void Humanize( CBasePlayer *pl, const char *why )
 
 tf_melee::Def HandDef( const CBasePlayer *pl, const tf_melee::Def &d )
 {
-	const tf_zombie_class::Def *z = g_handSoundsOk ? ClassOf( pl ) : nullptr;
-	if( !z )
+	const tf_zombie_class::Def *cls = ClassOf( pl );
+	if( !cls )
 		return d;
 	tf_melee::Def o = d;
+	o.slashDamage *= cls->handDamageScale;	// P15cs.1: the nemesis's hand does double damage (70 / 160); every other class 1
+	o.stabMaxDamage *= cls->handDamageScale;
+	const tf_zombie_class::Def *z = g_handSoundsOk ? cls : nullptr;
+	if( !z )
+		return o;
 	o.slashSound[0] = z->handSlash[0];
 	o.slashSound[1] = z->handSlash[1];
 	for( int i = 0; i < 4; i++ )
@@ -644,7 +650,8 @@ void SendState( CBasePlayer *pl, bool force )
 	}
 	const int wirePhase = tf_zombie_rules::WirePhase( RoundLive(), g_phase );
 	const int left = wirePhase == 1 ? ( g_countdownLeft > 255 ? 255 : g_countdownLeft ) : 0;
-	const int kindWire = (int)g_kind | ( tf_zombie_type_server::MatchType() == tf_zombie_type::ZombieType::Mix ? 2 : 0 );	// P15cr.4: bit 0 the round kind, bit 1 a Mix match
+	const int kindWire = (int)g_kind | ( tf_zombie_type_server::MatchType() == tf_zombie_type::ZombieType::Mix ? 4 : 0 );	// P15cs.1: bits 0-1 the round kind (0 Classic, 1 Survivor, 2 Nemesis), bit 2 a Mix match
+	const int maxHealth = ( IsZombie( pl ) && Living( pl )) ? tf_zombie_rules::ClampHealth( (int)pl->pev->max_health ) : -1;	// P15cs.1: the HUD sizes its health field by it
 	const bool roundChanged = wirePhase != g_sentPhase[i] || left != g_sentLeft[i] || kindWire != g_sentKind[i];
 	const bool skillChanged = skillState != g_sentSkill[i];
 	if( !force && !stale && !roundChanged && !skillChanged && ( health == g_sentHealth[i] || gpGlobals->time - g_sentAt[i] < 0.1f ))
@@ -655,6 +662,8 @@ void SendState( CBasePlayer *pl, bool force )
 	g_sentLeft[i] = left;
 	g_sentKind[i] = kindWire;
 	g_sentSkill[i] = skillState;
+	if( force || roundChanged )
+		ALERT( at_aiconsole, "TFZOMBIE state player=%d phase=%d kind=%d max=%d health=%d\n", i, wirePhase, kindWire & 3, maxHealth, health );
 	MESSAGE_BEGIN( MSG_ONE, gmsgTFZombie, NULL, pl->pev );
 		WRITE_BYTE( 0 );	// kind: state
 		WRITE_BYTE( wirePhase );	// P15ci.3: 0 no live round, 1 countdown, 2 waiting for players, 3 selected
@@ -662,8 +671,9 @@ void SendState( CBasePlayer *pl, bool force )
 		WRITE_SHORT( health );
 		WRITE_BYTE( skillState );	// P15ci.4: 0 Ready, 1 Active, 2 Cooldown
 		WRITE_BYTE( skillTenths );	// P15ci.4: tenths of a second left of the Active or Cooldown state at this moment
-		WRITE_BYTE( kindWire & 1 );	// P15cr.4: the round kind, 0 Classic, 1 Survivor
-		WRITE_BYTE( ( kindWire >> 1 ) & 1 );	// P15cr.4: type flags, bit 0: the match type is Mix
+		WRITE_BYTE( kindWire & 3 );	// P15cr.4: the round kind, 0 Classic, 1 Survivor
+		WRITE_BYTE( ( kindWire >> 2 ) & 1 );	// P15cr.4: type flags, bit 0: the match type is Mix
+		WRITE_SHORT( maxHealth );	// P15cs.1: his start health (-1 not a zombie): the HUD health field gets a fifth cell above 9999
 	MESSAGE_END();
 }
 
@@ -740,7 +750,7 @@ void Frame( void )
 			if( g_healCount[i]++ == 0 )
 				g_firstHealAt[i] = gpGlobals->time;
 #endif
-			ALERT( at_console, "TFZOMBIE heal player=%d +%d health=%d cap=%d\n", i, add, (int)pl->pev->health, tf_zombie_rules::HealCap( (int)pl->pev->max_health ));
+			ALERT( at_console, "TFZOMBIE heal player=%d +%d health=%d cap=%d\n", i, add, (int)pl->pev->health, tf_zombie_rules::HealCap( (int)pl->pev->max_health, d->heal.capPercent > 0 ? d->heal.capPercent : tf_zombie_rules::kHealCapPercent ));
 		}
 		g_prevHealth[i] = (int)pl->pev->health;
 		const bool low = tf_zombie_rules::IsLowHealth( (int)pl->pev->health, (int)pl->pev->max_health );
@@ -821,18 +831,22 @@ bool Shove( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attacker, tf_d
 		ay = sinf( attacker->v_angle.y * 3.14159265f / 180.0f );
 	}
 	const Vector v = victim->GetAbsVelocity();
-	const tf_knockback::ShoveIn in = { k, damage, v.x, v.y, ax, ay, gpGlobals->time, g_lastShove[i] };
+	const tf_zombie_class::Def *cls = ClassOf( victim );
+	tf_knockback::ShoveIn in = { k, damage, v.x, v.y, ax, ay, gpGlobals->time, g_lastShove[i] };
+	in.strength = cls->shoveScale;	// P15cs.1: a nemesis is shoved at half strength and never staggered
+	in.stagger = cls->staggers;
 	const tf_knockback::ShoveOut out = tf_knockback::ZombieShove( in );
 	if( !out.shoved )
 		return false;
 	victim->SetAbsVelocity( Vector( out.vx, out.vy, v.z ));	// the vertical speed is never changed
 	g_lastShove[i] = gpGlobals->time;
 	g_staggerUntil[i] = out.staggerUntil;
-	g_staggerLogged[i] = true;
+	g_staggerLogged[i] = cls->staggers;
 	SyncPhysKey( victim );	// "1" now, not at the next PostThink
-	ALERT( at_aiconsole, "TFZOMBIE shove victim=%d attacker=%d kind=%s dmg=%.1f push=%.1f before=%.1f,%.1f,%.1f after=%.1f,%.1f,%.1f\n", i, human->entindex(), tf_damage_kind::Name( k ), damage, out.push,
-		v.x, v.y, v.z, out.vx, out.vy, v.z );
-	ALERT( at_aiconsole, "TFZOMBIE stagger player=%d on\n", i );
+	ALERT( at_aiconsole, "TFZOMBIE shove victim=%d attacker=%d kind=%s dmg=%.1f push=%.1f before=%.1f,%.1f,%.1f after=%.1f,%.1f,%.1f scale=%.2f stagger=%d\n", i, human->entindex(), tf_damage_kind::Name( k ), damage, out.push,
+		v.x, v.y, v.z, out.vx, out.vy, v.z, cls->shoveScale, cls->staggers ? 1 : 0 );
+	if( cls->staggers )
+		ALERT( at_aiconsole, "TFZOMBIE stagger player=%d on\n", i );
 	return true;
 }
 
@@ -1162,6 +1176,50 @@ int SelectSurvivors( const int *candidates, int n, const int *previous, int nPre
 				zombies++;
 	}
 	ALERT( at_console, "TFZOMBIE survivor-select living=%d count=%d survivors=%s zombies=%d\n", n, count, list, zombies );
+	return made;
+}
+
+// ---- P15cs.1: the Nemesis round ----
+bool IsNemesis( const CBasePlayer *pl )
+{
+	const tf_zombie_class::Def *d = ClassOf( pl );
+	return d && d->id == tf_zombie_class::ClassId::Nemesis && Living( pl );
+}
+
+int SelectNemeses( const int *candidates, int n, const int *previous, int nPrevious, int *picked, int maxPicked, int forced )
+{
+	const tf_zombie_class::Def *cls = tf_zombie_class::Find( tf_zombie_class::ClassId::Nemesis );
+	if( !g_matchOn || !cls || !candidates || !picked || n < tf_zombie_rules::kMinPlayersToStart )
+		return 0;
+	int count = tf_nemesis_rules::NemesisCount( n );
+	if( count > maxPicked )
+		count = maxPicked;
+	int ids[tf_zombie_rules::kMaxFirstZombies];
+	int k = 0;
+	if( forced > 0 )	// test build (tf_dev_nemesis_pick): this player is a nemesis
+		for( int i = 0; i < n && k < 1; i++ )
+			if( candidates[i] == forced )
+				ids[k++] = forced;
+	int rest[64], nRest = 0;
+	for( int i = 0; i < n && nRest < 64; i++ )
+		if( k == 0 || candidates[i] != ids[0] )
+			rest[nRest++] = candidates[i];
+	float rolls[tf_zombie_rules::kMaxFirstZombies];
+	for( int i = 0; i < tf_zombie_rules::kMaxFirstZombies; i++ )
+		rolls[i] = RANDOM_FLOAT( 0.0f, 0.9999f );
+	k += tf_nemesis_rules::PickNemeses( rest, nRest, count - k, previous, nPrevious, rolls, ids + k );
+	char list[96] = "";
+	int made = 0;
+	for( int j = 0; j < k; j++ )
+	{
+		CBasePlayer *pl = PlayerAt( ids[j] );
+		if( !pl || !Zombify( pl, tf_zombie_class::ClassId::Nemesis, cls->health, "nemesis" ))
+			continue;
+		picked[made++] = ids[j];
+		const size_t len = strlen( list );
+		snprintf( list + len, sizeof( list ) - len, "%s%d", len ? "," : "", ids[j] );
+	}
+	ALERT( at_console, "TFZOMBIE nemesis-select living=%d count=%d nemeses=%s humans=%d\n", n, count, list, n - made );
 	return made;
 }
 

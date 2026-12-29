@@ -14,19 +14,19 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_zombie_type
 {
-enum class ZombieType : unsigned char { Classic = 0, Survivor, Mix, Count };
-enum class RoundKind : unsigned char { Classic = 0, Survivor };
+enum class ZombieType : unsigned char { Classic = 0, Survivor, Nemesis, Mix, Count };	// P15cs.1: Nemesis is 2, Mix moves to 3
+enum class RoundKind : unsigned char { Classic = 0, Survivor, Nemesis };
 constexpr ZombieType kDefaultType = ZombieType::Classic;
 
-const char *Word( ZombieType t );		// "classic", "survivor", "mix"; "" for Count
-const char *Label( ZombieType t );		// "Classic", "Survivor", "Mix"; ""
+const char *Word( ZombieType t );		// "classic", "survivor", "nemesis", "mix"; "" for Count
+const char *Label( ZombieType t );		// "Classic", "Survivor", "Nemesis", "Mix"; ""
 // a word or a label, letter case and spaces ignored ("Survivor", " MIX ", "classic"); false (out = Classic) for anything else, nullptr and ""
 bool FromWord( const char *text, ZombieType &out );
 ZombieType FromSaved( const char *saved );	// FromWord, else kDefaultType
-// Classic -> Classic, Survivor -> Survivor, Mix: roll < 0.5 Classic, else Survivor (roll in [0, 1)); a NaN roll and Count give Classic
+// Classic -> Classic, Survivor -> Survivor, Nemesis -> Nemesis (P15cs.1), Mix: roll < 0.5 Classic, else Survivor (roll in [0, 1)); a NaN roll and Count give Classic
 RoundKind RoundKindFor( ZombieType t, float roll );
-const char *RoundKindWord( RoundKind k );	// "classic", "survivor"
-const char *RoundAnnounce( RoundKind k );	// "Classic round", "Survivor round"
-// "Zombie (Classic)", "Zombie (Survivor)", "Zombie (Mix)" into out (always terminated); returns the length (0 and out "" for Count or a bad buffer)
+const char *RoundKindWord( RoundKind k );	// "classic", "survivor", "nemesis"
+const char *RoundAnnounce( RoundKind k );	// "Classic round", "Survivor round", "Nemesis round"
+// "Zombie (Classic)", "Zombie (Survivor)", "Zombie (Nemesis)", "Zombie (Mix)" into out (always terminated); returns the length (0 and out "" for Count or a bad buffer)
 int DisplayLabel( ZombieType t, char *out, int size );
 }

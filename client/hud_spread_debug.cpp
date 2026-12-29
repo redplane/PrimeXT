@@ -28,6 +28,7 @@ extern void TF_Mode_RegisterSelfTest( void );
 extern void TF_Ghost_RegisterSelfTest( void );
 extern void TF_Zombie_RegisterSelfTest( void );	// P15ci.1
 extern void TF_Survivor_RegisterSelfTest( void );	// P15cr.4
+extern void TF_Nemesis_RegisterSelfTest( void );	// P15cs.1
 extern void TF_Weather_RegisterSelfTest( void );	// P15ck.2
 extern void TF_ViewModelOpacity_RegisterSelfTest( void );	// P15cg.3
 extern void TF_Intermission_RegisterSelfTest( void );
@@ -73,6 +74,7 @@ int CHudSpreadDebug::Init( void )
 	TF_Ghost_RegisterSelfTest();	// P15cf.2
 	TF_Zombie_RegisterSelfTest();	// P15ci.1
 	TF_Survivor_RegisterSelfTest();	// P15cr.4
+	TF_Nemesis_RegisterSelfTest();	// P15cs.1
 	TF_Weather_RegisterSelfTest();	// P15ck.2
 	TF_ViewModelOpacity_RegisterSelfTest();	// P15cg.3
 	TF_Intermission_RegisterSelfTest();	// P15be.1

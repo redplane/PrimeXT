@@ -18,6 +18,7 @@ const char *Word( ZombieType t )
 	{
 	case ZombieType::Classic: return "classic";
 	case ZombieType::Survivor: return "survivor";
+	case ZombieType::Nemesis: return "nemesis";
 	case ZombieType::Mix: return "mix";
 	default: return "";
 	}
@@ -29,6 +30,7 @@ const char *Label( ZombieType t )
 	{
 	case ZombieType::Classic: return "Classic";
 	case ZombieType::Survivor: return "Survivor";
+	case ZombieType::Nemesis: return "Nemesis";
 	case ZombieType::Mix: return "Mix";
 	default: return "";
 	}
@@ -72,6 +74,8 @@ RoundKind RoundKindFor( ZombieType t, float roll )
 {
 	if( t == ZombieType::Survivor )
 		return RoundKind::Survivor;
+	if( t == ZombieType::Nemesis )
+		return RoundKind::Nemesis;
 	if( t != ZombieType::Mix || roll != roll )
 		return RoundKind::Classic;
 	return roll < 0.5f ? RoundKind::Classic : RoundKind::Survivor;
@@ -79,12 +83,12 @@ RoundKind RoundKindFor( ZombieType t, float roll )
 
 const char *RoundKindWord( RoundKind k )
 {
-	return k == RoundKind::Survivor ? "survivor" : "classic";
+	return k == RoundKind::Survivor ? "survivor" : ( k == RoundKind::Nemesis ? "nemesis" : "classic" );
 }
 
 const char *RoundAnnounce( RoundKind k )
 {
-	return k == RoundKind::Survivor ? "Survivor round" : "Classic round";
+	return k == RoundKind::Survivor ? "Survivor round" : ( k == RoundKind::Nemesis ? "Nemesis round" : "Classic round" );
 }
 
 int DisplayLabel( ZombieType t, char *out, int size )

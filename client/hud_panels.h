@@ -23,7 +23,7 @@ using hud_style::Rect;
 constexpr float kMarginAt1080 = 16.0f;	// panel distance from the screen edges at 1080 lines
 constexpr float kRowPadAt1080 = 4.0f;	// space above and below the tallest item of a strip at 1080 lines
 constexpr int   kMaxDisplay = 1000;	// HP, AC and reserve ammo are shown 0..1000 (4 digits); larger values clamp to 1000
-constexpr int   kMaxHealthDisplay = 9999;	// P15ci.2: the HP row shows a zombie's real health (up to 8191, 4 digits)
+constexpr int   kMaxHealthDisplay = 99999;	// P15ci.2: the HP row shows a zombie's real health; P15cs.1: up to 16383 (a nemesis has 10000, 5 digits)
 constexpr int   kMaxClip = 999;	// the clip is shown 0..999 (3 digits)
 constexpr int   kHealthCells = 4, kClipCells = 3, kReserveCells = 4;	// fixed digit cells of each field (P12k): nothing shifts as a value changes
 constexpr int   kMinClipCells = 2;	// clip field is at least 2 digit cells (no width jump 10 -> 9)
@@ -92,7 +92,11 @@ struct HealthLayout
 	Rect acField, hpField;		// 3 digit cells each, left aligned
 	int digitW, digitH, radius;
 };
-HealthLayout LayoutHealth( const Metrics &m );
+// P15cs.1: `cells` digit cells per field (kHealthCells 4; 5 while a living nemesis's health is above 9999). With more than 4 the digit height stays the common one and only the digit width shrinks, when the
+// content would not fit the box otherwise; with 4 the layout is exactly the old one.
+HealthLayout LayoutHealth( const Metrics &m, int cells = kHealthCells );
+int HealthCellsFor( int maxHealth );	// P15cs.1: 5 for a max health above 9999, else kHealthCells
+int DigitsWide( int value );	// the digits of a health value 0..99999 (1..5); negative counts as 0
 
 struct AmmoInput
 {
