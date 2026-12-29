@@ -117,6 +117,8 @@ void TestZombieTypeKey( void )
 	Check( ParseAnswer( sv.c_str(), a ) && a.zombieType == (int)tf_zombie_type::ZombieType::Survivor && !strcmp( DisplayLabel( a ), "Zombie (Survivor)" ) && !strcmp( DisplayName( a ), "Zombie" ), "zombie type: survivor -> Zombie (Survivor), DisplayName stays Zombie (the filter)" );
 	const std::string mx = base + "\\sv_tf_zombie_type\\mix", cl = base + "\\sv_tf_zombie_type\\classic";
 	Check( ParseAnswer( mx.c_str(), a ) && !strcmp( DisplayLabel( a ), "Zombie (Mix)" ) && ParseAnswer( cl.c_str(), a ) && !strcmp( DisplayLabel( a ), "Zombie (Classic)" ), "zombie type: mix and classic" );
+	const std::string nm = base + "\\sv_tf_zombie_type\\nemesis";
+	Check( ParseAnswer( nm.c_str(), a ) && a.zombieType == (int)tf_zombie_type::ZombieType::Nemesis && !strcmp( DisplayLabel( a ), "Zombie (Nemesis)" ) && !strcmp( DisplayName( a ), "Zombie" ), "zombie type: nemesis -> Zombie (Nemesis) (P15cs.5)" );
 	const std::string bad = base + "\\sv_tf_zombie_type\\x", empty = base + "\\sv_tf_zombie_type\\", upper = base + "\\sv_tf_zombie_type\\SURVIVOR";
 	Check( ParseAnswer( bad.c_str(), a ) && a.zombieType == -1 && !strcmp( DisplayLabel( a ), "Zombie" ) && ParseAnswer( empty.c_str(), a ) && a.zombieType == -1 && !strcmp( DisplayLabel( a ), "Zombie" ), "zombie type: a bad or empty value shows Zombie" );
 	Check( ParseAnswer( upper.c_str(), a ) && !strcmp( DisplayLabel( a ), "Zombie (Survivor)" ), "zombie type: letter case is ignored" );

@@ -884,8 +884,24 @@ void Cmd_Test_f( void )
 		t = TallyZombieKind( pv, kv, 1, 3, 0.5f );
 		Report( "zombie-kind", !t.voted && t.why == ZombieKindWhy::None, "no Zombie voter -> no type" );
 		Report( "zombie-early", !PlayVoterDone( z, -1, z ) && PlayVoterDone( z, 0, z ) && PlayVoterDone( 1, -1, z ) && !PlayVoterDone( -1, -1, z ), "Zombie without a kind has not voted; with a kind or another play he has" );
+		{
+			// P15cs.5: a Nemesis pick (kind index 2) wins with its votes; Nemesis + Mix tie at random; the tolerant kind count
+			int pn[3] = { z, z, z }, kn[3] = { 2, 2, 3 };
+			t = TallyZombieKind( pn, kn, 3, z, 0.5f );
+			Report( "zombie-kind", t.voted && t.why == ZombieKindWhy::Votes && t.type == tf_zombie_type::ZombieType::Nemesis && t.counts[2] == 2, "2 Nemesis + 1 Mix -> Nemesis" );
+			Report( "zombie-nemesis", PlayLabel( GamePlay::Zombie, true, t.type ) == "Zombie (Nemesis)", "the result reads Zombie (Nemesis)" );
+			Report( "zombie-kind", PlayKindCount( 5, 9 ) == 4 && PlayKindCount( 5, 8 ) == 3 && PlayKindCount( 5, 10 ) == 0 && PlayKindCount( 5, 5 ) == 0, "PlayKindCount: 3 and 4 kinds accepted, 0 and 5 not" );
+		}
 		std::string name; int count = 0;
 		Report( "zombie-kind", ParsePlayContext( PlayContext( "Zombie", 5 ), name, count ) && name == "Zombie" && count == 5 && ParsePlayContext( "Default", name, count ) && count == -1, "the Play context round trip and the old format" );
+	}
+	else if( !strcmp( a, "zombie-mix-thirds" ))
+	{
+		// P15cs.5: 60 Mix rolls (the server's RANDOM_FLOAT, as NextRoundKind rolls) reach all three kinds
+		int n[3] = { 0, 0, 0 };
+		for( int i = 0; i < 60; i++ )
+			n[(int)tf_zombie_type::RoundKindFor( tf_zombie_type::ZombieType::Mix, RANDOM_FLOAT( 0.0f, 1.0f ))]++;
+		Report( "zombie-mix-thirds", n[0] > 0 && n[1] > 0 && n[2] > 0, UTIL_VarArgs( "classic=%d survivor=%d nemesis=%d", n[0], n[1], n[2] ));
 	}
 	else if( !strcmp( a, "options" ))
 	{

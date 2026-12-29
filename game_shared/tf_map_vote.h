@@ -66,8 +66,10 @@ TallyResult Tally( const int *votes, int voters, int options, int currentOption,
 const char *TallyWhyName( TallyWhy w );	// "votes", "tie-current", "tie-random", "none-current", "none-random"
 
 // ---- P15cr.5: the Zombie type row of the Play stage ----
-// when Zombie is offered the Play options are the plays followed by the three kinds (Classic, Survivor, Mix); the context becomes "<current play name>|<number of plays>"
+// when Zombie is offered the Play options are the plays followed by the kinds (Classic, Survivor, Nemesis, Mix); the context becomes "<current play name>|<number of plays>"
 // (no '|' = an older context: every option is a play). A pick n <= playCount is the play pick, n > playCount the kind pick (index n - playCount - 1); the wire packs both like the Weather stage (PackWeatherVote( playPick, kindPick ))
+// P15cs.5 (D5.4): the number of kind tiles of a Play stage: optionCount - playCount when that is 1..kZombieKinds, else 0 (no kind row; an older or newer server)
+int PlayKindCount( int playCount, int optionCount );
 std::string PlayContext( const std::string &currentPlayName, int playCount );
 bool ParsePlayContext( const std::string &ctx, std::string &currentPlayName, int &playCount );	// false only for a bad count after the '|' (a count above kMaxPlayOptions or not a number); no '|': name = ctx, playCount = -1
 // a voter has voted for the early close: a play pick, and a kind pick too when the play pick is the Zombie option (0-based picks, -1 none; zombieOption -1 = Zombie is not offered)

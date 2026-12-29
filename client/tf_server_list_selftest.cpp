@@ -150,6 +150,13 @@ void TestZombieTypeFilter( void )
 	const Row &z = *m.Find( "z:1" ), &y = *m.Find( "y:1" );
 	Check( Model::Passes( z, "Zombie" ) && Model::Passes( y, "Zombie" ) && !Model::Passes( z, "Team rounds" ) && !Model::Passes( z, "Ghost" ), "Passes: the Zombie filter matches every Zombie type (P15cr.5)" );
 	Check( !Model::Passes( z, "Zombie (Mix)" ), "Passes: the label is not a filter value" );
+	Answer na = Ans( Gameplay::TeamRounds, "0000000000000c03" );	// P15cs.5
+	na.zombie = true;
+	na.zombieType = (int)tf_zombie_type::ZombieType::Nemesis;
+	m.Found( "n:1", Info( "tactical-force" ), false, 1 );
+	m.Handshake( "n:1", true, na, Verdict::Accepted );
+	const Row &nr = *m.Find( "n:1" );
+	Check( Model::Passes( nr, "Zombie" ) && !strcmp( tf_handshake::DisplayLabel( nr.answer ), "Zombie (Nemesis)" ), "the Zombie filter matches a Nemesis server, which reads Zombie (Nemesis) (P15cs.5)" );
 	Check( !strcmp( tf_handshake::DisplayLabel( z.answer ), "Zombie (Mix)" ) && !strcmp( tf_handshake::DisplayLabel( y.answer ), "Zombie" ), "the Mode column text: Zombie (Mix) and an older server's Zombie" );
 }
 

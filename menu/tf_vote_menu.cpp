@@ -40,7 +40,7 @@ constexpr int kSlots = tf_map_vote::kMaxWeatherOptions;	// P15ck.9: the Weather 
 constexpr int kPlayW = 280, kPlayH = 290, kPlayGap = 22, kPlayY = 296, kPlayWNarrow = 232, kPlayGapNarrow = 18, kPlayWFive = 196, kPlayGapFive = 8;	// below the intermission scoreboard (the top 150 units)
 constexpr int kMapW = 280, kMapH = 206, kMapGapX = 22, kMapGapY = 14, kMapY = 296;
 constexpr int kWeatherW = 152, kWeatherH = 138, kWeatherGap = 10, kWeatherRowY0 = 312, kWeatherRowY1 = 506;	// P15ck.9: two rows of tiles, each under its label
-constexpr int kKindW = 150, kKindH = 64, kKindGap = 10, kKindY = kPlayY + kPlayH + 12;	// P15cr.5: the Classic / Survivor / Mix tiles under the Zombie tile
+constexpr int kKindW = 150, kKindH = 64, kKindGap = 10, kKindY = kPlayY + kPlayH + 12;	// P15cr.5: the Classic / Survivor / Nemesis / Mix tiles under the Zombie tile
 constexpr int kBarX = 112, kBarY = 250, kBarW = 800, kBarH = 14;
 
 bool InGameNow( void ) { return CL_IsActive() != 0; }
@@ -310,7 +310,7 @@ int CTFVoteMenu::KindStart( void ) const
 		return -1;
 	std::string name;
 	int count = -1;
-	if( !tf_map_vote::ParsePlayContext( m_ctx, name, count ) || count < 0 || count + tf_map_vote::kZombieKinds != (int)m_options.size())
+	if( !tf_map_vote::ParsePlayContext( m_ctx, name, count ) || count < 0 || tf_map_vote::PlayKindCount( count, (int)m_options.size()) == 0)
 		return -1;
 	return count;
 }
@@ -366,7 +366,8 @@ void CTFVoteMenu::Layout( void )
 			const int gap = np > 4 ? kPlayGapFive : ( np > 3 ? kPlayGapNarrow : kPlayGap );
 			const int totalPlay = np * pw + ( np - 1 ) * gap;
 			const int zx = ( 1024 - totalPlay ) / 2 + std::max( zombieTile, 0 ) * ( pw + gap ) + pw / 2;
-			const int rowW = tf_map_vote::kZombieKinds * kKindW + ( tf_map_vote::kZombieKinds - 1 ) * kKindGap;
+			const int nk = std::max( 1, (int)m_options.size() - np );	// P15cs.5: the kinds the server sent
+			const int rowW = nk * kKindW + ( nk - 1 ) * kKindGap;
 			const int x0 = std::max( 6, std::min( zx - rowW / 2, 1024 - rowW - 6 ));
 			w = kKindW; h = kKindH;
 			x = x0 + ( i - np ) * ( kKindW + kKindGap );
@@ -473,7 +474,7 @@ void CTFVoteMenu::Refresh( void )
 			for( int i = 0; i < kindStart; i++ )
 				if( m_options[i] == tf_create_server::GamePlayName( tf_create_server::GamePlay::Zombie ) && playPick == i + 1 )
 				{
-					snprintf( m_hintText, sizeof( m_hintText ), "Zombie: pick Classic, Survivor or Mix (no pick counts for Mix)." );
+					snprintf( m_hintText, sizeof( m_hintText ), "Zombie: pick Classic, Survivor, Nemesis or Mix (no pick counts for Mix)." );
 					m_hint.szName = m_hintText;
 				}
 		}

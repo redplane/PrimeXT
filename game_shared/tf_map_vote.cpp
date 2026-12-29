@@ -304,6 +304,12 @@ WeatherChoices WeatherOptions( tf_create_server::GamePlay g, const tf_weather_ch
 	return c;
 }
 
+int PlayKindCount( int playCount, int optionCount )
+{
+	const int k = optionCount - playCount;
+	return playCount >= 0 && k >= 1 && k <= kZombieKinds ? k : 0;
+}
+
 std::string PlayContext( const std::string &currentPlayName, int playCount )
 {
 	return currentPlayName + "|" + std::to_string( playCount );

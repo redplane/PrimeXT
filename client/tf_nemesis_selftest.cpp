@@ -62,7 +62,7 @@ void TestNemesisType( void )
 	char buf[32];
 	Check( tzt::DisplayLabel( ZombieType::Nemesis, buf, sizeof( buf )) == 16 && !strcmp( buf, "Zombie (Nemesis)" ), "DisplayLabel( Nemesis ) = 'Zombie (Nemesis)'" );
 	Check( tzt::RoundKindFor( ZombieType::Nemesis, 0.0f ) == RoundKind::Nemesis && tzt::RoundKindFor( ZombieType::Nemesis, 0.99f ) == RoundKind::Nemesis && tzt::RoundKindFor( ZombieType::Nemesis, std::numeric_limits<float>::quiet_NaN()) == RoundKind::Nemesis, "RoundKindFor: Nemesis is always a Nemesis round" );
-	Check( tzt::RoundKindFor( ZombieType::Mix, 0.2f ) == RoundKind::Classic && tzt::RoundKindFor( ZombieType::Mix, 0.7f ) == RoundKind::Survivor, "RoundKindFor: Mix still rolls Classic / Survivor here" );
+	Check( tzt::RoundKindFor( ZombieType::Mix, 0.2f ) == RoundKind::Classic && tzt::RoundKindFor( ZombieType::Mix, 0.5f ) == RoundKind::Survivor && tzt::RoundKindFor( ZombieType::Mix, 0.7f ) == RoundKind::Nemesis, "RoundKindFor: Mix rolls Classic / Survivor / Nemesis in thirds (P15cs.5)" );
 	Check( !strcmp( tzt::RoundKindWord( RoundKind::Nemesis ), "nemesis" ) && !strcmp( tzt::RoundAnnounce( RoundKind::Nemesis ), "Nemesis round" ) && !strcmp( tzt::RoundKindWord( RoundKind::Survivor ), "survivor" ) && !strcmp( tzt::RoundAnnounce( RoundKind::Classic ), "Classic round" ), "RoundKindWord / RoundAnnounce: nemesis, Nemesis round" );
 	Check( tf_map_vote::kZombieKinds == (int)ZombieType::Count && tf_map_vote::kZombieKinds == 4 && tf_map_vote::kMaxPlayStageOptions == tf_map_vote::kMaxPlayOptions + 4, "the vote offers one kind tile per type (4)" );
 }
