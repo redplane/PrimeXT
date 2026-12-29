@@ -48,6 +48,10 @@ struct HealClock { float quietSince = -1.0f; float lastTick = -1.0f; };
 // the HP to add at `now`: 0 unless he has been still (the P15cf.7 still rule, `still`) and unhurt (`lastHurt` = the time of his last damage, -1 never) for row.delay seconds; then row.amount at the first
 // tick and again every row.period seconds, never above maxHealth (his start health) and never when he is dead (health < 1) or already at maxHealth. A NaN time gives 0 and leaves the clock alone.
 int HealStep( HealClock &c, float now, float lastHurt, bool still, int health, int maxHealth, const tf_zombie_class::HealRow &row );
+// P15cr.1 (human 2026-12-29): a zombie heals only up to half of his start health. HealStep never lifts him above HealCap( maxHealth ) (so "never above maxHealth" now reads "never above the cap"),
+// adds only what is left to the cap and nothing at or above it; a zombie above the cap keeps his health (never lowered).
+constexpr int kHealCapPercent = 50;
+int HealCap( int startHealth );	// startHealth * kHealCapPercent / 100 (integer); 0 for startHealth <= 0
 // P15ci.8 (human 2026-12-25): a zombie heals only while he is still (`still`), has not attacked (lastAttack = the time of his last slash or stab, -1 never) and has not been hurt (lastHurt) for row.delay seconds:
 // the quiet stretch starts at the latest of becoming still, lastHurt and lastAttack. Same rules as the overload above otherwise (lastAttack -1 is exactly that overload).
 struct HealInputs { bool still; float lastHurt; float lastAttack; };

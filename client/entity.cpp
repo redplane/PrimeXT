@@ -12,6 +12,7 @@
 #include "hud.h"
 #include "tf_killcam_client.h"
 #include "tf_viewmodel_opacity_client.h"
+#include "tf_sprint_fx_client.h"	// P15cr.1
 #include "utils.h"
 #include "tf_spectate_client.h"
 #include "tf_spectate_rules.h"
@@ -125,6 +126,8 @@ void DLLEXPORT HUD_TxferLocalOverrides( struct entity_state_s *state, const stru
 	TF_NetModel_LogView( client->viewmodel );	// P13n
 
 	tf_viewmodel_opacity_client::NoteServer( (int)client->vuser2.x );	// P15cg.3: the view model takes the player's opacity
+	tf_sprint_fx_client::NoteObserverTarget( client->iuser1 ? client->iuser2 : 0 );	// P15cr.1: a new watched player starts the effect again
+	tf_sprint_fx_client::NoteServer( (int)client->vuser2.y );	// P15cr.1: the viewed zombie's sprint is running
 
 	// Spectator
 	state->iuser1 = client->iuser1;

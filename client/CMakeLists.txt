@@ -79,6 +79,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_mode_selftest.cpp"
 	"tf_ghost_selftest.cpp"
 	"tf_zombie_selftest.cpp"	# P15ci.1
+	"tf_sprint_fx_client.cpp"	# P15cr.1
 	"tf_weather_client.cpp"	# P15ck.2
 	"tf_weather_sound.cpp"	# P15ck.5
 	"tf_weather_storm_client.cpp"	# P15ck.7
@@ -170,6 +171,7 @@ list(APPEND CLDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_game_mode.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_ghost_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_zombie_rules.cpp"	# P15ci.1
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_sprint_fx.cpp"	# P15cr.1
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_weather_rules.cpp"	# P15ck.2
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_weather_choice.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_weather_maps.cpp"

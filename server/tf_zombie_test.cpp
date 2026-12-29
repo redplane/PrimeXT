@@ -5,18 +5,19 @@ tf_zombie_test.cpp - Tactical Force P15ci.1: tf_test_zombie (test build only)
   tf_test_zombie zombify [n]: (P15ci.2) player n (default the first living one) with a rifle, armour and a grenade becomes the Classic zombie in place; Humanize puts it all back
   tf_test_zombie body [n]:    (P15ci.7) a human with the C4 wears the pack (body 1); as a zombie: no C4, only the knife, body 0; every living zombie has body 0
   tf_test_zombie speed [n]:   (P15ci.2) the zombie's maxspeed, key and sv_maxspeed against the rule; every other player against the plain rule
-  tf_test_zombie heal arm|check [n]: (P15ci.2) arm hurts a zombie to 2000 of 2500 and starts the count; check (3 s or more later) reads the healing events
+  tf_test_zombie heal arm|check [n]: (P15ci.2) arm hurts a zombie to 1100 of 2500 (the cap is 1250, P15cr.1) and starts the count; check (3 s or more later) reads the healing events (one +150 to 1250, never above the cap)
   tf_test_zombie round:       (P15ci.3) the round's state: phase, countdown, the zombies and humans; every invariant of the phase (nobody is a zombie before the selection, the count after it)
   tf_test_zombie infect armoured|plain|stab [zombie [human]]: (P15ci.3) a zombie's hand hits a human through the real slash / stab code: infected at once, armour untouched before, +1 frag, no death
   tf_test_zombie damage:      (P15ci.3) the damage between the sides (same side never, human on zombie yes, zombie on human only through the infection, self yes, whatever mp_friendlyfire)
   tf_test_zombie flash|frag [zombie [thrower]]: (P15ci.3) a human's grenade at 2 m of a zombie: the damage, armour, push, blind; a human 2 m from the blast takes none
-  tf_test_zombie skill arm|check|low [n]: (P15ci.4) arm presses the skill of a Ready zombie (Started, 500 HP paid); check (any time later) reads the clock against the time since: Active and 275 u/s up to 10 s,
-                           250 u/s and a refused press in the cooldown, Ready from 30 s; low refuses a press at 500 HP and below (nothing paid)
+  tf_test_zombie skill arm|check|low [n]: (P15ci.4) arm presses the skill of a Ready zombie (Started, nothing paid, P15cr.1); check (any time later) reads the clock against the time since: Active and 275 u/s up to 10 s,
+                           250 u/s and a refused press in the cooldown, Ready from 30 s; low: a press at 1 HP starts the sprint (P15cr.1: no NoHealth), the health stays and the press is not a hurt
   tf_test_zombie knock [zombie [human]]: (P15ci.8) a human's bullet, frag, flashbang and fall damage on a zombie of a Live round: the shove, the cap, the stagger key, the 0.75 s interval
   tf_test_zombie knock check [n]: the stagger key is off again (0.25 s or more after knock)
   tf_test_zombie chase [runs]: (P15cp.4) armed until a Live round has a zombie and a human: the human (a frozen, godded shooter) stands still; the zombie is put 25 m away on flat open ground and hunts him;
                            `runs` runs without a shot (the control), then `runs` runs with one 30-damage rifle bullet every 0.1 s; per run the arrival time (the zombie within 130 u, before his knife reaches the human); a summary line
   tf_test_zombie regen [zombie]: (P15ci.8) a simulated clock (Frame run with a fake time): hurt every 2 s, a 0.4 hit, refused damage, a swing, resets; the first heal against the last hit
+  tf_test_zombie sprintfx [zombie]: (P15cr.1) clientdata vuser2.y is 1 while the sprint runs and 0 before, after the 10 s and after Humanize
   tf_test_zombie blink [zombie [human]]: (P15ci.8) AddToFullPack sends renderfx 75 for a zombie below 20 % to a human host only; the heal across 20 %; no-side viewer
   tf_dev_zombie_skill <n>: (P15ci.4) the skill press of a zombie bot or a player, as the key (and P15ci.6) would
   tf_dev_zombie_countdown <s> (cvar): the countdown length of the next round (0 = 20); tf_dev_zombie_pick <player> (cvar): this player is the first zombie (0 = random)
@@ -60,6 +61,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_nav_world.h"
 #include "weapons/tf_occlusion.h"
 #include "entity_state.h"
+#include "client.h"
+#include "usercmd.h"
 #include <string.h>
 #include <math.h>
 
@@ -292,22 +295,24 @@ void TestHeal( void )
 	}
 	if( !strcmp( sub, "arm" ))
 	{
-		p->pev->health = 2000.0f;
+		p->pev->health = 1100.0f;	// P15cr.1: below the cap (1250 of 2500)
 		p->pev->max_health = 2500.0f;
 		tf_zombie_server::DevResetHeal( p );
 		s_armedAt = gpGlobals->time;
-		s_armedHealth = 2000;
-		ALERT( at_console, "TFZOMBIETEST heal armed player=%d health=2000 max=2500 t=%.2f\n", p->entindex(), s_armedAt );
+		s_armedHealth = 1100;
+		ALERT( at_console, "TFZOMBIETEST heal armed player=%d health=1100 max=2500 cap=1250 t=%.2f\n", p->entindex(), s_armedAt );
 	}
 	else if( !strcmp( sub, "check" ))
 	{
 		const int events = tf_zombie_server::DevHealCount( p );
 		const float first = tf_zombie_server::DevFirstHealAt( p );
-		const int wantHealth = s_armedHealth + 300 * events > 2500 ? 2500 : s_armedHealth + 300 * events;
+		const int cap = tf_zombie_rules::HealCap( (int)p->pev->max_health );
+		const int wantHealth = s_armedHealth + 300 * events > cap ? cap : s_armedHealth + 300 * events;
 		ALERT( at_console, "TFZOMBIETEST heal check events=%d first=%.2f armed=%.2f health=%.0f want=%d\n", events, first, s_armedAt, p->pev->health, wantHealth );
 		Check( s_armedAt >= 0.0f, "heal: armed first" );
 		Check( events >= 1 && first - s_armedAt >= 3.0f - 0.2f, "the first heal came 3 s or more after he stood still and unhurt" );
-		Check( (int)p->pev->health == wantHealth && p->pev->health <= p->pev->max_health, "his health is the start plus 300 per heal, never above his start health" );
+		Check( (int)p->pev->health == wantHealth && p->pev->health <= p->pev->max_health, "his health is the start plus 300 per heal, never above half of his start health (P15cr.1)" );
+		Check( p->pev->health <= (float)cap, "heal: never above the cap" );
 	}
 	else
 		ALERT( at_console, "usage: tf_test_zombie heal arm|check [player]%s", "\n" );
@@ -337,9 +342,9 @@ void TestSkill( void )
 		s_armedAt = gpGlobals->time;
 		ALERT( at_console, "TFZOMBIETEST skill armed player=%d result=%d health=%d->%.0f t=%.2f\n", p->entindex(), (int)r, s_armedHealth, p->pev->health, s_armedAt );
 		Check( r == tf_zombie_class::SkillResult::Started, "skill: the press starts the skill" );
-		Check( (int)p->pev->health == s_armedHealth - d->skill.healthCost, "skill: 500 HP were paid" );
+		Check( d->skill.healthCost == 0 && (int)p->pev->health == s_armedHealth, "skill: P15cr.1: the sprint is free, his health is the same after the press" );
 		Check( tf_zombie_server::SkillActive( p ) && !strcmp( PhysValue( p, tf_speed::kZombiePhysKey ), "1s" ), "skill: Active and the key is 1s at once" );
-		Check( tf_zombie_server::TryUseSkill( p ) == tf_zombie_class::SkillResult::NotReady && (int)p->pev->health == s_armedHealth - d->skill.healthCost, "skill: a second press while Active is NotReady and pays nothing" );
+		Check( tf_zombie_server::TryUseSkill( p ) == tf_zombie_class::SkillResult::NotReady && (int)p->pev->health == s_armedHealth, "skill: a second press while Active is NotReady and pays nothing" );
 	}
 	else if( !strcmp( sub, "check" ))
 	{
@@ -365,13 +370,16 @@ void TestSkill( void )
 	}
 	else if( !strcmp( sub, "low" ))
 	{
+		// P15cr.1: no health refusal any more: at 1 HP the press starts the sprint and the health stays
 		Check( tf_zombie_server::SkillReady( p ), "skill low: the zombie is Ready (wait for the cooldown first)" );
-		for( int hp = 500; hp >= 10; hp -= 490 )
-		{
-			p->pev->health = (float)hp;
-			Check( tf_zombie_server::TryUseSkill( p ) == tf_zombie_class::SkillResult::NoHealth && (int)p->pev->health == hp && !tf_zombie_server::SkillActive( p ) && tf_zombie_server::SkillReady( p ),
-				UTIL_VarArgs( "skill low: at %d HP the press is refused, nothing is paid, the skill stays Ready", hp ));
-		}
+		p->pev->health = 1.0f;
+		float hurt0 = 0, attack0 = 0, shove0 = 0;
+		tf_zombie_server::DevClocks( p, hurt0, attack0, shove0 );
+		const tf_zombie_class::SkillResult r = tf_zombie_server::TryUseSkill( p );
+		Check( r == tf_zombie_class::SkillResult::Started && (int)p->pev->health == 1 && tf_zombie_server::SkillActive( p ), "skill low: at 1 HP the press starts the sprint (no NoHealth), nothing is paid" );
+		float hurt = 0, attack = 0, shove = 0;
+		tf_zombie_server::DevClocks( p, hurt, attack, shove );
+		Check( hurt == hurt0, "skill low: the press does not count as being hurt (the hurt clock is the same)" );
 		p->pev->health = p->pev->max_health;
 	}
 	else
@@ -903,6 +911,33 @@ void TestRegen( void )
 		const float first = RunClock( z, h, z2, t0 + 400.0f, 6.0f, nullptr, 0 );
 		Check( first > 3.0f && first < 3.6f, "regen: still and unhurt: the first heal at about 3.3 s (as before P15ci.8)" );
 	}
+	// g: P15cr.1 the cap: from 1100 of 2500 he heals once (+150, to 1250) and then never again, however long he stands still
+	z->pev->health = 1100.0f;
+	tf_zombie_server::DevResetHeal( z );
+	{
+		const float real = gpGlobals->time;
+		const int before = tf_zombie_server::DevHealCount( z );
+		for( float t = 0.0f; t <= 16.0f; t += 0.1f )
+		{
+			gpGlobals->time = t0 + 500.0f + t;
+			SetFlat( z );
+			tf_zombie_server::Frame();
+		}
+		gpGlobals->time = real;
+		ALERT( at_console, "TFZOMBIETEST regen g health=%.0f heals=%d cap=%d\n", z->pev->health, tf_zombie_server::DevHealCount( z ) - before, tf_zombie_rules::HealCap( (int)z->pev->max_health ));
+		Check( (int)z->pev->health == 1250 && tf_zombie_server::DevHealCount( z ) - before == 1, "regen: P15cr.1: from 1100 of 2500 one heal to 1250, then nothing for 13 s" );
+		z->pev->health = 2000.0f;
+		tf_zombie_server::DevResetHeal( z );
+		const int b2 = tf_zombie_server::DevHealCount( z );
+		for( float t = 0.0f; t <= 8.0f; t += 0.1f )
+		{
+			gpGlobals->time = t0 + 600.0f + t;
+			SetFlat( z );
+			tf_zombie_server::Frame();
+		}
+		gpGlobals->time = real;
+		Check( (int)z->pev->health == 2000 && tf_zombie_server::DevHealCount( z ) == b2, "regen: P15cr.1: at 2000 of 2500 (above the cap) he never heals and is never lowered" );
+	}
 	// f: the clocks are cleared by Humanize / Zombify / DevResetHeal
 	{
 		float hurt = 0, attack = 0, shove = 0;
@@ -918,6 +953,53 @@ void TestRegen( void )
 		tf_zombie_server::DevClocks( z, hurt, attack, shove );
 		Check( hurt < 0.0f && attack < 0.0f && shove < 0.0f, "regen: a new zombie starts with no pending block" );
 	}
+	tf_zombie_server::DevResetHeal( z );
+	z->pev->health = z->pev->max_health = 2500.0f;
+}
+
+// tf_test_zombie sprintfx [zombie]: P15cr.1 the flag the client turns into the wider view: clientdata vuser2.y is 1 while the zombie's sprint runs, 0 before, after the 10 s, after Humanize
+float SprintFlag( CBasePlayer *z )
+{
+	struct clientdata_s cd;
+	memset( &cd, 0, sizeof( cd ));
+	UpdateClientData( z->edict(), 1, &cd );
+	return cd.vuser2.y;
+}
+
+void TestSprintFx( void )
+{
+	if( !tf_zombie_server::MatchOn())
+	{
+		Check( false, "sprintfx: not a Zombie match" );
+		return;
+	}
+	CBasePlayer *z = ArgPlayer( 2 );
+	if( !z || !tf_zombie_server::IsZombie( z ))
+		z = ZombieOf( nullptr );
+	if( !z )
+	{
+		Check( false, "sprintfx: needs a living zombie" );
+		return;
+	}
+	const float real = gpGlobals->time;
+	const int hp = (int)z->pev->max_health;
+	gpGlobals->time = real + 200.0f;	// every clock is Ready
+	Check( tf_zombie_server::SkillReady( z ) && SprintFlag( z ) == 0.0f, "sprintfx: Ready: the flag is 0" );
+	z->pev->health = 1.0f;
+	const tf_zombie_class::SkillResult r = tf_zombie_server::TryUseSkill( z );
+	Check( r == tf_zombie_class::SkillResult::Started && SprintFlag( z ) == 1.0f && (int)z->pev->health == 1, "sprintfx: the sprint starts at 1 HP for nothing and the flag is 1" );
+	gpGlobals->time = real + 205.0f;
+	Check( SprintFlag( z ) == 1.0f, "sprintfx: still 1 five seconds into the sprint" );
+	gpGlobals->time = real + 211.0f;
+	Check( SprintFlag( z ) == 0.0f, "sprintfx: 0 after the 10 s" );
+	gpGlobals->time = real + 240.0f;	// the 20 s cooldown is over
+	z->pev->health = z->pev->max_health;
+	Check( tf_zombie_server::TryUseSkill( z ) == tf_zombie_class::SkillResult::Started && SprintFlag( z ) == 1.0f, "sprintfx: the second sprint sets the flag again" );
+	tf_zombie_server::Humanize( z, "test" );
+	Check( SprintFlag( z ) == 0.0f, "sprintfx: Humanize turns the flag off" );
+	tf_zombie_server::Zombify( z, tf_zombie_class::ClassId::Classic, hp, "test" );
+	Check( SprintFlag( z ) == 0.0f, "sprintfx: a new zombie life starts with the flag 0" );
+	gpGlobals->time = real;
 	tf_zombie_server::DevResetHeal( z );
 	z->pev->health = z->pev->max_health = 2500.0f;
 }
@@ -1336,11 +1418,13 @@ void Cmd_TestZombie_f( void )
 		TestRegen();
 	else if( !strcmp( stage, "blink" ))
 		TestBlink();
+	else if( !strcmp( stage, "sprintfx" ))
+		TestSprintFx();
 	else if( !strcmp( stage, "knocktrace" ))
 		TestKnockTrace();
 	else
 	{
-		ALERT( at_console, "usage: tf_test_zombie <match|look|zombify|speed|heal|skill|round|infect|damage|flash|frag|knock|chase|regen|blink>\n" );
+		ALERT( at_console, "usage: tf_test_zombie <match|look|zombify|speed|heal|skill|round|infect|damage|flash|frag|knock|chase|regen|blink|sprintfx>\n" );
 		return;
 	}
 	ALERT( at_console, "tf_test_zombie: %d passed, %d failed\n", g_passed, g_failed );
