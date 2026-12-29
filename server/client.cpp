@@ -45,6 +45,9 @@
 #include "tf_weather_server.h"	// P15ck.6
 #include "nav/tf_nav_world.h"
 #include "tf_shield_server.h"
+#ifdef TF_DEV_TESTS
+namespace tf_hitbox_debug { void Frame( void ); }	// server/tf_hitbox_debug.cpp (P15ct.2)
+#endif
 #include "customentity.h"
 #include "weapons.h"
 #include "weaponinfo.h"
@@ -1026,6 +1029,7 @@ void StartFrame( void )
 #ifdef TF_DEV_TESTS
 	TF_PlayerPitch_Frame();	// P15cc.6: tf_test_pitch
 	tf_shield_server::StartFrame();	// P15az.6: tf_dev_shield_draw
+	tf_hitbox_debug::Frame();	// P15ct.2: tf_dev_hitboxes
 	tf_intermission_server::DevFrame();	// P15bi.2: tf_test_intermission_join
 	tf_map_vote_server::DevFrame();	// P15ca.17
 #endif

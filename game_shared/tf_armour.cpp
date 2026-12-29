@@ -7,6 +7,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "tf_armour.h"
+#include "weapons/tf_armour_penetration.h"
 
 namespace tf_armour
 {
@@ -67,7 +68,22 @@ Result Absorb( float damage, float armour, int hitgroup, ArmorKind kind, bool no
 
 float PenetrationFor( int weaponId )
 {
-	(void)weaponId;
-	return 1.0f;
+	return tf_armour_penetration::RatioFor( weaponId );	// P15ct.2 (H92)
+}
+
+int HitsToKill( float damagePerHit, float health, float armour, ArmorKind kind, int hitgroup, float penetration, tf_damage_kind::Kind damageKind, int cap )
+{
+	if( !( damagePerHit > 0.0f ))
+		return cap;
+	for( int hits = 1; hits <= cap; hits++ )
+	{
+		const Result r = Absorb( damagePerHit, armour, hitgroup, kind, false, penetration, damageKind );
+		health -= (float)(int)r.healthDamage;	// the game takes whole health points (TakeDamage truncates, as CS does)
+		armour = r.armourLeft;
+		kind = r.kindLeft;
+		if( health <= 0.0f )
+			return hits;
+	}
+	return cap;
 }
 }

@@ -33,5 +33,8 @@ Result Absorb( float damage, float armour, int hitgroup, tf_loadout_choice::Armo
 float HealthShare( tf_damage_kind::Kind k, float penetration );
 // false for Concussion: the armour is not touched (like fall and drowning)
 bool Wears( tf_damage_kind::Kind k );
-float PenetrationFor( int weaponId );	// Q-PEN (human 2026-12-16): 1.0 for every weapon; the hook stays
+float PenetrationFor( int weaponId );	// P15ct.2 (H92): the CS armour ratio of the weapon (its nearest CS twin for a TF-only gun), 1.0 without a row (tf_armour_penetration)
+// P15ct.2: the number of identical hits that bring `health` to 0 or less (the armour wear and its running out included); `cap` when never (no damage)
+int HitsToKill( float damagePerHit, float health, float armour, tf_loadout_choice::ArmorKind kind, int hitgroup, float penetration,
+	tf_damage_kind::Kind damageKind = tf_damage_kind::Kind::Bullet, int cap = 100 );
 }

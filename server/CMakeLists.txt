@@ -53,6 +53,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_item_push_server.cpp"
 	"tf_bullets.cpp"
 	"tf_shield_server.cpp"
+	"tf_hitbox_debug.cpp"
 	"tf_shield_test.cpp"
 	"tf_player_pitch_test.cpp"
 	"tf_dropped_items_server.cpp"

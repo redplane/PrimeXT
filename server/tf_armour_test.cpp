@@ -27,6 +27,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_loadout_server.h"
 #include "tf_vip_server.h"
 #include "weapons/tf_ballistics.h"
+#include "weapons/tf_armour_penetration.h"
+#include "weapons/tf_weapon_registry.h"
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_loadout.h"
@@ -282,10 +284,116 @@ void RunStage( const char *stage, CBasePlayer *v )
 	}
 	if( is( "penetration" ))
 	{
-		const float p = tf_armour::PenetrationFor( 0 );
-		Stage( "penetration", v, chest, 100, ArmorKind::Kevlar, "penetration 1.0 -> the plain CS ratio", true );
-		Line( "penetration-hook", v, p == 1.0f && tf_armour::PenetrationFor( 4 ) == 1.0f, "PenetrationFor = %.2f (Q-PEN: 1.0 for every weapon)", p );
+		// the table hook (the live gun hits are GunStages: the attacker must hold the gun)
+		const tf_weapon_registry::WeaponEntry *ak = tf_weapon_registry::FindByClassname( "weapon_ak47" );
+		const float p = ak ? tf_armour::PenetrationFor( ak->weaponId ) : 0.0f;
+		Line( "penetration-hook", v, p == 1.55f && tf_armour::PenetrationFor( 0 ) == 1.0f, "PenetrationFor( AK-47 ) = %.2f (P15ct.2: the CS table), no weapon 1.00", p );
 	}
+}
+
+// P15ct.2: the attacker holds a real gun and hits the victim in the chest (or the head) through the real TraceAttack / TakeDamage path until 100 health are gone
+// (the victim has 1000, so he never dies); the hits must equal tf_armour::HitsToKill of the same damage
+bool GunHits( CBasePlayer *att, CBasePlayer *v, const tf_armour_penetration::Row &row, bool helmet, bool headShot, int &hitsOut, int &dmgOut, int &beforeOut )
+{
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( row.weaponId );
+	hitsOut = dmgOut = beforeOut = 0;
+	if( !e )
+		return false;
+	att->RemoveAllItems( FALSE );	// the carry limits of a loadout would refuse a second gun of the slot
+	// the item is attached directly (a touch pick-up is refused or delayed by the multiplayer rules; this test is about the armour, not the carry rules)
+	bool given = false;
+	if( CBaseEntity *ent = CreateEntityByName( e->classname ))
+	{
+		ent->SetAbsOrigin( att->GetAbsOrigin());
+		ent->pev->spawnflags |= SF_NORESPAWN;
+		if( DispatchSpawn( ent->edict()) >= 0 )
+		{
+			CBasePlayerItem *it = (CBasePlayerItem *)ent;
+			if( att->AddPlayerItem( it ))
+			{
+				it->AttachToPlayer( att );
+				given = true;
+			}
+		}
+	}
+	att->SelectItem( e->classname, tf_weapon_switch::How::Instant );
+	if( !att->m_pActiveItem || att->m_pActiveItem->iWeaponID() != row.weaponId )
+	{
+		ALERT( at_console, "TFARMOUR gun-fail %s given=%d active=%s \n", e->classname, given ? 1 : 0, att->m_pActiveItem ? STRING( att->m_pActiveItem->pev->classname ) : "none" );
+		return false;
+	}
+	int bt = 0, pellets = 0;
+	const tf_ballistics::BulletDef *def = tf_ballistics::BulletForWeapon( row.weaponId, bt, pellets ) ? tf_ballistics::GetBulletDef( bt ) : nullptr;
+	if( !def )
+		return false;
+	const int group = headShot ? 1 : 2;
+	const float base = (float)tf_ballistics::DamageAtDistance( *def, 20.0f * 39.37f );
+	const ArmorKind kind = helmet ? ArmorKind::KevlarHelmet : ArmorKind::Kevlar;
+	dmgOut = (int)( base * tf_ballistics::PlayerHitgroupMultiplier( group ));
+	const float dmg = base * tf_ballistics::PlayerHitgroupMultiplier( group );
+	v->pev->health = 1000;
+	v->pev->armorvalue = 100;
+	v->m_iTfArmorKind = (int)kind;
+	int hits = 0;
+	while( hits < 100 && 1000.0f - v->pev->health < 100.0f )
+	{
+		TraceResult tr;
+		memset( &tr, 0, sizeof( tr ));
+		tr.flFraction = 0.5f;
+		tr.iHitgroup = group;
+		tr.pHit = v->edict();
+		tr.vecEndPos = v->pev->origin;
+		ClearMultiDamage();
+		v->TraceAttack( att->pev, base, Vector( 1, 0, 0 ), &tr, DMG_BULLET );
+		ApplyMultiDamage( att->pev, att->pev );
+		hits++;
+	}
+	hitsOut = hits;
+	beforeOut = tf_armour::HitsToKill( dmg, 100.0f, 100.0f, kind, group, 1.0f, tf_damage_kind::Kind::Bullet );
+	return hits == tf_armour::HitsToKill( dmg, 100.0f, 100.0f, kind, group, tf_armour::PenetrationFor( row.weaponId ), tf_damage_kind::Kind::Bullet );
+}
+
+void GunStages( CBasePlayer *att, CBasePlayer *v, const char *stage )
+{
+	const bool all = !strcmp( stage, "all" );
+	const bool pen = all || !strcmp( stage, "penetration" );
+	const bool one = !strncmp( stage, "hitstokill:", 11 );
+	const bool every = !strcmp( stage, "hitstokill-all" ) || !strcmp( stage, "hitstokill" );
+	if( !pen && !one && !every )
+		return;
+	const float hp0 = v->pev->health, ar0 = v->pev->armorvalue;
+	const int k0 = v->m_iTfArmorKind;
+	bool helmet = false, headShot = false;
+	char want[64] = "";
+	if( one )
+	{
+		const char *o = stage + 11;
+		const char *extra = strchr( o, ':' );
+		helmet = extra && strstr( extra, "helmet" );
+		headShot = extra && strstr( extra, "headshot" );
+		const int len = extra ? (int)( extra - o ) : (int)strlen( o );
+		snprintf( want, sizeof( want ), "%.*s", len, o );
+	}
+	for( int i = 0; i < tf_armour_penetration::Count(); i++ )
+	{
+		const tf_armour_penetration::Row &row = tf_armour_penetration::At( i );
+		const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( row.weaponId );
+		if( !e )
+			continue;
+		if( pen && !one && !every && strcmp( e->classname, "weapon_ak47" ) && strcmp( e->classname, "weapon_hkusp" ))
+			continue;
+		if( one && strcmp( want, e->classname ) && strcmp( want, e->code ))
+			continue;
+		int hits, dmg, before;
+		const bool ok = GunHits( att, v, row, helmet, headShot, hits, dmg, before );
+		const int expect = tf_armour::HitsToKill( (float)dmg, 100.0f, 100.0f, helmet ? ArmorKind::KevlarHelmet : ArmorKind::Kevlar, headShot ? 1 : 2, tf_armour::PenetrationFor( row.weaponId ), tf_damage_kind::Kind::Bullet );
+		Line( pen && !one && !every ? "penetration" : "hitstokill", v, ok, "%s class=%s twin=%s cs=%s ratio=%.2f share=%.3f damage=%d hits=%d model=%d before(1.0)=%d%s%s",
+			e->classname, tf_weapon_registry::WeaponClassName( e->weaponClass ), row.source == tf_armour_penetration::Source::CsTwin ? "yes" : "no", row.csWeapon,
+			row.ratio, 0.5f * row.ratio, dmg, hits, expect, before, helmet ? " helmet" : "", headShot ? " head" : "" );
+	}
+	v->pev->health = hp0 > 0 ? hp0 : 100;
+	v->pev->armorvalue = ar0;
+	v->m_iTfArmorKind = k0;
 }
 
 void BotKind( CBasePlayer *bot, bool helmet )
@@ -299,7 +407,7 @@ void Cmd_f( void )
 {
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_armour_hit <client#> <all|head-kevlar|head-helmet|chest|stomach|arm|leg|blast|explosion-kevlar|explosion-helmet|concussion-kevlar|concussion-helmet|melee|grenade-frag|grenade-flash|fall|drown|generic|no-kind|run-out|multipellet|penetration|bot-kevlar|bot-helmet|bot-spawn|vip-helmet> [bot]\n" );
+		ALERT( at_console, "usage: tf_test_armour_hit <client#> <all|head-kevlar|head-helmet|chest|stomach|arm|leg|blast|explosion-kevlar|explosion-helmet|concussion-kevlar|concussion-helmet|melee|grenade-frag|grenade-flash|fall|drown|generic|no-kind|run-out|multipellet|penetration|hitstokill-all|hitstokill:<class>[:helmet|:headshot]|bot-kevlar|bot-helmet|bot-spawn|vip-helmet> [bot]\n" );
 		return;
 	}
 	edict_t *pent = INDEXENT( atoi( CMD_ARGV( 1 )));
@@ -387,7 +495,10 @@ void Cmd_f( void )
 		victim->Spawn();	// back to a normal life (the kit and the armour cap of a non-VIP)
 	}
 	else
+	{
 		RunStage( stage, victim );
+		GunStages( pl, victim, stage );
+	}
 	if( !strcmp( stage, "all" ))
 		ALERT( at_console, "TFARMOUR all victim=%s rules=%s stages=%d failed=%d\n", IsBot( victim ) ? "bot" : "human", Rules(), g_stages, g_fails );
 	if( !keep && strcmp( stage, "vip-helmet" ) && strcmp( stage, "bot-spawn" ))
