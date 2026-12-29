@@ -62,6 +62,7 @@ static const Glyph kDigitGlyphs[10] = {
 static const Glyph kSpace = { 3, { 0, 0, 0, 0, 0, 0, 0 } };
 static const Glyph kDash = { 5, { 0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00 } };
 static const Glyph kDot = { 5, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C } };
+static const Glyph kInfinity = { 9, { 0x000, 0x0C6, 0x129, 0x111, 0x129, 0x0C6, 0x000 } };	// P15cr.4: "~" is the infinity mark of a survivor's reserve
 
 const unsigned char kSlashRows[kSlashH] = { 0x1, 0x1, 0x2, 0x2, 0x4, 0x4, 0x8, 0x8 };
 
@@ -73,6 +74,7 @@ const Glyph *FindGlyph( char c )
 	if( c == ' ' ) return &kSpace;
 	if( c == '-' ) return &kDash;
 	if( c == '.' ) return &kDot;
+	if( c == '~' ) return &kInfinity;
 	return nullptr;
 }
 

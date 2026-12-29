@@ -263,6 +263,7 @@ const char *WhyName( Why w )
 	case Why::HostagesNotRescued: return "hostages-not-rescued";
 	case Why::LastHostageKilled: return "last-hostage-killed";
 	case Why::HostagesDead: return "hostages-dead";
+	case Why::SurvivorsKilled: return "survivors-killed";
 	default: return "";
 	}
 }

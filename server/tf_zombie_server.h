@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_zombie_rules.h"
 #include "tf_damage_kind.h"
 #include "weapons/tf_melee.h"
+#include "tf_zombie_type.h"
 
 class CBasePlayer;
 class CBaseEntity;
@@ -113,6 +114,20 @@ void SinceHurtShove( const CBasePlayer *pl, float &sinceHurt, float &sinceShove 
 void OnStrike( CBasePlayer *pl );
 // D8.6: does this viewer see this target blink (AddToFullPack: renderfx kRenderFxTfLowHealth)? A viewer may be null (no side)
 bool LowHealthFor( const CBasePlayer *target, const CBasePlayer *viewer );
+// ---- P15cr.4: the Survivor round (D4.1 - D4.11) ----
+// CZombieMode::OnRoundReset: the kind of the new round, nobody picked; the state goes to every client (force)
+void BeginRound( tf_zombie_type::RoundKind k );
+tf_zombie_type::RoundKind RoundKind( void );
+// a living player of the Human side in a Live Survivor round whose pick happened (every living human after the pick is a survivor: the other candidates became zombies, a late joiner waits)
+bool IsSurvivor( const CBasePlayer *pl );
+// D4.3: the pick of a Survivor round: tf_survivor_rules::SurvivorCount( n ) survivors (the previous round's skipped while enough others remain) stay humans, every other candidate becomes a
+// zombie in place with the class health (no first-zombie bonus); logs "TFZOMBIE survivor-select living=<n> count=<k> survivors=<ids> zombies=<m>". Returns the number of survivors (0: fewer than 2
+// candidates). `forced` (test build, tf_dev_survivor_pick) is the player index that must be a survivor, 0 none.
+int SelectSurvivors( const int *candidates, int n, const int *previous, int nPrevious, int *picked, int maxPicked, int forced );
+// D4.5: the kill-feed icon of a kill by this player: "zombie_infect" (the hand) when he is a living zombie of a Zombie match, else nullptr (the weapon's own name)
+const char *KillIconFor( const CBasePlayer *killer );
+// D4.7: end of Frame: the physics key tfsv ("1" for a living survivor, "0" otherwise, only on a change) and every survivor's gun raised to at least one full load of reserve
+void SurvivorFrame( void );
 #ifdef TF_DEV_TESTS
 float DevSkillTimeLeft( const CBasePlayer *pl );	// test build: seconds left of the Active or Cooldown state (0 Ready), for tf_test_zombie skill
 #endif
@@ -128,6 +143,7 @@ void DevResetHeal( CBasePlayer *pl );	// the clock and the counters start again 
 
 #ifdef TF_DEV_TESTS
 void TF_Zombie_TestFrame( void );	// server/tf_zombie_test.cpp: the per-frame trace of tf_test_zombie knocktrace (called by tf_zombie_server::Frame)
+void TF_Survivor_RegisterTest( void );	// server/tf_survivor_test.cpp: tf_test_survivor
 void TF_Zombie_RegisterTest( void );	// server/tf_zombie_test.cpp: tf_test_zombie
 class CBasePlayer;
 bool TF_Zombie_ChaseDrive( CBasePlayer *pl, float &yaw, float &forward, float &side );	// server/tf_zombie_test.cpp: tf_test_zombie chase drives the zombie bot straight at the human (CTfBot::Send)
