@@ -210,6 +210,14 @@ public:
 	int		m_rgAmmo[MAX_AMMO_SLOTS];
 	int		m_rgAmmoLast[MAX_AMMO_SLOTS];
 
+	// P15cr.2: a human's carry limit per ammo type (-1 = the type's maxCarry: bots, grenades), set by tf_magazines_server; not saved, reset at Spawn
+	int		m_tfAmmoLimit[MAX_AMMO_SLOTS];
+	unsigned long long m_tfMagCounted = 0;		// bit = weapon id that has added to a limit this life
+	unsigned long long m_tfMagLoadoutTypes = 0;	// bit = ammo index his loadout gave (a gun of another type raises the limit when picked up)
+	bool		m_tfMagEquipping = false;	// inside Equip: the pick-up raise and the cap log are silent
+	bool		m_tfMagLimited = false;		// a human whose limits were set by Equip
+	float		m_tfMagNextCapLog = 0.0f;
+
 	Vector		m_vecAutoAim;
 	BOOL		m_fOnTarget;
 	int		m_iDeaths;

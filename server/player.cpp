@@ -87,6 +87,8 @@
 #include "weapons/tf_grenade_weapon.h"
 #include "weapons/tf_player_anim.h"
 #include "tf_server_switch.h"
+#include "tf_magazines_server.h"
+#include "weapons/tf_magazines.h"
 #include "tf_kill_mark_server.h"
 
 // #define DUCKFIX
@@ -3010,6 +3012,7 @@ void CBasePlayer::Spawn( void )
 		m_rgAmmo[i] = 0;
 		m_rgAmmoLast[i] = 0;  // client ammo values also have to be reset  (the death hud clear messages does on the client side)
 	}
+	tf_magazines_server::ResetLimits( this );	// P15cr.2: every carry limit is the ammo type's again until Equip sets a human's
 
 	m_lastx = m_lasty = 0;
 	
@@ -4084,6 +4087,7 @@ int CBasePlayer::AddPlayerItem( CBasePlayerItem *pItem )
 	}
 
 
+	tf_magazines_server::BeforeNewGun( this, pItem->iWeaponID());	// P15cr.2: a gun of an ammo type his loadout did not give raises that limit (once per class)
 	if( pItem->AddToPlayer( this ))
 	{
 		g_pGameRules->PlayerGotWeapon ( this, pItem );
@@ -4160,9 +4164,13 @@ int CBasePlayer :: GiveAmmo( int iCount, char *szName, int iMax )
 		return -1;
 	}
 
+	iMax = tf_magazines_server::CapFor( this, GetAmmoIndex( szName ), iMax );	// P15cr.2: a human's limit of this type (the type's maxCarry for a bot and for grenades)
+
 	if ( !g_pGameRules->CanHaveAmmo( this, szName, iMax ) )
 	{
 		// game rules say I can't have any more of this ammo type.
+		if( iCount > 0 )
+			tf_magazines_server::NoteCapRefusal( this, GetAmmoIndex( szName ), AmmoInventory( GetAmmoIndex( szName )));
 		return -1;
 	}
 
@@ -4185,7 +4193,7 @@ int CBasePlayer :: GiveAmmo( int iCount, char *szName, int iMax )
 		// Send the message that ammo has been picked up
 		MESSAGE_BEGIN( MSG_ONE, gmsgAmmoPickup, NULL, pev );
 			WRITE_BYTE( GetAmmoIndex(szName) );		// ammo ID
-			WRITE_BYTE( iAdd );		// amount
+			WRITE_BYTE( Q_min( iAdd, 255 ));		// amount
 		MESSAGE_END();
 	}
 
@@ -4329,12 +4337,12 @@ void CBasePlayer::SendAmmoUpdate(void)
 			m_rgAmmoLast[i] = m_rgAmmo[i];
 
 			ASSERT( m_rgAmmo[i] >= 0 );
-			ASSERT( m_rgAmmo[i] < 255 );
+			ASSERT( m_rgAmmo[i] <= tf_magazines::kMaxReserve );
 
-			// send "Ammo" update message
+			// send "Ammo" update message (P15cr.2: a short, a reserve passes 254)
 			MESSAGE_BEGIN( MSG_ONE, gmsgAmmoX, NULL, pev );
 				WRITE_BYTE( i );
-				WRITE_BYTE( Q_max( Q_min( m_rgAmmo[i], 254 ), 0 ) );  // clamp the value to one byte
+				WRITE_SHORT( Q_max( Q_min( m_rgAmmo[i], tf_magazines::kMaxReserve ), 0 ));
 			MESSAGE_END();
 		}
 	}

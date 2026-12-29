@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_zombie_server.h"
 #include "tf_ghost_rules.h"
 #include "tf_loadout_server.h"
+#include "tf_magazines_server.h"
 #include "tf_mode.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_ammo.h"
@@ -175,6 +176,8 @@ void EquipKit( CBasePlayer *pl, const char *why )
 		return;
 	const bool profileIgnored = pl->m_tfLoadout.raw[0] != 0 && !FBitSet( pl->pev->flags, FL_FAKECLIENT );
 	tf_loadout_server::Strip( pl, why ? why : "spawn" );
+	tf_magazines_server::BeginEquip( pl );	// P15cr.2: a human VIP's Deagle brings its spare magazines too (a bot keeps the full reserve)
+	tf_magazines_server::EquipScope magScope( pl );
 
 	char given[256] = "";
 	const char *shieldSkipped = nullptr;
@@ -200,6 +203,7 @@ void EquipKit( CBasePlayer *pl, const char *why )
 			strncat( given, k.classname, sizeof( given ) - strlen( given ) - 1 );
 		}
 	}
+	tf_magazines_server::LogSpawn( pl );
 	if( Holds( pl, tf_vip_rules::kKitInHand ))
 		pl->SelectItem( tf_vip_rules::kKitInHand, tf_weapon_switch::How::Instant );
 	pl->pev->armorvalue = (float)tf_vip_rules::kVipArmour;
