@@ -32,6 +32,11 @@ void StartFrame( void );							// P15ct.1: once per server frame: the trace budg
 bool Sees( CBasePlayer *viewer, CBaseEntity *target );	// view cone (tf_bot_fov) + a clear trace to the head, chest or feet
 bool HostageInLine( CBasePlayer *shooter, const Vector &aimDir, float dist );	// P15cm.6: a hostage body in the line of fire (a hostage round only); FriendInLine includes it, so every shot of every bot is held
 int HostageHoldFor( CBasePlayer *shooter, float now );
+// P15ct.4 (R5): the aim cone (half angle, degrees) a bot's shot has at that distance after timeOnTarget seconds on the target (its difficulty and weapon); a shooter that is no bot: 1.15
+float AimConeFor( CBasePlayer *shooter, float dist, float timeOnTarget, bool targetCrouched );
+// the first of n aim points (the bot's preferred order) whose shot clears every protected hostage: its index; -1 every point blocked (the hostage is latched for HostageHoldFor); -2 no hostage rule applies here
+int HostageClearAimPoint( CBasePlayer *shooter, const Vector *points, int n, float coneDeg );
+bool TeammateInLine( CBasePlayer *shooter, const Vector &aimDir, float dist );	// the teammate part of FriendInLine (a hostage is not counted)
 #ifdef TF_DEV_TESTS
 int HostageRebelPasses( void );	// P15cm.6b: shots a Rebel bot took with a hostage in the line (test build)
 #endif

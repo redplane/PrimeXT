@@ -27,6 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot_hostage.h"
 #include "bot/tf_bot_team.h"
+#include "bot/tf_bot_routes.h"
 #include "nav/tf_nav_world.h"
 #include "weapons/tf_speed.h"
 #include "weapons.h"
@@ -43,35 +44,6 @@ using tf_nav::Path;
 using tf_nav::SearchResult;
 
 constexpr float kPushWalkFactor = 1.4f;		// the bomb-clock push counts the straight walk of the nearest bot to the bomb x this (a real walk is longer than the straight line); the flank test (H47) counts the same walk for the hold spot
-constexpr float kBaseLinkExtra = 150.0f;		// the per-link cost of the bots' usual search (BotBreakCost), kept so the main route is the one the bots walk anyway
-
-// the link view of the next route's search: the usual per-link cost, and a link of a route already found costs kUsedLinkFactor x its length once more for every route that uses it (H35, D10.1)
-class UsedCost : public tf_nav::ILinkCost
-{
-public:
-	explicit UsedCost( const tf_nav::Graph &g ) : m_g( g ) {}
-	void AddRoute( const Path &p )
-	{
-		for( int i = 0; i + 1 < p.count; i++ )
-		{
-			const int a = p.nodes[i], b = p.nodes[i + 1];
-			m_used[a < b ? a * 8192 + b : b * 8192 + a]++;
-		}
-	}
-	bool Allowed( int from, int slot ) const override { ( void )from; ( void )slot; return true; }
-	float ExtraCost( int from, int slot ) const override
-	{
-		const tf_nav::Link &l = m_g.At( from ).links[slot];
-		const int a = from, b = l.to;
-		const auto it = m_used.find( a < b ? a * 8192 + b : b * 8192 + a );
-		if( it == m_used.end())
-			return kBaseLinkExtra;
-		return kBaseLinkExtra + (float)it->second * ( tf_bot_flank::kUsedLinkFactor - 1.0f ) * l.distance;
-	}
-private:
-	const tf_nav::Graph &m_g;
-	std::unordered_map<int, int> m_used;
-};
 
 struct RoutePlan
 {
@@ -136,13 +108,6 @@ void Points( const Path &p, std::vector<float> &flat )
 		flat[i * 3 + 1] = v.y;
 		flat[i * 3 + 2] = v.z;
 	}
-}
-
-int Tail( const Path &p, tf_bot_flank::Link *out, int cap )
-{
-	std::vector<float> flat;
-	Points( p, flat );
-	return tf_bot_flank::TailLinks( p.nodes, ( const float ( * )[3] )flat.data(), p.count, out, cap );
 }
 
 int SfBots( CBasePlayer **out, int cap )
@@ -279,11 +244,28 @@ bool Build( const tf_bot::MissionFacts &f, Objective obj, float now )
 			return true;
 		}
 	}
-	std::vector<Path *> paths;		// the kept routes, route 1 first
-	std::vector<tf_bot_flank::Link> tails[tf_bot_flank::kMaxRoutes];
-	std::vector<float> tailLens[tf_bot_flank::kMaxRoutes];
+	// P15ct.4: the route search lives in tf_bot_routes (one finder for the bomb retake and the escort routes of a hostage round); route 1 first
+	tf_bot_routes::RouteSet set;
+	const tf_bot_routes::Result fr = tf_bot_routes::Find( from, to, nullptr, tf_bot_nav::kMask, nullptr, team, now, set );
+	if( fr == tf_bot_routes::Result::Busy )
+		return false;
+	if( fr != tf_bot_routes::Result::Found )
+	{
+		Skip( "no-main-route", obj );
+		return true;
+	}
+	std::vector<Path *> paths;		// the kept routes, route 1 first (owned here from now on)
 	float lens[tf_bot_flank::kMaxRoutes] = {};
 	float shared[tf_bot_flank::kMaxRoutes] = {};
+	for( int k = 0; k < set.n; k++ )
+	{
+		paths.push_back( set.path[k] );
+		set.path[k] = nullptr;
+		lens[k] = set.len[k];
+		shared[k] = set.shared[k];
+	}
+	int routeCount = set.n;
+	const int rejected = set.rejected;
 	auto freeAll = [&]( Path *extra )
 	{
 		for( Path *p : paths )
@@ -291,81 +273,6 @@ bool Build( const tf_bot::MissionFacts &f, Objective obj, float now )
 		paths.clear();
 		delete extra;
 	};
-	// the tail (last 15 m) of a route: its links and their lengths
-	auto tailOf = [&]( const Path &p, std::vector<tf_bot_flank::Link> &links, std::vector<float> &ls )
-	{
-		std::vector<float> flat;
-		Points( p, flat );
-		links.resize( tf_bot_flank::kMaxTail );
-		ls.resize( tf_bot_flank::kMaxTail );
-		const int n = tf_bot_flank::TailLinks( p.nodes, ( const float ( * )[3] )flat.data(), p.count, links.data(), tf_bot_flank::kMaxTail, ls.data());
-		links.resize( n );
-		ls.resize( n );
-	};
-	Path *mainP = new Path();
-	UsedCost plainCost( tf_nav_world::Graph());
-	const SearchResult r1 = tf_nav_world::FindPath( from, to, tf_bot_nav::kMask, nullptr, now, *mainP, &plainCost, team, false );
-	if( r1 == SearchResult::Busy )
-	{
-		freeAll( mainP );
-		return false;
-	}
-	if( r1 != SearchResult::Found || mainP->count < 2 )
-	{
-		freeAll( mainP );
-		Skip( "no-main-route", obj );
-		return true;
-	}
-	paths.push_back( mainP );
-	lens[0] = RouteLength( *mainP );
-	tailOf( *mainP, tails[0], tailLens[0] );
-	// D10.1: the next routes: every route found so far (kept or not) makes its links dearer, so the next search goes elsewhere; a candidate is kept when it is not too long and distinct
-	UsedCost usedCost( tf_nav_world::Graph());
-	usedCost.AddRoute( *mainP );
-	int routeCount = 1, rejected = 0;
-	for( int attempt = 0; attempt < 5 && routeCount < tf_bot_flank::kMaxRoutes; attempt++ )
-	{
-		Path *cand = new Path();
-		const SearchResult rk = tf_nav_world::FindPath( from, to, tf_bot_nav::kMask, nullptr, now, *cand, &usedCost, team, false );
-		if( rk == SearchResult::Busy )
-		{
-			freeAll( cand );
-			return false;
-		}
-		if( rk != SearchResult::Found || cand->count < 2 )
-		{
-			delete cand;
-			break;
-		}
-		usedCost.AddRoute( *cand );
-		std::vector<tf_bot_flank::Link> ct;
-		std::vector<float> cl;
-		tailOf( *cand, ct, cl );
-		bool distinct = true;
-		float worst = 0.0f;
-		for( int k = 0; k < routeCount; k++ )
-		{
-			const float s1 = tf_bot_flank::SharedTailShare( ct.data(), (int)ct.size(), cl.data(), tails[k].data(), (int)tails[k].size());
-			const float s2 = tf_bot_flank::SharedTailShare( tails[k].data(), (int)tails[k].size(), tailLens[k].data(), ct.data(), (int)ct.size());
-			worst = fmaxf( worst, fmaxf( s1, s2 ));
-			if( !tf_bot_flank::RoutesDistinct( ct.data(), (int)ct.size(), cl.data(), tails[k].data(), (int)tails[k].size(), tailLens[k].data()))
-				distinct = false;
-		}
-		const float len = RouteLength( *cand );
-		if( !tf_bot_flank::KeepRoute( lens[0], len, distinct ))
-		{
-			rejected++;
-			ALERT( at_console, "TFBOTFLANK candidate rejected len=%.0f main=%.0f distinct=%d shared=%.2f\n", len, lens[0], distinct ? 1 : 0, worst );
-			delete cand;
-			continue;
-		}
-		lens[routeCount] = len;
-		shared[routeCount] = worst;
-		tails[routeCount] = ct;
-		tailLens[routeCount] = cl;
-		paths.push_back( cand );
-		routeCount++;
-	}
 	const int found = routeCount;
 	if( obj == Objective::Bomb )
 	{
@@ -395,8 +302,6 @@ bool Build( const tf_bot::MissionFacts &f, Objective obj, float now )
 				paths[k] = nullptr;
 				lens[keep] = lens[k];
 				shared[keep] = shared[k];
-				tails[keep] = tails[k];
-				tailLens[keep] = tailLens[k];
 			}
 			keep++;
 		}
