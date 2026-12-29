@@ -28,6 +28,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_perception.h"
 #include "bot/tf_bot_combat.h"
+#include "bot/tf_bot_trace_budget.h"
 #include "bot/tf_bot_pickup.h"
 #include "bot/tf_bot_ghost_probe.h"
 #include "bot/tf_bot_manager.h"
@@ -35,30 +36,24 @@ the Free Software Foundation, either version 3 of the License, or
 #include "entities/armoury_entity.h"
 #include <string.h>
 #include <math.h>
+#ifdef TF_DEV_TESTS
+#include <chrono>
+#endif
 
 namespace
 {
 cvar_t tf_bot_fov = { "tf_bot_fov", "100", FCVAR_SERVER };
-cvar_t tf_bot_trace_budget = { "tf_bot_trace_budget", "600", FCVAR_SERVER };
+cvar_t tf_bot_trace_budget = { "tf_bot_trace_budget", "2000", FCVAR_SERVER };
 cvar_t tf_bot_pickup_weapons = { "tf_bot_pickup_weapons", "0", FCVAR_SERVER };
 
 constexpr int kMaxSeenItems = 16;		// P15cq.1: weapons in view a hostage-round Rebel bot weighs
 constexpr int kRouteSearches = 4;		// P15cq.1 (D1.8): path searches per perception tick
 
-float g_windowStart = 0.0f;
-int g_traces = 0;
+tf_bot::TraceBudget g_budget;		// P15ct.1 (R3): one budget for every bot, shared per living bot
 
-bool TakeTrace( void )		// one perception trace out of the shared per-second budget
+bool TakeTrace( int bot, bool priority )		// one perception trace out of the shared per-second budget
 {
-	if( gpGlobals->time - g_windowStart >= 1.0f || gpGlobals->time < g_windowStart )
-	{
-		g_windowStart = gpGlobals->time;
-		g_traces = 0;
-	}
-	if( g_traces >= (int)tf_bot_trace_budget.value )
-		return false;
-	g_traces++;
-	return true;
+	return g_budget.Take( bot, priority );
 }
 
 bool IsHostileMonster( CBasePlayer *pl, CBaseEntity *e )
@@ -192,7 +187,7 @@ bool tf_bot_perception::PickupEnabled( void )
 
 int tf_bot_perception::TracesUsedThisSecond( void )
 {
-	return g_traces;
+	return g_budget.Used();
 }
 
 void tf_bot_perception::RegisterCvars( void )
@@ -204,14 +199,79 @@ void tf_bot_perception::RegisterCvars( void )
 
 bool tf_bot_perception::Sees( CBasePlayer *viewer, CBaseEntity *target )
 {
+	return SeeCheck( viewer, target, false ) == SightResult::Seen;
+}
+
+#ifdef TF_DEV_TESTS
+namespace
+{
+double g_perfFrameMs = 0.0, g_perfSumMs = 0.0, g_perfMaxMs = 0.0;
+int g_perfFrames = 0;
+float g_perfStart = -100.0f;
+}
+#endif
+
+void tf_bot_perception::UpdateTimed( CTfBot &bot, float now )
+{
+#ifdef TF_DEV_TESTS
+	if( TF_BotPerceptionTime())
+	{
+		const auto t0 = std::chrono::steady_clock::now();
+		Update( bot, now );
+		g_perfFrameMs += std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - t0 ).count();
+		return;
+	}
+#endif
+	Update( bot, now );
+}
+
+void tf_bot_perception::StartFrame( void )
+{
+#ifdef TF_DEV_TESTS
+	// P15ct.1: the cost of the bots' perception in the frame that just ended, one TFBOTPERF line every 5 s (tf_dev_bot_perception_time 1)
+	if( TF_BotPerceptionTime())
+	{
+		g_perfFrames++;
+		g_perfSumMs += g_perfFrameMs;
+		if( g_perfFrameMs > g_perfMaxMs )
+			g_perfMaxMs = g_perfFrameMs;
+		g_perfFrameMs = 0.0;
+		if( gpGlobals->time - g_perfStart >= 5.0f )
+		{
+			if( g_perfStart >= 0.0f && g_perfFrames > 0 )
+				ALERT( at_console, "TFBOTPERF perception bots=%d frames=%d avg-ms=%.4f max-ms=%.4f\n", tf_bot_manager::Count(), g_perfFrames, g_perfSumMs / g_perfFrames, g_perfMaxMs );
+			g_perfStart = gpGlobals->time;
+			g_perfFrames = 0;
+			g_perfSumMs = g_perfMaxMs = 0.0;
+		}
+	}
+#endif
+	// P15ct.1 (R3): the window rolls here; the living bots share the budget
+	g_budget.SetBudget( TF_BotFireOld() ? 600 : (int)tf_bot_trace_budget.value );
+	g_budget.SetFirstCome( TF_BotFireOld());
+	int living = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && p->IsAlive() && ( p->pev->flags & FL_FAKECLIENT ))
+			living++;
+	}
+	g_budget.BeginFrame( gpGlobals->time, living );
+	int used, denied, bots;
+	if( g_budget.WindowClosed( gpGlobals->time, used, denied, bots ))
+		ALERT( at_console, "TFBOT trace-budget used=%d denied=%d bots=%d\n", used, denied, bots );
+}
+
+tf_bot_perception::SightResult tf_bot_perception::SeeCheck( CBasePlayer *viewer, CBaseEntity *target, bool priority )
+{
 	if( !viewer || !target )
-		return false;
+		return SightResult::NotSeen;
 	const Vector eye = viewer->EyePosition();
 	const Vector centre = target->pev->origin + ( target->pev->mins + target->pev->maxs ) * 0.5f;
 	Vector to = centre - eye;
 	const float dist = to.Length();
 	if( dist < 1.0f )
-		return true;
+		return SightResult::Seen;
 	// P15ck.6 (D6.5): weather fog caps what a bot sees at the distance where the fog is 90 % opaque (hearing, the radar and the server's position notes are unchanged; no fog, no cap: night alone changes nothing)
 	const int fogByte = tf_weather_server::WeatherFogByte();
 	if( tf_weather_fog::BotSightBlocked( fogByte, dist ))
@@ -225,24 +285,24 @@ bool tf_bot_perception::Sees( CBasePlayer *viewer, CBaseEntity *target )
 			ALERT( at_console, "TFBOTFOG bot=%d target=%d dist=%.0f cap=%.0f seen=0\n", bi, ti, dist, tf_weather_fog::BotSightDistance( fogByte ));
 		}
 #endif
-		return false;
+		return SightResult::NotSeen;
 	}
 	UTIL_MakeVectors( viewer->pev->v_angle );
 	const float cosHalf = cosf( Fov() * 0.5f * 3.14159265f / 180.0f );
 	if( DotProduct( gpGlobals->v_forward, to * ( 1.0f / dist )) < cosHalf )
-		return false;
+		return SightResult::NotSeen;
 	// head, chest, feet (SyPB CheckVisibility body parts)
 	const Vector pts[3] = { Vector( centre.x, centre.y, target->pev->origin.z + target->pev->maxs.z - 4.0f ), centre, Vector( centre.x, centre.y, target->pev->origin.z + target->pev->mins.z + 6.0f ) };
 	for( int i = 0; i < 3; i++ )
 	{
-		if( !TakeTrace())
-			return false;
+		if( !TakeTrace( viewer->entindex(), priority ))
+			return SightResult::Unknown;		// P15ct.1: a refused trace is not a failed sight
 		TraceResult tr;
 		UTIL_TraceLine( eye, pts[i], dont_ignore_monsters, dont_ignore_glass, viewer->edict(), &tr );
 		if( tr.flFraction >= 1.0f || tr.pHit == target->edict())
-			return true;
+			return SightResult::Seen;
 	}
-	return false;
+	return SightResult::NotSeen;
 }
 
 bool tf_bot_perception::ComputeShieldView( CBasePlayer *bot, CBasePlayer *holder, CTfBotShieldView &out, float now, bool ignoreBox, bool takeBudget )
@@ -286,7 +346,7 @@ bool tf_bot_perception::ComputeShieldView( CBasePlayer *bot, CBasePlayer *holder
 		float f = 0.0f;
 		if( !ignoreBox && hasBox && tf_shield::SegmentHitsBox( box, e, p, f ))
 			continue;		// the box is on the way: a bullet to this part stops at the shield (pure math before the world trace)
-		if( takeBudget && !TakeTrace())
+		if( takeBudget && !TakeTrace( bot->entindex(), false ))
 			break;
 		TraceResult tr;
 		// the line goes 16 u past the sample (a posed centre a few units off the engine's hitbox still meets it); the part is the one the trace really meets
@@ -421,6 +481,7 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 	tf_bot::Memory &mem = bot.Mem();
 	CTfBot::Percept &pc = bot.Pc();
 	pc.seenCount = 0;
+	pc.unknownEnt = 0;
 	pc.item.valid = false;
 	pc.item.hostagePick = false;
 	pc.preAim = false;
@@ -432,13 +493,14 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 	const bool blind = bot.SightNow( now ) == tf_bot::Sight::Blind;
 	// P15cf.9 (D9.1 / D9.2): in a Ghost match a Special Force bot knows a ghost only by the notice rule (still never, 3 m, 10 m in sight, a hit): no Server note and no pre-aim for him
 	const bool sfGhostBot = tf_ghost_server::MatchOn() && pl->m_tfTeam == tf_teams::Team::SpecialForce;
-	CBaseEntity *e = nullptr;
-	while( !blind && ( e = UTIL_FindEntityInSphere( e, eye, 2500.0f )) != nullptr && pc.seenCount < 8 )
+	const int targetIdx = bot.TargetEntNow();
+	auto consider = [&]( CBaseEntity *e, bool priority )
 	{
+		const tf_bot::Entry *kept = nullptr;
 		if( e == pl || ( e->pev->flags & FL_NOTARGET ))
-			continue;
+			return;
 		if( !IsHostilePlayer( pl, e ) && !IsHostileMonster( pl, e ))
-			continue;
+			return;
 		if( sfGhostBot && e->IsPlayer() && tf_ghost_server::IsGhost( (CBasePlayer *)e ))
 		{
 			// D9.3: hit by him within 1.5 s, else (moving) within 3 m, else in sight within 10 m; a still ghost is never noticed
@@ -447,19 +509,34 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 			const bool inView = Sees( pl, e );
 			const tf_bot::NoticeWhy why = tf_bot::NoticesGhost( tf_ghost_server::IsStill( gh ), gd, inView, bot.SinceHitByGhost( e->entindex(), now ));
 			if( why == tf_bot::NoticeWhy::None )
-				continue;
+				return;
 			bot.NoteGhostNoticed( e->entindex(), now, why, gd );
 			// P15cl.3 (D1, human 2026-12-25): only a running ghost in sight (or one that just hit the bot) is focused; a walking ghost, or one that brushes past, is a guess: a cue, never a Seen target
 			if( tf_bot::FocusFor( why, tf_ghost_server::IsRunning( gh )) != tf_bot::GhostFocus::Focus )
 			{
 				bot.OnGhostGlimpse( e->entindex(), gh->pev->origin, gd, now );
-				continue;
+				return;
 			}
 			bot.NoteGhostFocus( e->entindex(), now );
 		}
-		else if( !Sees( pl, e ))
-			continue;
-		const Vector chest = e->pev->origin + ( e->pev->mins + e->pev->maxs ) * 0.5f;
+		else
+		{
+			const SightResult sr = SeeCheck( pl, e, priority );
+			if( sr == SightResult::NotSeen )
+				return;
+			if( sr == SightResult::Unknown )
+			{
+				if( priority )
+					pc.unknownEnt = e->entindex();
+				if( TF_BotFireOld())
+					return;		// the before of the evidence: a refused trace was a failed sight
+				// P15ct.1 (R3): the budget refused a trace: keep what the bot last knew of this enemy for one more think (never forget him and restart his reaction delay)
+				if( !mem.KeepSeen( e->entindex(), now ))
+					return;
+				kept = mem.LastKnown( e->entindex());
+			}
+		}
+		const Vector chest = kept ? Vector( kept->pos.x, kept->pos.y, kept->pos.z ) : e->pev->origin + ( e->pev->mins + e->pev->maxs ) * 0.5f;
 		const float dist = ( chest - eye ).Length();
 		bool facingMe = false;
 		if( true )
@@ -470,7 +547,8 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 		}
 		const bool shooting = e->IsPlayer() && ( e->pev->button & IN_ATTACK ) != 0;
 		tf_bot::Vec3 p = { chest.x, chest.y, chest.z };
-		mem.Note( e->entindex(), tf_bot::KnowSource::Seen, p, now, false );
+		if( !kept )
+			mem.Note( e->entindex(), tf_bot::KnowSource::Seen, p, now, false );
 		// P15s D12: a respawned (protected) enemy is known but not picked as the fight target while his 3 s of protection run
 		if( e->IsPlayer() && tf_mode::Active() && tf_mode::Active()->IsSpawnProtected( (CBasePlayer *)e ))
 		{
@@ -481,7 +559,7 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 				s_loggedAt[bi][ei] = now;
 				ALERT( at_aiconsole, "TFBOT skip-target slot=%d enemy=%d why=protected\n", bi, ei );
 			}
-			continue;
+			return;
 		}
 		CTfBot::SeenInfo &s = pc.seen[pc.seenCount++];
 		s.ent = e->entindex();
@@ -514,6 +592,24 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 					s.frontal = DotProduct( gpGlobals->v_forward, flat.Normalize()) >= cosf( tf_bot::kShieldFrontalDeg * 3.14159265f / 180.0f );
 			}
 		}
+		};
+	// P15ct.1 (R3): the bot's current target gets its trace first, with priority (the budget never starves the fight); then the others
+	CBaseEntity *tgtEnt = nullptr;
+	if( !blind && targetIdx > 0 && targetIdx <= gpGlobals->maxEntities )
+	{
+		edict_t *te = INDEXENT( targetIdx );
+		CBaseEntity *c = ( te && !FNullEnt( te )) ? CBaseEntity::Instance( te ) : nullptr;
+		if( c && c != pl && ( c->pev->origin - eye ).Length() <= 2500.0f && ( IsHostilePlayer( pl, c ) || IsHostileMonster( pl, c )))
+			tgtEnt = c;
+	}
+	if( tgtEnt && pc.seenCount < 8 )
+		consider( tgtEnt, true );
+	CBaseEntity *e = nullptr;
+	while( !blind && ( e = UTIL_FindEntityInSphere( e, eye, 2500.0f )) != nullptr && pc.seenCount < 8 )
+	{
+		if( e == tgtEnt )
+			continue;
+		consider( e, false );
 	}
 
 	// ---- P15ba.8 (D3): the open body parts of the (at most two nearest) Seen enemies that carry a shield, recomputed at 5 Hz per holder ----

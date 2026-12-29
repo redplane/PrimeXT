@@ -34,6 +34,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "util.h"
 #include "cbase.h"
 #include "player.h"
+#include "weapons.h"
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "npc/npc_hostage.h"
@@ -599,6 +600,10 @@ void LeashThink( void )
 	if( g_leashGuard <= 0 )
 		return;
 	CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( g_leashGuard );
+	if( p && p->IsAlive() && p->m_pActiveItem )
+		if( CBasePlayerWeapon *w = (CBasePlayerWeapon *)p->m_pActiveItem->GetWeaponPtr())
+			if( w->m_pWeaponContext && w->iMaxClip() > 0 )
+				w->m_pWeaponContext->m_iClip = w->iMaxClip();		// P15ct.1: the guard now shoots while it walks back (at a target that cannot die): a full magazine every frame keeps the ammo rules (cover, reload) out of the walk the stage measures
 	if( !p || !p->IsAlive())
 		return;
 	const float d = ( p->pev->origin - g_leashCentre ).Length2D();

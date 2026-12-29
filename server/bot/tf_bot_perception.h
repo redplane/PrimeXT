@@ -22,9 +22,13 @@ typedef CTfBot::ShieldView CTfBotShieldView;
 namespace tf_bot_perception
 {
 void RegisterCvars( void );							// tf_bot_fov, tf_bot_trace_budget, tf_bot_pickup_weapons
+void UpdateTimed( CTfBot &bot, float now );			// Update, and with tf_dev_bot_perception_time 1 (test build) its time is added to the frame's total
 void Update( CTfBot &bot, float now );				// the 10 Hz tick of one bot: Seen, Radar, Heard, items
 // P15y: the one friend/foe gate for a player target: another living player the game rules do not call a teammate (every other player in classic, free-for-all and for a bot with no team)
 bool IsHostile( CBasePlayer *bot, CBaseEntity *e );
+enum class SightResult : unsigned char { NotSeen = 0, Seen, Unknown };	// P15ct.1: Unknown = the shared trace budget refused a trace (never a failed sight)
+SightResult SeeCheck( CBasePlayer *viewer, CBaseEntity *target, bool priority );	// priority: the bot's current target (its trace is always granted)
+void StartFrame( void );							// P15ct.1: once per server frame: the trace budget window, the TFBOT trace-budget line
 bool Sees( CBasePlayer *viewer, CBaseEntity *target );	// view cone (tf_bot_fov) + a clear trace to the head, chest or feet
 bool HostageInLine( CBasePlayer *shooter, const Vector &aimDir, float dist );	// P15cm.6: a hostage body in the line of fire (a hostage round only); FriendInLine includes it, so every shot of every bot is held
 int HostageHoldFor( CBasePlayer *shooter, float now );

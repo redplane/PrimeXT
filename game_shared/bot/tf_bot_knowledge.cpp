@@ -83,6 +83,7 @@ void Memory::Note( int ent, KnowSource src, const Vec3 &pos, float now, bool car
 		e.pos = pos;
 		e.time = now;
 		e.carriesC4 = carriesC4;
+		e.kept = 0;
 		return;
 	}
 	if( m_n >= kMax )
@@ -120,6 +121,22 @@ void Memory::Note( int ent, KnowSource src, const Vec3 &pos, float now, bool car
 	e.time = now;
 	e.firstSeen = src == KnowSource::Seen ? now : 0.0f;
 	e.carriesC4 = carriesC4;
+	e.kept = 0;
+}
+
+bool Memory::KeepSeen( int ent, float now )
+{
+	for( int i = 0; i < m_n; i++ )
+		if( m_e[i].ent == ent )
+		{
+			Entry &e = m_e[i];
+			if( e.src != KnowSource::Seen || now - e.time > kSeenStale || e.kept != 0 )
+				return false;
+			e.time = now;
+			e.kept = 1;
+			return true;
+		}
+	return false;
 }
 
 void Memory::Age( float now )

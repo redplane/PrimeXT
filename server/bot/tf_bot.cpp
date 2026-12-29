@@ -225,7 +225,11 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 	if( now >= m_nextBrain )
 	{
 		m_nextBrain = now + ( ReactActive() ? tf_bot::kAnswerTick : 0.1f + 0.002f * m_index );		// P15bb.2: 20 Hz while a reaction runs
-		tf_bot_perception::Update( *this, now );
+		tf_bot_perception::UpdateTimed( *this, now );
+		if( m_pc.seenCount > 0 )
+			m_lastEnemySeenAt = now;
+		else
+			ModeUpkeep( pl, now );		// P15ct.1 (R1): between contacts the fire mode is put right
 		BrainDecide( pl, now );
 		GhostRebelStep( pl, now );		// P15cf.10: a Rebel bot of a Ghost match walks, stalks, strikes or flees
 	}

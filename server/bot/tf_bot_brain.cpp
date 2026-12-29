@@ -35,6 +35,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_perception.h"
 #include "nav/tf_nav_world.h"
 #include "weapons/tf_speed.h"
+#include "weapons/tf_accuracy.h"
 #include "weapons/tf_melee.h"
 #include "npc/tf_npc_melee.h"
 #include "tf_ghost_server.h"
@@ -762,6 +763,7 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	const Entry *te = m_targetEnt >= 0 ? m_mem.LastKnown( m_targetEnt ) : nullptr;
 	if( !te )
 	{
+		ContactEnd( now );		// P15ct.1: the contact ended (the next sighting of him is a new contact with a new first turn)
 		// the target is out of view: the last-seen fire (6.9.2) may shoot at him through breakables for a moment, else keep looking where it was (never fire)
 		if( LastSeenStep( pl, dt ))
 			return;
@@ -779,8 +781,13 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	// P15cq.9: a hunter with the led hostage as its pick shoots it (H78); a guard does not follow a seen enemy beyond its leash (D9.3)
 	if( m_role == Role::HuntRescue && m_huntPick == HuntPick::Hostage && HostageShootStep( pl, dt ))
 		return;
-	if( m_role == Role::GuardHostages && GuardLeashStep( pl, *te, dt ))
-		return;
+	int leash = 0;
+	if( m_role == Role::GuardHostages )
+	{
+		leash = GuardLeashStep( pl, *te, dt );
+		if( leash == 1 )
+			return;
+	}
 	// P15ba.8: the tactic against a shield holder this tick (the target must be the holder it was decided for)
 	const ShieldTactic vsTactic = ( m_vs.target > 0 && m_vs.target == m_targetEnt && now - m_vs.at < 0.5f ) ? m_vs.tactic : ShieldTactic::None;
 	const ShieldView *vsView = vsTactic != ShieldTactic::None ? ShieldViewOf( m_targetEnt ) : nullptr;
@@ -807,9 +814,40 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	float lookScale = 1.0f;
 	if( m_react.phase != ReactPhase::Idle && m_targetEnt == m_react.attacker )		// P15bb.2: a man snaps round when shot
 		lookScale = fmaxf( 1.0f, HitRowFor( m_difficulty ).turnRate / row.turnRate );
-	Look( pl, point, dt, lookScale );
 	if( dist > 1.0f )
 		axis = axis * ( 1.0f / dist );
+	// P15ct.1 (R6): a new contact: the angle from where the bot looks to the target (latched) and a fresh hold log; hard and expert bots turn to a target within 30 degrees at their answer-a-hit rate
+	if( m_firstSightEnt != m_targetEnt || m_contact.firstSeen != te->firstSeen )		// a new target, or the same enemy seen again after he was lost (a new sighting: the reaction delay restarts)
+	{
+		const float yr0 = m_viewYaw / kRad2Deg, pr0 = m_viewPitch / kRad2Deg;
+		const Vector view0( cosf( pr0 ) * cosf( yr0 ), cosf( pr0 ) * sinf( yr0 ), -sinf( pr0 ));
+		// the contact of the target we leave goes to a small history, so a bot that flips between two enemies keeps one log per sighting (and the angle of the first sighting)
+		if( m_firstSightEnt >= 0 )
+			m_contactHist[m_contactHistAt++ % 3] = m_contact;
+		m_firstSightEnt = m_targetEnt;
+		if( !TF_BotFireOld())
+		{
+			m_fbWait = false;		// a new target: no burst pause left over from the last one (the pause is for the weapon's accuracy against shots at the last target)
+			m_fbRounds = 0;
+		}
+		bool restored = false;
+		for( int h = 0; h < 3 && !restored; h++ )
+			if( m_contactHist[h].target == m_targetEnt && m_contactHist[h].firstSeen == te->firstSeen )
+			{
+				m_contact = m_contactHist[h];
+				m_contactHist[h].target = -1;
+				restored = true;
+			}
+		if( !restored )
+		{
+			m_contact.Begin( m_targetEnt, te->firstSeen );
+			m_contact.angle = acosf( bound( -1.0f, DotProduct( view0, axis ), 1.0f )) * kRad2Deg;
+		}
+		m_firstSightAng = m_contact.angle;
+	}
+	if( !TF_BotFireOld())
+		lookScale = fmaxf( lookScale, FirstSightTurnScale( m_difficulty, m_firstSightAng, now - te->firstSeen, m_contact.firstShot >= 0.0f ));
+	Look( pl, point, dt, lookScale );
 
 	// the angle between where the bot looks and where the target is
 	const float yr = m_viewYaw / kRad2Deg, pr = m_viewPitch / kRad2Deg;
@@ -883,18 +921,27 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		in.semi = gunCtx->GetTriggerMode() == tf_trigger::kSemi;		// the shot rules follow the mode the weapon is really in
 		in.burst = gunCtx->GetTriggerMode() == tf_trigger::kBurst;
 		m_tac.shortBurst = want.shortBurst;
-		modeOk = WantTriggerMode( pl, want.mode, now );
+		modeOk = WantTriggerMode( pl, want.mode, now, in.canAim );		// P15ct.1 (R1): never holds the trigger (modeOk is only false with tf_dev_botfire_old 1)
 	}
-	else if( m_modeActive )
-		WantTriggerMode( pl, 0, now );		// not a rifle any more: a switch in progress ends
+	else if( m_modeSw.active )
+		WantTriggerMode( pl, 0, now, in.canAim );		// not a rifle any more: a switch in progress ends
 	in.zoomWant = (signed char)ZoomWant( kind, m_band );
 	m_tac.zoomWant = in.zoomWant;
 	// close in: a shotgun / SMG bot on a Seen target (the shield tactics, the VIP, a follower and the mission roles that must stand keep their own movement)
 	const bool closeEligible = ( kind == WeaponKind::Shotgun || kind == WeaponKind::Smg ) && vsTactic == ShieldTactic::None && !m_isVip && !m_followHolder && !m_stand && !ZombieHuman()
 		&& !( m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Defend || m_role == Role::Guard || m_role == Role::DropGuard || tf_bot::IsHostageRole( m_role ));
 	// P15bb.3a: burst control of a full-auto gun (rounds counted from the clip)
+	bool moving = false;
 	if( gunCtx )
 	{
+		const int wid0 = act ? act->iWeaponID() : 0;
+		if( wid0 != m_fbWid && !TF_BotFireOld())
+		{
+			m_fbWid = wid0;		// P15ct.1: another weapon in hand: its magazine is not the last one's (the rounds "fired" by a switch to a smaller magazine started a burst pause)
+			m_fbClip = -1;
+			m_fbRounds = 0;
+			m_fbWait = false;
+		}
 		const int clip = w->m_pWeaponContext->m_iClip;
 		if( m_fbClip >= 0 && clip < m_fbClip )
 		{
@@ -909,6 +956,10 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		in.resumeAccuracy = row.burstResume;
 		in.waiting = m_fbWait;
 		in.waited = now - m_fbWaitAt;
+		// P15ct.1 (R2): while the bot moves the weapon does not recover its accuracy, so the pause after a burst is short (easy 1.0 s ... expert 0.2 s)
+		tf_accuracy::Movement mv = { ( pl->pev->flags & FL_ONGROUND ) != 0, ( pl->pev->flags & FL_DUCKING ) != 0, pl->pev->velocity.Length2D() };
+		moving = !tf_accuracy::IsStill( mv );
+		in.maxPause = TF_BotFireOld() ? kBurstMaxPause : BurstMaxPause( m_difficulty, moving );
 	}
 	FireOutput out = DecideFire( in );
 	if( !modeOk )
@@ -932,6 +983,32 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	{
 		m_fbWait = false;
 		m_fbRounds = 0;
+	}
+	// P15ct.1: why this think did not fire (the TFBOTREACT line names the reason held longest)
+	HoldWhy holdWhy = HoldWhy::None;
+	if( !out.attack )
+	{
+		if( !in.canAim )
+			holdWhy = m_pc.unknownEnt == m_targetEnt ? HoldWhy::Budget : ( m_mem.CanAimAt( m_targetEnt, now, ReactionFor( m_targetEnt, now )) ? ( gunCtx ? HoldWhy::Other : HoldWhy::NoGun ) : HoldWhy::Reaction );
+		else if( !in.inCone )
+			holdWhy = HoldWhy::Turn;
+		else if( in.friendInLine )
+			holdWhy = tf_bot_perception::HostageHoldFor( pl, now ) ? HoldWhy::Hostage : HoldWhy::Teammate;
+		else if( out.wait || in.waiting )
+			holdWhy = HoldWhy::Burst;
+		else if( !modeOk )
+			holdWhy = HoldWhy::Mode;
+		else if( in.frozen )
+			holdWhy = HoldWhy::Frozen;
+		else if( in.scoped && ( in.zoomWant < 0 ? in.dist > kZoomDist : in.zoomWant == 1 ) && !in.zoomed )
+			holdWhy = HoldWhy::Zoom;		// a scoped gun zooms first
+		else if( !in.scoped && in.dist > kTapDist && in.weaponAccuracy < in.tapAccuracy )
+			holdWhy = HoldWhy::Tap;		// the weapon's accuracy is not back yet
+		else if(( in.semi || in.burst ) && in.triggerWasDown )
+			holdWhy = HoldWhy::Release;		// the trigger is released between two rounds
+		else
+			holdWhy = HoldWhy::Other;
+		m_contact.Note( holdWhy, dt );
 	}
 	if( in.canAim && in.inCone && in.friendInLine && now >= m_holdLogAt )
 	{
@@ -1013,6 +1090,8 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	}
 	if( out.attack )
 		ReactAnswerLog( now, m_targetEnt );		// P15bb.2
+	if( out.attack && m_contact.Fire( now ))
+		ContactShotLog( pl, now, te->firstSeen, dist, moving, kind );
 	if( out.attack && m_firedFor != m_targetEnt )
 	{
 		m_firedFor = m_targetEnt;
@@ -1038,6 +1117,12 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 			ALERT( at_console, "TFBOT aim slot=%d dist=%.0f accuracy=%.0f%% cone=%.2fdeg range=%.0f-%.0f error=%.1fdeg view-error=%.1fdeg ghost=%d\n", m_index, dist, acc, cone, rng.low, rng.high, err, acosf( bound( -1.0f, cosAng, 1.0f )) * kRad2Deg, ( tf_ghost_server::MatchOn() && m_targetEnt > 0 && m_targetEnt < 33 && tf_ghost_server::IsGhost( (CBasePlayer *)UTIL_PlayerByIndex( m_targetEnt ))) ? 1 : 0 );
 		}
 #endif
+	}
+	// P15cq.9 / P15ct.1 (R4): a guard whose target is beyond its leash walks back to its post and shoots on the way (the normal shot rules decided `out`); only the chase is refused
+	if( leash == 2 )
+	{
+		GuardLeashMove( pl, *te, buttons, out.attack && ( TF_BotFireOld() ? false : FireWhileClosing( kind, dist )), dist, dt );
+		return;
 	}
 	// P15ci.5 (D5.6): a zombie closer than 8 m: step back while firing (never off a ledge, never into another zombie)
 	if( ZombieBackAway( pl, buttons, dt ))

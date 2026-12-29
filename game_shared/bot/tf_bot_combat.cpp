@@ -12,6 +12,14 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_bot
 {
+float BurstMaxPause( Difficulty d, bool moving )
+{
+	if( !moving )
+		return kBurstMaxPause;
+	const int i = (int)d;
+	return kBurstPauseMoving[i >= 0 && i < 4 ? i : (int)Difficulty::Normal];
+}
+
 bool TargetDemoted( const TargetInfo &t )
 {
 	if( t.isVip || t.carriesC4 || t.defusing )
@@ -66,7 +74,7 @@ FireOutput DecideFire( const FireInput &in )
 		// (never longer than kBurstMaxPause). The weapon's accuracy loss and recovery are not touched: the bot only waits for them.
 		if( in.waiting )
 		{
-			if( in.weaponAccuracy < in.resumeAccuracy && in.waited < kBurstMaxPause )
+			if( in.weaponAccuracy < in.resumeAccuracy && in.waited < in.maxPause )
 			{
 				o.wait = true;
 				return o;

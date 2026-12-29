@@ -28,6 +28,10 @@ const HitReactRow &HitRowFor( Difficulty d );		// easy 1.2 / 300 / 0.40, normal 
 // the longest answer for an attacker straight behind: tick + max( 180 / turn, ( 180 - fov / 2 ) / turn + tick + sightReaction )
 float WorstCaseAnswer( const HitReactRow &r, float fovDeg, float tick );
 
+// P15ct.1 (R6): a hard or expert bot that first sees an enemy within kFirstSightConeDeg of where it looks turns to it at its answer-a-hit rate for kFirstSightWindowS (until it has fired at him)
+constexpr float kFirstSightConeDeg = 30.0f, kFirstSightWindowS = 1.0f;
+float FirstSightTurnScale( Difficulty d, float firstAngleDeg, float sinceFirstSeen, bool firedAtIt );	// the look-rate factor (>= 1); easy and normal: 1
+
 enum class HitKind : unsigned char { None = 0, Bullet, Blast };
 struct HitFacts
 {
