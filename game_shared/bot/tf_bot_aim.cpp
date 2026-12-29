@@ -18,9 +18,13 @@ namespace
 {
 const float kPi = 3.14159265358979f;
 struct Knot { float p, model; };
-// measured on the real hit boxes (tf_test_botaim rayacc, a rifle-holding player 20 m away facing the bot): the model accuracy whose real share equals p
-const Knot kStanding[] = { { 0.0f, 0.0f }, { 40.0f, 36.1f }, { 50.0f, 46.9f }, { 60.0f, 54.6f }, { 70.0f, 63.4f }, { 80.0f, 75.4f }, { 85.0f, 84.0f }, { 88.0f, 92.9f }, { 90.0f, 97.2f } };
-const Knot kCrouched[] = { { 0.0f, 0.0f }, { 40.0f, 36.3f }, { 50.0f, 50.3f }, { 60.0f, 60.2f }, { 70.0f, 67.0f }, { 80.0f, 75.4f }, { 85.0f, 79.9f }, { 90.0f, 84.8f } };
+// measured on the real hit boxes (tf_test_botaim rayacc, a player 20 m away facing the bot): the model accuracy whose real share equals p.
+// P15ct.9 re-measured it: the hit boxes now follow the drawn pose (the old table was measured on the engine's pose: no gait layer, the wrong blend). 6000 rays a model accuracy 30 .. 100 with
+// tf_test_botaim ident 1 (the table switched off, so the axis is the rectangle model accuracy itself), on the target tf_test_botaim ray shoots at (the default pistol holder; a rifle holder's
+// shares are a few points higher standing: his arms and gun cover more of the silhouette), de_dust2, inverted at the knots below. The crouched share tops out at 89.7 % (model accuracy 90), so
+// its 90 % knot is that. The old values: standing 36.1 / 46.9 / 54.6 / 63.4 / 75.4 / 84.0 / 92.9 / 97.2, crouched 36.3 / 50.3 / 60.2 / 67.0 / 75.4 / 79.9 / 84.8.
+const Knot kStanding[] = { { 0.0f, 0.0f }, { 40.0f, 43.2f }, { 50.0f, 51.3f }, { 60.0f, 58.9f }, { 70.0f, 69.4f }, { 80.0f, 83.7f }, { 85.0f, 90.7f }, { 88.0f, 92.4f }, { 90.0f, 93.6f } };
+const Knot kCrouched[] = { { 0.0f, 0.0f }, { 40.0f, 33.8f }, { 50.0f, 42.8f }, { 60.0f, 54.0f }, { 70.0f, 61.4f }, { 80.0f, 69.5f }, { 85.0f, 75.0f }, { 88.0f, 81.5f }, { 90.0f, 90.0f } };
 // the integral of sqrt( r^2 - t^2 ) from 0 to x ( 0 <= x <= r )
 double Seg( double r, double x )
 {
@@ -91,8 +95,16 @@ float BotAimRadius( float accuracyPct, float halfW, float halfH )
 	return lo;
 }
 
+#ifdef TF_DEV_TESTS
+bool g_modelAccuracyIdentity = false;
+#endif
+
 float ModelAccuracy( float accuracyPct, bool targetCrouched )
 {
+#ifdef TF_DEV_TESTS
+	if( g_modelAccuracyIdentity )
+		return tf_npc_aim::ClampPercent( accuracyPct );
+#endif
 	const Knot *k = targetCrouched ? kCrouched : kStanding;
 	const int n = targetCrouched ? (int)( sizeof( kCrouched ) / sizeof( kCrouched[0] )) : (int)( sizeof( kStanding ) / sizeof( kStanding[0] ));
 	const float p = tf_npc_aim::ClampPercent( accuracyPct );

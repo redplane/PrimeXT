@@ -16,6 +16,7 @@
 // cl.input.c  -- builds an intended movement command to send to the server
 
 #include "hud.h"
+#include "tf_hitbox_drawn.h"
 #include "utils.h"
 #include "cvardef.h"
 #include "usercmd.h"
@@ -599,6 +600,9 @@ void CL_CreateMove( float frametime, usercmd_t *cmd, int active )
 		gEngfuncs.GetViewAngles( viewangles );
 
 		CL_AdjustAngles( frametime, viewangles );
+#ifdef TF_DEV_TESTS
+		tf_hitbox_drawn::Aim( viewangles );	// P15ct.9: tf_dev_hitbox_aim: the crosshair on the drawn hit box of the nearest remote player (evidence only)
+#endif
 
 		memset( cmd, 0, sizeof( *cmd ));
 

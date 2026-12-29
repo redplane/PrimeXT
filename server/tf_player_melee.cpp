@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_ghost_server.h"
 #include "tf_ghost_rules.h"
 #include "tf_zombie_server.h"
+#include "tf_hitbox_pose.h"
 #include <stdio.h>
 
 namespace tf_player_melee
@@ -86,6 +87,7 @@ bool TraceMelee( CBasePlayer *pl, float reach, TraceResult &tr, Hit &out )
 	UTIL_MakeVectors( pl->pev->v_angle + pl->pev->punchangle );
 	const Vector src = pl->GetGunPosition();
 	const Vector end = src + gpGlobals->v_forward * reach;
+	tf_hitbox_pose::ShotScope hitScope( pl, &src, &end, 1, 20.0f );	// P15ct.9: the drawn limbs the line or its hull can touch
 	UTIL_TraceLine( src, end, dont_ignore_monsters, pl->edict(), &tr );
 	if( tr.flFraction >= 1.0f )
 	{

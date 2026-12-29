@@ -21,11 +21,35 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_item_push_server.h"
 #include "tf_shield_server.h"
 #include "tf_hostage_server.h"
+#include "tf_hitbox_pose.h"
+
+static Vector TF_FireBulletsImpl( CBaseEntity *shooter, int bullets, const Vector &origin, const matrix3x3 &orientation, float distance, float spread,
+	int bulletType, uint32_t seed, int damage, const IBulletDamageFilter *filter );
 
 Vector TF_FireBullets( CBaseEntity *shooter, int bullets, const Vector &origin, const matrix3x3 &orientation, float distance, float spread,
 	int bulletType, uint32_t seed, int damage, const IBulletDamageFilter *filter )
 {
+#ifdef TF_DEV_TESTS
+	if( shooter && shooter->IsPlayer() && CVAR_GET_FLOAT( "tf_dev_hitbox_nospread" ) > 0.0f )
+	{
+		// P15ct.9: the zero-spread test weapon flies exactly along the view, without the recoil kick of the last shot either (the headshot and limb evidence aims the crosshair)
+		const matrix3x3 view( shooter->pev->v_angle );
+		ALERT( at_console, "TFHITBOX shot shooter=%d origin=(%.0f %.0f %.0f) v_angle=(%.1f %.1f) fwd=(%.3f %.3f %.3f) cmd-angle-fix=%d\n", ENTINDEX( shooter->edict()), origin.x, origin.y, origin.z, shooter->pev->v_angle.x, shooter->pev->v_angle.y,
+			view.GetForward().x, view.GetForward().y, view.GetForward().z, (int)shooter->pev->fixangle );
+		return TF_FireBulletsImpl( shooter, bullets, origin, view, distance, 0.0f, bulletType, seed, damage, filter );
+	}
+#endif
+	return TF_FireBulletsImpl( shooter, bullets, origin, orientation, distance, spread, bulletType, seed, damage, filter );
+}
+
+static Vector TF_FireBulletsImpl( CBaseEntity *shooter, int bullets, const Vector &origin, const matrix3x3 &orientation, float distance, float spread,
+	int bulletType, uint32_t seed, int damage, const IBulletDamageFilter *filter )
+{
 	static const CSeededRandomGenerator randomGenerator;
+#ifdef TF_DEV_TESTS
+	if( CVAR_GET_FLOAT( "tf_dev_hitbox_nospread" ) > 0.0f )
+		spread = 0.0f;	// P15ct.9: the zero-spread test weapon (the headshot and limb evidence aims the crosshair, nothing else moves the bullet)
+#endif
 	float x = 0.0f, y = 0.0f;
 	TraceResult tr;
 
@@ -35,6 +59,19 @@ Vector TF_FireBullets( CBaseEntity *shooter, int bullets, const Vector &origin, 
 	tf_item_push_server::ShotScan itemScan;	// P13o: a shot pushes a weapon lying on the ground
 	itemScan.Begin( shooter );
 	tf_hostage_server::NoteShot( origin );	// P15cm.3 (H21): one gunshot per trigger pull, at the gun; a hostage near it hears a gunfight
+
+	// P15ct.9: the pellet segments first (the same seeds as the loop), so a shot scope can widen the players whose drawn limbs a pellet can touch
+	static Vector scopeEnds[24];
+	static Vector scopeStarts[24];
+	const int scopeCount = bullets <= 24 ? bullets : 0;	// more pellets than that: no scope (the engine box test as before)
+	for (int i = 1; i <= scopeCount; i++)
+	{
+		const float sx = randomGenerator.GetFloat(tf_pellets::Seed(seed, i, 1), -0.5f, 0.5f) + randomGenerator.GetFloat(tf_pellets::Seed(seed, i, 2), -0.5f, 0.5f);
+		const float sy = randomGenerator.GetFloat(tf_pellets::Seed(seed, i, 3), -0.5f, 0.5f) + randomGenerator.GetFloat(tf_pellets::Seed(seed, i, 4), -0.5f, 0.5f);
+		scopeStarts[i - 1] = origin;
+		scopeEnds[i - 1] = origin + ( orientation.GetForward() + sx * spread * orientation.GetRight() + sy * spread * orientation.GetUp()) * distance;
+	}
+	tf_hitbox_pose::ShotScope hitScope( shooter, scopeStarts, scopeEnds, scopeCount );
 
 	for (int i = 1; i <= bullets; i++)
 	{

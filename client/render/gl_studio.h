@@ -200,6 +200,10 @@ private:
 
 	// Set up model bone positions
 	void StudioSetupBones( void );	
+#ifdef TF_DEV_TESTS
+	void TfHitboxNote( void );	// P15ct.9: the drawn hit boxes of a remote player (tf_dev_hitbox_shotlog) and the shared pose check (tf_dev_hitbox_drawncheck)
+#endif
+
 
 	// External simulation for bones
 	void StudioCalcBonesExternal( Vector pos[], Vector4D q[] );
