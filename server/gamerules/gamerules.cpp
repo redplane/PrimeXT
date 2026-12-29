@@ -42,6 +42,7 @@
 #include "tf_team_vote_server.h"
 #include "weapons/tf_grenade.h"
 #include "weapons/tf_weapon_registry.h"
+#include "tf_magazines_server.h"
 
 extern edict_t *EntSelectSpawnPoint( CBaseEntity *pPlayer );
 extern DLL_GLOBAL CBaseEntity *g_pLastSpawn;
@@ -62,6 +63,7 @@ BOOL CGameRules::CanHaveAmmo( CBasePlayer *pPlayer, const char *pszAmmoName, int
 
 		if ( iAmmoIndex > -1 )
 		{
+			iMaxCarry = tf_magazines_server::CapFor( pPlayer, iAmmoIndex, iMaxCarry );	// P15cr.2
 			if ( pPlayer->AmmoInventory( iAmmoIndex ) < iMaxCarry )
 			{
 				// player has room for more of this type of ammo

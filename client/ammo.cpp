@@ -450,7 +450,7 @@ int CHudAmmo::MsgFunc_AmmoX( const char *pszName, int iSize, void *pbuf )
 	BEGIN_READ( pszName, pbuf, iSize );
 
 	int iIndex = READ_BYTE();
-	int iCount = READ_BYTE();
+	int iCount = READ_SHORT();	// P15cr.2: a reserve can pass 254
 
 	gWR.SetAmmo( iIndex, abs( iCount ));
 

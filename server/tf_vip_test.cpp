@@ -29,6 +29,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_map.h"
 #include "bot/tf_bot_nav.h"
 #include "nav/tf_nav_world.h"
+#include "weapons/tf_magazines.h"
 #include <stdarg.h>
 #include <stdio.h>
 
@@ -632,7 +633,7 @@ bool RunEquipStage( const char *what, CBasePlayer *vip, int formerIdx )
 		const bool complete = KitComplete( vip, why, sizeof( why ));
 		const int reserve = ReserveOfClass( vip, "weapon_deagle", &mx );
 		const int m61 = ReserveOfClass( vip, "weapon_m61" ), fb = ReserveOfClass( vip, "weapon_flashbang" );
-		ReportStage( "kit", complete && ActiveIsClass( vip, tf_vip_rules::kKitInHand ) && reserve == mx && m61 == 1 && fb == 1 && (int)vip->pev->armorvalue == 200 && vip->ArmourCap() == 200,
+		ReportStage( "kit", complete && ActiveIsClass( vip, tf_vip_rules::kKitInHand ) && reserve == tf_magazines::SpareRounds( "weapon_deagle" ) && m61 == 1 && fb == 1 && (int)vip->pev->armorvalue == 200 && vip->ArmourCap() == 200,
 			"complete=%d(%s) active=%s deagle-reserve=%d/%d m61=%d flashbang=%d armour=%.0f cap=%d", complete ? 1 : 0, why, vip->m_pActiveItem ? STRING( vip->m_pActiveItem->pev->classname ) : "none",
 			reserve, mx, m61, fb, vip->pev->armorvalue, vip->ArmourCap());
 	}

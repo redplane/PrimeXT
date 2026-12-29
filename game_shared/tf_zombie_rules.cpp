@@ -61,6 +61,11 @@ int StockHealthByte( int h )
 	return h < 0 ? 0 : ( h > 255 ? 255 : h );
 }
 
+int HealCap( int startHealth )
+{
+	return startHealth > 0 ? (int)( (long long)startHealth * kHealCapPercent / 100 ) : 0;
+}
+
 int HealStep( HealClock &c, float now, float lastHurt, bool still, int health, int maxHealth, const tf_zombie_class::HealRow &row )
 {
 	if( !( now == now ))	// NaN
@@ -80,12 +85,13 @@ int HealStep( HealClock &c, float now, float lastHurt, bool still, int health, i
 	}
 	if( now - c.quietSince < row.delay )
 		return 0;
-	if( health >= maxHealth )
+	const int cap = HealCap( maxHealth );	// P15cr.1: up to half of the start health
+	if( health >= cap )
 		return 0;
 	if( c.lastTick >= 0.0f && now - c.lastTick < row.period )
 		return 0;
 	c.lastTick = now;
-	const int room = maxHealth - health;
+	const int room = cap - health;
 	return row.amount < room ? row.amount : room;
 }
 

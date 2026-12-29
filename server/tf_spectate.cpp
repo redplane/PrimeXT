@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_spectate_rules.h"
 #include "tf_build.h"
 #include "tf_ghost_server.h"
+#include "tf_zombie_server.h"	// P15cr.1
 #include "tf_viewmodel_opacity.h"
 #include "bot/tf_bot_manager.h"
 #include "pm_defs.h"
@@ -426,6 +427,7 @@ void FillClientData( const CBasePlayer *pl, struct clientdata_s *cd )
 {
 	if( !IsSpectating( pl ))
 		return;
+	cd->vuser2.y = 0.0f;	// P15cr.1: no sprint effect for a spectator's own view; the in-eye view takes the watched zombie's
 	cd->vuser2.x = 0.0f;	// P15cg.3: a spectator's own view model code is opaque; only the in-eye view takes the watched player's
 	const State &s = g_state[const_cast<CBasePlayer *>( pl )->entindex()];
 	cd->iuser1 = pl->pev->iuser1;
@@ -438,6 +440,7 @@ void FillClientData( const CBasePlayer *pl, struct clientdata_s *cd )
 			cd->viewmodel = t->pev->viewmodel ? MODEL_INDEX( STRING( t->pev->viewmodel )) : 0;
 			cd->weaponanim = t->pev->weaponanim;
 			cd->fov = t->pev->fov;
+			cd->vuser2.y = tf_zombie_server::SkillActive( t ) ? 1.0f : 0.0f;	// P15cr.1: the watched zombie's sprint effect
 			cd->vuser2.x = (float)tf_viewmodel_opacity::EncodeCode( tf_viewmodel_opacity::SelfAmt( tf_ghost_server::ViewModelAmt( t ), t->pev->rendermode, t->pev->renderamt ));	// P15cg.3 (Q13)
 			return;
 		}

@@ -5005,7 +5005,7 @@ void TestZombiePhase( void )
 	Check( ZombiePhaseFor( 0, 0, ZombiePhase::Swarm ) == ZombiePhase::Surprise && ZombiePhaseFor( 0, 0, ZombiePhase::Surprise ) == ZombiePhase::Surprise, "zombie phase: no living player is surprise" );
 	Check( ZombiePhaseFor( -3, 10, ZombiePhase::Surprise ) == ZombiePhase::Surprise && ZombiePhaseFor( 5, -1, ZombiePhase::Surprise ) == ZombiePhase::Surprise, "zombie phase: negative counts count as 0" );
 	Check( ZombiePhaseFor( 1, 2, ZombiePhase::Surprise ) == ZombiePhase::Swarm, "zombie phase: 1 zombie against 1 human is swarm (50 %)" );
-	Check( kSwarmShare == 0.40f && kFleeShare == 0.30f && kHealResumeShare == 0.80f && kFleePercent == 30 && kHealResumePercent == 80 && kZombieRushM == 20.0f && kEngageM == 10.0f && kPackM == 15.0f && kSprintRushM == 15.0f, "zombie phase: the design constants (P15cp.2: rush from 20 m, engage 10 m, pack 15 m)" );
+	Check( kSwarmShare == 0.40f && kFleeShare == 0.30f && kHealResumeShare == 0.50f && kFleePercent == 30 && kHealResumePercent == 50 && kZombieRushM == 20.0f && kEngageM == 10.0f && kPackM == 15.0f && kSprintRushM == 15.0f, "zombie phase: the design constants (P15cp.2: rush from 20 m, engage 10 m, pack 15 m)" );
 	Check( !strcmp( ZombiePhaseName( ZombiePhase::Surprise ), "surprise" ) && !strcmp( ZombiePhaseName( ZombiePhase::Swarm ), "swarm" ), "zombie phase: the names" );
 	Check( !strcmp( ZombieStateName( ZombieState::Roam ), "roam" ) && !strcmp( ZombieStateName( ZombieState::Stalk ), "stalk" ) && !strcmp( ZombieStateName( ZombieState::Rush ), "rush" )
 		&& !strcmp( ZombieStateName( ZombieState::Flee ), "flee" ) && !strcmp( ZombieStateName( ZombieState::Heal ), "heal" ) && !strcmp( ZombieStateName( ZombieState::LastStand ), "laststand" ) && !strcmp( ZombieStateName( (ZombieState)99 ), "?" ), "zombie state: the names" );
@@ -5224,7 +5224,7 @@ void TestZombieFleeResume( void )
 	Check( ZombieShouldFlee( 29, 100 ) && !ZombieShouldFlee( 30, 100 ) && !ZombieShouldFlee( 31, 100 ), "zombie flee: 29 / 30 / 31 % of 100" );
 	Check( !ZombieShouldFlee( 0, 2500 ) && !ZombieShouldFlee( -5, 2500 ) && !ZombieShouldFlee( 10, 0 ) && !ZombieShouldFlee( 10, -1 ), "zombie flee: a dead zombie and no start health never flee" );
 	const float farU = 20.0f * kUnitsPerMeter;
-	Check( !ZombieResume( 1999, 2500, farU ) && ZombieResume( 2000, 2500, farU ) && ZombieResume( 2500, 2500, farU ), "zombie resume: at 80 % of the start health" );
+	Check( !ZombieResume( 1249, 2500, farU ) && ZombieResume( 1250, 2500, farU ) && ZombieResume( 2500, 2500, farU ) && !ZombieResume( 1499, 3001, farU ) && ZombieResume( 1500, 3001, farU ), "zombie resume (P15cr.1): at the heal cap, half of the start health (1250 of 2500, 1500 of 3001)" );
 	Check( ZombieResume( 100, 2500, 9.9f * kUnitsPerMeter ) && !ZombieResume( 100, 2500, 10.1f * kUnitsPerMeter ), "zombie resume: a human within 10 m ends the heal at any health" );
 	Check( ZombieResume( 100, 2500, NAN ) && !ZombieResume( 100, 0, farU ), "zombie resume: an unknown distance counts as near, no start health never heals" );
 }
@@ -5297,6 +5297,8 @@ void TestSkillUseFor( void )
 		"skill use: stalking, healing and roaming never sprint" );
 	Check( !SkillUseFor( 1, ZombieState::Rush, false, near14, 2500, 0, 500, true ) && !SkillUseFor( 1, ZombieState::Rush, false, near14, 2500, 2500, -1, true ), "skill use: no start health or a negative cost never" );
 	Check( SkillUseFor( 1, ZombieState::Rush, false, near14, 2500, 2500, 0, true ), "skill use: a free skill is allowed" );
+	Check( SkillUseFor( 1, ZombieState::Rush, false, near14, 300, 2500, 0, true ) && SkillUseFor( 1, ZombieState::Rush, true, far16, 1, 2500, 0, true ) && SkillUseFor( 1, ZombieState::Flee, false, far16, 1, 2500, 0, true ), "skill use (P15cr.1): cost 0: a rush at 300 of 2500, a swarm rush at 1 HP and a flee at 1 HP all sprint" );
+	Check( !SkillUseFor( 1, ZombieState::Rush, false, far16, 300, 2500, 0, true ) && !SkillUseFor( 1, ZombieState::Stalk, false, near14, 300, 2500, 0, true ) && !SkillUseFor( 1, ZombieState::Rush, false, near14, 300, 2500, 0, false ) && !SkillUseFor( 1, ZombieState::Rush, false, NAN, 300, 2500, 0, true ), "skill use (P15cr.1): cost 0 still asks the state, the distance and the clock" );
 }
 
 // ---- P15cm.6: the bots in a hostage rescue round ----

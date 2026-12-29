@@ -30,6 +30,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_server_switch.h"
 #include "tf_hostage_memory.h"
 #include "tf_chat_server.h"
+#include "tf_magazines_server.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -214,6 +215,11 @@ void TopUpReserve( CBasePlayer *pl, const char *classname )
 	const int idx = CBasePlayer::GetAmmoIndex( ammo->name );
 	if( idx < 0 )
 		return;
+	if( !IsBotPlayer( pl ) && tf_magazines_server::Limited( pl ))
+	{
+		tf_magazines_server::GiveSpare( pl, classname, 0 );	// P15cr.2: a human gets his spare magazines (reserve and carry limit), not the full carry
+		return;
+	}
 	const int have = pl->AmmoInventory( idx );
 	if( have < ammo->maxCarry )
 		pl->GiveAmmo( ammo->maxCarry - have, (char *)ammo->name, ammo->maxCarry );
@@ -454,6 +460,7 @@ void Equip( CBasePlayer *pl, const char *why )
 	PlayerState &st = pl->m_tfLoadout;
 	const bool hadBomb = FindBomb( pl ) != nullptr;
 	const int stripped = Strip( pl, why );
+	tf_magazines_server::BeginEquip( pl );	// P15cr.2: a human's carry limits start at 0 and grow with the guns he is given
 	const int mapEquip = TouchMapEquip( pl );
 
 	// P15as.3: a loadout always holds a melee weapon: a missing or rejected melee entry (an old client, hand-edited data) is the knife
@@ -472,7 +479,11 @@ void Equip( CBasePlayer *pl, const char *why )
 	const bool ghost = tf_ghost_server::ApplyLoadout( pl, eff );	// P15cf.6 (D6.2): a Ghost Rebel keeps only melee, flashbangs and (not on as_) the shield, no armour
 	tf_zombie_server::ApplyLoadout( pl, eff );	// P15ci.1 (Z25): no shield in a Zombie match
 	tf_vip_server::ApplyBan( pl, eff );		// P15ba.4: a VIP round bans shields, sniper rifles and explosive grenades (the slot stays empty)
-	Give( pl, eff, why );
+	{
+		tf_magazines_server::EquipScope magScope( pl );
+		Give( pl, eff, why );
+	}
+	tf_magazines_server::LogSpawn( pl );
 	st.given = eff;	// P15co.4
 	st.hasGiven = true;
 	const ArmorKind armor = ArmorOf( eff );		// P15bv.2: a spawn and the B change set the armour the same way (100 with an item, else 0)
@@ -566,6 +577,7 @@ int ApplyHostagePenalty( CBasePlayer *pl, char *keptOut, int keptSize )
 				const char *a = CBaseWeaponContext::ItemInfoArray[it->iWeaponID()].pszAmmo1;
 				if( a && nGone < MAX_AMMO_SLOTS )
 					snprintf( gone[nGone++], sizeof( gone[0] ), "%s", a );
+				tf_magazines_server::OnGunRemoved( pl, STRING( it->pev->classname ));	// P15cr.2: its spare magazines leave the carry limit
 				RemoveOne( pl, it );
 				removed++;
 			}
@@ -587,8 +599,12 @@ int ApplyHostagePenalty( CBasePlayer *pl, char *keptOut, int keptSize )
 			pl->m_rgAmmo[idx] = 0;
 	}
 	const Choice *sec = want.slot[(int)Slot::Secondary];
-	if( giveAllowed && sec && !FindItem( pl, sec->classname ) && TF_GiveLoadoutItem( pl, sec->classname ))
-		TopUpReserve( pl, sec->classname );
+	if( giveAllowed && sec && !FindItem( pl, sec->classname ))
+	{
+		tf_magazines_server::EquipScope magScope( pl );
+		if( TF_GiveLoadoutItem( pl, sec->classname ))
+			TopUpReserve( pl, sec->classname );
+	}
 	if( !pl->m_pActiveItem )
 	{
 		int weights[kSlotCount];

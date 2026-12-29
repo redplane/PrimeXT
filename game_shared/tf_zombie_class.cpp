@@ -23,7 +23,7 @@ const Def g_table[] =
 		2500, 1000, 8000,
 		tf_speed::kZombieClassicRunSpeed, tf_speed::kMinMaxSpeed, tf_speed::kGhostCrouchFactor,	// Z22: the crouch is the ghost's (+10 %), silent
 		{ 3.0f, 3.0f, 300 },	// Z23
-		{ SkillKind::Sprint, tf_speed::kZombieClassicSkillSpeed, 10.0f, 20.0f, 500 },
+		{ SkillKind::Sprint, tf_speed::kZombieClassicSkillSpeed, 10.0f, 20.0f, 0 },
 		"1", "1s",
 		{ ZC_SOUND( "hand_slash" ), ZC_SOUND( "hand_slash" ) },
 		{ ZC_SOUND( "hand_hitbody" ), ZC_SOUND( "hand_hitbody" ), ZC_SOUND( "hand_hitbody" ), ZC_SOUND( "hand_hitbody" ) },
@@ -82,7 +82,7 @@ SkillResult SkillTry( SkillClock &c, float now, int health, const SkillRow &row 
 	SkillTick( c, now, row );
 	if( c.state != SkillState::Ready )
 		return SkillResult::NotReady;
-	if( health <= row.healthCost )
+	if( row.healthCost > 0 && health <= row.healthCost )	// P15cr.1: the Classic sprint is free; the generic rule stays for a class with a cost
 		return SkillResult::NoHealth;
 	c.state = SkillState::Active;
 	c.until = now + row.duration;

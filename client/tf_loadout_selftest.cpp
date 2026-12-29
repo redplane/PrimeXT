@@ -18,6 +18,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_map_loadout.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_ammo.h"
+#include "weapons/tf_magazines.h"
+#include "weapon_context.h"
 #include "weapons/tf_grenade.h"
 #include <string.h>
 #include <stdio.h>
@@ -1200,9 +1202,89 @@ void TestLoadoutRetiredAug( void )
 	Check( WireForSelected( s ).find( ",aug," ) != std::string::npos && WireForSelected( s ).find( "auga1" ) == std::string::npos, "P15ca.1 retired: the wire of the renamed profile carries aug" );
 }
 
+// ---- P15cr.2: the spare magazines at spawn ----
+
+void TestMagazineTable( void )
+{
+	using namespace tf_magazines;
+	Check( SpareAtSpawn( Kind::Rifle ) == 2 && SpareAtSpawn( Kind::Marksman ) == 2 && SpareAtSpawn( Kind::Sniper ) == 2 && SpareAtSpawn( Kind::Smg ) == 3
+		&& SpareAtSpawn( Kind::Pistol ) == 5 && SpareAtSpawn( Kind::Shotgun ) == 3 && SpareAtSpawn( Kind::SecondaryShotgun ) == 5 && SpareAtSpawn( Kind::None ) == 0,
+		"P15cr.2 magazines: spare at spawn rifle 2, marksman 2, sniper 2, SMG 3, pistol 5, shotgun 3, Serbu 5, none 0" );
+	Check( RowCount() == 26, "P15cr.2 magazines: the table holds the 26 guns" );
+	int kinds[(int)Kind::Count] = {};
+	for( int i = 0; i < RowCount(); i++ )
+		kinds[(int)RowAt( i ).kind]++;
+	Check( kinds[(int)Kind::Rifle] == 5 && kinds[(int)Kind::Marksman] == 1 && kinds[(int)Kind::Sniper] == 4 && kinds[(int)Kind::Smg] == 6
+		&& kinds[(int)Kind::Pistol] == 7 && kinds[(int)Kind::Shotgun] == 2 && kinds[(int)Kind::SecondaryShotgun] == 1 && kinds[(int)Kind::None] == 0,
+		"P15cr.2 magazines: 5 rifles, 1 marksman, 4 snipers, 6 SMGs, 7 pistols, 2 shotguns, the Serbu" );
+	Check( Find( "weapon_knife" ) == nullptr && Find( "weapon_m61" ) == nullptr && Find( "weapon_flashbang" ) == nullptr && Find( "weapon_ballisticshield" ) == nullptr
+		&& Find( "weapon_c4" ) == nullptr && Find( "" ) == nullptr && Find( nullptr ) == nullptr && Find( "weapon_nothere" ) == nullptr,
+		"P15cr.2 magazines: the knife, grenades, shield, C4, empty and unknown names are not in the table" );
+	Check( SpareRounds( "weapon_ak47" ) == 60 && SpareRounds( "weapon_aug" ) == 60 && SpareRounds( "weapon_awp" ) == 20 && SpareRounds( "weapon_mp5navy" ) == 90
+		&& SpareRounds( "weapon_tmp" ) == 90 && SpareRounds( "weapon_hkusp" ) == 60 && SpareRounds( "weapon_coltpython" ) == 30 && SpareRounds( "weapon_m3" ) == 24
+		&& SpareRounds( "weapon_xm1014" ) == 21 && SpareRounds( "weapon_serbu" ) == 15 && SpareRounds( "weapon_p90" ) == 150 && SpareRounds( "weapon_knife" ) == 0 && SpareRounds( nullptr ) == 0,
+		"P15cr.2 magazines: AK-47 60, AUG 60, AWP 20, MP5 90, TMP 90, USP 60, Python 30, M3 24, XM1014 21, Serbu 15, P90 150, the knife 0" );
+	Check( SpareRounds( "weapon_hkusp" ) + SpareRounds( "weapon_ump45" ) == 135, "P15cr.2 magazines: USP + UMP-45 on .45 ACP bring 5 x 12 + 3 x 25 = 135" );
+	Check( !strcmp( KindName( Kind::Smg ), "smg" ) && !strcmp( KindName( Kind::SecondaryShotgun ), "secondary-shotgun" ) && !strcmp( KindName( Kind::None ), "none" ) && !strcmp( KindName( Kind::Count ), "" ),
+		"P15cr.2 magazines: the kind names" );
+}
+
+void TestMagazineTableCoversGuns( void )
+{
+	using WC = tf_weapon_registry::WeaponClass;
+	bool covered = true, rowsAreGuns = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		const bool gun = e.weaponClass == WC::Pistol || e.weaponClass == WC::Shotgun || e.weaponClass == WC::Rifle || e.weaponClass == WC::MarksmanRifle
+			|| e.weaponClass == WC::SniperRifle || e.weaponClass == WC::SubmachineGun;
+		const bool has = tf_magazines::Find( e.classname ) != nullptr;
+		if( gun && !has )
+		{
+			gEngfuncs.Con_Printf( "gun with no magazine row: %s\n", e.classname );
+			covered = false;
+		}
+		if( has && !gun )
+			rowsAreGuns = false;
+	}
+	for( int i = 0; i < tf_magazines::RowCount(); i++ )
+		if( !tf_weapon_registry::FindByClassname( tf_magazines::RowAt( i ).classname ))
+			rowsAreGuns = false;
+	Check( covered, "P15cr.2 magazines: every registry gun (pistol, shotgun, rifle, marksman, sniper, SMG) has a magazine row" );
+	Check( rowsAreGuns, "P15cr.2 magazines: every magazine row names a registry gun" );
+}
+
+void TestMagazineSizesAgree( void )
+{
+	bool ok = true;
+	for( int i = 0; i < tf_magazines::RowCount(); i++ )
+	{
+		const tf_magazines::Row &r = tf_magazines::RowAt( i );
+		const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( r.classname );
+		const int clip = e ? CBaseWeaponContext::ItemInfoArray[e->weaponId].iMaxClip : -1;
+		if( clip != r.magazine )
+		{
+			gEngfuncs.Con_Printf( "magazine mismatch: %s table %d, weapon %d\n", r.classname, r.magazine, clip );
+			ok = false;
+		}
+	}
+	Check( ok, "P15cr.2 magazines: every row's magazine equals the weapon's MAX_CLIP" );
+}
+
+void TestAmmoCap( void )
+{
+	using namespace tf_magazines;
+	Check( CapFor( -1, 180 ) == 180 && CapFor( 60, 180 ) == 60 && CapFor( 0, 180 ) == 0 && CapFor( 135, 100 ) == 135 && kMaxReserve == 999,
+		"P15cr.2 magazines: the cap is the player's limit when set (also above the type's maximum), else the type's maximum" );
+}
+
 void LoadoutSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
+	TestMagazineTable();
+	TestMagazineTableCoversGuns();
+	TestMagazineSizesAgree();
+	TestAmmoCap();
 	TestLoadoutCatalogue();
 	TestLoadoutCatalogueCoversRegistry();
 	TestLoadoutWireParse();

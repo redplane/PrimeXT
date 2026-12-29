@@ -79,6 +79,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_corpse_support.cpp"
 	"tf_eye_server.cpp"
 	"tf_loadout_server.cpp"
+	"tf_magazines_server.cpp"	# P15cr.2
 	"tf_loadout_test.cpp"
 	"tf_armour_test.cpp"
 	"tf_knockback_test.cpp"
