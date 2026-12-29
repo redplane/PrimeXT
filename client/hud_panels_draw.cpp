@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_trigger_mode.h"
 #include "tf_owned_texture.h"
 #include "tf_zombie_hud.h"
+#include "tf_survivor_rules.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -799,7 +800,13 @@ void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int 
 		DrawNumber( s_aDigit, L.clip, L.digitW, in.clip, true, r, g, b, true );
 		DrawGlyph( s_slash, L.slash.x, L.slash.y, r, g, b );	// r,g,b are already scaled by the fade alpha
 	}
-	DrawNumber( s_aDigit, L.reserve, L.digitW, reserve, false, r, g, b );
+	if( tf_survivor_rules::UnlimitedReserve( gEngfuncs.PhysInfo_ValueForKey( tf_survivor_rules::kUnlimitedPhysKey )))	// P15cr.4: a survivor's reserve is unlimited: the infinity mark instead of the number
+	{
+		const int sc = L.digitH / kGlyphH > 0 ? L.digitH / kGlyphH : 1;
+		DrawCodeText( L.reserve.x, L.reserve.y + ( L.digitH - kGlyphH * sc ) / 2, sc, "~", r, g, b );
+	}
+	else
+		DrawNumber( s_aDigit, L.reserve, L.digitW, reserve, false, r, g, b );
 	HUD_DrawFireModeIndicator( pw, L, r, g, b );	// P12o: after the numbers, same colour (red when empty)
 	SetMode( kRenderNormal );
 	s_exitMode[1] = s_mode;

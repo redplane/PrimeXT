@@ -595,7 +595,7 @@ bool ZombieResume( int health, int startHealth, float nearestHumanU )
 {
 	if( !( nearestHumanU == nearestHumanU ) || nearestHumanU < kHealInterruptM * kUnitsPerMeter )
 		return true;
-	return startHealth > 0 && (long long)health * 100 >= (long long)kHealResumePercent * startHealth;
+	return startHealth > 0 && health >= tf_zombie_rules::HealCap( startHealth );	// P15cr.1: a zombie never heals above the cap, so the cap is where the heal ends
 }
 
 LastStandWhy LastStand( bool fleeSpotFound, float pathPassesNearHumanU, float nearestHumanU, bool wayOutBlocked )
@@ -627,7 +627,7 @@ bool SkillUseFor( int skillKind, ZombieState s, bool swarmRush, float distToTarg
 	const int after = health - cost;
 	if( s == ZombieState::Flee )
 		return after >= 1;
-	if( (long long)after * 100 < (long long)kFleePercent * startHealth )
+	if( cost > 0 && (long long)after * 100 < (long long)kFleePercent * startHealth )	// P15cr.1: a free skill asks nothing of the health
 		return false;
 	if( s != ZombieState::Rush )
 		return false;

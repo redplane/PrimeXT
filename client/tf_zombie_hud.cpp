@@ -11,6 +11,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "parsemsg.h"
 #include "tf_zombie_hud.h"
 #include "tf_zombie_rules.h"
+#include "tf_survivor_rules.h"
 #include "tf_zombie_class.h"
 #include "tf_scaled_text.h"
 #include "tf_owned_texture.h"
@@ -29,6 +30,9 @@ int g_skillState = 0;
 float g_skillEnd = 0.0f;	// client time at which the Active or Cooldown state ends
 int g_cue = 0;
 float g_cueUntil = 0.0f;
+int g_kind = 0;				// P15cr.4: 0 Classic, 1 Survivor
+bool g_mix = false;			// P15cr.4: the match type is Mix
+float g_pickAt = -100.0f;	// P15cr.4: the client time the pick of a Survivor round was seen
 
 // P15ci.6: the countdown text, baked from the console font at 1.25 times the engine size, white
 TextureHandle g_cdTex;
@@ -150,7 +154,18 @@ int MsgTFZombie( const char *pszName, int iSize, void *pbuf )
 	const int health = READ_SHORT();
 	const int skillState = READ_BYTE();	// P15ci.4
 	const int skillTenths = READ_BYTE();	// P15ci.4
+	int roundKind = 0, flags = 0;
+	if( iSize >= 9 )	// P15cr.4: an older 7-byte message means a Classic round
+	{
+		roundKind = READ_BYTE();
+		flags = READ_BYTE();
+	}
 	END_READ();
+	const int newPhase = phase > 3 ? 0 : phase;
+	if( newPhase == 3 && g_phase == 1 && roundKind == 1 )	// P15cr.4: the countdown just ended in a Survivor round: "You are a SURVIVOR" / "You are a ZOMBIE"
+		g_pickAt = gEngfuncs.GetClientTime();
+	g_kind = roundKind == 1 ? 1 : 0;
+	g_mix = ( flags & 1 ) != 0;
 	g_skillState = skillState > 2 ? 0 : skillState;
 	g_skillEnd = gEngfuncs.GetClientTime() + (float)skillTenths * 0.1f;
 	g_phase = phase > 3 ? 0 : phase;
@@ -161,7 +176,7 @@ int MsgTFZombie( const char *pszName, int iSize, void *pbuf )
 
 State Save( void )
 {
-	return State{ g_health, g_phase, g_left, g_skillState, g_cue, g_skillEnd, g_cueUntil };
+	return State{ g_health, g_phase, g_left, g_skillState, g_cue, g_skillEnd, g_cueUntil, g_kind, g_mix, g_pickAt };
 }
 
 void Restore( const State &s )
@@ -173,6 +188,9 @@ void Restore( const State &s )
 	g_cue = s.cue;
 	g_skillEnd = s.skillEnd;
 	g_cueUntil = s.cueUntil;
+	g_kind = s.kind;
+	g_mix = s.mix;
+	g_pickAt = s.pickAt;
 }
 
 void Reset( void )
@@ -184,6 +202,9 @@ void Reset( void )
 	g_skillEnd = 0.0f;
 	g_cue = 0;
 	g_cueUntil = 0.0f;
+	g_kind = 0;
+	g_mix = false;
+	g_pickAt = -100.0f;
 }
 
 int SkillState( void )
@@ -237,6 +258,22 @@ void DrawSkillBar( int x, int y, int w )
 	DrawConsoleString( x, ty, text );
 }
 
+int RoundKind( void )
+{
+	return g_kind;
+}
+
+bool MixMatch( void )
+{
+	return g_mix;
+}
+
+bool PickTextShown( void )
+{
+	const float t = gEngfuncs.GetClientTime() - g_pickAt;
+	return g_kind == 1 && t >= 0.0f && t < tf_survivor_rules::kPickTextSeconds;
+}
+
 int WirePhase( void )
 {
 	return g_phase;
@@ -264,11 +301,48 @@ void DrawCentreText( void )
 			DrawConsoleString( cx, cy, cue );
 		}
 	}
-	if( tf_zombie_rules::CentreText( g_phase, g_left, text, sizeof( text )) <= 0 )
+	const tf_zombie_type::RoundKind kind = g_kind == 1 ? tf_zombie_type::RoundKind::Survivor : tf_zombie_type::RoundKind::Classic;
+	// P15cr.4: at the pick of a Survivor round every player sees what he is for 3 s (a spectator sees nothing)
+	if( PickTextShown())
+	{
+		const char *pick = tf_survivor_rules::PickText( kind, IsZombie(), IsZombie() || gHUD.m_Health.m_iHealth > 0 );
+		if( pick )
+		{
+			if( !DrawCountdownBig( pick ))
+			{
+				const int plen = ConsoleStringLen( pick );
+				const int px = ( ScreenWidth - plen ) / 2, py = ScreenHeight / 4;
+				FillRGBA( px - 12, py - 6, plen + 24, 26, 0, 0, 0, 120 );
+				gEngfuncs.pfnDrawSetTextColor( 1.0f, 1.0f, 1.0f );
+				DrawConsoleString( px, py, pick );
+			}
+			return;
+		}
+	}
+	const int textLen = tf_survivor_rules::CentreText( g_phase, g_left, kind, text, sizeof( text ));
+	if( textLen <= 0 )
 		return;
+	// P15cr.4 (A8): in a Mix match a second line names the kind of this round, under the countdown and the wait text
+	const char *mixLine = tf_survivor_rules::MixLine( g_mix, g_phase, kind );
+	const auto drawMix = [&]( int top )
+	{
+		if( !mixLine )
+			return;
+		const int mlen = ConsoleStringLen( mixLine );
+		const int mx = ( ScreenWidth - mlen ) / 2;
+		FillRGBA( mx - 12, top - 4, mlen + 24, 26, 0, 0, 0, 120 );
+		gEngfuncs.pfnDrawSetTextColor( 0.0f, 0.0f, 0.0f );
+		DrawConsoleString( mx + 1, top + 1, mixLine );
+		gEngfuncs.pfnDrawSetTextColor( kind == tf_zombie_type::RoundKind::Survivor ? 0.45f : 0.95f, kind == tf_zombie_type::RoundKind::Survivor ? 0.85f : 0.55f, kind == tf_zombie_type::RoundKind::Survivor ? 1.0f : 0.35f );
+		DrawConsoleString( mx, top, mixLine );
+	};
 	const bool countdown = g_phase == 1;	// P15ci.6: only the countdown is big and white; "Waiting for players" keeps the small yellow text
 	if( countdown && DrawCountdownBig( text ))
+	{
+		const float hs = ScreenHeight > 0 ? (float)RealParm( PARM_SCREEN_HEIGHT, ScreenHeight ) / (float)ScreenHeight : 1.0f;
+		drawMix( ScreenHeight / 4 + (int)( (float)( g_cdH + 12 ) / hs + 0.5f ) + 12 );
 		return;
+	}
 	const int len = ConsoleStringLen( text );
 	const int x = ( ScreenWidth - len ) / 2, y = ScreenHeight / 4;
 	FillRGBA( x - 12, y - 6, len + 24, 26, 0, 0, 0, 120 );
@@ -279,6 +353,7 @@ void DrawCentreText( void )
 	else
 		gEngfuncs.pfnDrawSetTextColor( 1.0f, 0.85f, 0.2f );
 	DrawConsoleString( x, y, text );
+	drawMix( y + 34 );
 }
 
 bool IsZombie( void )

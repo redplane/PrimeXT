@@ -347,10 +347,10 @@ void CTfBot::ZombieThink( CBasePlayer *pl, float now )
 		if( a.state == ZombieState::Heal && ZombieResume( hp, start, nearestU ))
 		{
 			a.resumes++;
-			ALERT( at_console, "TFBOTZ resume bot=%d health=%d/%d human-dist=%.1fm healed-for=%.1fs why=%s\n", m_index, hp, start, nearestU / kUnitsPerMeter, now - a.healStartAt, hp * 100 >= kHealResumePercent * start ? "healed" : "human-near" );
+			ALERT( at_console, "TFBOTZ resume bot=%d health=%d/%d human-dist=%.1fm healed-for=%.1fs why=%s\n", m_index, hp, start, nearestU / kUnitsPerMeter, now - a.healStartAt, hp >= tf_zombie_rules::HealCap( start ) ? "healed" : "human-near" );
 			m_gr.fleeNode = -1;
 			a.arrivedFlee = false;
-			ZombieSetState( ZombieState::Roam, hp * 100 >= kHealResumePercent * start ? "healed" : "human-near", now );
+			ZombieSetState( ZombieState::Roam, hp >= tf_zombie_rules::HealCap( start ) ? "healed" : "human-near", now );
 		}
 		// ---- 3. flee ----
 		int packNear = 0;		// P15cp.2 D2.7: the other living zombies within kPackM (a straight line)

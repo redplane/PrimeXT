@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/tf_weapon_anim.h"
+#include "tf_survivor_rules.h"
 #include <cmath>
 #include <utility>
 
@@ -104,6 +105,7 @@ void CBasePlayerGun::SetReserveAmmo( int rounds )
 		return;
 	const int current = ReserveAmmo();
 	const int limit = MaxReserveAmmo();	// 0 or -1 = no known carry limit (no clamp); a reserve already above it is only ever lowered
+	rounds = tf_survivor_rules::KeptReserve( current, rounds, tf_survivor_rules::UnlimitedReserve( m_pLayer->GetOwnerPhysValue( tf_survivor_rules::kUnlimitedPhysKey )));	// P15cr.4: a survivor's reserve never goes down (server and prediction agree)
 	if( rounds < 0 )
 		rounds = 0;
 	else if( limit > 0 && rounds > limit && rounds > current )
@@ -120,13 +122,12 @@ void CBasePlayerGun::CompleteReload()
 {
 	// P11f: the same arithmetic as when the reload started (the clip does not change in between), with the chamber rule
 	const int j = RoundsToReload();
-#ifndef CLIENT_DLL
-	ALERT( at_aiconsole, "TFRELOAD done clip=%d reserve=%d\n", m_iClip + j, ReserveAmmo() - j );
-#endif
-
 	// Add them to the clip
 	SetClip( Clip() + j );
 	SetReserveAmmo( ReserveAmmo() - j );
+#ifndef CLIENT_DLL
+	ALERT( at_aiconsole, "TFRELOAD done clip=%d reserve=%d\n", Clip(), ReserveAmmo());	// P15cr.4: the real values (a survivor's reserve does not go down)
+#endif
 }
 
 void CBasePlayerGun::StepBurst()

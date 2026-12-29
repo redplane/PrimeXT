@@ -39,6 +39,7 @@
 #include "tf_map_vote_server.h"
 #include "tf_team_vote_server.h"
 #include "tf_chat_server.h"	// P15co.1
+#include "tf_zombie_server.h"	// P15cr.4: the kill-feed icon of a zombie
 #include "physcallback.h"
 #include "tf_kill_mark_server.h"
 #include "bot/tf_bot_chat_server.h"
@@ -577,6 +578,11 @@ void CHalfLifeMultiplay::DeathNotice( CBasePlayer *pVictim, entvars_t *pKiller, 
 		killer_weapon_name += 8;
 	else if ( strncmp( killer_weapon_name, "func_", 5 ) == 0 )
 		killer_weapon_name += 5;
+
+	// P15cr.4 (D4.5): a living zombie's kill (a survivor of a Survivor round) shows the zombie hand icon, whatever his hand's weapon name
+	if( Killer && Killer->IsPlayer())
+		if( const char *icon = tf_zombie_server::KillIconFor( static_cast<CBasePlayer *>( Killer )))
+			killer_weapon_name = icon;
 
 	MESSAGE_BEGIN( MSG_ALL, gmsgDeathMsg );
 		WRITE_BYTE( killer_index );						// the killer
