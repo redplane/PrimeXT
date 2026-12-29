@@ -7,6 +7,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "tf_survivor_rules.h"
+#include "tf_nemesis_rules.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -28,11 +29,15 @@ bool InfectsOnHit( RoundKind k, bool phaseLive, bool attackerZombie, bool target
 {
 	if( k == RoundKind::Survivor )
 		return false;
+	if( k == RoundKind::Nemesis )	// P15cs.1
+		return tf_nemesis_rules::InfectsOnHit();
 	return tf_zombie_rules::InfectsOnHit( phaseLive, attackerZombie, targetLivingHuman );
 }
 
 bool SidesMayHurt( RoundKind k, int attackerTeam, int victimTeam, bool self )
 {
+	if( k == RoundKind::Nemesis )	// P15cs.1
+		return tf_nemesis_rules::SidesMayHurt( attackerTeam, victimTeam, self );
 	if( k == RoundKind::Survivor && !self && attackerTeam == tf_zombie_rules::kZombieTeam && victimTeam == tf_zombie_rules::kHumanTeam )
 		return true;
 	return tf_zombie_rules::SidesMayHurt( attackerTeam, victimTeam, self );
@@ -77,6 +82,8 @@ int CentreText( int wirePhase, int left, RoundKind k, char *buf, int size )
 		buf[size - 1] = 0;
 		return (int)strlen( buf );
 	}
+	if( k == RoundKind::Nemesis )	// P15cs.1
+		return tf_nemesis_rules::CentreText( wirePhase, left, buf, size );
 	return tf_zombie_rules::CentreText( wirePhase, left, buf, size );
 }
 
@@ -87,6 +94,8 @@ const char *MixLine( bool mixMatch, int wirePhase, RoundKind k )
 
 const char *PickText( RoundKind k, bool isZombie, bool alive )
 {
+	if( k == RoundKind::Nemesis )	// P15cs.1
+		return tf_nemesis_rules::PickText( isZombie, alive );
 	if( k != RoundKind::Survivor || !alive )
 		return nullptr;
 	return isZombie ? "You are a ZOMBIE" : "You are a SURVIVOR";
@@ -94,6 +103,8 @@ const char *PickText( RoundKind k, bool isZombie, bool alive )
 
 const char *SideLabel( int team, RoundKind k )
 {
+	if( k == RoundKind::Nemesis )	// P15cs.1
+		return tf_nemesis_rules::SideLabel( team );
 	if( team == tf_zombie_rules::kZombieTeam )
 		return "Zombie";
 	if( team == tf_zombie_rules::kHumanTeam )

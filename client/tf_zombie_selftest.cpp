@@ -251,7 +251,7 @@ void TestClassTable( void )
 	using namespace tf_zombie_class;
 	int n = 0;
 	const Def *t = Table( n );
-	Check( n == 1 && (int)ClassId::Count == 1 && t, "class table: one row" );
+	Check( n == 2 && (int)ClassId::Count == 2 && t, "class table: two rows (Classic, Nemesis: P15cs.1)" );
 	const Def *c = Find( ClassId::Classic );
 	Check( c == &t[0] && c->id == ClassId::Classic && !strcmp( c->name, "Classic" ) && !strcmp( c->code, "zombie-classic" ) && !strcmp( c->modelKey, "zombie" ), "class table: the row is Classic, code zombie-classic, model key zombie" );
 	Check( c->health == 2500 && c->firstBonusPerPlayer == 1000 && c->firstHealthMax == 8000, "class table: health 2500, first-zombie bonus 1000 per player capped at 8000 (Z13)" );
@@ -269,9 +269,9 @@ void TestClassTable( void )
 	bool unique = true;
 	for( int i = 0; i < n; i++ )
 		for( int j = i + 1; j < n; j++ )
-			unique = unique && strcmp( t[i].code, t[j].code ) && strcmp( t[i].physKey, t[j].physKey );
-	Check( unique, "class table: codes and keys are unique" );
-	Check( !Find( (ClassId)1 ) && !Find( ClassId::Count ) && !Find( (ClassId)255 ), "class table: Find out of range gives nullptr" );
+			unique = unique && strcmp( t[i].physKey, t[j].physKey ) && strcmp( t[i].physKeySkill, t[j].physKeySkill );
+	Check( unique, "class table: the physics keys are unique (P15cs.1: the Nemesis shares the Classic code, model and hand, so the codes are not)" );
+	Check( !Find( (ClassId)2 ) && !Find( ClassId::Count ) && !Find( (ClassId)255 ), "class table: Find out of range gives nullptr" );
 }
 
 void TestFromPhysKey( void )
@@ -295,11 +295,11 @@ void TestFromPhysKey( void )
 void TestClampHealth( void )
 {
 	using tf_zombie_rules::ClampHealth;
-	Check( ClampHealth( 0 ) == 1 && ClampHealth( -5 ) == 1 && ClampHealth( 1 ) == 1 && ClampHealth( 2500 ) == 2500 && ClampHealth( 8191 ) == 8191 && ClampHealth( 8192 ) == 8191 && ClampHealth( 9000 ) == 8191 && ClampHealth( 2000000000 ) == 8191,
-		"ClampHealth: 0, -5 -> 1; 1, 2500, 8191 kept; 8192, 9000, 2e9 -> 8191" );
+	Check( ClampHealth( 0 ) == 1 && ClampHealth( -5 ) == 1 && ClampHealth( 1 ) == 1 && ClampHealth( 2500 ) == 2500 && ClampHealth( 10000 ) == 10000 && ClampHealth( 16383 ) == 16383 && ClampHealth( 16384 ) == 16383 && ClampHealth( 20000 ) == 16383 && ClampHealth( 2000000000 ) == 16383,
+		"ClampHealth: 0, -5 -> 1; 1, 2500, 10000, 16383 kept; 16384, 20000, 2e9 -> 16383 (P15cs.1: 15 signed bits)" );
 	using tf_zombie_rules::StockHealthByte;
 	Check( StockHealthByte( -1 ) == 0 && StockHealthByte( 0 ) == 0 && StockHealthByte( 100 ) == 100 && StockHealthByte( 255 ) == 255 && StockHealthByte( 256 ) == 255 && StockHealthByte( 2500 ) == 255, "StockHealthByte: never negative, never above 255 (nothing wraps)" );
-	Check( tf_zombie_rules::kMaxWireHealth == 8191 && tf_zombie_rules::kMaxWireHealth == ( 1 << 13 ) - 1, "kMaxWireHealth is the 14 signed bits of delta.lst" );
+	Check( tf_zombie_rules::kMaxWireHealth == 16383 && tf_zombie_rules::kMaxWireHealth == ( 1 << 14 ) - 1, "kMaxWireHealth is the 15 signed bits of delta.lst (P15cs.1)" );
 	{	// P15ci.5: a client that is told nothing: the live state is saved, cleared for the check and put back (a zombie host does not change the result)
 		const tf_zombie_hud::State saved = tf_zombie_hud::Save();
 		tf_zombie_hud::Reset();
@@ -560,12 +560,12 @@ void TestZombieSpeed( void )
 	Check( NearF( z.run * kBaseMaxSpeed, 250.0f, 0.01f ) && NearF( z.crouch, kGhostCrouchFactor ), "FactorsFromKeys( \"\", \"1\" ): run 250 u/s, crouch the ghost's factor" );
 	Check( NearF( FactorsFromKeys( "0", "1s" ).run * kBaseMaxSpeed, 275.0f, 0.01f ) && NearF( FactorsFromKeys( nullptr, "1s" ).crouch, kGhostCrouchFactor ), "FactorsFromKeys: \"1s\" runs 275 u/s" );
 	bool plain = true;
-	for( const char *v : { (const char *)nullptr, "", "0", "x", "2" } )
+	for( const char *v : { (const char *)nullptr, "", "0", "x", "3" } )
 	{
 		const SpeedFactors f = FactorsFromKeys( "0", v );
 		plain = plain && f.run == 1.0f && f.crouch == 1.0f;
 	}
-	Check( plain, "FactorsFromKeys: plain keys (nullptr, \"\", \"0\", \"x\", \"2\") leave the factors at 1" );
+	Check( plain, "FactorsFromKeys: plain keys (nullptr, \"\", \"0\", \"x\", \"3\") leave the factors at 1" );
 	const SpeedFactors g = FactorsFromKeys( "1", "1" );
 	Check( NearF( g.run * kBaseMaxSpeed, kGhostRunSpeed, 0.01f ), "FactorsFromKeys: the ghost key wins (a player is never both)" );
 	const SpeedFactors ghostOnly = FactorsFromKey( "1" );

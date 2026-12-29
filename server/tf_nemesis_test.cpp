@@ -1,0 +1,501 @@
+/*
+tf_nemesis_test.cpp - Tactical Force P15cs.1: tf_test_nemesis (test build only)
+  tf_test_nemesis type:     the cvar word nemesis is the match type; NextRoundKind gives Nemesis every round
+  tf_test_nemesis pick:     right after the pick of a Nemesis round: the nemeses on the Zombie side (the count of the rule) with 10000 HP, max 10000, no armour, tfzm "2"; every other living player a human with his weapons
+  tf_test_nemesis heal setup <health> [nemesis]: sets the nemesis's health, freezes him (still) and restarts the heal clock; tf_test_nemesis heal check <expected> reads the result and unfreezes him
+  tf_test_nemesis hit [nemesis [human]]: a slash on a 100 HP human with Kevlar + Helmet does the doubled knife damage (70, 63 health), a full stab kills; never an infection
+  tf_test_nemesis shove bullet|blast [nemesis [human]]: a human's bullet of 30 / explosion of 100 shoves the nemesis at half strength (88.6 / 118.1 u/s), no stagger key
+  tf_test_nemesis death [nemesis [human]]: a killed human and a killed nemesis stay dead on their side (no infection, no zombify)
+  tf_test_nemesis stand [a [b]]: nemesis b stands frozen in front of nemesis a (the tag screenshot)
+  tf_test_nemesis late <player>: a player who joined after the pick is not alive in the round
+  tf_test_nemesis wire:     sends the TFZombie state to every nemesis (the client logs the kind and the max health it read)
+  tf_test_nemesis god:      every living human takes no damage (FL_GODMODE), for the clock evidence
+  tf_test_nemesis kill humans|nemeses: kills every living human / nemesis and decides the round at once (the TFZOMBIE round-end line is the proof)
+  tf_test_nemesis leave:    every living nemesis bot is kicked (a disconnect counts as dead)
+  tf_test_nemesis classic | survivor: with those types the round kind is as before and nobody is a nemesis
+  tf_dev_nemesis_pick <player> (cvar): this player is the first nemesis of the next Nemesis round (0 = random)
+  tf_dev_nemesis_cmd <text> (cvar): a console text that runs at the pick of a Nemesis round
+Prints "TFNEMESISTEST ok|FAIL <what>" lines and a summary.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#ifdef TF_DEV_TESTS
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+#include "player.h"
+#include "weapons.h"
+#include "gamerules.h"
+#include "tf_mode.h"
+#include "tf_zombie_server.h"
+#include "tf_zombie_type_server.h"
+#include "tf_nemesis_rules.h"
+#include "tf_zombie_rules.h"
+#include "tf_zombie_mode.h"
+#include "tf_teams.h"
+#include "tf_player_melee.h"
+#include "tf_knockback.h"
+#include "weapons/tf_melee.h"
+#include "weapons/tf_speed.h"
+#include "weapons/knife.h"
+#include "tf_loadout_server.h"
+#include "bot/tf_bot_manager.h"
+#include <string.h>
+#include <stdlib.h>
+#include <math.h>
+
+namespace
+{
+int g_passed, g_failed;
+
+void Check( bool ok, const char *name )
+{
+	if( ok ) { g_passed++; ALERT( at_console, "TFNEMESISTEST ok %s\n", name ); }
+	else { g_failed++; ALERT( at_console, "TFNEMESISTEST FAIL %s\n", name ); }
+}
+
+bool NearF( float a, float b ) { return fabsf( a - b ) < 0.5f; }
+
+CBasePlayer *PlayerAt( int i )
+{
+	CBasePlayer *p = i > 0 ? (CBasePlayer *)UTIL_PlayerByIndex( i ) : nullptr;
+	return ( p && p->IsPlayer()) ? p : nullptr;
+}
+
+bool Observing( const CBasePlayer *p )
+{
+	return ( p->m_afPhysicsFlags & PFLAG_OBSERVER ) != 0;
+}
+
+const char *KeyOf( CBasePlayer *p, const char *key )
+{
+	char *info = (char *)g_engfuncs.pfnGetPhysicsInfoString( p->edict());
+	return info ? g_engfuncs.pfnInfoKeyValue( info, key ) : "";
+}
+
+CBasePlayer *Pick( bool nemesis, CBasePlayer *not1 )
+{
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = PlayerAt( i );
+		if( p && p != not1 && p->IsAlive() && !Observing( p ) && ( nemesis ? tf_zombie_server::IsNemesis( p ) : tf_zombie_server::IsHuman( p )))
+			return p;
+	}
+	return nullptr;
+}
+
+CBasePlayer *ArgOr( int argIndex, bool nemesis, CBasePlayer *not1 )
+{
+	if( CMD_ARGC() > argIndex )
+		if( CBasePlayer *p = PlayerAt( atoi( CMD_ARGV( argIndex ))))
+			return p;
+	return Pick( nemesis, not1 );
+}
+
+bool LiveNemesisRound( const char *what )
+{
+	if( !tf_zombie_server::MatchOn() || tf_zombie_server::RoundKind() != tf_zombie_type::RoundKind::Nemesis || !tf_zombie_server::RoundLive() || tf_zombie_server::Phase() != tf_zombie_rules::ZPhase::Live )
+	{
+		Check( false, what );
+		return false;
+	}
+	return true;
+}
+
+// the victim stands 40 u in front of the attacker, both level, facing each other; every other living player steps away (the swing is clear)
+void Face( CBasePlayer *a, CBasePlayer *v )
+{
+	const float yaw = a->pev->v_angle.y;
+	UTIL_MakeVectors( Vector( 0, yaw, 0 ));
+	UTIL_SetOrigin( v, a->pev->origin + gpGlobals->v_forward * 40.0f );
+	v->pev->velocity = g_vecZero;
+	v->pev->angles = Vector( 0, yaw + 180.0f, 0 );
+	v->pev->v_angle = v->pev->angles;
+	v->pev->fixangle = 1;
+	a->pev->v_angle.x = 0.0f;
+	a->pev->angles = a->pev->v_angle;
+	a->pev->fixangle = 1;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *o = PlayerAt( i );
+		if( o && o != a && o != v && o->IsAlive())
+		{
+			UTIL_SetOrigin( o, a->pev->origin - gpGlobals->v_forward * 500.0f + Vector( 0, 0, 2.0f * (float)i ));
+			o->pev->velocity = g_vecZero;
+		}
+	}
+}
+
+void TestType( void )
+{
+	namespace tzs = tf_zombie_type_server;
+	namespace tzt = tf_zombie_type;
+	const char *hostWas = CVAR_GET_STRING( tzs::kHostCvar );
+	char saved[32];
+	snprintf( saved, sizeof( saved ), "%s", hostWas ? hostWas : "classic" );
+	CVAR_SET_STRING( tzs::kHostCvar, "nemesis" );
+	tzs::BeginMap( true );
+	Check( tzs::MatchType() == tzt::ZombieType::Nemesis, "type: the host's nemesis is the match type (TFZOMBIE type=nemesis why=host)" );
+	int n = 0;
+	for( int i = 0; i < 10; i++ )
+		n += tzs::NextRoundKind( 2000 + i ) == tzt::RoundKind::Nemesis ? 1 : 0;
+	Check( n == 10, "type: every round of a Nemesis match is a Nemesis round" );
+	CVAR_SET_STRING( tzs::kHostCvar, "Nemesis" );
+	tzs::BeginMap( true );
+	Check( tzs::MatchType() == tzt::ZombieType::Nemesis, "type: 'Nemesis' (letter case ignored)" );
+	CVAR_SET_STRING( tzs::kHostCvar, "classic" );
+	CVAR_SET_STRING( tzs::kVoteCvar, "nemesis" );
+	tzs::BeginMap( true );
+	Check( tzs::MatchType() == tzt::ZombieType::Nemesis, "type: the vote's nemesis wins over the host's classic" );
+	tzs::BeginMap( false );
+	CVAR_SET_STRING( tzs::kHostCvar, "nemesis" );
+	tzs::BeginMap( false );
+	Check( tzs::MatchType() == tzt::ZombieType::Classic, "type: outside a Zombie match the type is Classic" );
+	CVAR_SET_STRING( tzs::kHostCvar, saved );
+	tzs::BeginMap( tf_zombie_server::MatchOn());	// the real map's type again
+}
+
+void TestPick( void )
+{
+	if( !LiveNemesisRound( "pick: needs a Live Nemesis round after the pick" ))
+		return;
+	int humans = 0, nemeses = 0, living = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = PlayerAt( i );
+		if( !p || !p->IsAlive() || Observing( p ) || p->m_tfTeam == tf_teams::Team::Unassigned )
+			continue;
+		living++;
+		if( tf_zombie_server::IsNemesis( p ))
+		{
+			nemeses++;
+			ALERT( at_console, "TFNEMESISTEST pick nemesis=%d health=%.0f max=%.0f armour=%.0f key=%s team=%d\n", i, p->pev->health, p->pev->max_health, p->pev->armorvalue, KeyOf( p, tf_speed::kZombiePhysKey ), (int)p->m_tfTeam );
+			Check( p->pev->health <= 10000.0f && p->pev->max_health == 10000.0f && p->pev->health >= 9000.0f, "pick: a nemesis starts with 10000 HP whatever the player count" );
+			Check( p->pev->armorvalue == 0.0f, "pick: a nemesis has no armour" );
+			Check( !strcmp( KeyOf( p, tf_speed::kZombiePhysKey ), "2" ), "pick: a nemesis has the physics key tfzm 2" );
+			Check( (int)p->m_tfTeam == tf_zombie_rules::kZombieTeam, "pick: a nemesis is on the Zombie side" );
+		}
+		else if( tf_zombie_server::IsHuman( p ))
+		{
+			humans++;
+			int items = 0;
+			for( int s = 0; s < MAX_ITEM_TYPES; s++ )
+				for( CBasePlayerItem *it = p->m_rgpPlayerItems[s]; it; it = it->m_pNext )
+					items++;
+			ALERT( at_console, "TFNEMESISTEST pick human=%d health=%.0f armour=%.0f items=%d key=%s\n", i, p->pev->health, p->pev->armorvalue, items, KeyOf( p, tf_speed::kZombiePhysKey ));
+			Check( items >= 1 && p->pev->health >= 1.0f && p->pev->health <= 100.0f, "pick: a human keeps his weapons and 100 HP or less" );
+			Check( strcmp( KeyOf( p, tf_speed::kZombiePhysKey ), "2" ) != 0 && strcmp( KeyOf( p, "tfsv" ), "1" ) != 0, "pick: a human has no tfzm 2 and no unlimited reserve (tfsv)" );
+		}
+	}
+	const int want = tf_nemesis_rules::NemesisCount( living );
+	ALERT( at_console, "TFNEMESISTEST pick living=%d nemeses=%d humans=%d want-nemeses=%d\n", living, nemeses, humans, want );
+	Check( nemeses == want, "pick: the nemesis count is the rule's (1 for 2-8, 2 for 9-15, 3 for 16-29, 4 from 30)" );
+	Check( nemeses + humans == living, "pick: every living player is a nemesis or a human (no ordinary zombie)" );
+}
+
+void TestHeal( void )
+{
+	const char *sub = CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "";
+	if( !strcmp( sub, "setup" ))
+	{
+		CBasePlayer *z = ArgOr( 4, true, nullptr );
+		const float hp = CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : 7300.0f;
+		if( !z || !tf_zombie_server::IsNemesis( z ))
+		{
+			Check( false, "heal setup: needs a living nemesis" );
+			return;
+		}
+		z->pev->health = hp;
+		z->pev->flags |= FL_FROZEN | FL_GODMODE;	// still, and the humans' shots do not count as hurt
+		z->pev->velocity = g_vecZero;
+		tf_zombie_server::DevResetHeal( z );
+		ALERT( at_console, "TFNEMESISTEST heal setup nemesis=%d health=%.0f max=%.0f\n", z->entindex(), z->pev->health, z->pev->max_health );
+		Check( true, "heal setup: the nemesis is hurt, frozen (still) and his heal clock restarted" );
+	}
+	else if( !strcmp( sub, "check" ))
+	{
+		CBasePlayer *z = ArgOr( 4, true, nullptr );
+		const float want = CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : 7500.0f;
+		if( !z )
+		{
+			Check( false, "heal check: needs a living nemesis" );
+			return;
+		}
+		z->pev->flags &= ~( FL_FROZEN | FL_GODMODE );
+		ALERT( at_console, "TFNEMESISTEST heal check nemesis=%d health=%.0f heals=%d first-at=%.2f expected=%.0f\n", z->entindex(), z->pev->health, tf_zombie_server::DevHealCount( z ), tf_zombie_server::DevFirstHealAt( z ), want );
+		if( want >= 0.0f )
+			Check( z->pev->health == want, "heal check: the health is the expected value (never above 7500 by healing)" );
+	}
+	else
+		ALERT( at_console, "usage: tf_test_nemesis heal setup <health> [player] | heal check <expected> [player]\n" );
+}
+
+void TestHit( void )
+{
+	if( !LiveNemesisRound( "hit: needs a Live Nemesis round after the pick" ))
+		return;
+	CBasePlayer *z = ArgOr( 2, true, nullptr );
+	CBasePlayer *v = ArgOr( 3, false, z );
+	if( !z || !v || !tf_zombie_server::IsNemesis( z ) || !tf_zombie_server::IsHuman( v ))
+	{
+		Check( false, "hit: needs a living nemesis and a living human" );
+		return;
+	}
+	const tf_melee::Def *d = tf_melee::DefFor( WEAPON_KNIFE );
+	Check( d && z->m_pActiveItem && z->m_pActiveItem->iWeaponID() == WEAPON_KNIFE, "hit: the nemesis holds the knife (his hand)" );
+	const tf_melee::Def hand = tf_zombie_server::HandDef( z, *d );
+	ALERT( at_console, "TFNEMESISTEST hit hand slash=%.0f stab-max=%.0f (knife %.0f / %.0f)\n", hand.slashDamage, hand.stabMaxDamage, d->slashDamage, d->stabMaxDamage );
+	Check( NearF( hand.slashDamage, 70.0f ) && NearF( hand.stabMaxDamage, 160.0f ), "hit: the hand's slash is 70 and its stab up to 160 (double the knife)" );
+	tf_loadout_server::ApplyArmour( v, tf_loadout_choice::ArmorKind::KevlarHelmet );
+	v->pev->flags &= ~FL_GODMODE;
+	v->pev->health = 100.0f;
+	const float armourBefore = v->pev->armorvalue;
+	Face( z, v );
+	tf_player_melee::Slash( z, *d, "knife" );
+	const float lost = 100.0f - v->pev->health, armourLost = armourBefore - v->pev->armorvalue;
+	ALERT( at_console, "TFNEMESISTEST hit nemesis=%d human=%d health-lost=%.1f armour-lost=%.1f infected=%d alive=%d\n", z->entindex(), v->entindex(), lost, armourLost, tf_zombie_server::IsZombie( v ) ? 1 : 0, v->IsAlive() ? 1 : 0 );
+	Check( tf_zombie_server::IsHuman( v ) && !tf_zombie_server::IsZombie( v ), "hit: the human is still a human (never infected)" );
+	Check( lost >= 60.0f && lost <= 66.0f, "hit: a slash does 70 damage, armour takes 10 % of melee: about 63 health lost" );
+	Check( armourLost > 0.0f, "hit: the armour absorbed part of it" );
+	// a full stab kills a 100 HP human even with Kevlar + Helmet (160 x 0.9 = 144)
+	tf_loadout_server::ApplyArmour( v, tf_loadout_choice::ArmorKind::KevlarHelmet );
+	v->pev->health = 100.0f;
+	Face( z, v );
+	const float fps = 30.0f;
+	const bool hit = tf_player_melee::Stab( z, *d, 1.5f, 1.4f, fps, "knife" );
+	ALERT( at_console, "TFNEMESISTEST hit stab hit=%d health=%.1f alive=%d\n", hit ? 1 : 0, v->pev->health, v->IsAlive() ? 1 : 0 );
+	Check( hit && !v->IsAlive(), "hit: a full stab kills the human (Kevlar + Helmet)" );
+	Check( !tf_zombie_server::IsZombie( v ), "hit: the killed human is no zombie and no nemesis" );
+}
+
+void TestShove( void )
+{
+	if( !LiveNemesisRound( "shove: needs a Live Nemesis round after the pick" ))
+		return;
+	const bool blast = CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "blast" );
+	CBasePlayer *z = ArgOr( 3, true, nullptr );
+	CBasePlayer *h = ArgOr( 4, false, z );
+	if( !z || !h || !tf_zombie_server::IsNemesis( z ) || !tf_zombie_server::IsHuman( h ))
+	{
+		Check( false, "shove: needs a living nemesis and a living human" );
+		return;
+	}
+	Face( h, z );
+	z->pev->flags |= FL_ONGROUND;
+	const bool done = tf_zombie_server::Shove( z, h->pev, h->pev, blast ? tf_damage_kind::Kind::Explosion : tf_damage_kind::Kind::Bullet, blast ? 100.0f : 30.0f );
+	const Vector v = z->GetAbsVelocity();
+	const float speed = sqrtf( v.x * v.x + v.y * v.y );
+	ALERT( at_console, "TFNEMESISTEST shove %s nemesis=%d shoved=%d speed=%.1f stagger-key=%s staggered=%d\n", blast ? "blast" : "bullet", z->entindex(), done ? 1 : 0, speed, KeyOf( z, tf_speed::kZombieStaggerPhysKey ), tf_zombie_server::Staggered( z ) ? 1 : 0 );
+	Check( done, "shove: the human's hit shoves the nemesis" );
+	const float want = blast ? 118.1f : 88.6f;
+	Check( fabsf( speed - want ) < 0.5f, blast ? "shove: an explosion of 100 pushes 118.1 u/s (half of 236.2)" : "shove: a bullet of 30 pushes 88.6 u/s (half of 177.2)" );
+	Check( !tf_zombie_server::Staggered( z ) && strcmp( KeyOf( z, tf_speed::kZombieStaggerPhysKey ), "1" ) != 0, "shove: a nemesis is never staggered (tfzk is not 1)" );
+	z->pev->velocity = g_vecZero;
+}
+
+void TestDeath( void )
+{
+	if( !LiveNemesisRound( "death: needs a Live Nemesis round after the pick" ))
+		return;
+	CBasePlayer *z = ArgOr( 2, true, nullptr );
+	CBasePlayer *h = ArgOr( 3, false, z );
+	if( !z || !h )
+	{
+		Check( false, "death: needs a living nemesis and a living human" );
+		return;
+	}
+	const int hid = h->entindex(), zid = z->entindex();
+	Check( tf_zombie_server::KillIconFor( z ) && !strcmp( tf_zombie_server::KillIconFor( z ), "zombie_infect" ), "death: a nemesis's kill icon is the zombie hand" );
+	h->pev->flags &= ~FL_GODMODE;
+	h->TakeDamage( z->pev, z->pev, 100000.0f, DMG_SLASH );
+	Check( !h->IsAlive(), "death: the killed human is dead" );
+	Check( !tf_zombie_server::IsZombie( h ) && (int)h->m_tfTeam == tf_zombie_rules::kHumanTeam, "death: he stays on the Human side (never a zombie or a nemesis)" );
+	ALERT( at_console, "TFNEMESISTEST death human=%d alive=%d zombie=%d team=%d\n", hid, h->IsAlive() ? 1 : 0, tf_zombie_server::IsZombie( h ) ? 1 : 0, (int)h->m_tfTeam );
+	if( CMD_ARGC() > 4 )	// optional third player: a human who kills a nemesis
+	{
+		CBasePlayer *k = PlayerAt( atoi( CMD_ARGV( 4 )));
+		if( k && k->IsAlive() )
+		{
+			const float fragsBefore = k->pev->frags;
+			z->pev->flags &= ~FL_GODMODE;
+			z->TakeDamage( k->pev, k->pev, 100000.0f, DMG_BULLET );
+			Check( !z->IsAlive() && k->pev->frags == fragsBefore + 1.0f, "death: a human who kills a nemesis gets +1 frag" );
+			ALERT( at_console, "TFNEMESISTEST death nemesis=%d alive=%d frags %.0f->%.0f\n", zid, z->IsAlive() ? 1 : 0, fragsBefore, k->pev->frags );
+		}
+	}
+}
+
+// tf_test_nemesis stand [a [b]]: nemesis b stands frozen 160 u in front of nemesis a, facing him (the overhead tag "Nemesis <name>" screenshot)
+void TestStand( void )
+{
+	CBasePlayer *a = ArgOr( 2, true, nullptr );
+	CBasePlayer *b = ArgOr( 3, true, a );
+	if( !a || !b )
+	{
+		Check( false, "stand: needs two living nemeses" );
+		return;
+	}
+	const float yaw = a->pev->v_angle.y;
+	UTIL_MakeVectors( Vector( 0, yaw, 0 ));
+	UTIL_SetOrigin( b, a->pev->origin + gpGlobals->v_forward * 160.0f );
+	b->pev->velocity = g_vecZero;
+	b->pev->angles = Vector( 0, yaw + 180.0f, 0 );
+	b->pev->v_angle = b->pev->angles;
+	b->pev->fixangle = 1;
+	b->pev->flags |= FL_FROZEN;
+	ALERT( at_console, "TFNEMESISTEST stand a=%d b=%d\n", a->entindex(), b->entindex());
+	Check( true, "stand: the second nemesis stands in front of the first" );
+}
+
+void TestLate( void )
+{
+	CBasePlayer *p = CMD_ARGC() > 2 ? PlayerAt( atoi( CMD_ARGV( 2 ))) : nullptr;
+	if( !p )
+	{
+		Check( false, "late: needs the index of the player who joined after the pick" );
+		return;
+	}
+	ALERT( at_console, "TFNEMESISTEST late player=%d alive=%d observer=%d nemesis=%d\n", p->entindex(), p->IsAlive() ? 1 : 0, Observing( p ) ? 1 : 0, tf_zombie_server::IsNemesis( p ) ? 1 : 0 );
+	Check( !p->IsAlive() || Observing( p ), "late: a player who joined after the pick is not alive in the round (he spectates)" );
+	Check( !tf_zombie_server::IsNemesis( p ), "late: he is no nemesis" );
+}
+
+void TestWire( void )
+{
+	int n = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		if( CBasePlayer *p = PlayerAt( i ))
+			if( tf_zombie_server::IsNemesis( p ))
+			{
+				ALERT( at_console, "TFNEMESISTEST wire nemesis=%d health=%.0f max=%.0f kind=%s\n", i, p->pev->health, p->pev->max_health, tf_zombie_type::RoundKindWord( tf_zombie_server::RoundKind()));
+				tf_zombie_server::SendState( p, true );
+				n++;
+			}
+	Check( n > 0, "wire: the TFZombie state went to every living nemesis (read the client's TFZOMBIE msg line)" );
+}
+
+void TestGod( void )
+{
+	int n = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		if( CBasePlayer *p = PlayerAt( i ))
+			if( tf_zombie_server::IsHuman( p ) && p->IsAlive())
+			{
+				p->pev->flags |= FL_GODMODE;
+				n++;
+			}
+	Check( n > 0, "god: at least one human made unhurtable" );
+}
+
+void TestKill( void )
+{
+	const bool nemeses = CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "nemeses" );
+	if( !LiveNemesisRound( "kill: needs a Live Nemesis round after the pick" ))
+		return;
+	int n = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = PlayerAt( i );
+		if( !p || !p->IsAlive() || !( nemeses ? tf_zombie_server::IsNemesis( p ) : tf_zombie_server::IsHuman( p )))
+			continue;
+		p->pev->flags &= ~FL_GODMODE;
+		p->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 100000.0f, DMG_GENERIC );
+		n++;
+	}
+	tf_zombie_mode::CheckRound();
+	Check( n > 0, "kill: somebody was killed" );
+	ALERT( at_console, "TFNEMESISTEST kill %s killed=%d\n", nemeses ? "nemeses" : "humans", n );
+}
+
+// every living nemesis bot leaves the server at once (a disconnect counts as dead: the round is decided in the same frame)
+void TestLeave( void )
+{
+	if( !LiveNemesisRound( "leave: needs a Live Nemesis round after the pick" ))
+		return;
+	int n = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = PlayerAt( i );
+		if( !p || !p->IsAlive() || !tf_zombie_server::IsNemesis( p ) || !( p->pev->flags & FL_FAKECLIENT ))
+			continue;
+		ALERT( at_console, "TFNEMESISTEST leave nemesis=%d name=%s\n", i, STRING( p->pev->netname ));
+		n += tf_bot_manager::Kick( STRING( p->pev->netname ), "test" );	// the bot disconnects now (a console kick would queue behind the commands that are waiting)
+	}
+	Check( n > 0, "leave: a nemesis bot was kicked" );
+	if( CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "quit" ))
+		SERVER_COMMAND( "wait 300\nquit\n" );	// queued behind the kick, so the kick is not stuck behind a pending quit
+}
+
+void TestKind( tf_zombie_type::RoundKind want, const char *name )
+{
+	int nemeses = 0, keys = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		if( CBasePlayer *p = PlayerAt( i ))
+		{
+			nemeses += tf_zombie_server::IsNemesis( p ) ? 1 : 0;
+			keys += !strcmp( KeyOf( p, tf_speed::kZombiePhysKey ), "2" ) ? 1 : 0;
+		}
+	ALERT( at_console, "TFNEMESISTEST %s kind=%s nemeses=%d keys2=%d\n", name, tf_zombie_type::RoundKindWord( tf_zombie_server::RoundKind()), nemeses, keys );
+	Check( tf_zombie_server::RoundKind() == want, "kind: the round kind is the match type's" );
+	Check( nemeses == 0 && keys == 0, "kind: nobody is a nemesis and nobody has tfzm 2" );
+}
+
+void Cmd_TestNemesis_f( void )
+{
+	g_passed = g_failed = 0;
+	if( !g_pGameRules )
+	{
+		ALERT( at_console, "TFNEMESISTEST FAIL no game rules (run it in a map)\n" );
+		return;
+	}
+	const char *stage = CMD_ARGC() > 1 ? CMD_ARGV( 1 ) : "type";
+	if( !strcmp( stage, "type" ))
+		TestType();
+	else if( !strcmp( stage, "pick" ))
+		TestPick();
+	else if( !strcmp( stage, "heal" ))
+		TestHeal();
+	else if( !strcmp( stage, "hit" ))
+		TestHit();
+	else if( !strcmp( stage, "shove" ))
+		TestShove();
+	else if( !strcmp( stage, "death" ))
+		TestDeath();
+	else if( !strcmp( stage, "stand" ))
+		TestStand();
+	else if( !strcmp( stage, "late" ))
+		TestLate();
+	else if( !strcmp( stage, "wire" ))
+		TestWire();
+	else if( !strcmp( stage, "god" ))
+		TestGod();
+	else if( !strcmp( stage, "kill" ))
+		TestKill();
+	else if( !strcmp( stage, "leave" ))
+		TestLeave();
+	else if( !strcmp( stage, "classic" ))
+		TestKind( tf_zombie_type::RoundKind::Classic, "classic" );
+	else if( !strcmp( stage, "survivor" ))
+		TestKind( tf_zombie_type::RoundKind::Survivor, "survivor" );
+	else
+	{
+		ALERT( at_console, "usage: tf_test_nemesis <type|pick|heal|hit|shove|death|stand|late|wire|god|kill|leave|classic|survivor>\n" );
+		return;
+	}
+	ALERT( at_console, "tf_test_nemesis: %d passed, %d failed\n", g_passed, g_failed );
+}
+
+cvar_t tf_dev_nemesis_pick = { "tf_dev_nemesis_pick", "0", 0 };	// test build: a player index = that player is the first nemesis of the next Nemesis round (0 = random)
+cvar_t tf_dev_nemesis_cmd = { "tf_dev_nemesis_cmd", "", 0 };	// test build: a console text that runs at the pick of a Nemesis round (evidence runs: screenshots at the right moment)
+}
+
+void TF_Nemesis_RegisterTest( void )
+{
+	CVAR_REGISTER( &tf_dev_nemesis_pick );
+	CVAR_REGISTER( &tf_dev_nemesis_cmd );
+	g_engfuncs.pfnAddServerCommand( "tf_test_nemesis", Cmd_TestNemesis_f );
+}
+#endif // TF_DEV_TESTS

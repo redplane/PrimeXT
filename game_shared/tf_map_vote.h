@@ -23,8 +23,8 @@ namespace tf_map_vote
 constexpr float kResultSeconds = 4.0f, kPlaySeconds = 10.0f, kMapSeconds = 12.0f, kShowSeconds = 3.0f, kEarlyCloseSeconds = 1.0f;
 constexpr int kMaxMapOptions = 6, kMaxPlayOptions = 5, kMaxVoters = 32;
 constexpr int kMaxOptions = kMaxMapOptions;	// the most options of the Map and Show stages
-constexpr int kZombieKinds = 3;	// P15cr.5: Classic, Survivor, Mix (tf_zombie_type order), the second row of the Play stage under the Zombie tile
-constexpr int kMaxPlayStageOptions = kMaxPlayOptions + kZombieKinds;	// P15cr.5: the most options of the Play stage (5 plays + 3 kinds)
+constexpr int kZombieKinds = (int)tf_zombie_type::ZombieType::Count;	// P15cr.5: Classic, Survivor, Nemesis (P15cs.1), Mix (tf_zombie_type order), the second row of the Play stage under the Zombie tile
+constexpr int kMaxPlayStageOptions = kMaxPlayOptions + kZombieKinds;	// P15cr.5: the most options of the Play stage (5 plays + the kinds)
 constexpr int kMaxWeatherTimes = 5, kMaxWeatherKinds = 6;	// P15ck.9: Random, Original, Dawn, Dusk, Night; Random, Clear, Rain, Snow, Fog, Thunderstorm
 constexpr int kMaxWeatherOptions = kMaxWeatherTimes + kMaxWeatherKinds;	// the most options of the Weather stage (the two rows in one list)
 constexpr float kWeatherSeconds = 10.0f;	// P15ck.9

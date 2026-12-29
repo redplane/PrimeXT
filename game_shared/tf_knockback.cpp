@@ -65,7 +65,9 @@ ShoveOut ZombieShove( const ShoveIn &in )
 	const float len = sqrtf( in.awayX * in.awayX + in.awayY * in.awayY );
 	if( !( len > 1.0e-6f ) || len > 3.0e38f )
 		return o;
-	const float push = ZombieShoveSpeed( in.kind, in.damage );
+	if( !( in.strength > 0.0f ) || in.strength > 3.0e38f )
+		return o;
+	const float push = ZombieShoveSpeed( in.kind, in.damage ) * in.strength;
 	if( !( push > 0.0f ) || !( in.vx == in.vx ) || !( in.vy == in.vy ))
 		return o;
 	const float ax = in.awayX / len, ay = in.awayY / len;
@@ -78,7 +80,7 @@ ShoveOut ZombieShove( const ShoveIn &in )
 	}
 	vx += ax * push;
 	vy += ay * push;
-	const float cap = ZombieShoveMax( in.kind ), along = vx * ax + vy * ay;
+	const float cap = ZombieShoveMax( in.kind ) * in.strength, along = vx * ax + vy * ay;
 	if( along > cap )	// his speed away from the attacker never exceeds the maximum; the sideways part is kept
 	{
 		vx -= ax * ( along - cap );
@@ -88,7 +90,7 @@ ShoveOut ZombieShove( const ShoveIn &in )
 	o.vx = vx;
 	o.vy = vy;
 	o.push = push;
-	o.staggerUntil = in.now + kZombieStaggerSeconds;
+	o.staggerUntil = in.stagger ? in.now + kZombieStaggerSeconds : 0.0f;
 	return o;
 }
 

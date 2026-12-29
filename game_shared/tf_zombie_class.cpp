@@ -22,7 +22,7 @@ const Def g_table[] =
 		ClassId::Classic, "Classic", "zombie-classic", "zombie", TF_WEAPON_MODEL( "zombie-classic", "v" ),
 		2500, 1000, 8000,
 		tf_speed::kZombieClassicRunSpeed, tf_speed::kMinMaxSpeed, tf_speed::kGhostCrouchFactor,	// Z22: the crouch is the ghost's (+10 %), silent
-		{ 3.0f, 3.0f, 300 },	// Z23
+		{ 3.0f, 3.0f, 300, 50 },	// Z23; P15cr.1: up to half of the start health
 		{ SkillKind::Sprint, tf_speed::kZombieClassicSkillSpeed, 10.0f, 20.0f, 0 },
 		"1", "1s",
 		{ ZC_SOUND( "hand_slash" ), ZC_SOUND( "hand_slash" ) },
@@ -32,6 +32,24 @@ const Def g_table[] =
 		{ "npc/zombie/zombie_die1.wav", "npc/zombie/zombie_die2.wav", "npc/zombie/zombie_die3.wav", "npc/zombie/zombie_die4.wav", "npc/zombie/zombie_die5.wav" },
 		ZC_SOUND( "regain" ),
 		ZC_SOUND( "skill" ),
+		1.0f, 1.0f, true, true, 1.0f,
+	},
+	{
+		// P15cs.1: the nemesis: the Classic zombie's look, speeds, hand sounds and sprint; 10000 HP, heals up to 75 %, his hand does double damage and never infects, a half shove and no stagger
+		ClassId::Nemesis, "Nemesis", "zombie-classic", "zombie", TF_WEAPON_MODEL( "zombie-classic", "v" ),
+		10000, 0, 10000,
+		tf_speed::kZombieClassicRunSpeed, tf_speed::kMinMaxSpeed, tf_speed::kGhostCrouchFactor,
+		{ 3.0f, 3.0f, 300, 75 },
+		{ SkillKind::Sprint, tf_speed::kZombieClassicSkillSpeed, 10.0f, 20.0f, 0 },
+		"2", "2s",
+		{ ZC_SOUND( "hand_slash" ), ZC_SOUND( "hand_slash" ) },
+		{ ZC_SOUND( "hand_hitbody" ), ZC_SOUND( "hand_hitbody" ), ZC_SOUND( "hand_hitbody" ), ZC_SOUND( "hand_hitbody" ) },
+		ZC_SOUND( "hand_hitwall" ), ZC_SOUND( "hand_stab" ), ZC_SOUND( "hand_draw" ),
+		{ "npc/zombie/zombie_pain1.wav", "npc/zombie/zombie_pain2.wav", "npc/zombie/zombie_pain3.wav", "npc/zombie/zombie_pain4.wav", "npc/zombie/zombie_pain5.wav" },
+		{ "npc/zombie/zombie_die1.wav", "npc/zombie/zombie_die2.wav", "npc/zombie/zombie_die3.wav", "npc/zombie/zombie_die4.wav", "npc/zombie/zombie_die5.wav" },
+		ZC_SOUND( "regain" ),
+		ZC_SOUND( "skill" ),
+		2.0f, 0.5f, false, false, 0.8f,
 	},
 };
 }
@@ -71,6 +89,13 @@ const char *HandModelFor( const char *physKeyValue )
 	bool skill;
 	const Def *d = FromPhysKey( physKeyValue, skill );
 	return d ? d->handModel : nullptr;
+}
+
+float GravityFactorFromPhysKey( const char *value )
+{
+	bool skill;
+	const Def *d = FromPhysKey( value, skill );
+	return ( d && skill ) ? d->skillGravity : 1.0f;
 }
 
 SkillResult SkillTry( SkillClock &c, float now, int health, const SkillRow &row )

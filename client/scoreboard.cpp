@@ -44,6 +44,8 @@ static const char *RowLabel( const char *wireName )
 {
 	if( gHUD.m_tfMode == (int)tf_game_mode::Mode::Zombie && tf_zombie_hud::RoundKind() == 1 && !Q_stricmp( wireName, "Human" ))
 		return tf_survivor_rules::SideLabel( tf_zombie_rules::kHumanTeam, tf_zombie_type::RoundKind::Survivor );
+	if( gHUD.m_tfMode == (int)tf_game_mode::Mode::Zombie && tf_zombie_hud::RoundKind() == 2 && !Q_stricmp( wireName, "Zombie" ))	// P15cs.1: the Zombie row of a Nemesis round reads "Nemesis"
+		return tf_survivor_rules::SideLabel( tf_zombie_rules::kZombieTeam, tf_zombie_type::RoundKind::Nemesis );
 	return wireName;
 }
 

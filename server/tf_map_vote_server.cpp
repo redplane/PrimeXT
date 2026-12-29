@@ -71,7 +71,7 @@ struct State
 	bool zombieTypeVoted = false;	// the Play stage was won by Zombie and at least one Zombie voter took part
 	tf_zombie_type::ZombieType zombieType = tf_zombie_type::kDefaultType;
 	std::string zombieWhy = "none";	// votes, tie-random, none (for tf_test_mapvote)
-	int zombieCounts[kZombieKinds] = { 0, 0, 0 };
+	int zombieCounts[kZombieKinds] = { 0, 0, 0, 0 };
 	std::string result[2];	// the winners by stage (play, map) for tf_test_mapvote check
 	std::string resultWhy[2];
 	// P15ck.9: the Weather stage (after the map; not run when the host's weather is Off)
@@ -369,7 +369,7 @@ void Close( int slot, Stage s, const char *why )
 			for( int k = 0; k < kZombieKinds; k++ )
 				g.zombieCounts[k] = zt.counts[k];
 		}
-		ALERT( at_console, "TFVOTE zombie-type type=%s counts=%d,%d,%d why=%s\n", g.zombieTypeVoted ? tf_zombie_type::Word( g.zombieType ) : "none", g.zombieCounts[0], g.zombieCounts[1], g.zombieCounts[2], g.zombieWhy.c_str());
+		ALERT( at_console, "TFVOTE zombie-type type=%s counts=%d,%d,%d,%d why=%s\n", g.zombieTypeVoted ? tf_zombie_type::Word( g.zombieType ) : "none", g.zombieCounts[0], g.zombieCounts[1], g.zombieCounts[2], g.zombieCounts[3], g.zombieWhy.c_str());
 	}
 }
 
@@ -867,7 +867,7 @@ void Cmd_Test_f( void )
 		// tf_test_mapvote check zombie <classic|survivor|mix|none>: the Zombie type the last vote handed to the next map ("none" = no type voted)
 		const std::string want = CMD_ARGV( 3 );
 		const std::string got = ( g.zombieTypeVoted && g.winnerPlay == GamePlay::Zombie ) ? tf_zombie_type::Word( g.zombieType ) : "none";
-		Report( "zombie", got == want, UTIL_VarArgs( "expected=%s got=%s why=%s counts=%d,%d,%d", want.c_str(), got.c_str(), g.zombieWhy.c_str(), g.zombieCounts[0], g.zombieCounts[1], g.zombieCounts[2] ));
+		Report( "zombie", got == want, UTIL_VarArgs( "expected=%s got=%s why=%s counts=%d,%d,%d,%d", want.c_str(), got.c_str(), g.zombieWhy.c_str(), g.zombieCounts[0], g.zombieCounts[1], g.zombieCounts[2], g.zombieCounts[3] ));
 	}
 	else if( !strcmp( a, "zombie-kind" ))
 	{

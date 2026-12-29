@@ -15,7 +15,7 @@ namespace tf_zombie_type_server
 {
 namespace
 {
-cvar_t tf_zombie_type_cvar = { "tf_zombie_type", "classic", FCVAR_SERVER };	// classic | survivor | mix
+cvar_t tf_zombie_type_cvar = { "tf_zombie_type", "classic", FCVAR_SERVER };	// classic | survivor | nemesis | mix
 cvar_t tf_zombie_type_vote_cvar = { "tf_zombie_type_vote", "", FCVAR_UNLOGGED };	// internal: the vote's type for the next map only (cleared at once)
 tf_zombie_type::ZombieType g_type = tf_zombie_type::kDefaultType;
 bool g_match = false;

@@ -264,6 +264,7 @@ const char *WhyName( Why w )
 	case Why::LastHostageKilled: return "last-hostage-killed";
 	case Why::HostagesDead: return "hostages-dead";
 	case Why::SurvivorsKilled: return "survivors-killed";
+	case Why::HumansKilled: return "humans-killed";
 	default: return "";
 	}
 }

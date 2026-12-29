@@ -14,11 +14,12 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_zombie_class
 {
-enum class ClassId : unsigned char { Classic = 0, Count };
+enum class ClassId : unsigned char { Classic = 0, Nemesis, Count };	// P15cs.1: the Nemesis row
 enum class SkillKind : unsigned char { None = 0, Sprint };
 
 // Z23: a zombie that stood still and unhurt for `delay` seconds regains `amount` HP every `period` seconds, up to his start health
-struct HealRow { float delay, period; int amount; };
+// P15cs.1: capPercent = the share of the start health he heals up to (Classic 50, Nemesis 75); 0 means tf_zombie_rules::kHealCapPercent
+struct HealRow { float delay, period; int amount; int capPercent; };
 // P15ci.4 (filled here, used there): the Sprint skill, speed in u/s, seconds, seconds, HP paid
 struct SkillRow { SkillKind kind; float speed, duration, cooldown; int healthCost; };
 
@@ -48,6 +49,11 @@ struct Def
 	const char *death[5];		// the death sounds
 	const char *regainSound;	// the healing sound
 	const char *skillSound;		// P15ci.4: the sound of the skill starting (heard by everybody near)
+	float handDamageScale;		// P15cs.1: the hand's slash and stab damage x this (Nemesis 2, Classic 1)
+	float shoveScale;		// P15cs.1: the human-hit shove x this (Nemesis 0.5, Classic 1)
+	bool staggers;			// P15cs.1: a shove slows him for 0.25 s (Nemesis false)
+	bool infects;			// P15cs.1: his hit may infect in a Classic round (Nemesis false; documentation, the round kind decides)
+	float skillGravity;		// P15cs.2: gravity x this while the skill runs (Nemesis 0.8), 1 otherwise
 };
 
 // ---- P15ci.4: the skill clock (pure) ----
@@ -70,4 +76,6 @@ const Def *Find( ClassId id );					// nullptr out of range
 const Def *FromPhysKey( const char *value, bool &inSkill );
 // the hand model of the zombie the key names, nullptr when the key is not a zombie's
 const char *HandModelFor( const char *physKeyValue );
+// P15cs.2 (read by the movement code): the gravity factor of the zombie the key names: skillGravity while the key says the skill runs ("2s"), 1 for every other key, nullptr and ""
+float GravityFactorFromPhysKey( const char *value );
 }
