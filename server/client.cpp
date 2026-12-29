@@ -45,9 +45,9 @@
 #include "tf_weather_server.h"	// P15ck.6
 #include "nav/tf_nav_world.h"
 #include "tf_shield_server.h"
+#include "tf_hitbox_pose.h"	// P15ct.9
 #ifdef TF_DEV_TESTS
 namespace tf_hitbox_debug { void Frame( void ); }	// server/tf_hitbox_debug.cpp (P15ct.2)
-#include "tf_hitbox_pose.h"	// P15ct.9
 #endif
 #include "customentity.h"
 #include "weapons.h"
