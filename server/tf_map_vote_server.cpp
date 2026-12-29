@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_weather_choice.h"
 #include "tf_team_vote.h"
 #include "tf_team_vote_server.h"
+#include "tf_zombie_type.h"
 #include "bot/tf_bot_profile.h"
 #include "tf_game_mode.h"
 #include <algorithm>
@@ -64,6 +65,13 @@ struct State
 	float lastSend = 0.0f;
 	bool dirty = false;
 	bool early[4] = { false, false, false, false };	// the stage (play, map, team, weather: EarlyIndex) closed because every human had voted
+	// P15cr.5: the Zombie type row of the Play stage (only when Zombie is offered): the options are the plays, then Classic, Survivor, Mix
+	bool playKinds = false;		// the options on screen are the plays followed by the three kinds (set while the Play stage is open)
+	int zombieOption = -1;		// the index of the Zombie play in `plays`, -1 = not offered
+	bool zombieTypeVoted = false;	// the Play stage was won by Zombie and at least one Zombie voter took part
+	tf_zombie_type::ZombieType zombieType = tf_zombie_type::kDefaultType;
+	std::string zombieWhy = "none";	// votes, tie-random, none (for tf_test_mapvote)
+	int zombieCounts[kZombieKinds] = { 0, 0, 0 };
 	std::string result[2];	// the winners by stage (play, map) for tf_test_mapvote check
 	std::string resultWhy[2];
 	// P15ck.9: the Weather stage (after the map; not run when the host's weather is Off)
@@ -158,6 +166,12 @@ int CountHumans( int *voted )
 				if( g.votes[i] >= 0 && g.votes[i] < (int)g.wc.times.size() && g.kindVotes[i] >= 0 && g.kindVotes[i] < (int)g.wc.kinds.size())
 					v++;	// he has picked both rows
 			}
+			else if( g.playKinds )
+			{
+				// P15cr.5: a play pick, and a kind pick too when the play pick is Zombie
+				if( g.votes[i] >= 0 && g.votes[i] < (int)g.plays.size() && PlayVoterDone( g.votes[i], g.kindVotes[i], g.zombieOption ))
+					v++;
+			}
 			else if( g.votes[i] >= 0 && g.votes[i] < (int)g.options.size())
 				v++;
 		}
@@ -182,6 +196,14 @@ void Counts( int *counts )
 				counts[g.votes[i]]++;
 			if( g.kindVotes[i] >= 0 && t + g.kindVotes[i] < (int)g.options.size())
 				counts[t + g.kindVotes[i]]++;
+		}
+		else if( g.playKinds )
+		{
+			const int plays = (int)g.plays.size();
+			if( g.votes[i] >= 0 && g.votes[i] < plays )
+				counts[g.votes[i]]++;
+			if( g.votes[i] == g.zombieOption && g.kindVotes[i] >= 0 && g.kindVotes[i] < kZombieKinds && plays + g.kindVotes[i] < (int)g.options.size())
+				counts[plays + g.kindVotes[i]]++;
 		}
 		else if( g.votes[i] >= 0 && g.votes[i] < (int)g.options.size())
 			counts[g.votes[i]]++;
@@ -239,6 +261,8 @@ void SendTo( CBasePlayer *pl, Stage s, float now, bool strings )
 	int mine = ( idx >= 1 && idx <= kMaxVoters && g.votes[idx] >= 0 ) ? g.votes[idx] + 1 : 0;
 	if( s == Stage::Weather )	// the two picks in one byte (tf_map_vote::PackWeatherVote)
 		mine = ( idx >= 1 && idx <= kMaxVoters ) ? PackWeatherVote( g.votes[idx] >= 0 ? g.votes[idx] + 1 : 0, g.kindVotes[idx] >= 0 ? g.kindVotes[idx] + 1 : 0 ) : 0;
+	else if( s == Stage::Play && g.playKinds )	// P15cr.5: the play pick and the kind pick in one byte, like the Weather stage
+		mine = ( idx >= 1 && idx <= kMaxVoters ) ? PackWeatherVote( g.votes[idx] >= 0 ? g.votes[idx] + 1 : 0, g.kindVotes[idx] >= 0 ? g.kindVotes[idx] + 1 : 0 ) : 0;
 	unsigned char buf[192];
 	const int n = (int)g.options.size();
 	std::string context = g.context;
@@ -290,6 +314,17 @@ void EnterPlay( float now )
 {
 	g.options = PlayNames();
 	g.context = tf_create_server::GamePlayName( g.current );
+	g.zombieOption = (int)( std::find( g.plays.begin(), g.plays.end(), GamePlay::Zombie ) - g.plays.begin());
+	if( g.zombieOption >= (int)g.plays.size())
+		g.zombieOption = -1;
+	g.playKinds = g.zombieOption >= 0;
+	if( g.playKinds )
+	{
+		// P15cr.5: the second row under the Zombie tile: Classic, Survivor, Mix
+		g.context = PlayContext( g.context, (int)g.plays.size());
+		for( int k = 0; k < kZombieKinds; k++ )
+			g.options.push_back( tf_zombie_type::Label( (tf_zombie_type::ZombieType)k ));
+	}
 	g.winner = -1;
 	ClearVotes();
 	ALERT( at_console, "TFVOTE stage=play options=%s seconds=%.0f\n", Names( g.options ).c_str(), g.tl.playEnd - now );
@@ -300,14 +335,19 @@ void Close( int slot, Stage s, const char *why )
 {
 	const int cur = ( s == Stage::Play ) ? (int)( std::find( g.plays.begin(), g.plays.end(), g.current ) - g.plays.begin()) : -1;
 	const int currentOption = ( cur >= 0 && cur < (int)g.plays.size()) ? cur : -1;
-	int votes[kMaxVoters];
+	int votes[kMaxVoters], kinds[kMaxVoters];
 	for( int i = 0; i < kMaxVoters; i++ )
+	{
 		votes[i] = IsHuman( i + 1 ) ? g.votes[i + 1] : -1;
-	int counts[kMaxOptions] = {};
+		kinds[i] = IsHuman( i + 1 ) ? g.kindVotes[i + 1] : -1;
+	}
+	int counts[kMaxWeatherOptions] = {};
 	Counts( counts );
-	const TallyResult r = Tally( votes, kMaxVoters, (int)g.options.size(), currentOption, Roll());
+	const bool kindRow = s == Stage::Play && g.playKinds;
+	const int tallied = kindRow ? (int)g.plays.size() : (int)g.options.size();	// P15cr.5: the kind tiles are not plays
+	const TallyResult r = Tally( votes, kMaxVoters, tallied, currentOption, Roll());
 	std::string cs;
-	for( size_t i = 0; i < g.options.size(); i++ )
+	for( int i = 0; i < tallied; i++ )
 		cs += ( i ? "," : "" ) + std::to_string( counts[i] );
 	g.winner = r.winner;
 	const std::string name = r.winner >= 0 ? g.options[r.winner] : "";
@@ -315,15 +355,32 @@ void Close( int slot, Stage s, const char *why )
 	g.resultWhy[slot] = TallyWhyName( r.why );
 	ALERT( at_console, "TFVOTE close stage=%s why=%s\n", StageName( s ), why );
 	ALERT( at_console, "TFVOTE result stage=%s winner=%s counts=%s why=%s\n", StageName( s ), name.c_str(), cs.c_str(), TallyWhyName( r.why ));
+	if( kindRow )
+	{
+		// P15cr.5: Zombie won on its total: the kind with the most votes among the Zombie voters (a Zombie voter with no kind counts for Mix; a tie at random)
+		g.zombieTypeVoted = false;
+		g.zombieWhy = "none";
+		if( r.winner >= 0 && r.winner == g.zombieOption )
+		{
+			const ZombieKindTally zt = TallyZombieKind( votes, kinds, kMaxVoters, g.zombieOption, Roll());
+			g.zombieTypeVoted = zt.voted;
+			g.zombieType = zt.type;
+			g.zombieWhy = ZombieKindWhyName( zt.why );
+			for( int k = 0; k < kZombieKinds; k++ )
+				g.zombieCounts[k] = zt.counts[k];
+		}
+		ALERT( at_console, "TFVOTE zombie-type type=%s counts=%d,%d,%d why=%s\n", g.zombieTypeVoted ? tf_zombie_type::Word( g.zombieType ) : "none", g.zombieCounts[0], g.zombieCounts[1], g.zombieCounts[2], g.zombieWhy.c_str());
+	}
 }
 
 void EnterMap( float now )
 {
 	Close( 0, Stage::Play, g.early[0] ? "all-voted" : "time" );
+	g.playKinds = false;	// the kind tiles go with the Play stage
 	g.winnerPlay = g.winner >= 0 && g.winner < (int)g.plays.size() ? g.plays[g.winner] : g.current;
 	std::vector<std::string> maps = PickMaps( g.winnerPlay, g.installed, STRING( gpGlobals->mapname ), (unsigned)RANDOM_LONG( 0, 0x7fffffff ));
 	g.options = maps;
-	g.context = tf_create_server::GamePlayName( g.winnerPlay );
+	g.context = PlayLabel( g.winnerPlay, g.zombieTypeVoted, g.zombieType );	// P15cr.5: "Zombie (Survivor)" after a Zombie vote with a type
 	g.winner = -1;
 	ClearVotes();
 	// P15cd.1: current=shown when the map just played (it fits the winning game play) is the first option, absent when it does not suit the game play
@@ -473,6 +530,8 @@ void FinishWeather( void )
 	// the Show stage shows the map and the weather together
 	g.options = { g.winnerMap };
 	g.context = WeatherShowContext( g.winnerMap, tf_weather_choice::Label( r.time ), tf_weather_choice::Label( r.kind ));
+	if( g.zombieTypeVoted && g.winnerPlay == GamePlay::Zombie )
+		g.context = WithPlayLabel( g.context, PlayLabel( g.winnerPlay, true, g.zombieType ));	// P15cr.5
 	g.winner = 0;
 	g.weatherOptions = false;
 	ClearVotes();
@@ -489,7 +548,7 @@ void EnterShow( float now )
 		g.options.clear();
 		if( !g.winnerMap.empty())
 			g.options.push_back( g.winnerMap );
-		g.context = tf_create_server::GamePlayName( g.winnerPlay );
+		g.context = PlayLabel( g.winnerPlay, g.zombieTypeVoted, g.zombieType );	// P15cr.5
 		g.winner = g.options.empty() ? -1 : 0;
 		ClearVotes();
 	}
@@ -613,6 +672,7 @@ FrameResult Frame( float now, Outcome &out )
 	out.setMode = g.winnerPlay != g.current;
 	out.tfMode = tf_create_server::ModeSetting( tf_create_server::ModeFor( g.winnerPlay ));
 	out.weatherVote = g.weatherStage ? g.weatherVote : "";
+	out.zombieTypeVote = ( g.zombieTypeVoted && g.winnerPlay == GamePlay::Zombie ) ? tf_zombie_type::Word( g.zombieType ) : "";	// P15cr.5
 	out.teamPlan = tf_team_vote_server::Plan();
 	if( g.teamRan && g.teamFinished )
 	{
@@ -648,6 +708,8 @@ bool TryVote( CBasePlayer *pl, int option )
 		why = "closed";
 	else if( option < 1 || option > (int)g.options.size() || idx < 1 || idx > kMaxVoters )
 		why = "range";
+	else if( g.stage == Stage::Play && g.playKinds && option > (int)g.plays.size() && g.votes[idx] != g.zombieOption )
+		why = "no-zombie";	// P15cr.5: a kind pick is accepted only while this voter's play pick is Zombie
 	if( why )
 	{
 		ALERT( at_console, "TFVOTE refuse player=%d why=%s\n", idx, why );
@@ -661,6 +723,19 @@ bool TryVote( CBasePlayer *pl, int option )
 			g.votes[idx] = option - 1;
 		else
 			g.kindVotes[idx] = option - t - 1;
+	}
+	else if( g.stage == Stage::Play && g.playKinds )
+	{
+		// P15cr.5: n <= the play count is the play pick (leaving Zombie clears the kind pick), above it the kind pick
+		const int plays = (int)g.plays.size();
+		if( option <= plays )
+		{
+			g.votes[idx] = option - 1;
+			if( g.votes[idx] != g.zombieOption )
+				g.kindVotes[idx] = -1;
+		}
+		else
+			g.kindVotes[idx] = option - plays - 1;
 	}
 	else
 		g.votes[idx] = option - 1;
@@ -787,6 +862,31 @@ void Cmd_Test_f( void )
 		const bool none = want == "none none";
 		Report( "weather", none ? g.weatherVote.empty() : g.weatherVote == want, UTIL_VarArgs( "expected=%s got=\"%s\" whyTime=%s whyKind=%s", want.c_str(), g.weatherVote.c_str(), g.weatherWhy[0].c_str(), g.weatherWhy[1].c_str()));
 	}
+	else if( !strcmp( a, "check" ) && CMD_ARGC() > 3 && !strcmp( CMD_ARGV( 2 ), "zombie" ))
+	{
+		// tf_test_mapvote check zombie <classic|survivor|mix|none>: the Zombie type the last vote handed to the next map ("none" = no type voted)
+		const std::string want = CMD_ARGV( 3 );
+		const std::string got = ( g.zombieTypeVoted && g.winnerPlay == GamePlay::Zombie ) ? tf_zombie_type::Word( g.zombieType ) : "none";
+		Report( "zombie", got == want, UTIL_VarArgs( "expected=%s got=%s why=%s counts=%d,%d,%d", want.c_str(), got.c_str(), g.zombieWhy.c_str(), g.zombieCounts[0], g.zombieCounts[1], g.zombieCounts[2] ));
+	}
+	else if( !strcmp( a, "zombie-kind" ))
+	{
+		// P15cr.5 scripted voters (bots never vote, and a listen server has one human): the kind tally, the early-close rule and the Play context on made-up picks
+		const int z = 4;	// the Zombie option of a five-play list
+		int pv[3] = { z, z, 1 }, kv[3] = { 1, -1, -1 };	// Zombie + Survivor, Zombie without a kind (= Mix), Team Deathmatch
+		ZombieKindTally t = TallyZombieKind( pv, kv, 3, z, 0.0f );
+		Report( "zombie-kind", t.voted && t.why == ZombieKindWhy::TieRandom && t.type == tf_zombie_type::ZombieType::Survivor, "Survivor / Mix tie, roll 0.0 -> Survivor" );
+		t = TallyZombieKind( pv, kv, 3, z, 0.99f );
+		Report( "zombie-kind", t.voted && t.why == ZombieKindWhy::TieRandom && t.type == tf_zombie_type::ZombieType::Mix, "Survivor / Mix tie, roll 0.99 -> Mix" );
+		kv[1] = 1;
+		t = TallyZombieKind( pv, kv, 3, z, 0.5f );
+		Report( "zombie-kind", t.voted && t.why == ZombieKindWhy::Votes && t.type == tf_zombie_type::ZombieType::Survivor && t.counts[1] == 2, "2 Survivor -> Survivor, the non-Zombie voter ignored" );
+		t = TallyZombieKind( pv, kv, 1, 3, 0.5f );
+		Report( "zombie-kind", !t.voted && t.why == ZombieKindWhy::None, "no Zombie voter -> no type" );
+		Report( "zombie-early", !PlayVoterDone( z, -1, z ) && PlayVoterDone( z, 0, z ) && PlayVoterDone( 1, -1, z ) && !PlayVoterDone( -1, -1, z ), "Zombie without a kind has not voted; with a kind or another play he has" );
+		std::string name; int count = 0;
+		Report( "zombie-kind", ParsePlayContext( PlayContext( "Zombie", 5 ), name, count ) && name == "Zombie" && count == 5 && ParsePlayContext( "Default", name, count ) && count == -1, "the Play context round trip and the old format" );
+	}
 	else if( !strcmp( a, "options" ))
 	{
 		// tf_test_mapvote options <default|tdm|ffa|ghost|zombie> <map>: the Weather rows offered for that game play and map (the map's bans from the data file)
@@ -849,7 +949,7 @@ void Cmd_Test_f( void )
 		std::string picks;
 		for( const tf_team_vote::Voter &v : g.teamVoters )
 			picks += ( picks.empty() ? "" : "," ) + std::to_string( v.slot ) + ":" + tf_team_vote::PickLogName( v.pick ) + "#" + std::to_string( v.order );
-		ALERT( at_console, "TFMAPVOTETEST status running=%d stage=%s options=%s play=%s map=%s weather=\"%s\" team=%d picks=%s\n", g.running ? 1 : 0, StageName( g.stage ), Names( g.options ).c_str(), g.result[0].c_str(), g.result[1].c_str(), g.weatherVote.c_str(), g.teamRan ? 1 : 0, picks.c_str());
+		ALERT( at_console, "TFMAPVOTETEST status running=%d stage=%s options=%s play=%s map=%s weather=\"%s\" team=%d picks=%s zombieType=%s\n", g.running ? 1 : 0, StageName( g.stage ), Names( g.options ).c_str(), g.result[0].c_str(), g.result[1].c_str(), g.weatherVote.c_str(), g.teamRan ? 1 : 0, picks.c_str(), g.zombieTypeVoted ? tf_zombie_type::Word( g.zombieType ) : "none" );
 	}
 	else
 		ALERT( at_console, "tf_test_mapvote <start|on_connect s|freeze|release|vote n|vote_as slot n|your_team label|check play|map winner|check team slot pick|check weather t k|options p m|timeline|ties|status>\n" );

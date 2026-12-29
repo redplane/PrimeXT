@@ -599,9 +599,51 @@ void TestCreateServerBotChat( void )
 	Check( PlanGame( f, true, p2 ) == StartCheck::NoMap, "BotChat: a plan with no map is still NoMap" );
 }
 
+// P15cr.5: the Zombie type row
+void TestZombieTypeRow( void )
+{
+	Check( ZombieTypeRowShown( GamePlay::Zombie ) && !ZombieTypeRowShown( GamePlay::Default ) && !ZombieTypeRowShown( GamePlay::TeamDeathmatch ) && !ZombieTypeRowShown( GamePlay::FreeForAll ) && !ZombieTypeRowShown( GamePlay::Ghost ), "ZombieTypeRow: shown only for Zombie" );
+	Check( tf_zombie_type::FromSaved( nullptr ) == tf_zombie_type::ZombieType::Classic && tf_zombie_type::FromSaved( "" ) == tf_zombie_type::ZombieType::Classic && tf_zombie_type::FromSaved( "bogus" ) == tf_zombie_type::ZombieType::Classic, "ZombieTypeRow: nothing saved (an older menu) is Classic" );
+	Check( tf_zombie_type::FromSaved( "survivor" ) == tf_zombie_type::ZombieType::Survivor && tf_zombie_type::FromSaved( "Mix" ) == tf_zombie_type::ZombieType::Mix, "ZombieTypeRow: the saved words" );
+	GameForm f = { "Z", GamePlay::Zombie, "zm_test", 5, 8, "", "3:00", 100, 10, true, 1 };
+	Check( f.zombieType == tf_zombie_type::ZombieType::Classic, "ZombieTypeRow: a form built without the row is Classic" );
+	GamePlan base;
+	f.map = "de_dust2_cz";
+	Check( PlanGame( f, true, base ) == StartCheck::Ok && base.zombieType.name == "tf_zombie_type" && base.zombieType.value == "classic", "ZombieTypeRow: the default Zombie form sends tf_zombie_type classic" );
+	bool ok = true;
+	for( int t = 0; t < (int)tf_zombie_type::ZombieType::Count; t++ )
+	{
+		f.zombieType = (tf_zombie_type::ZombieType)t;
+		GamePlan p;
+		if( PlanGame( f, true, p ) != StartCheck::Ok || p.zombieType.name != "tf_zombie_type" || p.zombieType.value != tf_zombie_type::Word( (tf_zombie_type::ZombieType)t )
+			|| p.settings.size() != base.settings.size() || p.weather.size() != 2 || p.botChat.name != "tf_bot_chat" ) ok = false;
+		for( size_t k = 0; k < p.settings.size(); k++ )
+			if( p.settings[k].name != base.settings[k].name || p.settings[k].value != base.settings[k].value ) ok = false;
+	}
+	Check( ok, "ZombieTypeRow: every type sends its word and leaves `settings` (8 names, spectate last), `weather` and `botChat` unchanged" );
+	f.zombieType = tf_zombie_type::ZombieType::Survivor;
+	ok = true;
+	for( int g = 0; g < (int)GamePlay::Count; g++ )
+	{
+		f.play = (GamePlay)g;
+		f.map = "de_dust2_cz";
+		GamePlan p;
+		const bool zombie = f.play == GamePlay::Zombie;
+		if( PlanGame( f, true, p ) != StartCheck::Ok || p.zombieType.value != ( zombie ? "survivor" : "classic" )) ok = false;
+	}
+	Check( ok, "ZombieTypeRow: Survivor is sent for Zombie, every other game play sends classic" );
+	f.play = GamePlay::Zombie;
+	f.zombieType = (tf_zombie_type::ZombieType)77;
+	GamePlan p2;
+	Check( PlanGame( f, true, p2 ) == StartCheck::Ok && p2.zombieType.value == "classic", "ZombieTypeRow: an out-of-range type is Classic" );
+	f.map = ""; f.zombieType = tf_zombie_type::ZombieType::Mix;
+	Check( PlanGame( f, true, p2 ) == StartCheck::NoMap, "ZombieTypeRow: a plan with no map is still NoMap" );
+}
+
 void CreateServerSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
+	TestZombieTypeRow();	// P15cr.5
 	TestModes();
 	TestDefaultPlay();
 	TestSaved();

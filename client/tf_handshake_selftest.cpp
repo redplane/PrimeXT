@@ -107,6 +107,27 @@ void TestGhostKey( void )
 	Check( !strcmp( kGhostKey, "sv_tf_ghost" ), "the key name" );
 }
 
+// P15cr.5: the optional sv_tf_zombie_type key
+void TestZombieTypeKey( void )
+{
+	Answer a;
+	const std::string base = std::string( kFull ) + "\\sv_tf_zombie\\1";
+	Check( ParseAnswer( base.c_str(), a ) && a.zombie && a.zombieType == -1 && !strcmp( DisplayLabel( a ), "Zombie" ) && !strcmp( DisplayName( a ), "Zombie" ), "zombie type: a Zombie server with no key (an older server) shows Zombie" );
+	const std::string sv = base + "\\sv_tf_zombie_type\\survivor";
+	Check( ParseAnswer( sv.c_str(), a ) && a.zombieType == (int)tf_zombie_type::ZombieType::Survivor && !strcmp( DisplayLabel( a ), "Zombie (Survivor)" ) && !strcmp( DisplayName( a ), "Zombie" ), "zombie type: survivor -> Zombie (Survivor), DisplayName stays Zombie (the filter)" );
+	const std::string mx = base + "\\sv_tf_zombie_type\\mix", cl = base + "\\sv_tf_zombie_type\\classic";
+	Check( ParseAnswer( mx.c_str(), a ) && !strcmp( DisplayLabel( a ), "Zombie (Mix)" ) && ParseAnswer( cl.c_str(), a ) && !strcmp( DisplayLabel( a ), "Zombie (Classic)" ), "zombie type: mix and classic" );
+	const std::string bad = base + "\\sv_tf_zombie_type\\x", empty = base + "\\sv_tf_zombie_type\\", upper = base + "\\sv_tf_zombie_type\\SURVIVOR";
+	Check( ParseAnswer( bad.c_str(), a ) && a.zombieType == -1 && !strcmp( DisplayLabel( a ), "Zombie" ) && ParseAnswer( empty.c_str(), a ) && a.zombieType == -1 && !strcmp( DisplayLabel( a ), "Zombie" ), "zombie type: a bad or empty value shows Zombie" );
+	Check( ParseAnswer( upper.c_str(), a ) && !strcmp( DisplayLabel( a ), "Zombie (Survivor)" ), "zombie type: letter case is ignored" );
+	const std::string notZombie = std::string( kFull ) + "\\sv_tf_zombie_type\\survivor";
+	Check( ParseAnswer( notZombie.c_str(), a ) && a.zombieType == -1 && !strcmp( DisplayLabel( a ), "Bomb defuse" ), "zombie type: a non-Zombie answer ignores the key" );
+	const std::string ghost = base + "\\sv_tf_ghost\\1\\sv_tf_zombie_type\\mix";
+	Check( ParseAnswer( ghost.c_str(), a ) && !strcmp( DisplayLabel( a ), "Ghost" ), "zombie type: Ghost keeps its name" );
+	Check( ParseAnswer( kFull, a ) && !strcmp( DisplayLabel( a ), DisplayName( a )), "zombie type: every other answer's label is its display name" );
+	Check( !strcmp( kZombieTypeKey, "sv_tf_zombie_type" ), "zombie type: the key name" );
+}
+
 void TestId( void )
 {
 	char buf[32];
@@ -148,6 +169,7 @@ void HandshakeSelfTest_f( void )
 	TestGameplay();
 	TestParse();
 	TestGhostKey();	// P15cf.2
+	TestZombieTypeKey();	// P15cr.5
 	TestId();
 	TestCheckClient();
 	gEngfuncs.Con_Printf( "tf_handshake_selftest: %d passed, %d failed\n", g_passed, g_failed );

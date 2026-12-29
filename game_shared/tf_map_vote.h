@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #include "tf_create_server.h"
 #include "tf_team_vote.h"
+#include "tf_zombie_type.h"
 #include <string>
 #include <vector>
 
@@ -21,7 +22,9 @@ namespace tf_map_vote
 {
 constexpr float kResultSeconds = 4.0f, kPlaySeconds = 10.0f, kMapSeconds = 12.0f, kShowSeconds = 3.0f, kEarlyCloseSeconds = 1.0f;
 constexpr int kMaxMapOptions = 6, kMaxPlayOptions = 5, kMaxVoters = 32;
-constexpr int kMaxOptions = kMaxMapOptions;	// the most options of the Play, Map and Show stages
+constexpr int kMaxOptions = kMaxMapOptions;	// the most options of the Map and Show stages
+constexpr int kZombieKinds = 3;	// P15cr.5: Classic, Survivor, Mix (tf_zombie_type order), the second row of the Play stage under the Zombie tile
+constexpr int kMaxPlayStageOptions = kMaxPlayOptions + kZombieKinds;	// P15cr.5: the most options of the Play stage (5 plays + 3 kinds)
 constexpr int kMaxWeatherTimes = 5, kMaxWeatherKinds = 6;	// P15ck.9: Random, Original, Dawn, Dusk, Night; Random, Clear, Rain, Snow, Fog, Thunderstorm
 constexpr int kMaxWeatherOptions = kMaxWeatherTimes + kMaxWeatherKinds;	// the most options of the Weather stage (the two rows in one list)
 constexpr float kWeatherSeconds = 10.0f;	// P15ck.9
@@ -34,7 +37,7 @@ bool KnownStage( int value );	// a wire value the enum has (0..7)
 int Order( Stage s );	// chronological: None 0, Result, Play, Map, Team, Weather, Show, Finished 7
 bool IsVoteStage( Stage s );	// P15cn.1: the stages with tiles to click: Play, Map, Team, Weather
 bool IsScreenStage( Stage s );	// the stages the vote screen is open for: IsVoteStage or Show
-int MaxOptionsFor( Stage s );	// kMaxWeatherOptions for Weather, else kMaxOptions
+int MaxOptionsFor( Stage s );	// kMaxWeatherOptions for Weather, kMaxPlayStageOptions for Play (P15cr.5), else kMaxOptions
 
 // result: [begin, begin + kResultSeconds); play: up to playEnd; map: up to mapEnd; team: up to teamEnd (= mapEnd when there is no team window); weather: up to weatherEnd (= teamEnd when there is no weather stage); show: up to showEnd
 struct Timeline { float begin, playEnd, mapEnd, teamEnd, weatherEnd, showEnd; };
@@ -61,6 +64,24 @@ struct TallyResult { int winner; TallyWhy why; };	// winner = option index (0-ba
 // votes[i] = the option index of voter i, -1 (or out of range) = no vote; currentOption = the index of the current game play (stage 1) or -1 (stage 2); roll in [0, 1)
 TallyResult Tally( const int *votes, int voters, int options, int currentOption, float roll );
 const char *TallyWhyName( TallyWhy w );	// "votes", "tie-current", "tie-random", "none-current", "none-random"
+
+// ---- P15cr.5: the Zombie type row of the Play stage ----
+// when Zombie is offered the Play options are the plays followed by the three kinds (Classic, Survivor, Mix); the context becomes "<current play name>|<number of plays>"
+// (no '|' = an older context: every option is a play). A pick n <= playCount is the play pick, n > playCount the kind pick (index n - playCount - 1); the wire packs both like the Weather stage (PackWeatherVote( playPick, kindPick ))
+std::string PlayContext( const std::string &currentPlayName, int playCount );
+bool ParsePlayContext( const std::string &ctx, std::string &currentPlayName, int &playCount );	// false only for a bad count after the '|' (a count above kMaxPlayOptions or not a number); no '|': name = ctx, playCount = -1
+// a voter has voted for the early close: a play pick, and a kind pick too when the play pick is the Zombie option (0-based picks, -1 none; zombieOption -1 = Zombie is not offered)
+bool PlayVoterDone( int playPick, int kindPick, int zombieOption );
+enum class ZombieKindWhy : unsigned char { Votes = 0, TieRandom, None };
+// voted = false when nobody voted for Zombie (the host's setting then decides); counts = the votes per kind, a Zombie voter with no kind counting for Mix
+struct ZombieKindTally { bool voted; tf_zombie_type::ZombieType type; ZombieKindWhy why; int counts[kZombieKinds]; };
+// playVotes[i] / kindVotes[i] = the 0-based pick of voter i (-1 none); only the voters whose play pick is zombieOption count; the most votes wins, a tie at random among the tied kinds (roll in [0, 1))
+ZombieKindTally TallyZombieKind( const int *playVotes, const int *kindVotes, int voters, int zombieOption, float roll );
+const char *ZombieKindWhyName( ZombieKindWhy w );	// "votes", "tie-random", "none"
+std::string PlayLabel( tf_create_server::GamePlay g, bool typeVoted, tf_zombie_type::ZombieType t );	// "Zombie (Survivor)" for a Zombie result with a voted type, else the game play name
+// the Show context of a weather result may carry the game play label: "<context>~<play label>" (only a Zombie label with a type, "Zombie (Survivor)"); an empty label leaves the context alone
+std::string WithPlayLabel( const std::string &ctx, const std::string &label );
+std::string SplitPlayLabel( const std::string &ctx, std::string &label );	// the context without the suffix; label "" when there is no known Zombie label after the last '~'
 
 // ---- P15ck.9: the Weather stage (after the map): two rows of tiles, Time of day and Weather, each with Random ----
 // the offered choices, Random first: times Random, Original, Dawn, Dusk, Night (Ghost and Zombie: Random, Dusk, Night); kinds Random, Clear, Rain, Snow, Fog, Thunderstorm

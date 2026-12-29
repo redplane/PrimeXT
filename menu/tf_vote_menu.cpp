@@ -40,6 +40,7 @@ constexpr int kSlots = tf_map_vote::kMaxWeatherOptions;	// P15ck.9: the Weather 
 constexpr int kPlayW = 280, kPlayH = 290, kPlayGap = 22, kPlayY = 296, kPlayWNarrow = 232, kPlayGapNarrow = 18, kPlayWFive = 196, kPlayGapFive = 8;	// below the intermission scoreboard (the top 150 units)
 constexpr int kMapW = 280, kMapH = 206, kMapGapX = 22, kMapGapY = 14, kMapY = 296;
 constexpr int kWeatherW = 152, kWeatherH = 138, kWeatherGap = 10, kWeatherRowY0 = 312, kWeatherRowY1 = 506;	// P15ck.9: two rows of tiles, each under its label
+constexpr int kKindW = 150, kKindH = 64, kKindGap = 10, kKindY = kPlayY + kPlayH + 12;	// P15cr.5: the Classic / Survivor / Mix tiles under the Zombie tile
 constexpr int kBarX = 112, kBarY = 250, kBarW = 800, kBarH = 14;
 
 bool InGameNow( void ) { return CL_IsActive() != 0; }
@@ -96,6 +97,8 @@ private:
 	void _VidInit() override;
 	void Layout( void );				// tiles for the current stage and options
 	void Refresh( void );				// texts, frames, bar
+	int KindStart( void ) const;			// P15cr.5: the Play stage with the Zombie type row: the number of play tiles (the kind tiles follow), else -1
+	void PlayPicks( int &playPick, int &kindPick ) const;	// P15cr.5: this voter's picks (1-based, 0 none) in the Play stage with kinds
 	void RefreshWeather( int timeCount );		// P15ck.9: the tiles of the Weather stage (the first timeCount are the Time of day row)
 	CMenuAction &Mk( CMenuAction &a, const char *text, int x, int y, int w, int h, unsigned int color = 0, unsigned int focus = 0, bool inactive = true, EFontSizes font = QM_SMALLFONT );
 	void RestoreRenderWorld( void );
@@ -116,7 +119,7 @@ private:
 	int m_shift = 0;
 	HFont m_nameFont = 0, m_nameFontSmall = 0;	// P15ci.1: the small one names the tiles when five game plays are offered
 	int m_nameFontTall = 0, m_nameFontSmallTall = 0;
-	char m_titleText[96] = "", m_ctxText[96] = "", m_barLabel[32] = "";
+	char m_titleText[96] = "", m_ctxText[96] = "", m_barLabel[32] = "", m_hintText[96] = "";
 	char m_nameText[kSlots][40] = {}, m_lineText[kSlots][64] = {}, m_countText[kSlots][24] = {};
 	char m_picPath[kSlots][96] = {};
 	bool m_hasPic[kSlots] = {};
@@ -301,15 +304,43 @@ void CTFVoteMenu::Poll( void )
 	Refresh();
 }
 
+int CTFVoteMenu::KindStart( void ) const
+{
+	if( m_state.stage != Stage::Play )
+		return -1;
+	std::string name;
+	int count = -1;
+	if( !tf_map_vote::ParsePlayContext( m_ctx, name, count ) || count < 0 || count + tf_map_vote::kZombieKinds != (int)m_options.size())
+		return -1;
+	return count;
+}
+
+void CTFVoteMenu::PlayPicks( int &playPick, int &kindPick ) const
+{
+	tf_map_vote::UnpackWeatherVote( (unsigned char)m_state.myVote, playPick, kindPick );
+}
+
 void CTFVoteMenu::Layout( void )
 {
 	const bool weather = m_state.stage == Stage::Weather;
-	const int n = std::min( (int)m_options.size(), weather ? kSlots : kTiles );
+	const int kindStart = KindStart();
+	const bool kinds = kindStart >= 0;
+	const int n = std::min( (int)m_options.size(), weather || kinds ? kSlots : kTiles );
+	const int np = kinds ? kindStart : n;	// the big tiles of the Play stage (the kind tiles are small)
+	int zombieTile = -1, playPick = 0, kindPick = 0;
+	if( kinds )
+	{
+		for( int i = 0; i < kindStart; i++ )
+			if( m_options[i] == tf_create_server::GamePlayName( tf_create_server::GamePlay::Zombie ))
+				zombieTile = i;
+		PlayPicks( playPick, kindPick );
+	}
+	const bool zombiePicked = kinds && zombieTile >= 0 && playPick == zombieTile + 1;
 	m_shown = n;
 	const bool team = m_state.stage == Stage::Team;	// P15cn.1: three big tiles, laid out like the game play stage
 	const bool play = m_state.stage == Stage::Play || team;
 	const bool show = m_state.stage == Stage::Show;
-	const bool five = ( play && n > 4 ) || weather;	// P15ci.1: five tiles of 196 units: "Team Deathmatch" needs the smaller font; P15ck.9: "Thunderstorm" in a 152 unit tile too
+	const bool five = ( play && np > 4 ) || weather;	// P15ci.1: five tiles of 196 units: "Team Deathmatch" needs the smaller font; P15ck.9: "Thunderstorm" in a 152 unit tile too
 	std::string wmap;
 	int timeCount = 0;
 	if( weather && !tf_map_vote::ParseWeatherContext( m_ctx, wmap, timeCount ))
@@ -327,7 +358,21 @@ void CTFVoteMenu::Layout( void )
 		m_name[i].charSize = five ? 21 : 27;
 		const bool on = i < n;
 		int x = 0, y = 0, w = 0, h = 0;
-		if( weather )
+		const bool kindTile = kinds && i >= np;	// P15cr.5
+		if( kindTile )
+		{
+			// the second row, centred under the Zombie tile (kept inside the screen), shown once this voter picked Zombie
+			const int pw = np > 4 ? kPlayWFive : ( np > 3 ? kPlayWNarrow : kPlayW );
+			const int gap = np > 4 ? kPlayGapFive : ( np > 3 ? kPlayGapNarrow : kPlayGap );
+			const int totalPlay = np * pw + ( np - 1 ) * gap;
+			const int zx = ( 1024 - totalPlay ) / 2 + std::max( zombieTile, 0 ) * ( pw + gap ) + pw / 2;
+			const int rowW = tf_map_vote::kZombieKinds * kKindW + ( tf_map_vote::kZombieKinds - 1 ) * kKindGap;
+			const int x0 = std::max( 6, std::min( zx - rowW / 2, 1024 - rowW - 6 ));
+			w = kKindW; h = kKindH;
+			x = x0 + ( i - np ) * ( kKindW + kKindGap );
+			y = kKindY;
+		}
+		else if( weather )
 		{
 			// two rows: Time of day (the first timeCount options), then Weather; the tiles of a row are centred
 			const int row = i < timeCount ? 0 : 1;
@@ -340,10 +385,10 @@ void CTFVoteMenu::Layout( void )
 		}
 		else if( play )
 		{
-			const int pw = n > 4 ? kPlayWFive : ( n > 3 ? kPlayWNarrow : kPlayW );	// P15cf.2: four tiles must fit the 1024 units; P15ci.1: and five
-			const int gap = n > 4 ? kPlayGapFive : ( n > 3 ? kPlayGapNarrow : kPlayGap );
+			const int pw = np > 4 ? kPlayWFive : ( np > 3 ? kPlayWNarrow : kPlayW );	// P15cf.2: four tiles must fit the 1024 units; P15ci.1: and five
+			const int gap = np > 4 ? kPlayGapFive : ( np > 3 ? kPlayGapNarrow : kPlayGap );
 			w = pw; h = kPlayH;
-			const int total = n * pw + ( n - 1 ) * gap;
+			const int total = np * pw + ( np - 1 ) * gap;
 			x = ( 1024 - total ) / 2 + i * ( pw + gap );
 			y = kPlayY;
 		}
@@ -361,15 +406,20 @@ void CTFVoteMenu::Layout( void )
 			x = ( 1024 - total ) / 2 + ( i % 3 ) * ( kMapW + kMapGapX );
 			y = kMapY + ( i / 3 ) * ( kMapH + kMapGapY );
 		}
-		const bool visible = on && ( !show || i == m_state.winner - 1 );
+		const bool visible = on && ( !show || i == m_state.winner - 1 ) && ( !kindTile || zombiePicked );
 		const int picH = ( play || weather ) ? 0 : ( show ? 190 : 90 );
-		const int nameY = y + ( weather ? 40 : play ? 56 : ( show ? 206 : 100 ));
+		const int nameY = kindTile ? y + 8 : y + ( weather ? 40 : play ? 56 : ( show ? 206 : 100 ));
 		const int lineY = nameY + ( play ? 66 : ( show ? 46 : 40 ));
 		Place( m_tile[i], x, y, w, h );
 		Place( m_pic[i], x + 8, y + 6, w - 16, picH );
 		Place( m_name[i], x, nameY, w, 38 );
 		Place( m_line[i], x + 10, lineY, w - 20, play ? 90 : 26 );
-		Place( m_count[i], x, y + h - ( play ? 40 : 36 ), w, 28 );
+		Place( m_count[i], x, y + h - ( kindTile ? 28 : ( play ? 40 : 36 )), w, 26 );
+		if( kindTile )
+		{
+			m_name[i].font = m_nameFontSmall;
+			m_name[i].charSize = 21;
+		}
 		m_tile[i].SetVisibility( visible );
 		m_pic[i].SetVisibility( visible && picH > 0 && m_hasPic[i] );
 		m_name[i].SetVisibility( visible );
@@ -380,12 +430,18 @@ void CTFVoteMenu::Layout( void )
 
 void CTFVoteMenu::Refresh( void )
 {
+	m_hint.szName = "Click a tile to vote; you can change it until the time is up. Esc hides this screen.";
 	const bool team = m_state.stage == Stage::Team;
 	const bool play = m_state.stage == Stage::Play;
 	const bool show = m_state.stage == Stage::Show;
 	const bool weather = m_state.stage == Stage::Weather;
 	std::string yourTeam;	// P15cn.1: the Show context may end with "^<team label>" (the team decided for this player)
-	const std::string ctx = show ? tf_map_vote::SplitYourTeam( m_ctx, yourTeam ) : m_ctx;
+	std::string playLabel;	// P15cr.5: and, before it, "~Zombie (Survivor)" (a voted Zombie type; a weather result)
+	const std::string ctx = show ? tf_map_vote::SplitPlayLabel( tf_map_vote::SplitYourTeam( m_ctx, yourTeam ), playLabel ) : m_ctx;
+	const int kindStart = KindStart();
+	int playPick = 0, kindPick = 0;
+	if( kindStart >= 0 )
+		PlayPicks( playPick, kindPick );
 	const std::string teamText = yourTeam.empty() ? "" : "   Your team: " + yourTeam;
 	std::string showMap, showTime, showKind;
 	const bool showWeather = show && tf_map_vote::ParseWeatherShowContext( ctx, showMap, showTime, showKind );	// P15ck.9: the result shows the map and the weather together
@@ -412,12 +468,21 @@ void CTFVoteMenu::Refresh( void )
 	{
 		snprintf( m_titleText, sizeof( m_titleText ), "Vote: next game play" );
 		snprintf( m_ctxText, sizeof( m_ctxText ), "What do we play next?" );
+		if( kindStart >= 0 && kindPick == 0 )
+		{
+			for( int i = 0; i < kindStart; i++ )
+				if( m_options[i] == tf_create_server::GamePlayName( tf_create_server::GamePlay::Zombie ) && playPick == i + 1 )
+				{
+					snprintf( m_hintText, sizeof( m_hintText ), "Zombie: pick Classic, Survivor or Mix (no pick counts for Mix)." );
+					m_hint.szName = m_hintText;
+				}
+		}
 	}
 	else if( showWeather )
 	{
 		const int w = m_state.winner - 1;
 		snprintf( m_titleText, sizeof( m_titleText ), "Next: %s", w >= 0 && w < (int)m_options.size() ? m_options[w].c_str() : "?" );
-		snprintf( m_ctxText, sizeof( m_ctxText ), "Time of day: %s   Weather: %s%s", showTime.c_str(), showKind.c_str(), teamText.c_str());
+		snprintf( m_ctxText, sizeof( m_ctxText ), "%s%sTime of day: %s   Weather: %s%s", playLabel.c_str(), playLabel.empty() ? "" : "   ", showTime.c_str(), showKind.c_str(), teamText.c_str());
 	}
 	else if( show )
 	{
@@ -470,7 +535,9 @@ void CTFVoteMenu::Refresh( void )
 			snprintf( m_countText[i], sizeof( m_countText[i] ), "%s", "" );
 		else
 			snprintf( m_countText[i], sizeof( m_countText[i] ), "%d vote%s", count, count == 1 ? "" : "s" );
-		const bool mine = m_state.myVote == i + 1 && !show;
+		bool mine = m_state.myVote == i + 1 && !show;
+		if( kindStart >= 0 )	// P15cr.5: the play pick and the kind pick are packed in myVote
+			mine = i < kindStart ? playPick == i + 1 : kindPick == i - kindStart + 1;
 		const bool won = show && m_state.winner == i + 1;
 		m_tile[i].bDrawStroke = mine || won;
 		m_tile[i].colorStroke = won ? st::Good() : st::Amber();
@@ -543,7 +610,8 @@ std::string CTFVoteMenu::StateLine( void ) const
 	std::string s = "TFVOTEMENUSTATE visible=" + std::string( IsVisible() ? "1" : "0" ) + " stage=" + tf_map_vote::StageName( m_state.stage ) + " seq=" + std::to_string( m_seq )
 		+ " title=\"" + m_titleText + "\" context=\"" + m_ctxText + "\" myVote=" + std::to_string( m_state.myVote ) + " winner=" + std::to_string( m_state.winner ) + " tiles=";
 	for( int i = 0; i < m_shown; i++ )
-		s += ( i ? "|" : "" ) + std::string( m_nameText[i] ) + "[" + m_lineText[i] + "," + m_countText[i] + ( m_hasPic[i] ? ",pic" : "" ) + "]";
+		s += ( i ? "|" : "" ) + std::string( m_nameText[i] ) + "[" + m_lineText[i] + "," + m_countText[i] + ( m_hasPic[i] ? ",pic" : "" ) + ( m_tile[i].iFlags & QMF_HIDDEN ? ",hidden" : "" ) + "]";
+	s += std::string( " hint=\"" ) + ( m_hint.szName ? m_hint.szName : "" ) + "\"";
 	return s;
 }
 }

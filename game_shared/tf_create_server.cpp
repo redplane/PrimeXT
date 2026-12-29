@@ -531,7 +531,17 @@ StartCheck PlanGame( const GameForm &f, bool mapInstalled, GamePlan &out )
 	out.weather.push_back( { "tf_weather_time", tf_weather_choice::SettingWord( wt ) } );
 	// P15co.5: the host's Bot chat, apart from `settings` like the weather
 	out.botChat = { "tf_bot_chat", BotChatWord( (int)f.botChat >= 0 && f.botChat < BotChat::Count ? f.botChat : kDefaultBotChat ) };
+	// P15cr.5: the host's Zombie type; a non-Zombie form sends classic (every map reached without a vote uses it)
+	{
+		const tf_zombie_type::ZombieType zt = f.play == GamePlay::Zombie && (int)f.zombieType >= 0 && f.zombieType < tf_zombie_type::ZombieType::Count ? f.zombieType : tf_zombie_type::kDefaultType;
+		out.zombieType = { "tf_zombie_type", tf_zombie_type::Word( zt ) };
+	}
 	return StartCheck::Ok;
+}
+
+bool ZombieTypeRowShown( GamePlay g )
+{
+	return g == GamePlay::Zombie;
 }
 
 std::vector<tf_weather_choice::HostKind> WeatherKindsFor( GamePlay g )

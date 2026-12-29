@@ -61,6 +61,19 @@ const char *DisplayName( const Answer &a )
 	return a.ghost ? "Ghost" : ( a.zombie ? "Zombie" : GameplayName( a.gameplay ));
 }
 
+const char *DisplayLabel( const Answer &a )
+{
+	static char labels[(int)tf_zombie_type::ZombieType::Count][32];
+	if( a.zombie && !a.ghost && a.zombieType >= 0 && a.zombieType < (int)tf_zombie_type::ZombieType::Count )
+	{
+		char *l = labels[a.zombieType];
+		if( !l[0] )
+			tf_zombie_type::DisplayLabel( (tf_zombie_type::ZombieType)a.zombieType, l, 32 );
+		return l;
+	}
+	return DisplayName( a );
+}
+
 int TriesAllowed( bool knownAlive )
 {
 	return knownAlive ? kTriesKnownAlive : kTries;
@@ -136,6 +149,9 @@ bool ParseAnswer( const char *info, Answer &out )
 	a.ghost = InfoValue( info, kGhostKey, gh, sizeof( gh )) && !strcmp( gh, "1" );	// P15cf.2: optional
 	char zm[8];
 	a.zombie = InfoValue( info, kZombieKey, zm, sizeof( zm )) && !strcmp( zm, "1" );	// P15ci.1: optional
+	char zt[16];
+	tf_zombie_type::ZombieType zty;
+	a.zombieType = a.zombie && InfoValue( info, kZombieTypeKey, zt, sizeof( zt )) && tf_zombie_type::FromWord( zt, zty ) ? (int)zty : -1;	// P15cr.5: optional
 	memcpy( a.id, id, 16 );
 	a.id[16] = '\0';
 	out = a;
