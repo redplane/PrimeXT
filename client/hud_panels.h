@@ -38,7 +38,7 @@ constexpr int   kHistoryLead = 32;	// the "32" of AMMO_PICKUP_PICK_HEIGHT (ammoh
 // ---- 5x7 code font (labels, weapon name) ----
 constexpr int kGlyphH = 7;
 struct Glyph { unsigned char width; unsigned char rows[kGlyphH]; };	// rows[0] = top; bit (width-1) = leftmost column
-const Glyph *FindGlyph( char c );	// 'A'-'Z' ('a'-'z' mapped to upper), '0'-'9', ' ', '-', '.'; anything else -> nullptr
+const Glyph *FindGlyph( char c );	// 'A'-'Z' ('a'-'z' mapped to upper), '0'-'9', ' ', '-', '.', '~' (the infinity mark, P15cr.4); anything else -> nullptr
 bool IsCovered( const char *s );	// every char has a glyph; nullptr or "" -> false
 int  TextWidth( const char *s, int scale );	// scale * ( sum of glyph widths + ( n - 1 ) ); uncovered count as ' '; nullptr/"" -> 0
 struct Run { int x, w; };

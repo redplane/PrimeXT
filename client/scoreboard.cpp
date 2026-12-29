@@ -26,6 +26,8 @@
 #include "tf_game_mode.h"
 #include "tf_vip_rules.h"
 #include "hud_panels.h"
+#include "tf_zombie_hud.h"
+#include "tf_survivor_rules.h"
 
 // P15s: both team modes (bomb defuse, team deathmatch) use the two fixed team rows and the team colours
 static bool TeamMode( void ) { return tf_game_mode::HasTeams( (tf_game_mode::Mode)gHUD.m_tfMode ); }
@@ -35,6 +37,14 @@ static const char *const *TeamRowNames( void )
 	static const char *const normal[] = { "Special Force", "Rebel" };
 	static const char *const zombie[] = { "Human", "Zombie" };
 	return gHUD.m_tfMode == (int)tf_game_mode::Mode::Zombie ? zombie : normal;
+}
+
+// P15cr.4 (A7): the Human row of a Survivor round reads "Survivor"; the team name on the wire stays "Human"
+static const char *RowLabel( const char *wireName )
+{
+	if( gHUD.m_tfMode == (int)tf_game_mode::Mode::Zombie && tf_zombie_hud::RoundKind() == 1 && !Q_stricmp( wireName, "Human" ))
+		return tf_survivor_rules::SideLabel( tf_zombie_rules::kHumanTeam, tf_zombie_type::RoundKind::Survivor );
+	return wireName;
 }
 
 hud_player_info_t		g_PlayerInfoList[MAX_PLAYERS+1];	// player info from the engine
@@ -295,7 +305,7 @@ int CHudScoreboard :: Draw( float fTime )
 		}
 
 		// draw their name (left to right)
-		gHUD.DrawHudString( xpos, ypos, NAME_RANGE_MAX + xpos_rel, team_info->name, r, g, b );
+		gHUD.DrawHudString( xpos, ypos, NAME_RANGE_MAX + xpos_rel, (char *)RowLabel( team_info->name ), r, g, b );
 
 		// draw kills (right to left)
 		xpos = KILLS_RANGE_MAX + xpos_rel;

@@ -36,6 +36,7 @@
 #include "tf_handshake_server.h"
 #include "tf_ghost_server.h"
 #include "tf_zombie_server.h"
+#include "tf_zombie_type_server.h"
 #include "tf_weather_server.h"
 #include "tf_chat_server.h"	// P15co.1
 #include "nav/tf_nav_world.h"
@@ -2888,6 +2889,7 @@ void GameDLLInit( void )
 	TF_Handshake_RegisterTest();	// P15ax.5: tf_test_handshake
 	TF_Ghost_RegisterTest();	// P15cf.2: tf_test_ghostmatch
 	TF_Zombie_RegisterTest();	// P15ci.1: tf_test_zombie
+	TF_Survivor_RegisterTest();	// P15cr.4: tf_test_survivor
 	tf_weather_server::RegisterDevCommands();	// P15ck.2: tf_dev_weather*, tf_test_weather
 	CVAR_REGISTER( &tf_dev_grenade_fuse );	// P15ac
 	tf_eye_server::RegisterDev();	// P15z: tf_dev_eye_* cvars
@@ -2917,6 +2919,7 @@ void GameDLLInit( void )
 	CVAR_REGISTER (&tf_hl_allow);
 	tf_mode::RegisterCvars();	// P15b: tf_mode
 	tf_weather_server::RegisterCvars();	// P15ck.2: tf_weather, tf_weather_time
+	tf_zombie_type_server::RegisterCvars();	// P15cr.4: tf_zombie_type, tf_zombie_type_vote
 	tf_spectate::RegisterCvars();	// P15ca.15: tf_spectate_mode (the test build adds tf_test_spectate)
 	tf_map_vote_server::RegisterCvars();	// P15ca.17: tf_map_vote
 	tf_chat_server::RegisterCommands();	// P15co.1: tf_say (the test build adds tf_test_chat)

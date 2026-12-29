@@ -23,6 +23,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_round_rules.h"
 #include "tf_zombie_rules.h"
 #include "tf_zombie_server.h"
+#include "tf_zombie_type_server.h"
+#include "tf_survivor_rules.h"
 #include "bot/tf_bot_chat_server.h"
 #include "tf_team_choice.h"
 #include "tf_spawn_pick.h"
@@ -194,7 +196,7 @@ public:
 	{
 		if( !defaultAnswer || !pl || !attacker || !attacker->IsPlayer())
 			return defaultAnswer;
-		const bool ok = tf_zombie_rules::SidesMayHurt( (int)static_cast<CBasePlayer *>( attacker )->m_tfTeam, (int)pl->m_tfTeam, attacker == pl );
+		const bool ok = tf_survivor_rules::SidesMayHurt( tf_zombie_server::RoundKind(), (int)static_cast<CBasePlayer *>( attacker )->m_tfTeam, (int)pl->m_tfTeam, attacker == pl );	// P15cr.4: in a Survivor round a zombie's hand hurts a survivor
 		if( !ok )
 			ALERT( at_aiconsole, "TFZOMBIE damage blocked attacker=%d victim=%d side=%s\n", attacker->entindex(), pl->entindex(), tf_zombie_rules::SideName( (int)pl->m_tfTeam ));
 		return ok;
@@ -223,6 +225,8 @@ protected:
 	{
 		// the Zombie side is the Rebel slot, the Human side the Special Force slot; `selected` = the first zombies were picked (P15ci.3)
 		const tf_zombie_rules::ZombieCounts z = { c.sf, c.sfAlive, c.rebels, c.rebelsAlive, m_roundActive && m_zphase == tf_zombie_rules::ZPhase::Live };
+		if( m_kind == tf_zombie_type::RoundKind::Survivor )
+			return tf_survivor_rules::Decide( z, clockExpired );	// P15cr.4
 		return tf_zombie_rules::DecideZombie( z, clockExpired );
 	}
 	const char *MatchKind( void ) const override { return "zombie"; }
@@ -244,7 +248,15 @@ protected:
 			m_nPrevFirst = m_nCurFirst;
 			m_nCurFirst = 0;
 		}
+		if( m_nCurSurv > 0 )	// P15cr.4: the last Survivor round's survivors are skipped by the next pick while enough others remain
+		{
+			memcpy( m_prevSurv, m_curSurv, sizeof( m_prevSurv ));
+			m_nPrevSurv = m_nCurSurv;
+			m_nCurSurv = 0;
+		}
+		m_kind = tf_zombie_type_server::NextRoundKind( m_round );	// P15cr.4 (D4.2): Classic, Survivor, or the Mix roll of this round
 		tf_zombie_server::SetRound( false, m_zphase, 0 );
+		tf_zombie_server::BeginRound( m_kind );
 	}
 
 	// D3.1: the round is Live: the countdown of the first 20 s of the round clock starts (Z5: the clock includes it)
@@ -302,10 +314,24 @@ protected:
 			return;
 		}
 		int forced = 0;
+		if( m_kind == tf_zombie_type::RoundKind::Survivor )	// P15cr.4 (D4.3): a few survivors stay humans, everybody else becomes a zombie
+		{
+#ifdef TF_DEV_TESTS
+			forced = (int)CVAR_GET_FLOAT( "tf_dev_survivor_pick" );
+#endif
+			m_nCurSurv = tf_zombie_server::SelectSurvivors( candidates, n, m_prevSurv, m_nPrevSurv, m_curSurv, 4, forced );
+#ifdef TF_DEV_TESTS
+			if( const char *cmd = CVAR_GET_STRING( "tf_dev_survivor_cmd" ); cmd && cmd[0] )	// evidence runs: this console text runs at the pick
+				SERVER_COMMAND( UTIL_VarArgs( "%s\n", cmd ));
+#endif
+		}
+		else
+		{
 #ifdef TF_DEV_TESTS
 		forced = (int)CVAR_GET_FLOAT( "tf_dev_zombie_pick" );
 #endif
 		m_nCurFirst = tf_zombie_server::SelectFirstZombies( candidates, n, m_prevFirst, m_nPrevFirst, m_curFirst, 4, forced );
+		}
 		m_zphase = tf_zombie_rules::ZPhase::Live;
 		tf_zombie_server::SetRound( true, m_zphase, 0 );
 		tf_zombie_server::PlayAppear();
@@ -315,7 +341,7 @@ protected:
 	void OnRoundEnded( const tf_round_rules::Decision &d ) override
 	{
 		const bool zombies = d.winner == tf_round_rules::Winner::Rebel;
-		ALERT( at_console, "TFZOMBIE round-end winner=%s why=%s\n", d.winner == tf_round_rules::Winner::SpecialForce ? "human" : ( zombies ? "zombie" : "draw" ), tf_round_rules::WhyName( d.why ));
+		ALERT( at_console, "TFZOMBIE round-end winner=%s why=%s kind=%s\n", d.winner == tf_round_rules::Winner::SpecialForce ? "human" : ( zombies ? "zombie" : "draw" ), tf_round_rules::WhyName( d.why ), tf_zombie_type::RoundKindWord( m_kind ));
 		if( d.winner == tf_round_rules::Winner::Rebel || d.winner == tf_round_rules::Winner::SpecialForce )
 			tf_zombie_server::PlayWin( zombies );
 		m_roundActive = false;
@@ -349,6 +375,9 @@ private:
 	float m_countdownEnd = 0.0f;
 	int m_lastSecond = -1;
 	int m_curFirst[4] = { 0, 0, 0, 0 }, m_prevFirst[4] = { 0, 0, 0, 0 }, m_nCurFirst = 0, m_nPrevFirst = 0;
+	// P15cr.4: the kind of this round and the survivors of this and the last round
+	tf_zombie_type::RoundKind m_kind = tf_zombie_type::RoundKind::Classic;
+	int m_curSurv[4] = { 0, 0, 0, 0 }, m_prevSurv[4] = { 0, 0, 0, 0 }, m_nCurSurv = 0, m_nPrevSurv = 0;
 
 	static float CountdownSeconds( void )
 	{
