@@ -459,6 +459,171 @@ bool HostageInLineOfFire( const float muzzle[3], const float target[3], const fl
 	return false;
 }
 
+int ZoneHolderCount( int rebelBots, int zones )
+{
+	if( rebelBots <= 0 )
+		return 0;
+	int h = ( rebelBots + 1 ) / 2;
+	if( zones > 0 )
+	{
+		const int perZone = zones < rebelBots ? zones : rebelBots;
+		if( perZone > h )
+			h = perZone;
+	}
+	return h;
+}
+
+int DealZones( const int *routesPerZone, int zones, int holders, int *outPerZone )
+{
+	if( !outPerZone || zones <= 0 )
+		return 0;
+	for( int z = 0; z < zones; z++ )
+		outPerZone[z] = 0;
+	if( !routesPerZone || holders <= 0 )
+		return 0;
+	int dealt = 0;
+	bool done[16] = {};
+	const int cap = zones < 16 ? zones : 16;
+	// one holder per zone first, the zone with the most routes first (ties: the lower index)
+	for( int k = 0; k < cap && dealt < holders; k++ )
+	{
+		int best = -1;
+		for( int z = 0; z < cap; z++ )
+			if( !done[z] && ( best < 0 || routesPerZone[z] > routesPerZone[best] ))
+				best = z;
+		done[best] = true;
+		outPerZone[best] = 1;
+		dealt++;
+	}
+	while( dealt < holders )
+	{
+		int best = -1;
+		float bestKey = 0.0f;
+		for( int z = 0; z < cap; z++ )
+		{
+			const float key = (float)( routesPerZone[z] > 0 ? routesPerZone[z] : 1 ) / (float)( outPerZone[z] + 1 );
+			if( best < 0 || key > bestKey )
+			{
+				best = z;
+				bestKey = key;
+			}
+		}
+		outPerZone[best]++;
+		dealt++;
+	}
+	return dealt;
+}
+
+int AmbushIndex( const float ( *pts )[3], const unsigned char *isCover, int n )
+{
+	if( !pts || n <= 0 )
+		return -1;
+	const float target = ( kAmbushMinU + kAmbushMaxU ) * 0.5f;
+	float walked = 0.0f, total = 0.0f;
+	for( int i = 1; i < n; i++ )
+		total += Dist3( pts[i], pts[i - 1] );
+	if( total < kAmbushMinU )
+		return n - 1;
+	int bestCover = -1, bestAny = -1, bestNear = -1;
+	float dCover = 1e30f, dAny = 1e30f, dNear = 1e30f;
+	for( int i = 0; i < n; i++ )
+	{
+		if( i > 0 )
+			walked += Dist3( pts[i], pts[i - 1] );
+		const float off = fabsf( walked - target );
+		if( off < dNear )
+		{
+			dNear = off;
+			bestNear = i;
+		}
+		if( walked < kAmbushMinU || walked > kAmbushMaxU )
+			continue;
+		if( off < dAny )
+		{
+			dAny = off;
+			bestAny = i;
+		}
+		if( isCover && isCover[i] && off < dCover )
+		{
+			dCover = off;
+			bestCover = i;
+		}
+	}
+	if( bestCover >= 0 )
+		return bestCover;
+	return bestAny >= 0 ? bestAny : bestNear;
+}
+
+int HunterRoute( int hunterRank, int routes )
+{
+	if( routes <= 0 || hunterRank < 0 )
+		return 0;
+	return hunterRank % routes;
+}
+
+HuntPhase HunterPhaseFor( int leaderChased )
+{
+	return leaderChased > 0 ? HuntPhase::Chase : HuntPhase::Ambush;
+}
+
+const char *HuntPhaseName( HuntPhase p )
+{
+	return p == HuntPhase::Chase ? "chase" : "ambush";
+}
+
+float HostageAimMargin( float distToTarget, float coneDeg )
+{
+	if( !( distToTarget > 0.0f ) || !( coneDeg > 0.0f ))
+		return 0.0f;
+	const float m = distToTarget * tanf( coneDeg * 3.14159265f / 180.0f );
+	const float cap = kHostageAimMarginMax * 2.0f;
+	return m > cap ? cap : m;
+}
+
+int PickClearAimPoint( const float muzzle[3], const float ( *points )[3], int nPoints, float coneDeg, const float ( *hostageFeet )[3], const float *hostageHeights, int nh, int *blockingHostage )
+{
+	if( blockingHostage )
+		*blockingHostage = -1;
+	if( !muzzle || !points || nPoints <= 0 )
+		return -1;
+	if( !hostageFeet || !hostageHeights || nh <= 0 )
+		return 0;
+	for( int p = 0; p < nPoints; p++ )
+	{
+		const float dist = Dist3( muzzle, points[p] );
+		const float radius = kHostageBodyRadius + HostageAimMargin( dist, coneDeg );
+		int blocker = -1;
+		// the shot itself: muzzle to the point
+		for( int i = 0; i < nh && blocker < 0; i++ )
+		{
+			const float top[3] = { hostageFeet[i][0], hostageFeet[i][1], hostageFeet[i][2] + hostageHeights[i] };
+			float s = 0.0f;
+			if( SegSegDist( muzzle, points[p], hostageFeet[i], top, s ) <= radius )
+				blocker = i;
+		}
+		// a miss flies on: the stretch past the point only counts inside the aim cone (the capsule radius at the far end)
+		if( blocker < 0 && dist > 1.0f )
+		{
+			float past[3];
+			for( int k = 0; k < 3; k++ )
+				past[k] = points[p][k] + ( points[p][k] - muzzle[k] ) / dist * kHostageBeyondTarget;
+			const float farRadius = kHostageBodyRadius + HostageAimMargin( dist + kHostageBeyondTarget, coneDeg );
+			for( int i = 0; i < nh && blocker < 0; i++ )
+			{
+				const float top[3] = { hostageFeet[i][0], hostageFeet[i][1], hostageFeet[i][2] + hostageHeights[i] };
+				float s = 0.0f;
+				if( SegSegDist( points[p], past, hostageFeet[i], top, s ) <= farRadius )
+					blocker = i;
+			}
+		}
+		if( blocker < 0 )
+			return p;
+		if( p == 0 && blockingHostage )
+			*blockingHostage = blocker;
+	}
+	return -1;
+}
+
 bool HostageNearBlast( const float landing[3], const float ( *hostageFeet )[3], int n, float radius )
 {
 	if( !landing || !hostageFeet )

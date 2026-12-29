@@ -27,6 +27,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_team.h"
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_hostage.h"
+#include "bot/tf_bot_perception.h"
+#include "bot/tf_bot_escort_routes.h"
+#include "tf_ghost_server.h"
 #include "bot/tf_bot_mission.h"
 #include "bot/tf_bot_map.h"
 #include "bot/tf_bot_combat.h"
@@ -96,6 +99,13 @@ void CTfBot::SetPlanMode( bool hostage )
 	ALERT( at_aiconsole, "TFBOTH plan-mode slot=%d hostage=%d mask=0x%x\n", m_index, hostage ? 1 : 0, (unsigned)m_planMask );
 }
 
+#ifdef TF_DEV_TESTS
+extern cvar_t tf_dev_rebel_old_cvar;
+static bool tf_dev_rebel_old_on( void ) { return tf_dev_rebel_old_cvar.value > 0.0f; }
+#else
+static bool tf_dev_rebel_old_on( void ) { return false; }
+#endif
+
 // ---- the 10 Hz decision ----
 void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts &f )
 {
@@ -130,6 +140,9 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 		m_huntLeader = m_huntHostage = m_strayEnt = m_strayPhase = 0;
 		m_huntPick = HuntPick::None;
 		m_guardWatchValid = false;
+		m_ambushValid = m_ambushArrived = false;
+		m_ambushKey = -1;
+		m_huntPhase = tf_bot::HuntPhase::Ambush;
 		m_hostageLiveAt = -1.0f;
 		SetPlanMode( false );
 	}
@@ -153,90 +166,136 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 	const Team team = pl->m_tfTeam == tf_teams::Team::Rebel ? Team::Rebel : ( pl->m_tfTeam == tf_teams::Team::SpecialForce ? Team::SpecialForce : Team::None );
 	if( team == Team::Rebel )
 	{
-		// P15cq.9 (H64, H65): every Rebel bot dealt to a hostage group guards it from cover within 15 m; a hunter (the team picked him when a hostage is being rescued) chases the Special Force leader;
-		// a bot with no group left (no hostage is held any more) hunts as before
-		const int group = tf_bot_team::HostageGuardGroup( m_index );
-		const int hunt = tf_bot_team::HostageHunt( m_index );
-		Vector centre;
-		const bool haveCentre = group >= 0 && tf_bot_team::HostageGroupCentre( group, centre );
-		Role want = haveCentre ? Role::GuardHostages : Role::None;
-		if( hunt > 0 )
-			want = Role::HuntRescue;
-		if( want != m_role || group != m_hostageGroup || hunt != m_huntLeader )
+		// P15ct.4 (H87, H88): the team split the Rebel bots once: a holder holds a rescue zone from a post (Role::HoldZone), a hunter goes out along the escort route to an ambush and, while a hostage is led
+		// by Special Force, chases the leader (Role::HuntRescue). Only a hunter with no enemy in sight takes a Lost or Escaping-alone hostage home. (The P15cq.9 guard of a hostage group stays for tf_dev_rebel_old.)
+		// until the team has made the split (the escort routes are searched first, a second or two) a Rebel bot stands where it spawned, it does not roam
+		if( !tf_bot_team::HostageSplitDone() && f.hostagesAlive > 0 && now - m_hostageLiveAt < 8.0f && !tf_ghost_server::IsGhost( pl ) && !tf_dev_rebel_old_on())
 		{
-			ALERT( at_console, "TFBOTH role slot=%d role=%s group=%d hunt=%d\n", m_index, tf_bot::RoleName( want ), group, hunt );
+			if( m_role != Role::None )
+				m_role = Role::None;
+			RemoveMissionTasks();
+			m_tasks.Push( TaskStack::Make( TaskId::Camp ));
+			return;
+		}
+		const int zone = tf_bot_team::HostageHoldZone( m_index );
+		const bool hunter = tf_bot_team::HostageHunter( m_index );
+		const int hunt = hunter ? tf_bot_team::HostageHunt( m_index ) : 0;
+		int hgroup = -1;
+		const int hroute = hunter ? tf_bot_team::HostageHuntRoute( m_index, hgroup ) : -1;
+		int group = tf_bot_team::HostageGuardGroup( m_index );
+		Vector centre;
+		bool haveCentre = false;
+		Role want = Role::None;
+		if( zone >= 0 )
+		{
+			haveCentre = tf_hostage_server::ZonePoint( zone, centre );
+			want = haveCentre ? Role::HoldZone : Role::None;
+			group = zone;
+		}
+		else if( hunter )
+		{
+			want = Role::HuntRescue;
+			group = hgroup;
+		}
+		else if( group >= 0 && tf_bot_team::HostageGroupCentre( group, centre ))
+		{
+			haveCentre = true;
+			want = Role::GuardHostages;
+		}
+		const int ambushKey = hunter ? hgroup * 8 + hroute : -1;
+		if( want != m_role || group != m_hostageGroup || hunt != m_huntLeader || ambushKey != m_ambushKey )
+		{
+			ALERT( at_console, "TFBOTH role slot=%d role=%s group=%d hunt=%d zone=%d%s", m_index, tf_bot::RoleName( want ), group, hunt, zone, "\n" );
 			RemoveMissionTasks();
 			m_campNode = -1;
 			m_guardWatchValid = false;
 			m_role = want;
 			m_hostageGroup = group;
 			m_huntLeader = hunt;
+			m_huntPhase = tf_bot::HunterPhaseFor( hunt );
 			m_huntPick = HuntPick::None;
 			m_strayEnt = 0;
 			m_strayPhase = 0;
 			m_moveCap = 0.0f;
 			m_follower.Clear();
-			if( want == Role::HuntRescue )
+			if( ambushKey != m_ambushKey )
+			{
+				m_ambushKey = ambushKey;
+				m_ambushValid = false;
+				m_ambushArrived = false;
+			}
+			if( want == Role::HuntRescue && hunt > 0 )
 				ALERT( at_console, "TFBOTH hunt slot=%d leader=%d role=hunt-rescue\n", m_index, hunt );
 		}
 		if( haveCentre )
 			m_hostageCentre = centre;
+		// H79 (P15ct.4, H88): a hunter with no enemy in sight takes a Lost or Escaping-alone hostage it sees within its ambush area + 20 m home
+		auto scanStray = [&]( const Vector &area )
+		{
+			if( m_strayEnt != 0 || m_pc.seenCount != 0 || now - m_lastSeenAt < kStrayQuietS || now - m_strayAt < 1.0f )
+				return;
+			m_strayAt = now;
+			CBaseEntity *ents[tf_hostage_server::kMaxRecords];
+			const int nh = tf_hostage_server::HostageEntitiesFrame( ents, tf_hostage_server::kMaxRecords );
+			int best = 0;
+			float bd = 1e30f;
+			for( int i = 0; i < nh; i++ )
+			{
+				const tf_hostage_control::Control c = tf_hostage_server::ControlOf( ents[i] );
+				if( c != tf_hostage_control::Control::Lost && c != tf_hostage_control::Control::EscapingAlone )
+					continue;
+				CNpcHostage *h = dynamic_cast<CNpcHostage *>( ents[i] );
+				if( !h )
+					continue;
+				if(( HostageFeet( h ) - area ).Length2D() > kGuardRadius + kStrayReach )
+					continue;
+				TraceResult tr;
+				UTIL_TraceLine( pl->EyePosition(), ( h->pev->absmin + h->pev->absmax ) * 0.5f, ignore_monsters, ignore_glass, pl->edict(), &tr );
+				if( tr.flFraction < 0.99f )
+					continue;		// not in sight
+				bool taken = false;
+				for( int b = 1; b <= gpGlobals->maxClients && !taken; b++ )
+				{
+					CTfBot *mate = b != m_index ? tf_bot_manager::Find( b ) : nullptr;
+					taken = mate && mate->StrayEnt() == ents[i]->entindex();
+				}
+				const float d = ( HostageFeet( h ) - Feet( pl )).Length();
+				if( !taken && d < bd )
+				{
+					bd = d;
+					best = ents[i]->entindex();
+				}
+			}
+			if( best )
+			{
+				m_strayEnt = best;
+				m_strayPhase = 0;
+				m_strayWaitSince = -1.0f;
+				m_strayStartAt = now;
+				m_callEnt = 0;
+				m_callFails = 0;
+				m_callJudgeAt = 0.0f;
+				ALERT( at_console, "TFBOTH stray slot=%d ent=%d fetch dist=%.0f\n", m_index, best, bd );
+			}
+		};
 		if( want == Role::HuntRescue )
 		{
-			HunterDecide( pl, now );
+			if( hunt > 0 )
+				HunterDecide( pl, now );
+			else
+			{
+				if( !m_ambushValid )
+					ChooseAmbush( pl, hgroup, hroute );
+				scanStray( m_ambushPos );
+			}
 			RemoveMissionTasks();
 			m_tasks.Push( TaskStack::Make( TaskId::MoveToPosition ));
 			return;
 		}
-		if( want == Role::GuardHostages )
+		if( want == Role::HoldZone || want == Role::GuardHostages )
 		{
-			// H79: a guard with no enemy in sight takes a Lost or Escaping-alone hostage it sees within its area + 20 m home
-			if( m_strayEnt == 0 && m_pc.seenCount == 0 && now - m_lastSeenAt >= kStrayQuietS && now - m_strayAt >= 1.0f )
-			{
-				m_strayAt = now;
-				CBaseEntity *ents[tf_hostage_server::kMaxRecords];
-				const int nh = tf_hostage_server::HostageEntitiesFrame( ents, tf_hostage_server::kMaxRecords );
-				int best = 0;
-				float bd = 1e30f;
-				for( int i = 0; i < nh; i++ )
-				{
-					const tf_hostage_control::Control c = tf_hostage_server::ControlOf( ents[i] );
-					if( c != tf_hostage_control::Control::Lost && c != tf_hostage_control::Control::EscapingAlone )
-						continue;
-					CNpcHostage *h = dynamic_cast<CNpcHostage *>( ents[i] );
-					if( !h )
-						continue;
-					if(( HostageFeet( h ) - centre ).Length2D() > kGuardRadius + kStrayReach )
-						continue;
-					TraceResult tr;
-					UTIL_TraceLine( pl->EyePosition(), ( h->pev->absmin + h->pev->absmax ) * 0.5f, ignore_monsters, ignore_glass, pl->edict(), &tr );
-					if( tr.flFraction < 0.99f )
-						continue;		// not in sight
-					bool taken = false;
-					for( int b = 1; b <= gpGlobals->maxClients && !taken; b++ )
-					{
-						CTfBot *mate = b != m_index ? tf_bot_manager::Find( b ) : nullptr;
-						taken = mate && mate->StrayEnt() == ents[i]->entindex();
-					}
-					const float d = ( HostageFeet( h ) - Feet( pl )).Length();
-					if( !taken && d < bd )
-					{
-						bd = d;
-						best = ents[i]->entindex();
-					}
-				}
-				if( best )
-				{
-					m_strayEnt = best;
-					m_strayPhase = 0;
-					m_strayWaitSince = -1.0f;
-					m_strayStartAt = now;
-					m_callEnt = 0;
-					m_callFails = 0;
-					m_callJudgeAt = 0.0f;
-					ALERT( at_console, "TFBOTH stray slot=%d ent=%d fetch dist=%.0f\n", m_index, best, bd );
-				}
-			}
+			if( want == Role::GuardHostages )
+				scanStray( centre );		// the pre-P15ct.4 guard (tf_dev_rebel_old only): H79 by any guard
 			RemoveMissionTasks();
 			m_tasks.Push( TaskStack::Make( m_strayEnt ? TaskId::MoveToPosition : TaskId::Camp ));
 		}
@@ -970,7 +1029,7 @@ void CTfBot::HunterDecide( CBasePlayer *pl, float now )
 		const Vector lc = lp->pev->origin;
 		const float d = ( lc - eye ).Length();
 		const float a[3] = { eye.x, eye.y, eye.z }, b[3] = { lc.x, lc.y, lc.z };
-		in.leaderShootable = !tf_bot::HostageInLineOfFire( a, b, pfeet, pheight, np, nullptr, tf_bot::AimMargin( d ));
+		in.leaderShootable = !tf_bot::HostageInLineOfFire( a, b, pfeet, pheight, np, nullptr, tf_bot::HostageAimMargin( d, tf_bot_perception::AimConeFor( pl, d, 2.0f, false )));
 	}
 	if( led )
 	{
@@ -981,7 +1040,7 @@ void CTfBot::HunterDecide( CBasePlayer *pl, float now )
 		UTIL_TraceLine( eye, hc, dont_ignore_monsters, ignore_glass, pl->edict(), &tr );
 		const bool seen = d <= kHuntShootRange && ( tr.flFraction >= 0.99f || tr.pHit == led->edict());
 		const float a[3] = { eye.x, eye.y, eye.z }, b[3] = { hc.x, hc.y, hc.z };
-		in.hostageShootable = seen && !tf_bot::HostageInLineOfFire( a, b, pfeet, pheight, np, nullptr, tf_bot::AimMargin( d ));
+		in.hostageShootable = seen && !tf_bot::HostageInLineOfFire( a, b, pfeet, pheight, np, nullptr, tf_bot::HostageAimMargin( d, tf_bot_perception::AimConeFor( pl, d, 2.0f, false )));
 		const tf_round_rules::HostageCounts cnt = tf_hostage_server::Counts();
 		in.lastHostageWins = cnt.alive == 1 && cnt.rescued == 0;
 		in.hostageZoneDist = tf_hostage_server::ZoneDistance( HostageFeet( led ));
@@ -1036,6 +1095,15 @@ bool CTfBot::HostageShootStep( CBasePlayer *pl, float dt )
 void CTfBot::HostageHunterStep( CBasePlayer *pl, float dt )
 {
 	const float now = gpGlobals->time;
+	if( m_huntLeader <= 0 )
+	{
+		// P15ct.4: no hostage is led by Special Force: a stray trip (H88) or the walk to, and the wait at, the ambush point
+		if( m_strayEnt )
+			GuardStrayMove( pl, dt );
+		else
+			HunterAmbushStep( pl, dt );
+		return;
+	}
 	if( m_huntPick == HuntPick::Hostage && HostageShootStep( pl, dt ))
 		return;
 	CBasePlayer *lp = (CBasePlayer *)UTIL_PlayerByIndex( m_huntLeader );
@@ -1059,6 +1127,59 @@ void CTfBot::HostageHunterStep( CBasePlayer *pl, float dt )
 		ALERT( at_console, "TFBOTH hunt slot=%d chase leader=%d dist=%.0f\n", m_index, m_huntLeader, ( lf - feet ).Length());
 	}
 	WalkTo( pl, lf, dt, false, true );
+}
+
+// P15ct.4: the ambush point of a hunter: the route point 15-30 m of path from the hostages (cover preferred, tf_bot::AmbushIndex); a hunter whose group has no escort route ambushes from cover within 15 m of the group
+void CTfBot::ChooseAmbush( CBasePlayer *pl, int group, int route )
+{
+	float p[3];
+	int node = -1;
+	Vector centre;
+	const bool haveCentre = tf_bot_team::HostageGroupCentre( group, centre );
+	bool byRoute = false;
+	if( tf_bot_escort_routes::AmbushPoint( group, route, p, &node ))
+	{
+		m_ambushPos = Vector( p[0], p[1], p[2] );
+		byRoute = true;
+	}
+	else if( haveCentre )
+	{
+		const int cn = PickCamp( pl, centre );
+		node = cn >= 0 ? cn : tf_nav_world::NearestReachableNode( centre, tf_bot_nav::kMask, m_edict );
+		m_ambushPos = node >= 0 ? tf_bot_map::Floor( node ) : centre;
+	}
+	else
+		m_ambushPos = pl->pev->origin;
+	m_ambushValid = true;
+	m_ambushArrived = false;
+	m_hostageCentre = m_ambushPos;
+	ALERT( at_console, "TFBOTH ambush slot=%d route=%d at=%d group=%d by=%s dist-to-hostages=%.0f\n", m_index, route + 1, node, group, byRoute ? "route" : "centre", haveCentre ? ( m_ambushPos - centre ).Length2D() / 39.37f : -1.0f );
+}
+
+// P15ct.4: a hunter with no leader to chase walks to its ambush point and waits there, the view toward the hostages (an enemy in sight is fought by the task above this walk, with no leash)
+void CTfBot::HunterAmbushStep( CBasePlayer *pl, float dt )
+{
+	if( !m_ambushValid )
+	{
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return;
+	}
+	const Vector feet = Feet( pl );
+	if(( m_ambushPos - feet ).Length2D() > 48.0f || fabsf( m_ambushPos.z - feet.z ) > 80.0f )
+	{
+		m_ambushArrived = false;
+		WalkTo( pl, m_ambushPos, dt, false, true );
+		return;
+	}
+	if( !m_ambushArrived )
+	{
+		m_ambushArrived = true;
+		ALERT( at_console, "TFBOTH ambush slot=%d arrived dist=%.0f\n", m_index, ( m_ambushPos - feet ).Length2D());
+	}
+	Vector centre;
+	if( tf_bot_team::HostageGroupCentre( m_hostageGroup, centre ))
+		Look( pl, centre + Vector( 0, 0, 36.0f ), dt, 0.5f );
+	Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
 }
 
 // H79: the guard's trip to a stray: call it (Use within 2 m, the Rebel lead of P15cq.3), lead it to its hold spot (walking when it lags), done when it is Held again
@@ -1128,6 +1249,8 @@ extern cvar_t tf_dev_rebel_old_cvar;
 #endif
 #ifdef TF_DEV_TESTS
 static int g_leashBackSteps = 0;
+static int g_leashFireSteps = 0;
+int TF_Bot_LeashFireSteps( void ) { return g_leashFireSteps; }		// P15ct.4: the walk-back frames in which the trigger was held (R4)
 int TF_Bot_LeashBackSteps( void ) { return g_leashBackSteps; }		// P15cq.11: the frames in which a guard walked back because the leash did not allow the chase (tf_test_bot_hostage leash-far / leash-near)
 #endif
 int CTfBot::GuardLeashStep( CBasePlayer *pl, const tf_bot::Entry &te, float dt )
@@ -1138,6 +1261,13 @@ int CTfBot::GuardLeashStep( CBasePlayer *pl, const tf_bot::Entry &te, float dt )
 #endif
 	const Vector target( te.pos.x, te.pos.y, te.pos.z );
 	const float myD = ( pl->pev->origin - m_hostageCentre ).Length2D(), tD = ( target - m_hostageCentre ).Length2D();
+#ifdef TF_DEV_TESTS
+	if( gpGlobals->time >= m_leashEvalAt )
+	{
+		m_leashEvalAt = gpGlobals->time + 1.0f;
+		ALERT( at_aiconsole, "TFBOTH leash-eval slot=%d my=%.1f target=%.1f allowed=%d role=%s\n", m_index, myD / 39.37f, tD / 39.37f, LeashAllowsChase( tD, myD ) ? 1 : 0, tf_bot::RoleName( m_role ));
+	}
+#endif
 	if( LeashAllowsChase( tD, myD ))
 		return 0;
 	const bool melee = pl->m_pActiveItem && ClassOf( pl->m_pActiveItem ) == kClassMelee;
@@ -1166,6 +1296,8 @@ void CTfBot::GuardLeashMove( CBasePlayer *pl, const tf_bot::Entry &te, unsigned 
 	}
 #ifdef TF_DEV_TESTS
 	g_leashBackSteps++;
+	if( fire )
+		g_leashFireSteps++;
 #endif
 	(void)dist;
 	const Vector post = m_campNode >= 0 ? tf_bot_map::Floor( m_campNode ) : m_hostageCentre;
@@ -1185,16 +1317,26 @@ int CTfBot::PickGuardPost( CBasePlayer *pl, const Vector &centre )
 {
 	int cand[64];
 	const int n = tf_nav_world::Graph().NearestCandidates( tf_nav_world::FromVector( centre ), tf_bot_nav::kMask, kGuardRadius, cand, 64 );
-	// my rank among the guards of this group picks the entrance (the guards watch different ways in)
+	// my rank among the holders / guards of this zone / group picks the entrance (they watch different ways in)
+	const bool holder = m_role == Role::HoldZone;
 	int rank = 0;
 	for( int i = 1; i < m_index && i < 33; i++ )
-		if( tf_bot_team::HostageGuardGroup( i ) == m_hostageGroup && tf_bot_team::HostageHunt( i ) == 0 )
+		if( holder ? tf_bot_team::HostageHoldZone( i ) == m_hostageGroup : ( tf_bot_team::HostageGuardGroup( i ) == m_hostageGroup && tf_bot_team::HostageHunt( i ) == 0 ))
 			rank++;
-	const int ne = tf_bot_team::EntranceCount( m_hostageGroup );
+	float zoneEntr[tf_bot::kMaxEntrances][3];
+	const int ne = holder ? tf_bot_escort_routes::ZoneEntrances( m_hostageGroup, zoneEntr, tf_bot::kMaxEntrances ) : tf_bot_team::EntranceCount( m_hostageGroup );
 	Vector watch = centre;
 	m_guardWatchValid = false;
-	if( ne > 0 && tf_bot_team::Entrance( m_hostageGroup, rank % ne, watch ))
-		m_guardWatchValid = true;
+	if( ne > 0 )
+	{
+		if( holder )
+		{
+			watch = Vector( zoneEntr[rank % ne][0], zoneEntr[rank % ne][1], zoneEntr[rank % ne][2] );
+			m_guardWatchValid = true;
+		}
+		else if( tf_bot_team::Entrance( m_hostageGroup, rank % ne, watch ))
+			m_guardWatchValid = true;
+	}
 	int best = -1;
 	float bestScore = -1e9f;
 	for( int i = 0; i < n; i++ )
@@ -1223,7 +1365,10 @@ int CTfBot::PickGuardPost( CBasePlayer *pl, const Vector &centre )
 	if( best >= 0 )
 	{
 		const Vector f = tf_bot_map::Floor( best );
-		ALERT( at_console, "TFBOTH post slot=%d group=%d node=%d fromCentre=%.0f entrance=%d/%d sees=%d\n", m_index, m_hostageGroup, best, ( f - centre ).Length2D() / 39.37f, ne > 0 ? rank % ne : -1, ne, m_guardWatchValid ? 1 : 0 );
+		if( holder )
+			ALERT( at_console, "TFBOTH holdzone slot=%d zone=%d post=%d fromCentre=%.0f entrance=%d/%d sees=%d\n", m_index, m_hostageGroup, best, ( f - centre ).Length2D() / 39.37f, ne > 0 ? rank % ne : -1, ne, m_guardWatchValid ? 1 : 0 );
+		else
+			ALERT( at_console, "TFBOTH post slot=%d group=%d node=%d fromCentre=%.0f entrance=%d/%d sees=%d\n", m_index, m_hostageGroup, best, ( f - centre ).Length2D() / 39.37f, ne > 0 ? rank % ne : -1, ne, m_guardWatchValid ? 1 : 0 );
 	}
 	if( m_guardWatchValid )
 		m_guardWatch = watch;

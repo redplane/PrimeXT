@@ -32,6 +32,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_pickup.h"
 #include "bot/tf_bot_ghost_probe.h"
 #include "bot/tf_bot_manager.h"
+#include "bot/tf_bot_aim.h"
 #include "bot/tf_bot_shieldcarry.h"
 #include "entities/armoury_entity.h"
 #include <string.h>
@@ -384,20 +385,31 @@ int tf_bot_perception::HostageHoldFor( CBasePlayer *shooter, float now )
 	return shooter && g_holdShooter == shooter->entindex() && now - g_holdAt < 0.25f ? g_holdEnt : 0;
 }
 
-bool tf_bot_perception::HostageInLine( CBasePlayer *shooter, const Vector &aimDir, float dist )
+// P15ct.4 (R5): the aim cone of a shooter at a distance (a bot: its difficulty and weapon, two seconds on the target; another shooter: about 1.15 degrees, the old 2 % of the distance)
+float tf_bot_perception::AimConeFor( CBasePlayer *shooter, float dist, float timeOnTarget, bool targetCrouched )
 {
+	CTfBot *b = shooter ? tf_bot_manager::Find( shooter->entindex()) : nullptr;
+	if( !b )
+		return 1.15f;
+	const int wid = shooter->m_pActiveItem ? shooter->m_pActiveItem->iWeaponID() : 0;
+	( void )dist;
+	return tf_bot::BotAimConeDeg( tf_bot::BotAimAccuracy( b->Difficulty(), wid, timeOnTarget ), targetCrouched );
+}
+
+namespace
+{
+// the hostages this shooter must not hit (H63): a Special Force shooter every hostage, a Rebel the ones Special Force does not lead
+int ProtectedHostages( CBasePlayer *shooter, float ( *feet )[3], float *height, int *entOf, int cap, int &living )
+{
+	living = 0;
 	if( !shooter || !g_pGameRules || !g_pGameRules->Mode() || !g_pGameRules->Mode()->KeepsHostages())
-		return false;
+		return 0;
 	tf_bot::HostageView hv[tf_hostage_server::kMaxRecords];
 	const int nh = tf_hostage_server::Snapshot( hv, tf_hostage_server::kMaxRecords, nullptr );
-	if( nh == 0 )
-		return false;
-	// P15cq.9 (H63): a Special Force shooter holds for every hostage; a Rebel only for the protected ones (not led by Special Force)
+	living = nh;
 	const bool rebel = shooter->m_tfTeam == tf_teams::Team::Rebel;
-	float feet[tf_hostage_server::kMaxRecords][3], height[tf_hostage_server::kMaxRecords];
-	int entOf[tf_hostage_server::kMaxRecords];
 	int nk = 0;
-	for( int i = 0; i < nh; i++ )
+	for( int i = 0; i < nh && nk < cap; i++ )
 	{
 		if( !tf_bot::HoldsFireFor( rebel, tf_hostage_server::ControlOfIndex( hv[i].ent )))
 			continue;
@@ -406,31 +418,47 @@ bool tf_bot_perception::HostageInLine( CBasePlayer *shooter, const Vector &aimDi
 		height[nk] = hv[i].height;
 		entOf[nk++] = hv[i].ent;
 	}
+	return nk;
+}
+}
+
+bool tf_bot_perception::HostageInLine( CBasePlayer *shooter, const Vector &aimDir, float dist )
+{
+	float feet[tf_hostage_server::kMaxRecords][3], height[tf_hostage_server::kMaxRecords];
+	int entOf[tf_hostage_server::kMaxRecords], nh = 0;
+	const int nk = ProtectedHostages( shooter, feet, height, entOf, tf_hostage_server::kMaxRecords, nh );
 	if( nk == 0 )
 		return false;
+	const bool rebel = shooter->m_tfTeam == tf_teams::Team::Rebel;
 	const Vector eye = shooter->EyePosition();
 	const float reach = dist + tf_bot::kHostageBeyondTarget;	// a shot that misses the target flies on: a hostage standing just behind him is in the line too
 	const Vector end = eye + aimDir * reach;
 	const float m[3] = { eye.x, eye.y, eye.z }, t[3] = { end.x, end.y, end.z };
+	const float margin = tf_bot::HostageAimMargin( reach, AimConeFor( shooter, dist, 2.0f, false ));
 	int which = -1;
-	if( !tf_bot::HostageInLineOfFire( m, t, feet, height, nk, &which, tf_bot::AimMargin( reach )))
+	if( !tf_bot::HostageInLineOfFire( m, t, feet, height, nk, &which, margin ))
 	{
 #ifdef TF_DEV_TESTS
 		if( rebel && nk < nh )
 		{
 			// P15cq.9 (H63): a Special Force-led hostage stands in the line and does not stop a Rebel's fire: count it when it really is in the line
+			tf_bot::HostageView hv[tf_hostage_server::kMaxRecords];
+			const int n3 = tf_hostage_server::Snapshot( hv, tf_hostage_server::kMaxRecords, nullptr );
 			float f2[tf_hostage_server::kMaxRecords][3], h2[tf_hostage_server::kMaxRecords];
 			int n2 = 0;
-			for( int i = 0; i < nh; i++ )
+			for( int i = 0; i < n3; i++ )
 				if( !tf_bot::HoldsFireFor( true, tf_hostage_server::ControlOfIndex( hv[i].ent )))
 				{
 					for( int a = 0; a < 3; a++ )
 						f2[n2][a] = hv[i].pos[a];
 					h2[n2++] = hv[i].height;
 				}
-			if( n2 > 0 && tf_bot::HostageInLineOfFire( m, t, f2, h2, n2, nullptr, tf_bot::AimMargin( reach )))
+			if( n2 > 0 && tf_bot::HostageInLineOfFire( m, t, f2, h2, n2, nullptr, margin ))
 				g_rebelPass++;
 		}
+#else
+		( void )rebel;
+		( void )nh;
 #endif
 		return false;
 	}
@@ -443,12 +471,42 @@ bool tf_bot_perception::HostageInLine( CBasePlayer *shooter, const Vector &aimDi
 	return true;
 }
 
-bool tf_bot_perception::FriendInLine( CBasePlayer *shooter, const Vector &aimDir, float dist )
+// P15ct.4 (R5): the first of the aim points (the bot's preferred order) whose shot clears every protected hostage with the bot's real cone; -2 = no hostage rule applies (not a hostage round, or no protected hostage:
+// the caller keeps its point and the usual friend check), -1 = every point is blocked (the shot is held, the blocking hostage is latched for HostageHoldFor), else the index of the clear point
+int tf_bot_perception::HostageClearAimPoint( CBasePlayer *shooter, const Vector *points, int n, float coneDeg )
+{
+	float feet[tf_hostage_server::kMaxRecords][3], height[tf_hostage_server::kMaxRecords];
+	int entOf[tf_hostage_server::kMaxRecords], nh = 0;
+	const int nk = ProtectedHostages( shooter, feet, height, entOf, tf_hostage_server::kMaxRecords, nh );
+	if( nk == 0 || n <= 0 )
+		return -2;
+	const Vector eye = shooter->EyePosition();
+	const float m[3] = { eye.x, eye.y, eye.z };
+	float pts[8][3];
+	const int np = n < 8 ? n : 8;
+	for( int i = 0; i < np; i++ )
+	{
+		pts[i][0] = points[i].x;
+		pts[i][1] = points[i].y;
+		pts[i][2] = points[i].z;
+	}
+	int blocking = -1;
+	const int pick = tf_bot::PickClearAimPoint( m, pts, np, coneDeg, feet, height, nk, &blocking );
+	if( pick >= 0 )
+		return pick;
+	g_holdEnt = blocking >= 0 ? entOf[blocking] : entOf[0];
+#ifdef TF_DEV_TESTS
+	g_holdCount++;
+#endif
+	g_holdShooter = shooter->entindex();
+	g_holdAt = gpGlobals->time;
+	return -1;
+}
+
+bool tf_bot_perception::TeammateInLine( CBasePlayer *shooter, const Vector &aimDir, float dist )
 {
 	if( !shooter || !g_pGameRules )
 		return false;
-	if( HostageInLine( shooter, aimDir, dist ))
-		return true;
 	const Vector eye = shooter->EyePosition();
 	Vector side = CrossProduct( aimDir, Vector( 0, 0, 1 ));
 	if( side.Length() < 0.01f )
@@ -468,6 +526,15 @@ bool tf_bot_perception::FriendInLine( CBasePlayer *shooter, const Vector &aimDir
 		}
 	}
 	return false;
+}
+
+bool tf_bot_perception::FriendInLine( CBasePlayer *shooter, const Vector &aimDir, float dist )
+{
+	if( !shooter || !g_pGameRules )
+		return false;
+	if( HostageInLine( shooter, aimDir, dist ))
+		return true;
+	return TeammateInLine( shooter, aimDir, dist );
 }
 
 void tf_bot_perception::Update( CTfBot &bot, float now )

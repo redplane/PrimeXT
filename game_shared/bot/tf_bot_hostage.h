@@ -83,7 +83,7 @@ struct HostageOut { HostageTask task; int targetEnt; int followers; };
 // within callRange of the bot -> Call (the nearest; a hostage that was mine and fled counts first); else the nearest hostage by path (the straight distance when the path is unknown) that is
 // alive, not rescued, not following, not refusing me and not unreachable -> Return when it was mine, else GoTo; none left -> Hunt. A Rebel: None.
 HostageOut DecideHostageTask( const HostageSelfIn &s, const HostageView *h, int n, float callRange );
-inline bool IsHostageRole( Role r ) { return r == Role::Rescue || r == Role::LeadOut || r == Role::GuardHostages || r == Role::HuntRescue; }
+inline bool IsHostageRole( Role r ) { return r == Role::Rescue || r == Role::LeadOut || r == Role::GuardHostages || r == Role::HuntRescue || r == Role::HoldZone; }
 int HostageGuardCount( int rebelBots );		// P15cq.9 (H64): every Rebel bot guards: 0 for none, else n
 int DealGuards( const int *livingPerGroup, int groups, int bots, int *outPerGroup );	// D9.1: bots dealt over the groups by their living hostages: every group with a living hostage gets one first (while bots last), then the group with the most hostages per guard; returns the bots dealt
 bool LeashAllowsChase( float targetDistFromCentre, float myDistFromCentre );	// D9.3: both within kGuardRadius + kGuardLeash
@@ -110,6 +110,22 @@ bool LeaderWalking( float farthestFollowerLag, bool wasWalking );	// the same wi
 bool HostageInLineOfFire( const float muzzle[3], const float target[3], const float ( *hostageFeet )[3], const float *hostageHeights, int n, int *which = nullptr, float extraRadius = 0.0f );
 // P15cq.9 (H63): see HoldsFireFor above (it replaces the P15cm.6b HoldsFireForHostage)
 float AimMargin( float distToTarget );		// the extra capsule radius for a shot of that length: kHostageAimMargin x distance, at most kHostageAimMarginMax
+// ---- P15ct.4 (H87, H88): the Rebel bots of a hostage round hold the rescue zones or hunt the escort ----
+constexpr float kAmbushMinU = 15.0f * kHostageUnitsPerMeter, kAmbushMaxU = 30.0f * kHostageUnitsPerMeter;	// H87: a hunter's ambush point is 15-30 m out from the hostages along its route
+int ZoneHolderCount( int rebelBots, int zones );	// H87: n <= 0 -> 0; else max( ceil( n / 2 ), min( zones, n )) (zones <= 0: ceil( n / 2 ) only); one bot holds
+int DealZones( const int *routesPerZone, int zones, int holders, int *outPerZone );	// every zone one holder first (the zone with the most routes first, ties to the lower index) while holders last, then the zone with the most routes per holder (a zone with no route counts as one); returns the holders dealt
+int AmbushIndex( const float ( *pts )[3], const unsigned char *isCover, int n );	// the route point (hostages first) 15-30 m of path from the hostage end: the cover point nearest 22.5 m, else the point nearest 22.5 m; a route under 15 m: its last point; -1 for an empty route
+int HunterRoute( int hunterRank, int routes );		// route 1 first, then route 2 ...: hunterRank % routes (0 when routes <= 0)
+enum class HuntPhase : unsigned char { Ambush = 0, Chase };
+HuntPhase HunterPhaseFor( int leaderChased );		// Chase when a Special Force leader is chased (> 0), else Ambush
+const char *HuntPhaseName( HuntPhase p );		// "ambush" "chase"
+// R5 (P15ct.4): the hostage line of fire tests the point the bot really aims at with its real aim cone
+constexpr float kHostageSidestepAfter = 0.3f;		// s a shot is held before the side step (a teammate in the line: 0.8)
+constexpr float kHostageSidestepDist = 128.0f;		// u, the farthest side step for a hostage in the line (a teammate: 64)
+float HostageAimMargin( float distToTarget, float coneDeg );	// the capsule growth of a shot of that length: distance x tan( cone half angle ), at most 2 x kHostageAimMarginMax; a NaN or non-positive cone or distance counts as 0
+// the first of nPoints aim points (the bot's preferred order) whose line from the muzzle to the point clears every capsule, and whose continuation past the point (kHostageBeyondTarget) clears them inside the aim cone
+// (the capsule radius at that distance); -1 when none is clear. blockingHostage = the hostage that blocked the first point (-1 none)
+int PickClearAimPoint( const float muzzle[3], const float ( *points )[3], int nPoints, float coneDeg, const float ( *hostageFeet )[3], const float *hostageHeights, int nh, int *blockingHostage = nullptr );
 // grenades: a hostage within `radius` of the landing point
 bool HostageNearBlast( const float landing[3], const float ( *hostageFeet )[3], int n, float radius );
 }

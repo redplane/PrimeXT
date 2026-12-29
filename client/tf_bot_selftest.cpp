@@ -5647,6 +5647,158 @@ void TestHostageLineOfFire( void )
 	Check( HostageNearBlast( land, hf, 2, 150.0f ) && !HostageNearBlast( land, hf, 2, 99.0f ) && !HostageNearBlast( land, hf, 0, 150.0f ) && !HostageNearBlast( nullptr, hf, 2, 150.0f ), "frag blast: a hostage within the radius of the landing point stops the throw" );
 }
 
+// ---- P15ct.4: the Rebel holders and hunters, the real aim point ----
+void TestZoneHolderCount( void )
+{
+	bool ok = true, atLeastHalf = true, notAbove = true, oneBotHolds = true;
+	for( int zones = 1; zones <= 4; zones++ )
+		for( int n = 0; n <= 32; n++ )
+		{
+			const int h = ZoneHolderCount( n, zones );
+			if( n <= 0 )
+			{
+				ok = ok && h == 0;
+				continue;
+			}
+			atLeastHalf = atLeastHalf && h >= ( n + 1 ) / 2;
+			notAbove = notAbove && h <= n;
+			const int half = ( n + 1 ) / 2, perZone = zones < n ? zones : n;
+			ok = ok && h == ( half > perZone ? half : perZone );
+			if( n == 1 )
+				oneBotHolds = oneBotHolds && h == 1;
+		}
+	Check( ok, "P15ct.4 H87: ZoneHolderCount = max( ceil( n / 2 ), min( zones, n )) for n 0..32 and 1..4 zones, 0 for no bot" );
+	Check( atLeastHalf && notAbove && oneBotHolds, "P15ct.4 H87: holders are at least half (rounded up), never more than the bots, and a single bot holds" );
+	Check( ZoneHolderCount( 2, 1 ) == 1 && ZoneHolderCount( 5, 1 ) == 3 && ZoneHolderCount( 3, 4 ) == 3 && ZoneHolderCount( 8, 2 ) == 4 && ZoneHolderCount( 1, 3 ) == 1, "P15ct.4 H87: 2 bots 1 zone: 1 holder 1 hunter; 5 bots: 3 / 2; 3 bots 4 zones: 3 holders 0 hunters; 8 bots 2 zones: 4" );
+	Check( ZoneHolderCount( 5, 0 ) == 3 && ZoneHolderCount( 4, -1 ) == 2 && ZoneHolderCount( -3, 2 ) == 0 && ZoneHolderCount( 0, 2 ) == 0, "P15ct.4 H87: no rescue zone: ceil( n / 2 ) with no per-zone minimum; no bot: 0" );
+}
+
+void TestDealZones( void )
+{
+	int out[8];
+	const int routes1[] = { 1, 3, 2 };
+	Check( DealZones( routes1, 3, 3, out ) == 3 && out[0] == 1 && out[1] == 1 && out[2] == 1, "P15ct.4 DealZones: three holders over three zones: one each" );
+	Check( DealZones( routes1, 3, 5, out ) == 5 && out[1] == 3 && out[2] == 1 && out[0] == 1, "P15ct.4 DealZones: five holders: one each, then the zone with the most routes per holder (3 routes: it takes the extra two)" );
+	Check( DealZones( routes1, 3, 2, out ) == 2 && out[1] == 1 && out[2] == 1 && out[0] == 0, "P15ct.4 DealZones: fewer holders than zones: the zones with the most routes first" );
+	const int tie[] = { 2, 2, 2 };
+	Check( DealZones( tie, 3, 2, out ) == 2 && out[0] == 1 && out[1] == 1 && out[2] == 0, "P15ct.4 DealZones: a tie goes to the lower zone index" );
+	const int none[] = { 0, 0 };
+	Check( DealZones( none, 2, 2, out ) == 2 && out[0] == 1 && out[1] == 1, "P15ct.4 DealZones: a zone no route reaches still gets one holder while holders last" );
+	Check( DealZones( none, 2, 5, out ) == 5 && out[0] + out[1] == 5 && out[0] >= 2 && out[1] >= 2, "P15ct.4 DealZones: zones with no route share the extra holders" );
+	Check( DealZones( nullptr, 3, 2, out ) == 0 && DealZones( routes1, 0, 2, out ) == 0 && DealZones( routes1, 3, 0, out ) == 0 && DealZones( routes1, 3, -2, out ) == 0 && DealZones( routes1, 3, 2, nullptr ) == 0, "P15ct.4 DealZones: no table, no zone, no holder, no output: nothing dealt" );
+	out[0] = out[1] = out[2] = 9;
+	DealZones( routes1, 3, 0, out );
+	Check( out[0] == 0 && out[1] == 0 && out[2] == 0, "P15ct.4 DealZones: the output is cleared first" );
+	Check( HunterRoute( 0, 3 ) == 0 && HunterRoute( 1, 3 ) == 1 && HunterRoute( 2, 3 ) == 2 && HunterRoute( 3, 3 ) == 0 && HunterRoute( 5, 2 ) == 1 && HunterRoute( 4, 0 ) == 0 && HunterRoute( -1, 3 ) == 0, "P15ct.4 HunterRoute: route 1 first, then route 2 ..., wrapping; no route: 0" );
+	Check( HunterPhaseFor( 0 ) == HuntPhase::Ambush && HunterPhaseFor( -1 ) == HuntPhase::Ambush && HunterPhaseFor( 3 ) == HuntPhase::Chase && !strcmp( HuntPhaseName( HuntPhase::Ambush ), "ambush" ) && !strcmp( HuntPhaseName( HuntPhase::Chase ), "chase" ), "P15ct.4: a hunter chases while it has a leader, else it ambushes" );
+	Check( IsHostageRole( Role::HoldZone ) && !strcmp( RoleName( Role::HoldZone ), "hold-zone" ) && !strcmp( RoleName( Role::HuntRescue ), "hunt-rescue" ) && !strcmp( RoleName( Role::GuardHostages ), "guard-hostages" ), "P15ct.4: the zone holder is a hostage role named hold-zone (the others keep their names)" );
+}
+
+void TestAmbushIndex( void )
+{
+	float line[13][3];		// a straight route, 5 m (196.85 u) apart: 0 .. 60 m
+	unsigned char cover[13] = {};
+	for( int i = 0; i < 13; i++ )
+	{
+		line[i][0] = 5.0f * kHostageUnitsPerMeter * (float)i;
+		line[i][1] = line[i][2] = 0.0f;
+	}
+	// the point nearest 22.5 m: 20 m (index 4) and 25 m (index 5) are both 2.5 m off: the first wins
+	const int plain = AmbushIndex( line, cover, 13 );
+	Check( plain == 4 || plain == 5, "P15ct.4 AmbushIndex: a 60 m route: the point nearest 22.5 m (20 or 25 m)" );
+	cover[3] = 1;		// 15 m: inside the band (15 to 30 m)
+	Check( AmbushIndex( line, cover, 13 ) == 3, "P15ct.4 AmbushIndex: a cover point at 15 m is preferred over a plain point nearer 22.5 m" );
+	cover[3] = 0;
+	cover[6] = 1;		// 30 m: the edge
+	cover[7] = 1;		// 35 m: outside
+	Check( AmbushIndex( line, cover, 13 ) == 6, "P15ct.4 AmbushIndex: the cover point at 30 m is inside, the one at 35 m is ignored" );
+	cover[6] = 0;
+	Check( AmbushIndex( line, cover, 13 ) == plain, "P15ct.4 AmbushIndex: a cover point at 35 m only: ignored" );
+	float finer[7][3];		// 0, 4, 8 ... 24 m: nothing at exactly 22.5 m
+	for( int i = 0; i < 7; i++ )
+	{
+		finer[i][0] = 4.0f * kHostageUnitsPerMeter * (float)i;
+		finer[i][1] = finer[i][2] = 0.0f;
+	}
+	Check( AmbushIndex( finer, nullptr, 7 ) == 6, "P15ct.4 AmbushIndex: no cover flags (null): the point nearest 22.5 m (24 m)" );
+	float shortRoute[3][3] = { { 0, 0, 0 }, { 200, 0, 0 }, { 400, 0, 0 } };		// 10.2 m
+	Check( AmbushIndex( shortRoute, nullptr, 3 ) == 2, "P15ct.4 AmbushIndex: a route under 15 m: its last point" );
+	Check( AmbushIndex( shortRoute, nullptr, 1 ) == 0 && AmbushIndex( shortRoute, nullptr, 0 ) == -1 && AmbushIndex( nullptr, nullptr, 3 ) == -1 && AmbushIndex( shortRoute, nullptr, -2 ) == -1, "P15ct.4 AmbushIndex: one point is its own ambush; an empty or null route: -1" );
+	float sparse[3][3] = { { 0, 0, 0 }, { 1500, 0, 0 }, { 3000, 0, 0 } };		// 38 m with nothing between 15 and 30 m: the point nearest 22.5 m
+	Check( AmbushIndex( sparse, nullptr, 3 ) == 1, "P15ct.4 AmbushIndex: nothing inside the 15-30 m band: the point nearest 22.5 m (1500 u = 38 m is nearer than 0 and 76 m)" );
+}
+
+void TestHostageLineAimPoint( void )
+{
+	const float muzzle[3] = { 0, 0, 64 };
+	const float head[3] = { 1000, 0, 82 }, chest[3] = { 1000, 0, 64 }, lsh[3] = { 1000, 10, 72 }, rsh[3] = { 1000, -10, 72 };
+	float pts[4][3];
+	auto setPts = [&]( const float *a, const float *b, const float *c, const float *d )
+	{
+		for( int k = 0; k < 3; k++ )
+		{
+			pts[0][k] = a[k];
+			pts[1][k] = b[k];
+			pts[2][k] = c[k];
+			pts[3][k] = d[k];
+		}
+	};
+	setPts( head, chest, lsh, rsh );
+	float feet[1][3] = { { 500, 0, 0 } };
+	float hgt[1] = { 40.0f };		// a crouched hostage: its head is at z 40, under every aim line (the muzzle is at 64)
+	int block = -2;
+	Check( PickClearAimPoint( muzzle, pts, 4, 0.0f, feet, hgt, 1, &block ) == 0 && block == -1, "P15ct.4 aim point: a hostage under the lines: the first point is clear" );
+	hgt[0] = 72.0f;
+	feet[0][1] = 5.0f;		// 5 u beside the axis, from its feet to its head: inside the 16 u body radius of every line at 500 u (the lines run 0 to 18 u over the muzzle height)
+	feet[0][2] = 20.0f;
+	Check( PickClearAimPoint( muzzle, pts, 4, 0.0f, feet, hgt, 1, &block ) == -1 && block == 0, "P15ct.4 aim point: a hostage 5 u beside the axis (16 u radius covers the head, chest and both shoulder lines at 500 u): every point is held" );
+	// the capsule: radius 16 u. 20 u beside the line (cone 0) is clear for every point
+	feet[0][1] = 20.0f;
+	feet[0][2] = 0.0f;
+	Check( PickClearAimPoint( muzzle, pts, 4, 0.0f, feet, hgt, 1 ) == 0, "P15ct.4 aim point: a hostage 20 u beside the line with a zero cone: the head point is clear" );
+	// a low hostage: the head line passes over it, the chest line does not
+	float feet2[1][3] = { { 500, 0, 0 } };
+	float h2[1] = { 40.0f };		// its top is at z 40 (+ the 16 u radius = 56): under the chest line (z 64) and the head line (z 73 at 500 u)
+	Check( PickClearAimPoint( muzzle, pts, 4, 0.0f, feet2, h2, 1, &block ) == 0, "P15ct.4 aim point: a low hostage under every line: the first point (head) is chosen" );
+	h2[0] = 52.0f;		// the top at z 52 + the 16 u radius: 68: the chest line (z 64) is held, the head line at 500 u is at z 73 (clear)
+	setPts( chest, head, lsh, rsh );
+	Check( PickClearAimPoint( muzzle, pts, 4, 0.0f, feet2, h2, 1, &block ) == 1 && block == 0, "P15ct.4 aim point: the chest line is held by the hostage, the head line is clear: the head (index 1) is chosen and the hostage is reported for the first point" );
+	// head and chest blocked, a shoulder clear: put a tall hostage on the axis but beside the shoulder lines is impossible at 500 u (shoulders are 10 u off): use a thin check with a hostage 30 u to the right
+	setPts( head, chest, lsh, rsh );
+	float feet3[1][3] = { { 500, -9.0f, 0 } };
+	float h3[1] = { 120.0f };		// 9 u to the right of the axis: the head and chest lines are inside the 16 u radius; the left shoulder line at 500 u is 5 u to the left: 14 u from it: held; the right shoulder is 5 u to the right: held too
+	Check( PickClearAimPoint( muzzle, pts, 4, 0.0f, feet3, h3, 1, &block ) == -1 && block == 0, "P15ct.4 aim point: every point blocked: -1, and the blocking hostage index" );
+	feet3[0][1] = -22.0f;		// 22 u to the right at 500 u: the head and chest lines (on the axis) are 22 u away: clear. (the past-the-target stretch is tested below)
+	Check( PickClearAimPoint( muzzle, pts, 4, 0.0f, feet3, h3, 1 ) == 0, "P15ct.4 aim point: a hostage 22 u to the side: the first point is clear" );
+	float feet4[1][3] = { { 500, -17.0f, 0 } };
+	// 17 u to the right: the axis lines are outside 16 u; the right shoulder line (5 u to the right at 500 u) is 12 u from it: held; the left shoulder is 22 u: clear
+	setPts( rsh, head, chest, lsh );
+	Check( PickClearAimPoint( muzzle, pts, 4, 0.0f, feet4, h3, 1 ) == 1, "P15ct.4 aim point: the preferred right shoulder is held, the head line clear: the second point" );
+	setPts( rsh, lsh, head, chest );
+	const float rshHigh[3] = { 1000, -10, 72 };
+	( void )rshHigh;
+	Check( PickClearAimPoint( muzzle, pts, 4, 0.0f, feet4, h3, 1 ) == 1, "P15ct.4 aim point: the order given is the order tried (right shoulder held, left shoulder clear: index 1)" );
+	// past the target: a hostage 80 u behind the target, on the axis, is in the line of a miss inside the cone; the same hostage 120 u to the side is not
+	setPts( chest, head, lsh, rsh );
+	float feet5[1][3] = { { 1080, 0, 0 } };
+	float h5[1] = { 100.0f };
+	const int behind = PickClearAimPoint( muzzle, pts, 1, 1.0f, feet5, h5, 1, &block );
+	Check( behind == -1 && block == 0, "P15ct.4 aim point: a hostage 80 u past the target on the axis blocks the shot (a miss would hit it, inside the cone)" );
+	feet5[0][1] = 60.0f;
+	Check( PickClearAimPoint( muzzle, pts, 1, 1.0f, feet5, h5, 1 ) == 0, "P15ct.4 aim point: the hostage 80 u past the target but 60 u to the side is outside the 1 degree cone (16 u + 19 u at 1100 u): not held" );
+	feet5[0][1] = 30.0f;
+	Check( PickClearAimPoint( muzzle, pts, 1, 1.0f, feet5, h5, 1 ) == -1, "P15ct.4 aim point: 30 u to the side (16 + 19 = 35 u at that distance): inside the cone: held" );
+	Check( PickClearAimPoint( muzzle, pts, 1, 0.0f, feet5, h5, 1 ) == 0, "P15ct.4 aim point: the same hostage with a zero cone (a perfect aim): not held" );
+	// no hostage, null tables
+	Check( PickClearAimPoint( muzzle, pts, 4, 1.0f, nullptr, nullptr, 0, &block ) == 0 && block == -1 && PickClearAimPoint( muzzle, pts, 0, 1.0f, feet5, h5, 1 ) == -1 && PickClearAimPoint( nullptr, pts, 4, 1.0f, feet5, h5, 1 ) == -1 && PickClearAimPoint( muzzle, nullptr, 4, 1.0f, feet5, h5, 1 ) == -1, "P15ct.4 aim point: no hostage: the first point; no point, no muzzle: -1" );
+	// the margin
+	Check( HostageAimMargin( 0.0f, 2.0f ) == 0.0f && HostageAimMargin( -5.0f, 2.0f ) == 0.0f && HostageAimMargin( 1000.0f, 0.0f ) == 0.0f && HostageAimMargin( 1000.0f, -1.0f ) == 0.0f, "P15ct.4 aim margin: no distance or no cone: 0" );
+	Check( HostageAimMargin( 1000.0f, NAN ) == 0.0f && HostageAimMargin( NAN, 2.0f ) == 0.0f, "P15ct.4 aim margin: a NaN cone or distance counts as 0" );
+	Check( HostageAimMargin( 2000.0f, 2.0f ) > HostageAimMargin( 1000.0f, 2.0f ) && HostageAimMargin( 1000.0f, 4.0f ) > HostageAimMargin( 1000.0f, 2.0f ), "P15ct.4 aim margin: grows with the distance and with the cone" );
+	Check( fabsf( HostageAimMargin( 1000.0f, 2.0f ) - 1000.0f * tanf( 2.0f * 3.14159265f / 180.0f )) < 0.01f && HostageAimMargin( 100000.0f, 10.0f ) == kHostageAimMarginMax * 2.0f, "P15ct.4 aim margin: distance x tan( cone ), at most twice kHostageAimMarginMax" );
+	Check( kHostageSidestepAfter == 0.3f && kHostageSidestepDist == 128.0f, "P15ct.4 R5: the side step comes after 0.3 s and goes up to 128 u" );
+}
+
 void TestLeaderWalk( void )
 {
 	Check( !LeaderShouldWalk( 0.0f ) && !LeaderShouldWalk( 236.1f ) && LeaderShouldWalk( 236.3f ) && LeaderShouldWalk( 1000.0f ), "leader walk: more than 6 m (236.22 u) of lag -> walk (236.1 run, 236.3 walk)" );
@@ -6468,6 +6620,10 @@ void BotSelfTest_f( void )
 	TestLeaderLagAction();
 	TestDecideHostageTask();
 	TestHostageLineOfFire();
+	TestZoneHolderCount();
+	TestDealZones();
+	TestAmbushIndex();
+	TestHostageLineAimPoint();
 	TestLeaderWalk();
 	TestHostageExperience();
 	TestFlankTail();

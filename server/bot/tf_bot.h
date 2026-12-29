@@ -52,7 +52,7 @@ public:
 	tf_bot::Difficulty Difficulty( void ) const { return m_difficulty; }
 	tf_bot::Personality Personality( void ) const { return m_personality; }
 	float RouteCostTo( CBasePlayer *pl, const Vector &point ) { return PathCostTo( pl, point ); }	// P15cq.1: the way to a point in u (99999 = no route); the perception measures a weapon's route with it
-	bool HostagePickupRole( void ) const { return m_role == tf_bot::Role::None || m_role == tf_bot::Role::GuardHostages; }	// P15cq.1 (D1.8): the roles that may leave to take a weapon
+	bool HostagePickupRole( void ) const { return m_role == tf_bot::Role::None || m_role == tf_bot::Role::GuardHostages || m_role == tf_bot::Role::HoldZone; }	// P15cq.1 (D1.8): the roles that may leave to take a weapon
 	const char *TaskName( void ) const;
 	int GoalNode( void ) const { return m_goalNode; }
 	int CampArrivedNode( void ) const { return ( m_campNode >= 0 && m_campArrived == m_campNode ) ? m_campNode : -1; }		// P15cb.3: the camp node the bot stands at, or -1
@@ -141,6 +141,11 @@ public:
 	int HostageEnt( void ) const { return m_hostageEnt; }
 	int StrayEnt( void ) const { return m_strayEnt; }					// P15cq.9: the Lost / Escaping-alone hostage this guard fetches or leads home (0 none)
 	tf_bot::HuntPick HuntPickNow( void ) const { return m_huntPick; }		// P15cq.9: a hunter's pick
+	tf_bot::HuntPhase HuntPhaseNow( void ) const { return m_huntPhase; }		// P15ct.4: a hunter's phase (ambush or chase)
+	bool AmbushPoint( Vector &out ) const { out = m_ambushPos; return m_ambushValid; }		// P15ct.4: where a hunter waits (15-30 m out along its escort route)
+	bool AmbushArrived( void ) const { return m_ambushValid && m_ambushArrived; }
+	int HoldZoneNow( void ) const { return m_role == tf_bot::Role::HoldZone ? m_hostageGroup : -1; }		// P15ct.4: the zone a holder holds
+	int AimPickNow( void ) const { return m_aimPick; }		// P15ct.4 (R5): see m_aimPick
 	int HuntLeader( void ) const { return m_huntLeader; }				// P15cq.9: the Special Force leader a hunter chases (0 none)
 	int FlankHopNow( void ) const { return m_flankHop; }		// P15cm.7 (the tests read it)
 	bool FlankControlled( void ) const { return m_flankCtl; }
@@ -537,6 +542,9 @@ private:
 	CTfBot *CoverLeader( void );					// P15cm.7: the teammate leading followers that this bot covers when it has nothing to rescue
 	void HostageCoverStep( CBasePlayer *pl, float dt );
 	// P15cq.9: the Rebel defence of a hostage round (tf_bot_hostage_run.cpp)
+	void HunterAmbushStep( CBasePlayer *pl, float dt );
+	void ChooseAmbush( CBasePlayer *pl, int group, int route );					// P15ct.4: the hunter's ambush point (tf_bot::AmbushIndex on its escort route)					// P15ct.4: a hunter with no leader to chase walks to its ambush point on the escort route and waits there
+	bool GuardRole( void ) const { return m_role == tf_bot::Role::GuardHostages || m_role == tf_bot::Role::HoldZone; }	// P15ct.4: the roles with a guard area (a post, a leash)
 	void GuardStrayMove( CBasePlayer *pl, float dt );					// a guard fetches a Lost / Escaping-alone hostage (Use at 2 m) and leads it to its hold spot
 	void HostageHunterStep( CBasePlayer *pl, float dt );					// a hunter walks to the Special Force leader of a rescue, or shoots his hostage when the pick says so
 	bool HostageShootStep( CBasePlayer *pl, float dt );					// the hunter aims at the led hostage and fires (true = this tick's move and fire are decided)
@@ -750,6 +758,12 @@ private:
 	tf_bot::HuntPick m_huntPick = tf_bot::HuntPick::None;
 	float m_huntTargetAt = 0.0f, m_strayStartAt = 0.0f, m_strayAt = 0.0f, m_strayWaitSince = -1.0f, m_leashLogAt = 0.0f, m_huntMoveAt = -100.0f;
 	bool m_huntTrigger = false, m_guardWatchValid = false;
+	tf_bot::HuntPhase m_huntPhase = tf_bot::HuntPhase::Ambush;	// P15ct.4
+	Vector m_ambushPos = Vector( 0, 0, 0 );
+	bool m_ambushValid = false, m_ambushArrived = false;
+	int m_ambushKey = -1;			// group * 8 + route of the ambush point chosen
+	float m_leashEvalAt = 0.0f;
+	int m_aimPick = -2;			// P15ct.4 (R5): the aim point of the last shot decision in a hostage round (0 first choice, 1 .. 3 another, -1 every point blocked, -2 no hostage rule)
 	Vector m_guardWatch = Vector( 0, 0, 0 );
 	struct HostagePath { int ent; float len; float at; } m_hostagePath[16] = {};
 	tf_nav::AbilityMask m_planMask = tf_nav::kAbilityPlayerLike;	// the ability mask a plan is made with (SetPlanMode)

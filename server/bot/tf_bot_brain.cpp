@@ -711,7 +711,7 @@ void CTfBot::RunTask( CBasePlayer *pl, float dt )
 	}
 }
 
-constexpr float kFriendLineSidestep = 0.8f, kSidestepDist = 64.0f;		// P15bb.1 D5
+constexpr float kFriendLineSidestep = 0.8f, kSidestepDist = 64.0f;		// P15bb.1 D5 (a teammate in the line); a hostage in the line: tf_bot::kHostageSidestepAfter / kHostageSidestepDist (P15ct.4)
 
 tf_bot::Vec3 CTfBot::AimShot( CBasePlayer *pl, int targetEnt, const tf_bot::Vec3 &axis, float distU, float timeOnTarget, float rollA, float rollB, float &acc, float &cone )
 {
@@ -782,7 +782,7 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	if( m_role == Role::HuntRescue && m_huntPick == HuntPick::Hostage && HostageShootStep( pl, dt ))
 		return;
 	int leash = 0;
-	if( m_role == Role::GuardHostages )
+	if( GuardRole())
 	{
 		leash = GuardLeashStep( pl, *te, dt );
 		if( leash == 1 )
@@ -809,6 +809,36 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 			point = vsView->boxCentre;
 	}
 	const Vector eye = pl->EyePosition();
+	// P15ct.4 (R5): a hostage round: the shot goes to the first of head, chest or a shoulder whose line (and its stretch past him inside the bot's real aim cone) clears every protected hostage
+	int aimPick = -2;
+	if( !vsView )
+	{
+		const Vector chest( te->pos.x, te->pos.y, te->pos.z );
+		Vector toT = chest - eye;
+		Vector side = CrossProduct( toT.Length() > 1.0f ? toT.Normalize() : Vector( 1, 0, 0 ), Vector( 0, 0, 1 ));
+		side = side.Length() < 0.01f ? Vector( 1, 0, 0 ) : side.Normalize();
+		const Vector head = chest + Vector( 0, 0, 18.0f ), lsh = chest - side * 10.0f + Vector( 0, 0, 8.0f ), rsh = chest + side * 10.0f + Vector( 0, 0, 8.0f );
+		Vector cand[4];
+		if( m_headAim )
+		{
+			cand[0] = head;
+			cand[1] = chest;
+		}
+		else
+		{
+			cand[0] = chest;
+			cand[1] = head;
+		}
+		cand[2] = lsh;
+		cand[3] = rsh;
+		edict_t *tgtE = m_targetEnt > 0 && m_targetEnt <= gpGlobals->maxEntities ? INDEXENT( m_targetEnt ) : nullptr;
+		const bool tCrouched = tgtE && !FNullEnt( tgtE ) && ( tgtE->v.flags & FL_DUCKING );
+		const float coneDeg = tf_bot_perception::AimConeFor( pl, ( chest - eye ).Length(), now - m_targetSince, tCrouched );
+		aimPick = tf_bot_perception::HostageClearAimPoint( pl, cand, 4, coneDeg );
+		if( aimPick >= 0 )
+			point = cand[aimPick];
+		m_aimPick = aimPick;
+	}
 	Vector axis = point - eye;
 	const float dist = axis.Length();
 	float lookScale = 1.0f;
@@ -871,7 +901,7 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	if( m_targetEnt == m_demoteEnt && now < m_demoteUntil )
 		in.canAim = false;		// P15bb.1 D3: a holder just demoted: no shot into his shield while the next brain tick picks the gun target
 	in.inCone = inCone;
-	in.friendInLine = in.canAim && tf_bot_perception::FriendInLine( pl, view, dist );
+	in.friendInLine = in.canAim && ( aimPick == -1 || ( aimPick == -2 ? tf_bot_perception::FriendInLine( pl, view, dist ) : tf_bot_perception::TeammateInLine( pl, view, dist )));		// P15ct.4: a hostage the aim point clears is no longer in the line
 	in.frozen = tf_mode::RoundFrozen();
 	in.semi = wclass == kClassPistol || wclass == kClassShotgun || wclass == kClassMarksman || wclass == kClassSniper;
 	in.burst = false;
@@ -1032,9 +1062,11 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 			if( ShouldFlipSide( now - m_lineHeldSince, now - m_followFlipAt ))
 				FollowFlipSide( now, "line" );
 		}
-		else if( now - m_lineHeldSince >= kFriendLineSidestep && now >= m_sidestepUntil && now - m_sidestepAt > 1.0f )
+		else if( now - m_lineHeldSince >= ( tf_bot_perception::HostageHoldFor( pl, now ) ? tf_bot::kHostageSidestepAfter : kFriendLineSidestep ) && now >= m_sidestepUntil && now - m_sidestepAt > 1.0f )
 		{
 			m_sidestepAt = now;
+			const bool hostageLine = tf_bot_perception::HostageHoldFor( pl, now ) != 0;
+			const float stepDist = hostageLine ? tf_bot::kHostageSidestepDist : kSidestepDist;
 			const float speed = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed;
 			float bestClear = -1.0f, bestYaw = 0.0f;
 			for( int sgn = -1; sgn <= 1; sgn += 2 )
@@ -1044,8 +1076,8 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 				const Vector dir( cosf( ym ), sinf( ym ), 0 );
 				const Vector from = pl->pev->origin;
 				TraceResult tr;
-				UTIL_TraceHull( from, from + dir * kSidestepDist, dont_ignore_monsters, ( pl->pev->flags & FL_DUCKING ) ? head_hull : human_hull, pl->edict(), &tr );
-				const float clear = tr.flFraction * kSidestepDist;
+				UTIL_TraceHull( from, from + dir * stepDist, dont_ignore_monsters, ( pl->pev->flags & FL_DUCKING ) ? head_hull : human_hull, pl->edict(), &tr );
+				const float clear = tr.flFraction * stepDist;
 				if( clear < 24.0f )
 					continue;
 				TraceResult fl;
@@ -1063,7 +1095,7 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 				m_sidestepYaw = bestYaw;
 				m_sidestepCount++;
 				m_sidestepUntil = now + bestClear / speed;
-				ALERT( at_console, "TFBOT sidestep slot=%d target=%d why=teammate-in-line dir=%s dist=%.0f\n", m_index, m_targetEnt, NormalizeAngle( bestYaw - m_viewYaw ) < 0.0f ? "right" : "left", bestClear );
+				ALERT( at_console, "TFBOT sidestep slot=%d target=%d why=%s dir=%s dist=%.0f\n", m_index, m_targetEnt, hostageLine ? "hostage-in-line" : "teammate-in-line", NormalizeAngle( bestYaw - m_viewYaw ) < 0.0f ? "right" : "left", bestClear );
 			}
 		}
 	}
@@ -1150,7 +1182,7 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		return;
 	}
 	// stand and shoot (standing still keeps the accuracy); a far target is approached
-	if( dist > 1500.0f && !out.attack && !m_stand && !ZombieHolder() && m_role != Role::GuardHostages )
+	if( dist > 1500.0f && !out.attack && !m_stand && !ZombieHolder() && !GuardRole())
 	{
 		WalkTo( pl, Vector( te->pos.x, te->pos.y, te->pos.z ), dt, false );
 		return;
