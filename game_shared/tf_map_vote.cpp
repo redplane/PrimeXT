@@ -66,7 +66,7 @@ bool IsScreenStage( Stage s )
 
 int MaxOptionsFor( Stage s )
 {
-	return s == Stage::Weather ? kMaxWeatherOptions : kMaxOptions;	// Team: kMaxOptions (the stage sends 3)
+	return s == Stage::Weather ? kMaxWeatherOptions : ( s == Stage::Play ? kMaxPlayStageOptions : kMaxOptions );	// Team: kMaxOptions (the stage sends 3); P15cr.5: Play holds the plays and the three Zombie kinds
 }
 
 Timeline MakeTimeline( float now, float holdUntil, bool weatherStage, bool teamStage )
@@ -302,6 +302,128 @@ WeatherChoices WeatherOptions( tf_create_server::GamePlay g, const tf_weather_ch
 		c.kinds.push_back( k );
 	}
 	return c;
+}
+
+std::string PlayContext( const std::string &currentPlayName, int playCount )
+{
+	return currentPlayName + "|" + std::to_string( playCount );
+}
+
+bool ParsePlayContext( const std::string &ctx, std::string &currentPlayName, int &playCount )
+{
+	const size_t bar = ctx.find( '|' );
+	if( bar == std::string::npos )
+	{
+		currentPlayName = ctx;
+		playCount = -1;
+		return true;
+	}
+	currentPlayName = ctx.substr( 0, bar );
+	playCount = -1;
+	const std::string num = ctx.substr( bar + 1 );
+	if( num.empty() || num.size() > 2 )
+		return false;
+	int v = 0;
+	for( char c : num )
+	{
+		if( c < '0' || c > '9' )
+			return false;
+		v = v * 10 + ( c - '0' );
+	}
+	if( v > kMaxPlayOptions )
+		return false;
+	playCount = v;
+	return true;
+}
+
+bool PlayVoterDone( int playPick, int kindPick, int zombieOption )
+{
+	if( playPick < 0 )
+		return false;
+	if( zombieOption >= 0 && playPick == zombieOption )
+		return kindPick >= 0 && kindPick < kZombieKinds;
+	return true;
+}
+
+ZombieKindTally TallyZombieKind( const int *playVotes, const int *kindVotes, int voters, int zombieOption, float roll )
+{
+	ZombieKindTally t = { false, tf_zombie_type::kDefaultType, ZombieKindWhy::None, { 0, 0, 0 } };
+	if( zombieOption < 0 || !playVotes )
+		return t;
+	int zombieVoters = 0;
+	for( int i = 0; i < voters; i++ )
+	{
+		if( playVotes[i] != zombieOption )
+			continue;
+		zombieVoters++;
+		const int k = kindVotes ? kindVotes[i] : -1;
+		t.counts[k >= 0 && k < kZombieKinds ? k : (int)tf_zombie_type::ZombieType::Mix]++;	// no kind picked: counts for Mix
+	}
+	if( !zombieVoters )
+		return t;
+	int best = 0;
+	for( int k = 0; k < kZombieKinds; k++ )
+		if( t.counts[k] > best )
+			best = t.counts[k];
+	int tied[kZombieKinds], nt = 0;
+	for( int k = 0; k < kZombieKinds; k++ )
+		if( t.counts[k] == best )
+			tied[nt++] = k;
+	if( roll < 0.0f ) roll = 0.0f;
+	if( roll >= 1.0f ) roll = 0.999999f;
+	int pick = (int)( roll * nt );
+	if( pick >= nt ) pick = nt - 1;
+	t.voted = true;
+	t.type = (tf_zombie_type::ZombieType)tied[nt == 1 ? 0 : pick];
+	t.why = nt == 1 ? ZombieKindWhy::Votes : ZombieKindWhy::TieRandom;
+	return t;
+}
+
+const char *ZombieKindWhyName( ZombieKindWhy w )
+{
+	switch( w )
+	{
+	case ZombieKindWhy::Votes: return "votes";
+	case ZombieKindWhy::TieRandom: return "tie-random";
+	case ZombieKindWhy::None: return "none";
+	}
+	return "";
+}
+
+std::string PlayLabel( tf_create_server::GamePlay g, bool typeVoted, tf_zombie_type::ZombieType t )
+{
+	if( g == tf_create_server::GamePlay::Zombie && typeVoted && t < tf_zombie_type::ZombieType::Count )
+	{
+		char buf[48];
+		tf_zombie_type::DisplayLabel( t, buf, (int)sizeof( buf ));
+		return buf;
+	}
+	return tf_create_server::GamePlayName( g );
+}
+
+std::string WithPlayLabel( const std::string &ctx, const std::string &label )
+{
+	return label.empty() ? ctx : ctx + "~" + label;
+}
+
+std::string SplitPlayLabel( const std::string &ctx, std::string &label )
+{
+	label.clear();
+	const size_t tilde = ctx.rfind( '~' );
+	if( tilde == std::string::npos )
+		return ctx;
+	const std::string l = ctx.substr( tilde + 1 );
+	for( int t = 0; t < (int)tf_zombie_type::ZombieType::Count; t++ )
+	{
+		char buf[48];
+		tf_zombie_type::DisplayLabel( (tf_zombie_type::ZombieType)t, buf, (int)sizeof( buf ));
+		if( l == buf )
+		{
+			label = l;
+			return ctx.substr( 0, tilde );
+		}
+	}
+	return ctx;	// a map name with a '~' and no known label stays whole
 }
 
 unsigned char PackWeatherVote( int timePick, int kindPick )

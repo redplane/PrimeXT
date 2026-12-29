@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "YesNoMessageBox.h"
 #include "tf_create_server.h"
 #include "tf_weather_choice.h"
+#include "tf_zombie_type.h"
 #include "tf_create_server_menu.h"
 #include "tf_vip_rules.h"
 #include "tf_menu_dropdown.h"
@@ -48,7 +49,9 @@ namespace cs = tf_create_server;
 
 namespace
 {
-const int kRowX = 290, kCtlX = 500, kCtlW = 500, kRowH = 37, kFirstY = 168, kPlayersW = 270;	// P15ck.8: two more rows (Weather, Time of day): 40 high from y 180; P15co.5: one more (Bot chat): 37 high from y 168, so 15 rows (Fill and its auto-kick box on) end above y 722 (mainui does not draw a text field whose top is within 40 px of the screen bottom: CMenuField::Draw)
+const int kRowX = 290, kCtlX = 500, kCtlW = 500, kPlayersW = 270;
+int g_rowH = 37, g_firstY = 168;	// P15cr.5: the row pitch is 36 while the Zombie type row is shown (16 rows), 37 otherwise
+const int kRowHNormal = 37, kRowHZombie = 36;	// P15ck.8: two more rows (Weather, Time of day): 40 high from y 180; P15co.5: one more (Bot chat): 37 high from y 168, so 15 rows (Fill and its auto-kick box on) end above y 722 (mainui does not draw a text field whose top is within 40 px of the screen bottom: CMenuField::Draw)
 
 bool IEqual( const std::string &a, const std::string &b )
 {
@@ -87,6 +90,8 @@ public:
 	int CurrentCapacity( void );	// what the chosen map holds for the chosen game play, 2 to 32
 	void OnPlayers( void );
 	void ApplyRoundTimeDefault( void );	// P15ci.1
+	void ApplyZombieRow( void );	// P15cr.5: the Zombie type row shows only for the Zombie game play; the rows below move down by one
+	void LayoutRows( void );	// P15cr.5: every row at its place (the Zombie type row after Game play, when shown)
 	void ApplyBotRows( void );	// P15ca.21: show / hide the auto-kick box and place Bot difficulty, Players, Password below it
 	void ApplyTeamRow( void );	// P15ca.16: the Team row is active for Default and Team Deathmatch, greyed for Free For All
 	bool Start( bool confirmed );
@@ -101,6 +106,7 @@ public:
 	void SetBotKick( bool on );	// P15ca.21: test build hook and LoadSaved; works while the box is hidden
 	bool SetBotDifficulty( const char *name );
 	bool SetSpectate( const char *name );	// P15ca.15
+	bool SetZombieType( const char *name );	// P15cr.5: classic, survivor, mix or a label; refused while the game play is not Zombie (the row is hidden)
 	bool SetBotChat( const char *name );	// P15co.5: on, plans, off or a label (On, Team plans only, Off)
 	bool SetWeather( const char *word );	// P15ck.8: a setting word (random, off, clear, rain, snow, fog, storm) or a label; refused when the game play does not offer it
 	bool SetWeatherTime( const char *word );	// P15ck.8: random, original, dawn, dusk, night; refused when the game play does not offer it
@@ -117,12 +123,14 @@ public:
 	std::string m_startExec;	// P15ca.16: tf_dev_createserver okexec <cfg> runs this config right after the map command, so an evidence script continues once the map has started
 #endif
 
-	CMenuAction title, lblRoom, lblPlay, lblMap, lblTeam, lblA, lblB, lblSpectate, lblWeather, lblWeatherTime, lblBots, lblDiff, lblBotChat, lblPlayers, lblPassword, lblCap;
+	CMenuAction title, lblRoom, lblPlay, lblMap, lblTeam, lblA, lblB, lblSpectate, lblWeather, lblWeatherTime, lblBots, lblDiff, lblBotChat, lblPlayers, lblPassword, lblCap, lblZombieType;
 	CMenuField room, password, roundTime;
 	CTFDropDownStr play, map, botDiff, team, spectate, weather, weatherTime;	// P15ck.8: weather, weatherTime
 	CTFDropDownGroup m_drops;	// P15bt.1: at most one of the three lists is open
 	CMenuCheckBox bots, botKick;	// botKick: P15ca.21, hidden while bots is off
 	CMenuSwitch target, tdmKills, ffaKills, matchTime;
+	CMenuSwitch zombieType;	// P15cr.5: Classic | Survivor | Mix (segments in the item order of tf_zombie_type::ZombieType), shown only when the game play is Zombie
+	bool m_zombieRow = false;
 	CMenuSwitch botChat;	// P15co.5: On | Team plans only | Off (segments in the item order of cs::BotChat; a drop-down's list would run off the screen under Bot difficulty)
 	CTFDropDownStr players;	// P15ce.9: a drop-down of 2 to 32, up (it sits low on the screen)
 	CMenuPicButton *ok;
@@ -140,6 +148,7 @@ private:
 	const char *CurrentMap( void ) { const char *m = map.GetItem(); return m ? m : ""; }
 	int CurrentKills( void );
 	tf_team_choice::Choice CurrentTeam( void ) { tf_team_choice::Choice c; tf_team_choice::FromSaved( team.GetItem(), c ); return c; }
+	tf_zombie_type::ZombieType CurrentZombieType( void ) { const int s = zombieType.GetState(); return s >= 0 && s < (int)tf_zombie_type::ZombieType::Count ? (tf_zombie_type::ZombieType)s : tf_zombie_type::kDefaultType; }	// P15cr.5
 	cs::BotChat CurrentBotChat( void ) { const int s = botChat.GetState(); return s >= 0 && s < (int)cs::BotChat::Count ? (cs::BotChat)s : cs::kDefaultBotChat; }	// P15co.5
 	int CurrentBotDiff( void ) { const char *s = botDiff.GetItem(); for( int d = 0; d < cs::kBotDifficultyCount; d++ ) if( s && !strcmp( s, cs::BotDifficultyName( d ))) return d; return cs::kDefaultBotDifficulty; }
 	cs::Spectate CurrentSpectate( void ) { return cs::SpectateFromSaved( spectate.GetItem()); }
@@ -194,6 +203,7 @@ void CTFCreateServerMenu::_Init( void )
 	EngFuncs::CvarRegister( "ui_tf_cs_botkick", "1", FCVAR_ARCHIVE );	// P15ca.21
 	EngFuncs::CvarRegister( "ui_tf_cs_botdiff", "1", FCVAR_ARCHIVE );
 	EngFuncs::CvarRegister( "ui_tf_cs_bot_chat", cs::BotChatWord( cs::kDefaultBotChat ), FCVAR_ARCHIVE );	// P15co.5: setting words (on, plans, off); an older menu saved none: On
+	EngFuncs::CvarRegister( "ui_tf_cs_zombie_type", tf_zombie_type::Word( tf_zombie_type::kDefaultType ), FCVAR_ARCHIVE );	// P15cr.5: the setting word (classic, survivor, mix); an older menu saved none: Classic
 	EngFuncs::CvarRegister( "ui_tf_cs_spectate", cs::SpectateName( cs::kDefaultSpectate ), FCVAR_ARCHIVE );	// P15ca.15
 	EngFuncs::CvarRegister( "ui_tf_cs_weather", tf_weather_choice::SettingWord( tf_weather_choice::HostKind::Random ), FCVAR_ARCHIVE );	// P15ck.8: setting words; an older menu has none: Random
 	EngFuncs::CvarRegister( "ui_tf_cs_weather_time", tf_weather_choice::SettingWord( tf_weather_choice::HostTime::Random ), FCVAR_ARCHIVE );
@@ -212,6 +222,10 @@ void CTFCreateServerMenu::_Init( void )
 		labels[i]->eTextAlignment = QM_LEFT;
 		AddItem( labels[i] );
 	}
+	lblZombieType.szName = "Zombie type";	// P15cr.5
+	lblZombieType.iFlags |= QMF_INACTIVE;
+	lblZombieType.eTextAlignment = QM_LEFT;
+	AddItem( lblZombieType );
 	lblCap.szName = "";	// P15ce.9: "max N on this map" right of the Players row
 	lblCap.iFlags |= QMF_INACTIVE;
 	lblCap.eTextAlignment = QM_LEFT;
@@ -233,6 +247,8 @@ void CTFCreateServerMenu::_Init( void )
 	play.onChanged = CbPlay;
 	for( int d = 0; d < cs::kBotDifficultyCount; d++ )
 		botDiff.AddItem( cs::BotDifficultyName( d ), cs::BotDifficultyName( d ));
+	for( int i = 0; i < (int)tf_zombie_type::ZombieType::Count; i++ )	// P15cr.5: one segment per type, in the order of tf_zombie_type::ZombieType
+		zombieType.AddSwitch( tf_zombie_type::Label( (tf_zombie_type::ZombieType)i ));
 	for( int i = 0; i < (int)cs::BotChat::Count; i++ )	// P15co.5: one segment per value, in the order of cs::BotChat
 		botChat.AddSwitch( cs::BotChatLabel( (cs::BotChat)i ));
 	for( int i = 0; i < (int)cs::Spectate::Count; i++ )
@@ -274,7 +290,7 @@ void CTFCreateServerMenu::_Init( void )
 	map.onChanged = CbMap;
 
 	// P15ce.8: a click on a value selects that value (mainui's default cycles to the next value on any click on the row); equal segments, so the short labels are as easy to hit
-	CMenuSwitch *const segmented[] = { &target, &tdmKills, &ffaKills, &matchTime };
+	CMenuSwitch *const segmented[] = { &target, &tdmKills, &ffaKills, &matchTime, &zombieType };	// P15cr.5: three short words, equal segments
 	for( CMenuSwitch *sw : segmented )
 	{
 		sw->bMouseToggle = false;
@@ -302,6 +318,7 @@ void CTFCreateServerMenu::_Init( void )
 	AddItem( botKick );	// P15ca.21: after bots, so the Spectate list (row 6) draws over it
 	AddItem( password );
 	AddItem( botChat );	// P15co.5
+	AddItem( zombieType );	// P15cr.5
 	AddItem( botDiff );
 	AddItem( weatherTime );	// P15ck.8: the lists open downward, over the rows below; the upper row is added later so it draws on top
 	AddItem( weather );
@@ -322,20 +339,47 @@ void CTFCreateServerMenu::_Init( void )
 
 void CTFCreateServerMenu::_VidInit( void )
 {
+	LayoutRows();
+	title.SetRect( 72, 90, 700, 70 );
+}
+
+// P15cr.5: the rows from the top; with the Zombie type row shown it sits under Game play and every row after it moves down by one (the pitch drops to 36 so 16 rows still end above y 744)
+void CTFCreateServerMenu::LayoutRows( void )
+{
+	const int z = m_zombieRow ? 1 : 0;
+	g_rowH = m_zombieRow ? kRowHZombie : kRowHNormal;
 	CMenuAction *labels[] = { &lblRoom, &lblPlay, &lblMap, &lblTeam, &lblA, &lblB, &lblSpectate, &lblWeather, &lblWeatherTime, &lblBots, &lblDiff, &lblBotChat, &lblPlayers, &lblPassword };
 	for( int i = 0; i < 10; i++ )
-		labels[i]->SetRect( kRowX, kFirstY + i * kRowH, 200, 36 );
-	auto at = [&]( CMenuBaseItem &it, int row ) { it.SetRect( kCtlX, kFirstY + row * kRowH, kCtlW, 36 ); };
+		labels[i]->SetRect( kRowX, g_firstY + ( i + ( i >= 2 ? z : 0 )) * g_rowH, 200, 36 );
+	lblZombieType.SetRect( kRowX, g_firstY + 2 * g_rowH, 200, 36 );
+	auto at = [&]( CMenuBaseItem &it, int row ) { it.SetRect( kCtlX, g_firstY + ( row + ( row >= 2 ? z : 0 )) * g_rowH, kCtlW, 36 ); };
 	at( room, 0 ); at( play, 1 ); at( map, 2 );
 	at( team, 3 );
 	at( roundTime, 4 ); at( tdmKills, 4 ); at( ffaKills, 4 );	// shared slot A
 	at( target, 5 ); at( matchTime, 5 );	// shared slot B
 	at( spectate, 6 );	// P15ca.15
 	at( weather, 7 ); at( weatherTime, 8 );	// P15ck.8
-	bots.SetRect( kCtlX, kFirstY + 9 * kRowH, 36, 36 );	// the box is square; its text "Fill with bots" follows it
-	botKick.SetRect( kCtlX, kFirstY + 10 * kRowH, 36, 36 );	// P15ca.21: row 10, hidden while Fill is off
-	ApplyBotRows();	// Bot difficulty, Players, Password and their labels: rows 11-13, or 10-12 with the box hidden
-	title.SetRect( 72, 90, 700, 70 );
+	zombieType.SetRect( kCtlX, g_firstY + 2 * g_rowH, kCtlW, 36 );	// P15cr.5
+	bots.SetRect( kCtlX, g_firstY + ( 9 + z ) * g_rowH, 36, 36 );	// the box is square; its text "Fill with bots" follows it
+	botKick.SetRect( kCtlX, g_firstY + ( 10 + z ) * g_rowH, 36, 36 );	// P15ca.21: row 10, hidden while Fill is off
+	ApplyBotRows();	// Bot difficulty, Players, Password and their labels: rows 11-13, or 10-12 with the box hidden (one lower with the Zombie type row)
+	for( CMenuBaseItem *it : { (CMenuBaseItem *)&room, (CMenuBaseItem *)&play, (CMenuBaseItem *)&map, (CMenuBaseItem *)&team, (CMenuBaseItem *)&roundTime, (CMenuBaseItem *)&tdmKills, (CMenuBaseItem *)&ffaKills, (CMenuBaseItem *)&target, (CMenuBaseItem *)&matchTime, (CMenuBaseItem *)&spectate, (CMenuBaseItem *)&weather, (CMenuBaseItem *)&weatherTime, (CMenuBaseItem *)&zombieType, (CMenuBaseItem *)&bots, (CMenuBaseItem *)&botKick } )
+		it->VidInit();
+	for( CMenuAction *l : labels ) l->VidInit();
+	lblZombieType.VidInit();
+}
+
+// P15cr.5: the Zombie type row shows only when the game play is Zombie
+void CTFCreateServerMenu::ApplyZombieRow( void )
+{
+	const bool show = cs::ZombieTypeRowShown( CurrentPlay());
+	if( show ) { zombieType.iFlags &= ~QMF_HIDDEN; lblZombieType.iFlags &= ~QMF_HIDDEN; }
+	else { zombieType.iFlags |= QMF_HIDDEN; lblZombieType.iFlags |= QMF_HIDDEN; }
+	if( show != m_zombieRow )
+	{
+		m_zombieRow = show;
+		LayoutRows();
+	}
 }
 
 bool CTFCreateServerMenu::MapInstalled( const std::string &m )
@@ -493,6 +537,7 @@ void CTFCreateServerMenu::ApplyRows( void )
 {
 	const cs::GamePlay g = CurrentPlay();
 	const bool rounds = cs::IsRoundBased( g );
+	ApplyZombieRow();	// P15cr.5
 	lblTeam.szName = g == cs::GamePlay::Zombie ? "Look" : "Team";	// P15ci.1: in a Zombie match the choice is the look (Rebel or Special Force)
 	roundTime.iFlags &= ~QMF_HIDDEN; target.iFlags &= ~QMF_HIDDEN; tdmKills.iFlags &= ~QMF_HIDDEN; ffaKills.iFlags &= ~QMF_HIDDEN; matchTime.iFlags &= ~QMF_HIDDEN;
 	if( rounds )
@@ -515,19 +560,19 @@ void CTFCreateServerMenu::ApplyBotRows( void )
 {
 	const bool on = bots.bChecked;
 	if( on ) botKick.iFlags &= ~QMF_HIDDEN; else botKick.iFlags |= QMF_HIDDEN;
-	const int below = on ? 11 : 10;	// P15ck.8: two rows lower than before the weather rows
+	const int below = ( on ? 11 : 10 ) + ( m_zombieRow ? 1 : 0 );	// P15cr.5: one lower with the Zombie type row	// P15ck.8: two rows lower than before the weather rows
 	botDiff.MenuClose();	// a list open while the row moves would stay at the old place
 	players.MenuClose();
-	auto place = [&]( CMenuBaseItem &it, int row, int w ) { it.SetRect( kCtlX, kFirstY + row * kRowH, w, 36 ); it.VidInit(); };
+	auto place = [&]( CMenuBaseItem &it, int row, int w ) { it.SetRect( kCtlX, g_firstY + row * g_rowH, w, 36 ); it.VidInit(); };
 	place( botDiff, below, kCtlW ); place( botChat, below + 1, kCtlW ); place( password, below + 3, kCtlW );	// P15co.5: Bot chat sits under Bot difficulty
-	players.SetRect( kCtlX, kFirstY + ( below + 2 ) * kRowH + 2, kPlayersW, 32 );	// P15ce.9: 32 high so that 17 rows fit above it at 1024x768; room on the right for the hint
+	players.SetRect( kCtlX, g_firstY + ( below + 2 ) * g_rowH + 2, kPlayersW, 32 );	// P15ce.9: 32 high so that 17 rows fit above it at 1024x768; room on the right for the hint
 	players.VidInit();
-	lblCap.SetRect( kCtlX + kPlayersW + 12, kFirstY + ( below + 2 ) * kRowH, kCtlW - kPlayersW - 12, 36 );
+	lblCap.SetRect( kCtlX + kPlayersW + 12, g_firstY + ( below + 2 ) * g_rowH, kCtlW - kPlayersW - 12, 36 );
 	lblCap.VidInit();
 	CMenuAction *labels[] = { &lblDiff, &lblBotChat, &lblPlayers, &lblPassword };
 	for( int i = 0; i < 4; i++ )
 	{
-		labels[i]->SetRect( kRowX, kFirstY + ( below + i ) * kRowH, 200, 36 );
+		labels[i]->SetRect( kRowX, g_firstY + ( below + i ) * g_rowH, 200, 36 );
 		labels[i]->VidInit();
 	}
 	botKick.VidInit();
@@ -634,6 +679,7 @@ void CTFCreateServerMenu::LoadSaved( void )
 	bots.bChecked = atoi( EngFuncs::GetCvarString( "ui_tf_cs_bots" )) != 0;
 	botKick.bChecked = atoi( EngFuncs::GetCvarString( "ui_tf_cs_botkick" )) != 0;	// P15ca.21
 	botDiff.SelectItem( cs::BotDifficultyFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_botdiff" )), false );
+	zombieType.SetState( (int)tf_zombie_type::FromSaved( EngFuncs::GetCvarString( "ui_tf_cs_zombie_type" )));	// P15cr.5: an older menu saved none: Classic
 	botChat.SetState( (int)cs::BotChatFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_bot_chat" )));	// P15co.5: an older menu saved none: On
 	spectate.SelectItem( (int)cs::SpectateFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_spectate" )), false );	// P15ca.15
 	tf_team_choice::Choice tc;
@@ -659,6 +705,7 @@ void CTFCreateServerMenu::SaveChoices( void )
 	EngFuncs::CvarSetString( "ui_tf_cs_bots", bots.bChecked ? "1" : "0" );
 	EngFuncs::CvarSetString( "ui_tf_cs_botkick", botKick.bChecked ? "1" : "0" );	// P15ca.21
 	EngFuncs::CvarSetString( "ui_tf_cs_botdiff", std::to_string( CurrentBotDiff()).c_str());
+	EngFuncs::CvarSetString( "ui_tf_cs_zombie_type", tf_zombie_type::Word( CurrentZombieType()));	// P15cr.5: kept while the row is hidden
 	EngFuncs::CvarSetString( "ui_tf_cs_bot_chat", cs::BotChatWord( CurrentBotChat()));	// P15co.5
 	EngFuncs::CvarSetString( "ui_tf_cs_spectate", cs::SpectateName( CurrentSpectate()));	// P15ca.15
 	EngFuncs::CvarSetString( "ui_tf_cs_weather", tf_weather_choice::SettingWord( CurrentWeather()));	// P15ck.8
@@ -857,6 +904,23 @@ bool CTFCreateServerMenu::SetWeatherTime( const char *word )
 	return false;
 }
 
+bool CTFCreateServerMenu::SetZombieType( const char *name )
+{
+	tf_zombie_type::ZombieType t;
+	if( !cs::ZombieTypeRowShown( CurrentPlay()))
+	{
+		m_reason = "row-hidden";
+		return false;
+	}
+	if( !tf_zombie_type::FromWord( name, t ))
+	{
+		m_reason = "bad-zombietype";
+		return false;
+	}
+	zombieType.SetState( (int)t );
+	return true;
+}
+
 bool CTFCreateServerMenu::SetBotChat( const char *name )
 {
 	for( int i = 0; i < (int)cs::BotChat::Count; i++ )
@@ -951,6 +1015,16 @@ std::string CTFCreateServerMenu::DevClick( const char *target )
 		else if( row == "tdmkills" ) { sw = &tdmKills; values = cs::kTdmKills; count = cs::kKillChoiceCount; }
 		else if( row == "ffakills" ) { sw = &ffaKills; values = cs::kFfaKills; count = cs::kKillChoiceCount; }
 		else if( row == "time" ) { sw = &matchTime; values = cs::kMatchMinutes; count = cs::kTimeChoiceCount; }
+		else if( row == "zombietype" )	// P15cr.5: click zombietype:<0 Classic | 1 Survivor | 2 Mix>
+		{
+			if( value < 0 || value > 2 ) return "refused unknown-value";
+			if( zombieType.iFlags & QMF_HIDDEN ) return "refused hidden";
+			Point p = zombieType.GetRenderPosition(); Size sz = zombieType.GetRenderSize();
+			UI_MouseMove( p.x + (int)( sz.w * ( value + 0.5f ) / 3 ), p.y + sz.h / 2 );
+			KeyDown( K_MOUSE1 );
+			KeyUp( K_MOUSE1 );
+			return "ok";
+		}
 		else if( row == "botchat" )	// P15co.5: click botchat:<0 On | 1 Team plans only | 2 Off>: the segments are as wide as their texts, so the cursor goes to the middle of the text part
 		{
 			static const float kAt[3] = { 0.07f, 0.47f, 0.90f };
@@ -1025,11 +1099,11 @@ std::string CTFCreateServerMenu::State( void )
 	const cs::GamePlay g = CurrentPlay();
 	const bool rounds = cs::IsRoundBased( g );
 	const char *setting = cs::ModeSetting( cs::ModeFor( g ));
-	snprintf( buf, sizeof( buf ), "TFCREATESTATE room=\"%s\" play=\"%s\" mode=%s map=%s maps=%d rows=%s roundtime=%s target=%s kills=%s time=%s bots=%s botkick=%s botdiffrow=%d botdiff=%s botchat=%s botchatrow=%d spectate=%s players=%d password=%s team=%s weather=%s weathertime=%s weathertimegrey=%d open=%s openCount=%d cap=%d",
+	snprintf( buf, sizeof( buf ), "TFCREATESTATE room=\"%s\" play=\"%s\" mode=%s map=%s maps=%d rows=%s roundtime=%s target=%s kills=%s time=%s bots=%s botkick=%s botdiffrow=%d botdiff=%s botchat=%s botchatrow=%d zombietype=%s zombierow=%d spectate=%s players=%d password=%s team=%s weather=%s weathertime=%s weathertimegrey=%d open=%s openCount=%d cap=%d",
 		room.GetBuffer(), cs::GamePlayName( g ), setting[0] ? setting : "default", CurrentMap(), (int)m_shown.size(), rounds ? "round" : ( g == cs::GamePlay::TeamDeathmatch ? "tdm" : "ffa" ),
 		rounds ? roundTime.GetBuffer() : "-", rounds ? std::to_string( cs::kTargets[target.GetState()] ).c_str() : "-",
 		rounds ? "-" : std::to_string( CurrentKills()).c_str(), rounds ? "-" : std::to_string( cs::kMatchMinutes[matchTime.GetState()] ).c_str(),
-		bots.bChecked ? "fill" : "off", BotKickName(), ( botDiff.pos.y - kFirstY ) / kRowH, bots.bChecked ? cs::BotDifficultyName( CurrentBotDiff()) : "grey", cs::BotChatWord( CurrentBotChat()), ( botChat.pos.y - kFirstY ) / kRowH, cs::SpectateSetting( CurrentSpectate()),
+		bots.bChecked ? "fill" : "off", BotKickName(), ( botDiff.pos.y - g_firstY ) / g_rowH, bots.bChecked ? cs::BotDifficultyName( CurrentBotDiff()) : "grey", cs::BotChatWord( CurrentBotChat()), ( botChat.pos.y - g_firstY ) / g_rowH, tf_zombie_type::Word( CurrentZombieType()), cs::ZombieTypeRowShown( g ) ? ( zombieType.pos.y - g_firstY ) / g_rowH : -1, cs::SpectateSetting( CurrentSpectate()),
 		CurrentPlayers(), password.GetBuffer()[0] ? "set" : "empty", tf_team_choice::RowActiveForCreate( g ) ? tf_team_choice::LogName( CurrentTeam()) : "grey", tf_weather_choice::SettingWord( CurrentWeather()), tf_weather_choice::SettingWord( CurrentWeatherTime()), cs::WeatherTimeActive( CurrentWeather()) ? 0 : 1, m_drops.OpenName(), m_drops.OpenCount(), m_capacity );
 	return buf;
 }
@@ -1054,6 +1128,7 @@ bool CTFCreateServerMenu::Start( bool confirmed )
 	f.weather = CurrentWeather();	// P15ck.8
 	f.weatherTime = CurrentWeatherTime();
 	f.botChat = CurrentBotChat();	// P15co.5
+	f.zombieType = CurrentZombieType();	// P15cr.5 (PlanGame sends classic for another game play)
 	cs::GamePlan plan;
 	const cs::StartCheck check = cs::PlanGame( f, !m_shown.empty() && MapInstalled( f.map ), plan );
 	if( check == cs::StartCheck::NoMap || check == cs::StartCheck::MapNotForPlay )
@@ -1114,16 +1189,17 @@ bool CTFCreateServerMenu::Start( bool confirmed )
 	for( const cs::Setting &s : plan.weather )	// P15ck.8: tf_weather and tf_weather_time, for every map reached without a vote (P15ck.2 reads them at each map load)
 		EngFuncs::CvarSetString( s.name.c_str(), s.value.c_str());
 	EngFuncs::CvarSetString( plan.botChat.name.c_str(), plan.botChat.value.c_str());	// P15co.5: tf_bot_chat, read at every bot line
+	EngFuncs::CvarSetString( plan.zombieType.name.c_str(), plan.zombieType.value.c_str());	// P15cr.5: tf_zombie_type, read at every map load (a vote's type applies to its map only)
 	EngFuncs::CvarSetValue( "public", 1.0f );	// listed on the LAN and the Internet; no private option
 	EngFuncs::CvarSetValue( "sv_nat", 0.0f );
 	EngFuncs::CvarSetValue( "maxplayers", (float)plan.base.players );
 
 	const bool rounds = cs::IsRoundBased( plan.play );
-	Con_DPrintf( "TFCREATE start team=%s map=%s play=\"%s\" mode=%s target=%s roundtime=%s kills=%s time=%s bots=%s botkick=%s botdiff=%s spectate=%s weather=%s weathertime=%s botchat=%s players=%d cap=%d room=\"%s\" password=%s\n", tf_team_choice::LogName( tf_team_choice::RowActiveForCreate( plan.play ) ? CurrentTeam() : tf_team_choice::Choice::Auto ), plan.base.map.c_str(),
+	Con_DPrintf( "TFCREATE start team=%s map=%s play=\"%s\" mode=%s target=%s roundtime=%s kills=%s time=%s bots=%s botkick=%s botdiff=%s spectate=%s weather=%s weathertime=%s botchat=%s zombietype=%s players=%d cap=%d room=\"%s\" password=%s\n", tf_team_choice::LogName( tf_team_choice::RowActiveForCreate( plan.play ) ? CurrentTeam() : tf_team_choice::Choice::Auto ), plan.base.map.c_str(),
 		cs::GamePlayName( plan.play ), plan.base.modeSetting.empty() ? "default" : plan.base.modeSetting.c_str(),
 		rounds ? std::to_string( plan.base.target ).c_str() : "-", rounds ? cs::FormatRoundTime( plan.roundSeconds ).c_str() : "-",
 		plan.kills ? std::to_string( plan.kills ).c_str() : "-", rounds ? "-" : std::to_string( plan.matchMinutes ).c_str(),
-		plan.fillBots ? "fill" : "off", plan.fillBots ? ( plan.autoKickBots ? "on" : "off" ) : "hidden", tolower_name( cs::BotDifficultyName( plan.botDifficulty )).c_str(), cs::SpectateSetting( plan.spectate ), plan.weather[0].value.c_str(), plan.weather[1].value.c_str(), plan.botChat.value.c_str(), plan.base.players, m_capacity, plan.base.hostname.c_str(), plan.base.password.empty() ? "empty" : "set" );
+		plan.fillBots ? "fill" : "off", plan.fillBots ? ( plan.autoKickBots ? "on" : "off" ) : "hidden", tolower_name( cs::BotDifficultyName( plan.botDifficulty )).c_str(), cs::SpectateSetting( plan.spectate ), plan.weather[0].value.c_str(), plan.weather[1].value.c_str(), plan.botChat.value.c_str(), plan.zombieType.value.c_str(), plan.base.players, m_capacity, plan.base.hostname.c_str(), plan.base.password.empty() ? "empty" : "set" );
 
 	// hack as the stock screen: wait three frames so the old server shuts down, reapply maxplayers and start the map
 	char mapEsc[256];
@@ -1177,6 +1253,7 @@ std::string tf_create_server_menu::Dev( const char *action, const char *value )
 	if( a == "weathertime" ) return m->SetWeatherTime( v.c_str()) ? "ok" : "refused bad-weathertime";
 	if( a == "team" ) return m->SetTeam( v.c_str()) ? "ok" : "refused bad-team";
 	if( a == "botdiff" ) return m->SetBotDifficulty( v.c_str()) ? "ok" : "refused bad-botdiff";
+	if( a == "zombietype" ) return m->SetZombieType( v.c_str()) ? "ok" : "refused " + m->m_reason;	// P15cr.5
 	if( a == "botchat" ) return m->SetBotChat( v.c_str()) ? "ok" : "refused bad-botchat";	// P15co.5
 	if( a == "loadouts" ) { m->OpenLoadouts( true ); return "ok"; }
 	if( a == "opendrop" ) { if( v == "play" || v == "mode" ) m->play.MenuOpen(); else if( v == "botdiff" ) m->botDiff.MenuOpen(); else if( v == "team" ) m->team.MenuOpen(); else if( v == "spectate" ) m->spectate.MenuOpen(); else if( v == "weather" ) m->weather.MenuOpen(); else if( v == "weathertime" ) m->weatherTime.MenuOpen(); else m->map.MenuOpen(); return "ok"; }	// opendrop play|map|botdiff (default map; mode is an alias of play)

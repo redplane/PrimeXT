@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules/tf_mode.h"
 #include "tf_handshake_server.h"
 #include "tf_handshake.h"
+#include "tf_zombie_type_server.h"
 #include <string.h>
 
 namespace
@@ -59,6 +60,19 @@ void Cmd_TestHandshake_f( void )
 	CVAR_SET_STRING( "sv_tf_version", "9.9.9" );
 	tf_handshake_server::Reassert();
 	Check( !strcmp( Cv( "sv_tf_gameplay" ), want ) && !strcmp( Cv( "sv_tf_version" ), "1.0.0" ), "a hand-set sv_tf_gameplay and sv_tf_version are put back" );
+
+	// 2b. P15cr.5: sv_tf_zombie_type follows the type of the running Zombie match (empty in every other game play) and is put back when changed by hand
+	const char *wantType = mode == tf_game_mode::Mode::Zombie ? tf_zombie_type::Word( tf_zombie_type_server::MatchType()) : "";
+	Check( !strcmp( Cv( "sv_tf_zombie_type" ), wantType ), "sv_tf_zombie_type follows tf_zombie_type_server::MatchType() in a Zombie match, empty otherwise" );
+	CVAR_SET_STRING( "sv_tf_zombie_type", "mix-by-hand" );
+	tf_handshake_server::Reassert();
+	Check( !strcmp( Cv( "sv_tf_zombie_type" ), wantType ), "a hand-set sv_tf_zombie_type is put back" );
+	{
+		char lineZ[640];
+		snprintf( lineZ, sizeof( lineZ ), "%s\\sv_tf_zombie\\%s\\sv_tf_zombie_type\\%s", line, Cv( "sv_tf_zombie" ), Cv( "sv_tf_zombie_type" ));
+		tf_handshake::Answer az;
+		Check( tf_handshake::ParseAnswer( lineZ, az ) && !strcmp( tf_handshake::DisplayLabel( az ), mode == tf_game_mode::Mode::Zombie ? ( std::string( "Zombie (" ) + tf_zombie_type::Label( tf_zombie_type_server::MatchType()) + ")" ).c_str() : tf_handshake::DisplayName( az )), "the published values give the server list label" );
+	}
 
 	// 3. the connect check (the pure path): a client with no / bad / old / new version
 	const tf_version::Range r = tf_handshake_server::ServerRange();
