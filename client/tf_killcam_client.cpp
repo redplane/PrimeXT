@@ -28,6 +28,10 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_grenade.h"
 #include "weapons/tf_ground_weapon.h"
 #include "tf_killcam_client.h"
+#include "tf_hostage_hp.h"
+#include "tf_hostage_hp_client.h"
+#include "tf_name_tags.h"
+#include "tf_overhead_draw.h"
 #include <string.h>
 #include <math.h>
 #include <vector>
@@ -91,6 +95,7 @@ struct NpcTrack
 {
 	int key = 0, modelIndex = 0;
 	bool logged = false;
+	int barFrames = 0;	// P15cu.2: frames the HP bar of this hostage was drawn in this replay
 	std::vector<NpcSample> s;
 	cl_entity_t ent;
 };
@@ -164,7 +169,11 @@ void Clear( void )
 	g_nGt = 0; g_grenPosed = g_grenEvents = 0;
 	if( g_playing && g_nNt > 0 )
 		gEngfuncs.Con_DPrintf( "TFKILLCAM client npcs: tracks=%d posed-frames=%d\n", g_nNt, g_npcPosed );
-	for( int i = 0; i < g_nNt; i++ ) { g_nt[i].s.clear(); g_nt[i].logged = false; }
+	for( int i = 0; i < g_nNt; i++ )
+	{
+		if( g_nt[i].barFrames > 0 ) gEngfuncs.Con_DPrintf( "TFKILLCAM client npc-bars key=%d frames=%d\n", g_nt[i].key, g_nt[i].barFrames );	// P15cu.2
+		g_nt[i].s.clear(); g_nt[i].logged = false; g_nt[i].barFrames = 0;
+	}
 	g_nNt = 0; g_npcPosed = 0;
 #ifdef TF_DEV_TESTS
 	memset( g_liveStudioLogged, 0, sizeof( g_liveStudioLogged ));
@@ -1055,5 +1064,30 @@ void DrawBanner( void )
 	FillRGBA( bx, by, (int)( bw * f ), bh, 255, 255, 255, 220 );
 
 	DrawMarker( t );	// P15ca.18: which body was the victim
+}
+
+// P15cu.2 (H119): the HP bar of a replayed hostage: only where the server put a bar in the sample (the watcher's team led it then), alive and seen by the killer; the name-tag distance rule from the replay eye,
+// a clear line to the head, on screen, never over the killer's scope. The value is the earlier sample's (no interpolation of the bar).
+void DrawNpcBars( void )
+{
+	if( !Active() || g_nNt <= 0 ) return;
+	const float t = PlayTime();
+	Sample ks;
+	if( KillerSample( t, ks ) && ReplayScoped( ks.weaponId, ks.fov )) return;
+	const Vector eye = GetVieworg();
+	for( int i = 0; i < g_nNt; i++ )
+	{
+		NpcTrack &n = g_nt[i];
+		NpcSample s;
+		if( !NpcSampleAt( n.s, t, s ) || !( s.flags & kNpcExists ) || !( s.flags & kNpcVisible ) || !( s.flags & kNpcAlive ) || s.bar == 0 ) continue;
+		const bool duck = ( s.flags & kNpcDucked ) != 0;
+		const Vector org( s.origin[0], s.origin[1], s.origin[2] );
+		const Vector head( org.x, org.y, org.z + tf_hostage_hp::HeadHeight( 0.0f, duck )), anchor( org.x, org.y, org.z + tf_hostage_hp::AnchorHeight( 0.0f, duck ));
+		if(( head - eye ).Length() > tf_name_tags::kMaxRangeU ) continue;
+		Vector scr;
+		if( WorldToScreen( anchor, scr ) != 0 ) continue;
+		if( !tf_overhead_draw::HeadClear( eye, head )) continue;
+		if( tf_hostage_hp_client::DrawBarAt( scr[0], scr[1], s.bar )) n.barFrames++;
+	}
 }
 }

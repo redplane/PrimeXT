@@ -137,6 +137,7 @@ int CHud :: Redraw( float flTime, int intermission )
 	if( tf_killcam_client::HidesHud())	// P15ca.14: the killcam banner replaces the whole HUD
 	{
 		m_SniperScope.DrawOverlay( flTime );	// P15cc.4: the killer's scope, the banner on top of it
+		tf_killcam_client::DrawNpcBars();	// P15cu.2: the hostage HP bar of the replay
 		tf_killcam_client::DrawBanner();
 		return 1;
 	}
