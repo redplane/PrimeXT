@@ -31,6 +31,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_hostage_memory.h"
 #include "tf_chat_server.h"
 #include "tf_magazines_server.h"
+#include "weapons/tf_ammo_packs.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -203,7 +204,7 @@ int TouchMapEquip( CBasePlayer *pl )
 }
 
 // the reserve of the weapon's ammo type up to its max carry (P15ba.3: public, the VIP kit uses it too)
-void TopUpReserve( CBasePlayer *pl, const char *classname, int extraMags )
+void TopUpReserve( CBasePlayer *pl, const char *classname )
 {
 	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( classname );
 	if( !e )
@@ -217,7 +218,7 @@ void TopUpReserve( CBasePlayer *pl, const char *classname, int extraMags )
 		return;
 	if( !IsBotPlayer( pl ) && tf_magazines_server::Limited( pl ))
 	{
-		tf_magazines_server::GiveSpare( pl, classname, extraMags );	// P15cr.2: a human gets his spare magazines (reserve and carry limit), not the full carry; P15cr.3: plus the ones he bought
+		tf_magazines_server::GiveSpare( pl, classname );	// P15cr.2: a human gets his spare magazines (reserve and carry limit), not the full carry (P15cu.7: his bought packs are given by GivePacks)
 		return;
 	}
 	const int have = pl->AmmoInventory( idx );
@@ -451,8 +452,7 @@ void Give( CBasePlayer *pl, const Loadout &l, const char *why )
 			ALERT( at_console, "TFLOADOUT give-failed player=%d weapon=%s why=%s\n", pl->entindex(), c->classname, why );
 			continue;
 		}
-		const int mi = MagSlotIndex( (Slot)order[k] );	// P15cr.3: the extra magazines bought for the gun of the Primary and Secondary slot
-		TopUpReserve( pl, c->classname, mi >= 0 ? l.extraMags[mi] : 0 );
+		TopUpReserve( pl, c->classname );
 	}
 }
 
@@ -483,11 +483,10 @@ void Equip( CBasePlayer *pl, const char *why )
 	{
 		tf_magazines_server::EquipScope magScope( pl );
 		Give( pl, eff, why );
+		if( tf_ammo_packs::GivenAtSpawn( mapRule == tf_map_loadout::MapRule::MeleeOnly, false ))	// P15cu.7: the bought packs, whatever the guns the rules left (packs are never lost)
+			tf_magazines_server::GivePacks( pl, eff.packs );
 	}
 	tf_magazines_server::LogSpawn( pl );
-	if( eff.extraMags[0] || eff.extraMags[1] )	// P15cr.3: the bought magazines (a slot the rules cleared gives nothing: it shows as given=0)
-		ALERT( at_console, "TFMAG extra player=%d primary=%d(%s) secondary=%d(%s)\n", pl->entindex(), eff.extraMags[0], eff.slot[(int)Slot::Primary] ? eff.slot[(int)Slot::Primary]->classname : "none",
-			eff.extraMags[1], eff.slot[(int)Slot::Secondary] ? eff.slot[(int)Slot::Secondary]->classname : "none" );
 	st.given = eff;	// P15co.4
 	st.hasGiven = true;
 	const ArmorKind armor = ArmorOf( eff );		// P15bv.2: a spawn and the B change set the armour the same way (100 with an item, else 0)
@@ -582,10 +581,7 @@ int ApplyHostagePenalty( CBasePlayer *pl, char *keptOut, int keptSize )
 				const char *a = CBaseWeaponContext::ItemInfoArray[it->iWeaponID()].pszAmmo1;
 				if( a && nGone < MAX_AMMO_SLOTS )
 					snprintf( gone[nGone++], sizeof( gone[0] ), "%s", a );
-				int boughtMags = 0;	// P15cr.3: the magazines bought for this very gun leave with it
-				if( st.hasGiven && MagSlotIndex( c->slot ) >= 0 && st.given.slot[(int)c->slot] == c )
-					boughtMags = st.given.extraMags[MagSlotIndex( c->slot )];
-				tf_magazines_server::OnGunRemoved( pl, STRING( it->pev->classname ), boughtMags );	// P15cr.2: its spare magazines leave the carry limit
+				tf_magazines_server::OnGunRemoved( pl, STRING( it->pev->classname ));	// P15cr.2: its spare magazines leave the carry limit (P15cu.7: the bought pack rounds stay)
 				RemoveOne( pl, it );
 				removed++;
 			}
@@ -604,7 +600,12 @@ int ApplyHostagePenalty( CBasePlayer *pl, char *keptOut, int keptSize )
 			}
 		const int idx = CBasePlayer::GetAmmoIndex( gone[g] );
 		if( !shared && idx >= 0 )
-			pl->m_rgAmmo[idx] = 0;
+		{
+			if( tf_magazines_server::Limited( pl ))
+				tf_magazines_server::ClampToLimit( pl, idx );	// P15cu.7: a human keeps the rounds he bought (the limit holds them); the rest left with the gun
+			else
+				pl->m_rgAmmo[idx] = 0;
+		}
 	}
 	const Choice *sec = want.slot[(int)Slot::Secondary];
 	if( giveAllowed && sec && !FindItem( pl, sec->classname ))

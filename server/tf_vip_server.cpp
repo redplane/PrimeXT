@@ -203,6 +203,8 @@ void EquipKit( CBasePlayer *pl, const char *why )
 			strncat( given, k.classname, sizeof( given ) - strlen( given ) - 1 );
 		}
 	}
+	if( tf_ammo_packs::GivenAtSpawn( false, true ))	// P15cu.7 (human 2026-12-30): the VIP carries the pack rounds he bought, on top of his fixed kit (a bot has no profile: none)
+		tf_magazines_server::GivePacks( pl, pl->m_tfLoadout.parsed.loadout.packs );
 	tf_magazines_server::LogSpawn( pl );
 	if( Holds( pl, tf_vip_rules::kKitInHand ))
 		pl->SelectItem( tf_vip_rules::kKitInHand, tf_weapon_switch::How::Instant );

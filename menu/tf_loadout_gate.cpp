@@ -21,6 +21,8 @@ bool LoadoutGateOk( char *why, int size )
 	const tf_loadout_profile::LoadReport rep = tf_loadout_profile::LoadFile( dir, store );
 	if( rep.result != tf_loadout_profile::LoadResult::Ok || store.selectedProfile < 0 || store.selectedProfile >= (int)store.profiles.size())
 		return true;	// no file, an unreadable one, or no profile: the knife only, nothing to refuse
+	if( rep.convertedMags > 0 )	// P15cu.7: the old extra magazines became ammo packs: save the file in the new form at once
+		tf_loadout_profile::SaveFile( dir, store, false, nullptr );
 	const tf_loadout_profile::Profile &p = store.profiles[store.selectedProfile];
 	const tf_loadout_profile::ProfileCheck pc = tf_loadout_profile::ProfileValidity( p );
 	if( pc.loadout < 0 )
