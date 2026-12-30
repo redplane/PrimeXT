@@ -30,6 +30,7 @@ enum class SightResult : unsigned char { NotSeen = 0, Seen, Unknown };	// P15ct.
 SightResult SeeCheck( CBasePlayer *viewer, CBaseEntity *target, bool priority );	// priority: the bot's current target (its trace is always granted)
 void StartFrame( void );							// P15ct.1: once per server frame: the trace budget window, the TFBOT trace-budget line
 bool Sees( CBasePlayer *viewer, CBaseEntity *target );	// view cone (tf_bot_fov) + a clear trace to the head, chest or feet
+bool HostageInMeleeLine( CBasePlayer *bot, const Vector &aimDir, float reachU );	// P15cu.6b: a hostage this bot must not hurt (the knife, H58 / H63) within reachU of its eye along aimDir: the swing is held
 bool HostageInLine( CBasePlayer *shooter, const Vector &aimDir, float dist );	// P15cm.6: a hostage body in the line of fire (a hostage round only); FriendInLine includes it, so every shot of every bot is held
 int HostageHoldFor( CBasePlayer *shooter, float now );
 // P15ct.4 (R5): the aim cone (half angle, degrees) a bot's shot has at that distance after timeOnTarget seconds on the target (its difficulty and weapon); a shooter that is no bot: 1.15

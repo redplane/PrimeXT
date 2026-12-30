@@ -45,6 +45,13 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_zombie_server.h"
 #include <math.h>
 
+#ifdef TF_DEV_TESTS
+extern cvar_t tf_dev_ghost_b_cvar;
+static bool SneakBHostageOn( void ) { return tf_dev_ghost_b_cvar.value > 0.0f; }		// P15cu.6b: 0 = the knife of tf-base-460 (the evidence's baseline)
+#else
+static bool SneakBHostageOn( void ) { return true; }
+#endif
+
 using namespace tf_bot;
 
 namespace
@@ -1246,6 +1253,8 @@ void CTfBot::MeleeFightStep( CBasePlayer *pl, const Entry &te, float dt )
 	in.canAim = m_mem.CanAimAt( m_targetEnt, now, ReactionFor( m_targetEnt, now ));
 	in.inCone = inCone;
 	in.friendInLine = in.canAim && tf_bot_perception::FriendInLine( pl, view, dist );
+	if( !in.friendInLine && SneakBHostageOn())
+		in.friendInLine = tf_bot_perception::HostageInMeleeLine( pl, view, reach + 16.0f );		// P15cu.6b: the knife never hurts a hostage the bot must protect (a ghost cutting at a player behind a held hostage)
 	in.frozen = tf_mode::RoundFrozen();
 	in.approachUnaimed = m_za.on;		// P15cp.2 D2.6: a zombie bot closes in at once, the reaction time gates only the swing
 	in.reachDist = tf_npc_melee::ReachDistance( tf_nav::MakeVec3( eye.x, eye.y, eye.z ), tf_nav::MakeVec3( bmin.x, bmin.y, bmin.z ), tf_nav::MakeVec3( bmax.x, bmax.y, bmax.z ));
@@ -1324,7 +1333,24 @@ void CTfBot::MeleeFightStep( CBasePlayer *pl, const Entry &te, float dt )
 	float fwd = 0.0f;
 	if( out.attack && in.reachDist > reach * 0.8f && !m_stand )
 		fwd = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed;		// a small push keeps the target from backing out of reach
-	Send( pl, fwd, 0.0f, 0.0f, ButtonsFor( 0, true, out.attack, false, false, false ), dt );
+	// P15cu.6b (D7.8): a ghost cutting at a Special Force player circles round him toward his back while it swings (a strafe at the run, the way round that is shorter), until it is in the rear arc
+	float side = 0.0f;
+	if( SneakBHostageOn() && !m_stand && tf_ghost_server::IsGhost( pl ) && m_targetEnt > 0 && m_targetEnt <= gpGlobals->maxClients && in.reachDist < reach * 1.6f )
+	{
+		CBasePlayer *tp2 = (CBasePlayer *)UTIL_PlayerByIndex( m_targetEnt );
+		if( tp2 && tp2->IsAlive() && tp2->m_tfTeam == tf_teams::Team::SpecialForce )
+		{
+			const Vector dd = pl->pev->origin - tp2->pev->origin;
+			float off = atan2f( dd.y, dd.x ) * kRad2Deg - tp2->pev->v_angle.y;
+			while( off > 180.0f )
+				off -= 360.0f;
+			while( off < -180.0f )
+				off += 360.0f;
+			if( fabsf( off ) < 150.0f )
+				side = ( off > 0.0f ? 1.0f : -1.0f ) * ( pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed );
+		}
+	}
+	Send( pl, fwd, side, 0.0f, ButtonsFor( 0, true, out.attack, false, false, false ), dt );
 }
 
 void CTfBot::HuntStep( CBasePlayer *pl, float dt )

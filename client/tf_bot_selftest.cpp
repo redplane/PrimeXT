@@ -4657,6 +4657,34 @@ void TestGhostFrozen( void )
 	Check( !FrozenInFront( std::numeric_limits<float>::quiet_NaN(), true, 5.0f ), "freeze: NaN -> no" );
 }
 
+// P15cu.6b (D7): the hostage hunt of a ghost bot (the Rebel hunters' HunterPick rule), the strike gate, the group wait and the back arc of a blind or busy target
+void TestGhostHostageHunt( void )
+{
+	const float M = tf_bot::kUnitsPerMeter;
+	using tf_hostage_control::Control;
+	Check( GhostHuntsHostage( true, true, true, 100.0f * M ), "hostage hunt: the last hostage with none rescued wins over a reachable leader" );
+	Check( !GhostHuntsHostage( true, true, false, 1.0f * M ), "hostage hunt: a reachable leader is hit first (not the hostage), even next to the zone" );
+	Check( GhostHuntsHostage( false, true, false, 5.0f * M ), "hostage hunt: leader out of reach, hostage 5 m from the zone (inclusive) -> the hostage" );
+	Check( !GhostHuntsHostage( false, true, false, 5.1f * M ), "hostage hunt: leader out of reach, hostage 5.1 m from the zone -> nobody" );
+	Check( !GhostHuntsHostage( false, false, true, 0.0f ), "hostage hunt: a hostage it cannot reach is never the pick" );
+	Check( !GhostHuntsHostage( false, true, false, std::numeric_limits<float>::quiet_NaN() ), "hostage hunt: a NaN zone distance counts as far" );
+	Check( MayStrikeHostage( Control::LedBySf ), "hostage strike: led by Special Force -> may" );
+	Check( !MayStrikeHostage( Control::Held ) && !MayStrikeHostage( Control::GoingHome ) && !MayStrikeHostage( Control::LedByRebel ) && !MayStrikeHostage( Control::Lost )
+		&& !MayStrikeHostage( Control::EscapingAlone ) && !MayStrikeHostage( Control::Rescued ) && !MayStrikeHostage( Control::Dead ), "hostage strike: every other state is protected" );
+	Check( HostageHuntMayGo( 0, 100.0f * M ) && HostageHuntMayGo( 1, 100.0f * M ), "hostage group wait: 0 and 1 watchers -> go" );
+	Check( !HostageHuntMayGo( 2, 100.0f * M ) && !HostageHuntMayGo( 4, 6.0f * M ), "hostage group wait: 2 watchers wait, 6 m from the zone too" );
+	Check( HostageHuntMayGo( 3, 5.0f * M ) && HostageHuntMayGo( 3, 0.0f ), "hostage group wait: within 5 m of a zone the rescue is about to finish -> go" );
+	Check( !HostageHuntMayGo( 2, std::numeric_limits<float>::quiet_NaN() ), "hostage group wait: a NaN zone distance -> the group rule" );
+	Check( WantsBackArc( 3.0f, false ) && WantsBackArc( 1.0f, false ), "back arc: blind for 3 s or exactly 1 s -> the back" );
+	Check( !WantsBackArc( 0.99f, false ) && !WantsBackArc( 0.0f, false ), "back arc: blind for less than 1 s -> the nearest way" );
+	Check( WantsBackArc( 0.0f, true ), "back arc: a player planting or defusing -> the back" );
+	Check( !WantsBackArc( std::numeric_limits<float>::quiet_NaN(), false ), "back arc: NaN -> no" );
+	Check( InStrikeArc( AttackSide::Back, 150.0f ) && InStrikeArc( AttackSide::Back, -150.0f ) && InStrikeArc( AttackSide::Back, 180.0f ), "strike arc: the back within 30 degrees of straight behind (150, -150, 180)" );
+	Check( !InStrikeArc( AttackSide::Back, 149.9f ) && !InStrikeArc( AttackSide::Back, -140.0f ) && !InStrikeArc( AttackSide::Back, 0.0f ), "strike arc: 149.9 and 140 degrees are outside (the rear arc of 45 is wider), the front is not" );
+	Check( InStrikeArc( AttackSide::Left, 90.0f ) && !InStrikeArc( AttackSide::Left, -90.0f ) && InStrikeArc( AttackSide::Front, 10.0f ), "strike arc: a side or the front is the plain arc" );
+	Check( !InStrikeArc( AttackSide::Back, std::numeric_limits<float>::quiet_NaN()), "strike arc: NaN -> no" );
+}
+
 // P15cl.6 (L6.1 - L6.3): a wounded ghost weighs his teammates (without himself) against the Special Force near him
 void TestChooseLowHealth( void )
 {
@@ -6790,6 +6818,7 @@ void BotSelfTest_f( void )
 	TestGhostHeldAndFlank();
 	TestGhostAmbushScore();
 	TestGhostFrozen();
+	TestGhostHostageHunt();		// P15cu.6b
 	{
 		int cp = 0, cf = 0;
 		TF_Climb_SelfTest( cp, cf );		// P15ci.5d: the learning store and the high-ground decisions (client/tf_climb_selftest.cpp)
