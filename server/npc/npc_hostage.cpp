@@ -3179,7 +3179,7 @@ void CNpcHostage::ServiceStrict( float now, CBaseEntity *l, const Vector &lf, co
 	else
 	{
 		const Vector dp = place - me;
-		if( now >= m_directVetoUntil && dp.Length2D() <= kDirectReach && fabsf( dp.z ) <= kDirectRise && StraightClear( place ))
+		if( now >= m_directVetoUntil && dp.Length2D() <= kDirectReach && fabsf( dp.z ) <= kDirectRise + 0.75f * dp.Length2D() && StraightClear( place ))
 		{
 			in.directClear = direct = true;
 			m_trailIdx = placeIdx;		// the straight walk skips the points between: the trail it walks on starts at its place
@@ -3295,8 +3295,22 @@ void CNpcHostage::ServiceStrict( float now, CBaseEntity *l, const Vector &lf, co
 		return;
 	}
 	const float speed = FollowSpeed( m_leaderSpeed, excess, m_bDucked != 0 );
+	if( mode != Mode::Graph )
+		m_graphSince = -1.0f;
 	if( mode == Mode::Graph )
 	{
+		if( m_graphSince < 0.0f )
+			m_graphSince = now;
+		// the first 0.6 s of the graph fallback it keeps walking its trail (a route search and its first steps are a pause the rescuer's pace does not wait for); a stretch it cannot walk (a ladder, water) goes to the graph at once
+		if( now - m_graphSince < 0.6f && cnt >= 2 && !m_bAir && !m_trail.SegmentFlagged( m_trailIdx, placeIdx, kTrailLadder | kTrailWater ) && now >= m_graphAheadUntil )
+		{
+			if( m_curMove != tf_hostage_rules::FollowMove::Stand )
+				MoveTo( tf_hostage_rules::FollowMove::Stand, me );
+			EndTurn();
+			m_trailDuck = m_trail.SegmentFlagged( m_trailIdx, placeIdx, kTrailDucked ) ? 1 : 0;
+			DriveTrail( now, dt, speed, placeIdx, false );
+			return;
+		}
 		// the rejoin point: its place, or the first point after a stretch it cannot walk (a ladder, water); 3 m further on while the recovery ladder runs
 		Vector goal = place;
 		int gi = placeIdx;

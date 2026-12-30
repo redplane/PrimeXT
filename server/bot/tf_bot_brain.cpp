@@ -1523,7 +1523,10 @@ void CTfBot::DevDriveStep( CBasePlayer *pl, float dt )
 		Send( pl, 0.0f, 0.0f, 0.0f, buttons, dt );
 		return;
 	}
-	const float moveYaw = atan2f( d.y, d.x ) * kRad2Deg;
+	float moveYaw = atan2f( d.y, d.x ) * kRad2Deg;
+	// held for a second (a door frame, a corner the straight line clips): it steers 50 degrees off the line to one side, then the other, every half second, as a player slides round a corner
+	if( m_devDriveStuckAt > 0.0f && now - m_devDriveStuckAt > 1.0f )
+		moveYaw += ( (int)( ( now - m_devDriveStuckAt ) * 2.0f ) % 2 ) ? 50.0f : -50.0f;
 	m_viewYaw = TurnToward( m_viewYaw, moveYaw, 720.0f, dt );
 	m_viewPitch = 0.0f;
 	if(( feet - m_devDriveLast ).Length2D() > 12.0f || m_devDriveStuckAt <= 0.0f )

@@ -216,7 +216,7 @@ private:
 	tf_hostage_follow::Mode m_followMode = tf_hostage_follow::Mode::Stand;
 	float m_followDt = 0.1f, m_followLag = 0.0f, m_leaderSpeed = 0.0f, m_followSpeed = 0.0f, m_lastFollowThink = 0.0f, m_trailMovedAt = -100.0f;
 	Vector m_leaderPrev, m_progressPos;
-	float m_progressAt = 0.0f, m_graphAheadUntil = 0.0f, m_nextShortcut = 0.0f, m_directVetoUntil = 0.0f, m_linkHoldUntil = 0.0f, m_progressD = 0.0f, m_leaderMovedAt = -100.0f;
+	float m_progressAt = 0.0f, m_graphAheadUntil = 0.0f, m_nextShortcut = 0.0f, m_directVetoUntil = 0.0f, m_graphSince = -1.0f, m_linkHoldUntil = 0.0f, m_progressD = 0.0f, m_leaderMovedAt = -100.0f;
 	int m_catchUp = 0, m_recoverLogged = 0, m_trailDuck = 0, m_trailRun = 0, m_followSettled = 0;
 	Vector m_graphGoalHold;
 	float m_handoverUntil = 0.0f;

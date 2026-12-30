@@ -2604,6 +2604,7 @@ bool StDriveLeader( StrictRun &st, CBasePlayer *sf, float now )
 	{
 		const Vector at = finalLeg ? st.final : StRoutePoint( st, st.idx );
 		Vector look = at;
+		const Vector heldAt = sf->pev->origin;
 		PutPlayer( sf, at + Vector( 0, 0, 1.0f ), look );
 		st.leaderSnaps++;
 		for( int i = 0; i < st.n; i++ )
@@ -2611,7 +2612,18 @@ bool StDriveLeader( StrictRun &st, CBasePlayer *sf, float now )
 				fh->DevSettleAgain();
 		st.leaderMovedAt = now;
 		st.lastLeaderPos = at - Vector( 0, 0, 36.0f );
-		ALERT( at_console, "TFHOSTAGETEST strict-leader-snap #%d to waypoint %d at (%.0f %.0f %.0f): the leader was held for 2 s\n", st.leaderSnaps, st.idx, at.x, at.y, at.z );
+		const char *linkStyle = "-";
+		if( !finalLeg && st.idx > 0 && st.idx < st.routeN )
+		{
+			const tf_nav::Graph &gr = tf_nav_world::Graph();
+			for( int s = 0; s < gr.At( st.route[st.idx - 1] ).linkCount; s++ )
+				if( gr.At( st.route[st.idx - 1] ).links[s].to == st.route[st.idx] )
+					linkStyle = StyleText( tf_nav::StyleFor( gr, st.route[st.idx - 1], s, tf_hostage_rules::kAbilityHostage ));
+		}
+		TraceResult ahead;
+		const Vector dirTo = Vector( at.x - heldAt.x, at.y - heldAt.y, 0 ).Length() > 1.0f ? Vector( at.x - heldAt.x, at.y - heldAt.y, 0 ).Normalize() : Vector( 1, 0, 0 );
+		UTIL_TraceHull( heldAt, heldAt + dirTo * 40.0f, ignore_monsters, human_hull, sf->edict(), &ahead );
+		ALERT( at_console, "TFHOSTAGETEST strict-leader-snap #%d to waypoint %d at (%.0f %.0f %.0f): the leader was held for 2 s at (%.0f %.0f %.0f), link style %s, ahead %s at %.0f u\n", st.leaderSnaps, st.idx, at.x, at.y, at.z, heldAt.x, heldAt.y, heldAt.z, linkStyle, ahead.pHit ? STRING( ahead.pHit->v.classname ) : "free", ahead.flFraction * 40.0f );
 		return true;
 	}
 	const Vector dd = tgt - feet;
@@ -2869,7 +2881,9 @@ void StCheckOrder( CBasePlayer *sf, float now )
 				byOrder[o] = h;
 		}
 	for( int o = 0; o + 1 < kStMax; o++ )
-		if( byOrder[o] && byOrder[o + 1] && byOrder[o]->TrailLag() < 59.0f && byOrder[o + 1]->TrailLag() < 59.0f && ( byOrder[o]->pev->origin - sf->pev->origin ).Length() > ( byOrder[o + 1]->pev->origin - sf->pev->origin ).Length() + 59.0f )
+		// along the trail (a hairpin makes the straight distances of a file cross): nobody is nearer to the leader along his path than the follower in front of it, with 1.5 m of room
+		if( byOrder[o] && byOrder[o + 1] && byOrder[o]->TrailLag() < 59.0f && byOrder[o + 1]->TrailLag() < 59.0f
+			&& byOrder[o]->TrailLag() + tf_hostage_follow::SlotDistance( o ) > byOrder[o + 1]->TrailLag() + tf_hostage_follow::SlotDistance( o + 1 ) + 59.0f )
 			g_st.orderViol++;
 }
 
@@ -2957,6 +2971,8 @@ void StrictThink( void )
 			UTIL_TraceHull( from, from + dir * 96.0f, ignore_monsters, human_hull, sf->edict(), &tr );
 			g_st.final = tr.vecEndPos;
 			g_st.hasFinal = true;
+			g_st.leaderMovedAt = now;
+			g_st.lastLeaderPos = from - Vector( 0, 0, 36.0f );
 			g_st.pushes++;
 			g_st.nextPush = now + 4.0f;
 			ALERT( at_console, "TFHOSTAGETEST strict-leader-push #%d: the leader walks on into the zone (%d of %d rescued)\n", g_st.pushes, rescued, g_st.n );
