@@ -1462,9 +1462,11 @@ bool RfPlaceRebel( CBasePlayer *leader )
 	float pts[24][3];
 	CTfBot *lb = tf_bot_manager::Find( leader->entindex());
 	const int pn = 0 * ( lb ? lb->LeadPathPoints( pts, 24 ) : 0 );		// the ring only: a spot on his path was not seen by him often enough (the ring is what the stage passed with)
+	// the leader walks his route: the dummy goes where he is heading (his velocity), 40 to 90 degrees to its side, 6 to 10 m away, so he comes upon it
+	const float heading = atan2f( leader->pev->velocity.y, leader->pev->velocity.x );
 	for( int k = 0; k < 24 + ( pn > 1 ? 16 : 0 ); k++ )
 	{
-		const float a = k * 15.0f * 3.14159265f / 180.0f;
+		const float a = k < 24 ? heading + ( k & 1 ? 1.0f : -1.0f ) * ( 40.0f + 8.0f * ( k / 2 )) * 3.14159265f / 180.0f : ( k - 24 ) * 15.0f * 3.14159265f / 180.0f;
 		for( float r = 10.0f * 39.37f; r >= 6.0f * 39.37f; r -= 40.0f )
 		{
 			Vector centreAt = leader->pev->origin;

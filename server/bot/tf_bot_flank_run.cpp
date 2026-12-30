@@ -517,6 +517,7 @@ void End( const char *why, float now )
 constexpr int kMaxG = tf_bot_escort_routes::kMaxGroups;
 struct HInfo { int ent, group, leader; tf_hostage_control::Control ctl; Vector pos; };
 constexpr float kCallerCoverS = 15.0f;		// a caller or fetcher who has not got a follower yet covers the hostages of his group for this long plus the walk to them (straight distance / kCallerWalkU)
+constexpr float kNearerMarginU = 8.0f * 39.37f;		// a free bot this much nearer to a hostage than the caller on his way takes it
 constexpr float kCallerWalkU = 100.0f;		// u/s: the walk of a caller through a map (doors, turns, fights) counted for the cover window
 
 int ReadHostages( HInfo *out, int cap )
@@ -1017,19 +1018,6 @@ void UpdateEscort( float now )
 					fetched = true;
 			if( fetched || newForGroup[hs[h].group] )
 				continue;
-			const int L = g.leaderOf[hs[h].group];
-			CTfBot *lb = L ? tf_bot_manager::Find( L ) : nullptr;
-			CBasePlayer *lp = L ? (CBasePlayer *)UTIL_PlayerByIndex( L ) : nullptr;
-			if( lb && lp && lp->IsAlive())
-			{
-				const int led = CountLeadBy( hs, nh, L, -1 );
-				const float window = kCallerCoverS + ( lp->pev->origin - hs[h].pos ).Length() / kCallerWalkU;
-				const bool coming = led == 0 && g.callerOf[hs[h].group] == L && now - g.callerAt[hs[h].group] < window;
-				const bool fetching = led == 0 && g.fetchEnt[L] != 0 && now - g.fetchAt[L] < window;
-				const bool closeBy = led > 0 && led < tf_bot::kMaxLeadFollowers && !lb->Refuses( hs[h].ent ) && ( lp->pev->origin - hs[h].pos ).Length() <= tf_bot::kCollectRange * 1.25f;
-				if( coming || fetching || closeBy )
-					continue;		// the leader (or the caller on his way to call) takes it
-			}
 			tf_bot_escort::FetchCand cand[33];
 			int idx[33], n = 0;
 			for( int i = 0; i < nb; i++ )
@@ -1049,6 +1037,24 @@ void UpdateEscort( float now )
 			const int pick = tf_bot_escort::PickFetcher( cand, n );
 			if( pick < 0 )
 				continue;
+			const int L = g.leaderOf[hs[h].group];
+			CTfBot *lb = L ? tf_bot_manager::Find( L ) : nullptr;
+			CBasePlayer *lp = L ? (CBasePlayer *)UTIL_PlayerByIndex( L ) : nullptr;
+			if( lb && lp && lp->IsAlive())
+			{
+				// the leader (or the caller on his way to call) covers it unless a free bot of the group is clearly nearer to it than he is (the bot nearest to a hostage calls it)
+				const int led = CountLeadBy( hs, nh, L, -1 );
+				const float lDist = ( lp->pev->origin - hs[h].pos ).Length();
+				const float window = kCallerCoverS + lDist / kCallerWalkU;
+				const bool coming = led == 0 && g.callerOf[hs[h].group] == L && now - g.callerAt[hs[h].group] < window;
+				const bool fetching = led == 0 && g.fetchEnt[L] != 0 && now - g.fetchAt[L] < window;
+				const bool closeBy = led > 0 && led < tf_bot::kMaxLeadFollowers && !lb->Refuses( hs[h].ent ) && lDist <= tf_bot::kCollectRange * 1.25f;
+				const bool someoneNearer = cand[pick].routeLen + kNearerMarginU < lDist;
+				if( closeBy || (( coming || fetching ) && !someoneNearer ))
+					continue;
+				if( bots[idx[pick]]->entindex() == L )
+					continue;		// the nearest free bot is the caller himself
+			}
 			const int slot = bots[idx[pick]]->entindex();
 			g.fetchEnt[slot] = hs[h].ent;
 			g.fetchAt[slot] = now;
