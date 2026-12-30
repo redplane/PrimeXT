@@ -223,11 +223,16 @@ void GrenadeGate( const std::vector<BrushSample> &window, bool killing, const st
 constexpr float kNpcRecordHz = 15.0f;
 constexpr int kMaxNpcRecords = 8;
 constexpr unsigned char kNpcAlive = 1, kNpcDucked = 2, kNpcVisible = 4, kNpcExists = 8;	// kNpcExists: the entity was there (a rescued hostage is gone: a sample with no flags)
-struct NpcSample { float time; float origin[3]; float yaw; short sequence; float frame, framerate; unsigned char flags; float animTime; };	// animTime: not on the wire, the earlier sample's time
+struct NpcSample { float time; float origin[3]; float yaw; short sequence; float frame, framerate; unsigned char flags; float animTime; unsigned char bar, ledTeam, health; };	// animTime, ledTeam, health: not on the wire (animTime: the earlier sample's time; ledTeam, health: the server's record, P15cu.2); bar (P15cu.2): on the wire, 0 = no HP bar, 1..100 = the bar's health %
 int EncodeNpcChunk( int key, int modelIndex, const NpcSample *s, int count, float windowStart, unsigned char *out, int cap, int &written );
 bool DecodeNpcChunk( const unsigned char *in, int len, float windowStart, int &key, int &modelIndex, std::vector<NpcSample> &appendTo );
 // origin and yaw interpolated between two samples that both exist and are visible; else the earlier sample as it is (sequence, flags); false before the first sample and on an empty track; after the last: the last
 bool NpcSampleAt( const std::vector<NpcSample> &track, float t, NpcSample &out );
+// P15cu.2 (H119): the hostage HP bar of a replay. The bar is decided per watcher view when a build is encoded, so the stream of a watcher never holds the health of a hostage his team did not lead
+enum class NpcView : unsigned char { SpecialForce = 0, Rebels, Everyone };	// the watcher's hostage view
+NpcView WatcherView( int watcherTeam );	// tf_teams::Team as an int: 1 (Rebel) -> Rebels, 2 (Special Force) -> SpecialForce, anything else (none, spectator, unknown) -> Everyone
+unsigned char NpcBarFor( NpcView v, unsigned char ledTeam, unsigned char health );	// the bar byte: 0 when this view does not show that leader's hostage or health is 0; else health clamped to 1..100
+const char *NpcViewName( NpcView v );	// "sf", "rebels", "everyone" (the log lines)
 // the samples of a window as a build sends them: only those inside the visible intervals (flagged kNpcVisible); where a visible run ends, a "not there" marker (flags 0) at the next sample's time,
 // so the client neither draws nor interpolates the hostage across the cut
 void NpcGate( const std::vector<NpcSample> &window, const std::vector<Interval> &visible, std::vector<NpcSample> &out );

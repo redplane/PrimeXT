@@ -764,9 +764,9 @@ static void TestNpcChunk( void )
 	Check( EncodeNpcChunk( 1, 1, &in[0], 0, 4.0f, buf, sizeof( buf ), written ) == 0 && written == 0, "NpcChunk: no samples encodes nothing" );
 	Check( EncodeNpcChunk( 1, 1, &in[0], 5, 4.0f, buf, 20, written ) == 0 && written == 0, "NpcChunk: a cap too small for one sample encodes nothing" );
 	int w1 = 0;
-	n = EncodeNpcChunk( 1, 1, &in[0], 80, 4.0f, buf, 7 + 16 * 3 + 5, w1 );
-	Check( n == 7 + 16 * 3 && w1 == 3, "NpcChunk: written stops at the cap" );
-	Check( kMaxNpcRecords * ( 5 * (int)kNpcRecordHz + 1 ) * 16 <= 16 * kChunkBytes, "NpcChunk: eight hostages over a five second window stay within about 16 chunks" );
+	n = EncodeNpcChunk( 1, 1, &in[0], 80, 4.0f, buf, 7 + 17 * 3 + 5, w1 );
+	Check( n == 7 + 17 * 3 && w1 == 3, "NpcChunk: written stops at the cap" );
+	Check( kMaxNpcRecords * ( 5 * (int)kNpcRecordHz + 1 ) * 17 <= 16 * kChunkBytes, "NpcChunk: eight hostages over a five second window stay within about 16 chunks" );
 }
 
 static void TestNpcSampleAt( void )
@@ -786,6 +786,60 @@ static void TestNpcSampleAt( void )
 	Check( NpcSampleAt( tr, 10.7f, o ) && !( o.flags & kNpcVisible ) && Near( o.origin[0], 100.0f ), "NpcSampleAt: nothing is interpolated into or across a cut marker" );
 	Check( NpcSampleAt( tr, 11.0f, o ) && o.sequence == 6 && Near( o.origin[0], 300.0f ), "NpcSampleAt: exactly the last sample" );
 	Check( NpcSampleAt( tr, 12.0f, o ) && o.sequence == 6, "NpcSampleAt: after the last sample the last one holds" );
+}
+
+// ---- P15cu.2: the hostage HP bar of a replay (H119) ----
+static void TestNpcBarWire( void )
+{
+	std::vector<NpcSample> in, out;
+	const unsigned char bars[3] = { 0, 1, 100 };
+	for( int i = 0; i < 3; i++ ) { NpcSample s = NSample( 4.0f + i * 0.1f, 10.0f * i, 0.0f, 4, 0.0f, 1.0f ); s.bar = bars[i]; s.ledTeam = 2; s.health = 77; in.push_back( s ); }
+	unsigned char buf[kChunkBytes];
+	int written = 0, key = 0, model = 0;
+	const int n = EncodeNpcChunk( 3, 303, &in[0], 3, 4.0f, buf, sizeof( buf ), written );
+	Check( n == 7 + 3 * 17 && written == 3, "NpcBarWire: the chunk is 7 + 3 x 17 bytes" );
+	Check( DecodeNpcChunk( buf, n, 4.0f, key, model, out ) && out.size() == 3 && out[0].bar == 0 && out[1].bar == 1 && out[2].bar == 100, "NpcBarWire: the bars 0, 1 and 100 decode as they were" );
+	Check( out[1].ledTeam == 0 && out[1].health == 0, "NpcBarWire: the led team and the health never travel" );
+	std::vector<NpcSample> none;
+	Check( !DecodeNpcChunk( buf, n - 1, 4.0f, key, model, none ) && none.empty(), "NpcBarWire: a chunk one byte short is refused" );
+	buf[7 + 17 - 1] = 150;	// the bar of sample 0, hand-made out of range
+	std::vector<NpcSample> bad;
+	Check( DecodeNpcChunk( buf, n, 4.0f, key, model, bad ) && bad.size() == 3 && bad[0].bar == 0 && bad[2].bar == 100, "NpcBarWire: a decoded bar above 100 is read as 0" );
+	in[0].bar = 200;
+	EncodeNpcChunk( 3, 303, &in[0], 1, 4.0f, buf, sizeof( buf ), written );
+	std::vector<NpcSample> clamp;
+	Check( DecodeNpcChunk( buf, 7 + 17, 4.0f, key, model, clamp ) && clamp[0].bar == 0, "NpcBarWire: the encoder never writes a bar above 100" );
+}
+
+static void TestNpcBarPerView( void )
+{
+	const NpcView views[3] = { NpcView::SpecialForce, NpcView::Rebels, NpcView::Everyone };
+	bool ok = true;
+	for( int v = 0; v < 3; v++ )
+		for( unsigned char led = 0; led <= 2; led++ )
+			for( int h = 0; h <= 255; h += ( h < 3 ? 1 : ( h > 98 ? 1 : 31 )))
+			{
+				const unsigned char got = NpcBarFor( views[v], led, (unsigned char)h );
+				bool shows = led != 0 && h != 0;
+				if( v == 0 ) shows = shows && led == 2;
+				if( v == 1 ) shows = shows && led == 1;
+				const unsigned char want = shows ? (unsigned char)( h > 100 ? 100 : h ) : 0;
+				if( got != want ) ok = false;
+			}
+	Check( ok, "NpcBarPerView: Special Force sees only Special Force-led, Rebels only Rebel-led, Everyone any led; none or health 0 gives 0; health is clamped to 100" );
+	Check( NpcBarFor( NpcView::Everyone, 1, 255 ) == 100 && NpcBarFor( NpcView::Rebels, 1, 1 ) == 1 && NpcBarFor( NpcView::Everyone, 3, 50 ) == 0, "NpcBarPerView: 255 -> 100, 1 stays 1, an unknown led team gives 0" );
+	Check( WatcherView( 1 ) == NpcView::Rebels && WatcherView( 2 ) == NpcView::SpecialForce && WatcherView( 0 ) == NpcView::Everyone && WatcherView( 3 ) == NpcView::Everyone && WatcherView( -1 ) == NpcView::Everyone, "NpcBarPerView: WatcherView maps Rebel, Special Force and everything else" );
+	Check( !strcmp( NpcViewName( NpcView::SpecialForce ), "sf" ) && !strcmp( NpcViewName( NpcView::Rebels ), "rebels" ) && !strcmp( NpcViewName( NpcView::Everyone ), "everyone" ), "NpcBarPerView: the view names of the log" );
+}
+
+static void TestNpcBarSampleAt( void )
+{
+	std::vector<NpcSample> tr;
+	tr.push_back( NSample( 10.0f, 0.0f, 0.0f, 4, 0.0f, 1.0f )); tr.back().bar = 80;
+	tr.push_back( NSample( 10.4f, 100.0f, 0.0f, 4, 0.0f, 1.0f )); tr.back().bar = 40;
+	NpcSample o;
+	Check( NpcSampleAt( tr, 10.39f, o ) && o.bar == 80 && Near( o.origin[0], 97.5f, 0.1f ), "NpcBarSampleAt: the bar is the earlier sample's until the next one, the origin is interpolated" );
+	Check( NpcSampleAt( tr, 10.4f, o ) && o.bar == 40, "NpcBarSampleAt: at the second sample's time the bar is its value" );
 }
 
 static void TestNpcGate( void )
@@ -932,6 +986,9 @@ static void KillcamSelfTest_f( void )
 	TestGrenadeWire();
 	TestNpcChunk();
 	TestNpcSampleAt();
+	TestNpcBarWire();
+	TestNpcBarPerView();
+	TestNpcBarSampleAt();
 	TestNpcGate();
 	TestGrenadeSelection();
 	TestGrenadeWindow();
