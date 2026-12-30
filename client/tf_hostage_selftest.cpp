@@ -714,28 +714,149 @@ void TestGoesHome( void )
 	Check( GoHomeWhy( (Trait)9, R( 1.0f, true, true )) == nullptr && GoHomeWhy( (Trait)9, R( 1.0f, true, true, true )) != nullptr, "P15cq.5 GoesHome: an out-of-range trait only goes home by Use" );
 }
 
-// P15cq.6 (D6.1): which zone a hostage runs to: the ranges, the states and the facts it needs
-void TestSeesZone( void )
+// P15ct.8 (H105): the route reach and the quiet window per trait (replaces the P15cq.6 line-of-sight reach, TestSeesZone)
+void TestRunReach( void )
+{
+	using namespace tf_hostage_lost;
+	using tf_hostage_rules::Trait;
+	const float m = 39.37f;
+	Check( fabsf( RunReach( Trait::Brave ) - 80.0f * m ) < 0.01f && fabsf( RunReach( Trait::Neutral ) - 50.0f * m ) < 0.01f && fabsf( RunReach( Trait::Coward ) - 30.0f * m ) < 0.01f, "P15ct.8 RunReach: 80 m brave, 50 m neutral, 30 m coward" );
+	Check( fabsf( RunReach( (Trait)9 ) - 50.0f * m ) < 0.01f && fabsf( RunReach( (Trait)-1 ) - 50.0f * m ) < 0.01f, "P15ct.8 RunReach: an out-of-range trait runs like a neutral (50 m)" );
+	Check( QuietWindow( Trait::Brave ) == 3.0f && QuietWindow( Trait::Neutral ) == 5.0f && QuietWindow( Trait::Coward ) == 8.0f, "P15ct.8 QuietWindow: 3 s brave, 5 s neutral, 8 s coward" );
+	Check( QuietWindow( (Trait)9 ) == 5.0f, "P15ct.8 QuietWindow: an out-of-range trait waits 5 s" );
+	Check( fabsf( kQuietRadius - 15.0f * m ) < 0.01f && fabsf( kRebelHeard - 8.0f * m ) < 0.01f && fabsf( kRouteRebelRadius - 10.0f * m ) < 0.01f && fabsf( kZoneRebelRadius - 12.0f * m ) < 0.01f && fabsf( kWaitForSf - 20.0f * m ) < 0.01f
+		&& kRoundStartHold == 10.0f && fabsf( kRunRebelSeen - 15.0f * m ) < 0.01f && fabsf( kRouteSampleStep - 2.0f * m ) < 0.01f, "P15ct.8: the distances (15, 8, 10, 12, 20, 15 m, a sample every 2 m) and the 10 s round-start hold" );
+}
+
+// P15ct.8 (H107): Safe and UnsafeWhy
+void TestSafe( void )
+{
+	using namespace tf_hostage_lost;
+	using tf_hostage_rules::Trait;
+	const float m = 39.37f;
+	const float never = 1e9f;
+	const SafetyIn calm = { never, never, 1e9f, false, false };
+	for( Trait t : { Trait::Brave, Trait::Neutral, Trait::Coward } )
+		Check( Safe( t, calm ) && UnsafeWhy( t, calm ) == nullptr, "P15ct.8 Safe: nothing seen, heard or fought: safe" );
+	for( Trait t : { Trait::Brave, Trait::Neutral, Trait::Coward } )
+	{
+		const float w = QuietWindow( t );
+		SafetyIn a = calm;
+		a.sinceFight = w - 0.01f;
+		SafetyIn b = calm;
+		b.sinceRebelSeen = w - 0.01f;
+		SafetyIn c = calm;
+		c.nearestRebel = 8.0f * m;
+		SafetyIn d = calm;
+		d.routeWatched = true;
+		SafetyIn e = calm;
+		e.zoneHeld = true;
+		Check( !Safe( t, a ) && !strcmp( UnsafeWhy( t, a ), "fight" ), "P15ct.8 Safe: a fight inside the quiet window is not safe (fight)" );
+		Check( !Safe( t, b ) && !strcmp( UnsafeWhy( t, b ), "rebel-seen" ), "P15ct.8 Safe: a Rebel seen inside the window is not safe (rebel-seen)" );
+		Check( !Safe( t, c ) && !strcmp( UnsafeWhy( t, c ), "rebel-near" ), "P15ct.8 Safe: a Rebel at 8 m is not safe (rebel-near)" );
+		Check( !Safe( t, d ) && !strcmp( UnsafeWhy( t, d ), "route" ), "P15ct.8 Safe: a watched route is not safe (route)" );
+		Check( !Safe( t, e ) && !strcmp( UnsafeWhy( t, e ), "zone" ), "P15ct.8 Safe: a held zone is not safe (zone)" );
+		SafetyIn f = calm;
+		f.sinceFight = w;
+		f.sinceRebelSeen = w;
+		f.nearestRebel = 8.01f * m;
+		Check( Safe( t, f ), "P15ct.8 Safe: the window exactly met and a Rebel at 8.01 m is safe (the edges)" );
+		SafetyIn all = { 0.0f, 0.0f, 0.0f, true, true };
+		Check( !strcmp( UnsafeWhy( t, all ), "fight" ), "P15ct.8 UnsafeWhy: everything failing names the fight first" );
+		all.sinceFight = never;
+		Check( !strcmp( UnsafeWhy( t, all ), "rebel-seen" ), "P15ct.8 UnsafeWhy: then the Rebel seen" );
+		all.sinceRebelSeen = never;
+		Check( !strcmp( UnsafeWhy( t, all ), "rebel-near" ), "P15ct.8 UnsafeWhy: then the Rebel near" );
+		all.nearestRebel = never;
+		Check( !strcmp( UnsafeWhy( t, all ), "route" ), "P15ct.8 UnsafeWhy: then the route" );
+		all.routeWatched = false;
+		Check( !strcmp( UnsafeWhy( t, all ), "zone" ), "P15ct.8 UnsafeWhy: then the zone" );
+	}
+	// the windows differ by trait: 4 s of quiet is enough for a brave (3 s), not for a coward (8 s)
+	SafetyIn four = calm;
+	four.sinceFight = 4.0f;
+	Check( Safe( Trait::Brave, four ) && !Safe( Trait::Coward, four ) && !Safe( Trait::Neutral, four ) && Safe( Trait::Neutral, { 5.0f, never, 1e9f, false, false } ), "P15ct.8 Safe: the window is per trait (3 / 5 / 8 s)" );
+	Check( Safe( (Trait)9, { 5.0f, 5.0f, 1e9f, false, false } ) && !Safe( (Trait)9, four ), "P15ct.8 Safe: an out-of-range trait uses the 5 s window" );
+}
+
+// P15ct.8 (H105, H106, H109): who may start a zone run
+void TestMayRun( void )
 {
 	using namespace tf_hostage_lost;
 	using tf_hostage_control::Control;
 	using tf_hostage_rules::Trait;
 	const float m = 39.37f;
-	Check( fabsf( ZoneSeeRange( Trait::Brave ) - 20.0f * m ) < 0.01f && fabsf( ZoneSeeRange( Trait::Neutral ) - 20.0f * m ) < 0.01f && fabsf( ZoneSeeRange( Trait::Coward ) - 10.0f * m ) < 0.01f, "P15cq.6 ZoneSeeRange: 20 m brave and neutral, 10 m coward" );
-	Check( fabsf( ZoneSeeRange( (Trait)9 ) - 20.0f * m ) < 0.01f, "P15cq.6 ZoneSeeRange: an out-of-range trait sees like a neutral" );
-	for( Trait t : { Trait::Brave, Trait::Neutral } )
-		Check( SeesZoneFor( t, Control::Held, false, 19.9f * m, true, true ) && !SeesZoneFor( t, Control::Held, false, 20.1f * m, true, true ), "P15cq.6 SeesZoneFor: a brave / neutral sees a zone at 19.9 m, not at 20.1 m" );
-	Check( SeesZoneFor( Trait::Coward, Control::Held, false, 9.9f * m, true, true ) && !SeesZoneFor( Trait::Coward, Control::Held, false, 10.1f * m, true, true ), "P15cq.6 SeesZoneFor: a coward sees a zone at 9.9 m, not at 10.1 m" );
-	Check( SeesZoneFor( Trait::Brave, Control::Held, false, 20.0f * m, true, true ) && SeesZoneFor( Trait::Coward, Control::Held, false, 10.0f * m, true, true ), "P15cq.6 SeesZoneFor: the range edge is inside" );
-	Check( SeesZoneFor( Trait::Brave, Control::Lost, false, 5.0f * m, true, true ) && SeesZoneFor( Trait::Coward, Control::Lost, false, 5.0f * m, true, true ), "P15cq.6 SeesZoneFor: a Lost hostage runs too" );
-	bool none = true;
-	for( Control c : { Control::LedBySf, Control::LedByRebel, Control::GoingHome, Control::EscapingAlone, Control::Rescued, Control::Dead } )
-		none = none && !SeesZoneFor( Trait::Brave, c, false, 5.0f * m, true, true );
-	Check( none, "P15cq.6 SeesZoneFor: not while led by Special Force or a Rebel, going home, already escaping, rescued or dead" );
-	Check( !SeesZoneFor( Trait::Brave, Control::Held, true, 5.0f * m, true, true ), "P15cq.6 SeesZoneFor: not while cowering" );
-	Check( !SeesZoneFor( Trait::Brave, Control::Held, false, 5.0f * m, false, true ), "P15cq.6 SeesZoneFor: not with no line of sight" );
-	Check( !SeesZoneFor( Trait::Brave, Control::Held, false, 5.0f * m, true, false ), "P15cq.6 SeesZoneFor: not with no hostage route" );
-	Check( SeesZoneFor( Trait::Brave, Control::Held, false, 0.0f, true, true ), "P15cq.6 SeesZoneFor: inside the zone (distance 0) it sees it" );
+	for( Trait t : { Trait::Brave, Trait::Neutral, Trait::Coward } )
+	{
+		const float reach = RunReach( t );
+		const RunIn ok = { t, Control::Held, false, false, false, 60.0f, reach - 1.0f, true };
+		Check( MayRun( ok ), "P15ct.8 MayRun: a Held hostage with a safe route inside its reach runs" );
+		RunIn lost = ok;
+		lost.control = Control::Lost;
+		Check( MayRun( lost ), "P15ct.8 MayRun: a Lost hostage runs too" );
+		RunIn edge = ok;
+		edge.routeLen = reach;
+		Check( MayRun( edge ), "P15ct.8 MayRun: a route exactly at the reach runs" );
+		edge.routeLen = reach + 0.01f * m;
+		Check( !MayRun( edge ), "P15ct.8 MayRun: a route 0.01 m over the reach does not" );
+		RunIn zero = ok;
+		zero.routeLen = 0.0f;
+		Check( MayRun( zero ), "P15ct.8 MayRun: a route of length 0 (it stands in the zone goal) runs" );
+		RunIn none = ok;
+		none.routeLen = -1.0f;
+		Check( !MayRun( none ), "P15ct.8 MayRun: no route (-1) does not" );
+		bool refused = true;
+		for( Control c : { Control::GoingHome, Control::LedByRebel, Control::LedBySf, Control::EscapingAlone, Control::Rescued, Control::Dead } )
+		{
+			RunIn x = ok;
+			x.control = c;
+			refused = refused && !MayRun( x );
+			x.following = true;
+			refused = refused && !MayRun( x );
+		}
+		Check( refused, "P15ct.8 MayRun: going home, led by a Rebel, led by Special Force (following or stopped by its rescuer), escaping alone, rescued or dead never run" );
+		RunIn f = ok;
+		f.following = true;
+		Check( !MayRun( f ), "P15ct.8 MayRun: a hostage that follows somebody does not run" );
+		RunIn bl = ok;
+		bl.blinded = true;
+		Check( !MayRun( bl ), "P15ct.8 MayRun: a blinded hostage does not run" );
+		RunIn sf = ok;
+		sf.sfSeenNear = true;
+		Check( !MayRun( sf ), "P15ct.8 MayRun: not while a Special Force member it sees is within 20 m" );
+		RunIn early = ok;
+		early.liveFor = 9.9f;
+		Check( !MayRun( early ), "P15ct.8 MayRun: not in the first 10 s of the Live phase (9.9 s)" );
+		early.liveFor = 10.0f;
+		Check( MayRun( early ), "P15ct.8 MayRun: at 10.0 s it may" );
+		RunIn unsafe = ok;
+		unsafe.safe = false;
+		Check( !MayRun( unsafe ), "P15ct.8 MayRun: not when it is not safe" );
+	}
+	Check( MayRun( { (Trait)9, Control::Held, false, false, false, 60.0f, 50.0f * m, true } ) && !MayRun( { (Trait)9, Control::Held, false, false, false, 60.0f, 50.1f * m, true } ), "P15ct.8 MayRun: an out-of-range trait has the neutral reach (50 m)" );
+	Check( MayRun( { Trait::Brave, Control::Held, false, false, false, 60.0f, 79.0f * m, true } ) && !MayRun( { Trait::Neutral, Control::Held, false, false, false, 60.0f, 79.0f * m, true } ) && !MayRun( { Trait::Coward, Control::Held, false, false, false, 60.0f, 40.0f * m, true } ),
+		"P15ct.8 MayRun: the reach differs by trait (a 79 m route: brave yes, neutral no; a 40 m route: coward no)" );
+}
+
+// P15ct.8 (H108): the reaction on the way, every combination of its four inputs
+void TestRunReaction( void )
+{
+	using namespace tf_hostage_lost;
+	using tf_hostage_rules::Trait;
+	for( Trait t : { Trait::Brave, Trait::Neutral, Trait::Coward, (Trait)9 } )
+	{
+		bool allOk = true;
+		for( int bits = 0; bits < 16; bits++ )
+		{
+			const bool self = ( bits & 1 ) != 0, zone = ( bits & 2 ) != 0, seen = ( bits & 4 ) != 0, held = ( bits & 8 ) != 0;
+			const ZoneRunReaction r = RunReaction( t, self, zone, seen, held );
+			const ZoneRunReaction want = bits == 0 ? ZoneRunReaction::Continue : ( t == Trait::Coward ? ZoneRunReaction::CowardScatter : ZoneRunReaction::TakeCover );
+			allOk = allOk && r == want;
+			if( !seen && !held )
+				allOk = allOk && r == ZoneRunReactionFor( t, self, zone );	// the P15cq.6 rule is the special case
+		}
+		Check( allOk, "P15ct.8 RunReaction: all 16 combinations: nothing = continue; any one = cover (brave, neutral, out of range) or scatter (coward)" );
+	}
 }
 
 // P15cq.6 (D6.5): what a gunfight near the run does to it
@@ -1736,7 +1857,10 @@ static void HostageSelfTest_f( void )
 	TestHostageControl();
 	TestLostPlan();
 	TestGoesHome();
-	TestSeesZone();
+	TestRunReach();
+	TestSafe();
+	TestMayRun();
+	TestRunReaction();
 	TestZoneRunReaction();
 	TestDecideCall();
 	TestObeyChance();

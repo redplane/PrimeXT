@@ -155,6 +155,11 @@ protected:
 		tf_hostage_server::TellTick();	// P15cq.11
 	}
 
+	void OnRoundLive( void ) override
+	{
+		tf_hostage_server::OnRoundLive();	// P15ct.8 (H109): no zone run in the first 10 s of the Live phase
+	}
+
 	void OnRoundBegun( void ) override
 	{
 		tf_hostage_server::OnRoundBegun();	// P15cm.4: after the respawns AND the bots' kit (tf_bot_manager::OnRoundStart gives it): the last-hostage penalty, then the refusal rolls
