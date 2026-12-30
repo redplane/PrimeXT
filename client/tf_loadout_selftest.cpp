@@ -1538,6 +1538,43 @@ void TestLoadoutPackProfile( void )
 	Check( LoadoutCost( both.profiles[0].loadouts[0] ) == 15 && SlotCostOf( both.profiles[0].loadouts[0], Slot::Primary ) == 5, "P15cu.7 profile: LoadoutCost counts the packs, SlotCostOf does not" );
 }
 
+// P15cu.8: the pure inputs of the Equipment tab's ammo pack cards (order, warning, the packs kept when the gun changes)
+void TestPackCardRules( void )
+{
+	using namespace tf_ammo_packs;
+	int order[kTypes];
+	auto warned = [&]( const char *pri, const char *sec ) { int n = 0; for( int t = 0; t < kTypes; t++ ) if( !Compatible( t, pri, sec )) n++; return n; };
+	Check( DisplayOrder( "weapon_m4a1", "weapon_hkusp", order ) == kTypes && !strcmp( tf_ammo_packs::At( order[0] ).ammo, "556nato" ) && !strcmp( tf_ammo_packs::At( order[1] ).ammo, "45acp" ), "P15cu.8 cards: M4A1 + HK USP show 5.56 NATO then .45 ACP first" );
+	Check( warned( "weapon_m4a1", "weapon_hkusp" ) == 10 && Compatible( IndexOf( "556nato" ), "weapon_m4a1", "weapon_hkusp" ) && Compatible( IndexOf( "45acp" ), "weapon_m4a1", "weapon_hkusp" ), "P15cu.8 cards: the warning is on the other 10 types" );
+	Check( DisplayOrder( "weapon_ak47", "weapon_hkusp", order ) == kTypes && !strcmp( tf_ammo_packs::At( order[0] ).ammo, "762x39" ) && !strcmp( tf_ammo_packs::At( order[1] ).ammo, "45acp" ) && !Compatible( IndexOf( "556nato" ), "weapon_ak47", "weapon_hkusp" ) && Compatible( IndexOf( "762x39" ), "weapon_ak47", "weapon_hkusp" ),
+		"P15cu.8 cards: with an AK-47 the 7.62x39 card is first and the 5.56 card has the warning" );
+	// the packs stay when the Primary changes (task 54), so the warning moves with the 5.56 packs kept
+	tf_loadout_profile::Store s;
+	tf_loadout_profile::ParseJson( "{\"format\":1,\"profiles\":[{\"name\":\"A\",\"loadouts\":[{\"primary\":\"weapon_m4a1\",\"secondary\":\"weapon_hkusp\",\"ammoPacks\":{\"556nato\":3}},{},{}]}]}", s );
+	Check( s.profiles.size() == 1 && s.profiles[0].loadouts[0].packs[IndexOf( "556nato" )] == 3, "P15cu.8 cards: the file's 5.56 packs load" );
+	Check( tf_loadout_profile::PlaceWeapon( s, 0, "weapon_ak47", nullptr ) == tf_loadout_profile::PlaceResult::Placed && s.profiles[0].loadouts[0].packs[IndexOf( "556nato" )] == 3
+		&& !Compatible( IndexOf( "556nato" ), s.profiles[0].loadouts[0].slot[0].c_str(), s.profiles[0].loadouts[0].slot[1].c_str()) && Compatible( IndexOf( "762x39" ), s.profiles[0].loadouts[0].slot[0].c_str(), s.profiles[0].loadouts[0].slot[1].c_str()),
+		"P15cu.8 cards: M4A1 -> AK-47 moves the warning to the 5.56 card and keeps its 3 packs" );
+	Check( warned( "", "" ) == kTypes && warned( nullptr, nullptr ) == kTypes && warned( "weapon_knife", "weapon_ballisticshield" ) == kTypes, "P15cu.8 cards: a knife-only or shield-only loadout warns all 12 cards" );
+	Check( DisplayOrder( "weapon_mp5navy", "weapon_glock18", order ) == kTypes && !strcmp( tf_ammo_packs::At( order[0] ).ammo, "9mm" ) && strcmp( tf_ammo_packs::At( order[1] ).ammo, "9mm" ) && Compatible( IndexOf( "9mm" ), "weapon_mp5navy", "weapon_glock18" ) && warned( "weapon_mp5navy", "weapon_glock18" ) == 11,
+		"P15cu.8 cards: MP5 + Glock 18 show one 9 mm card first, without the warning" );
+	bool seen[kTypes] = {};
+	DisplayOrder( "weapon_awp", "weapon_deagle", order );
+	bool perm = true;
+	for( int t = 0; t < kTypes; t++ ) { perm = perm && order[t] >= 0 && order[t] < kTypes && !seen[order[t]]; seen[order[t]] = true; }
+	Check( perm, "P15cu.8 cards: the order is a permutation of the 12 types" );
+	tf_loadout_profile::Store old;
+	tf_loadout_profile::ParseJson( "{\"format\":1,\"profiles\":[{\"name\":\"A\",\"loadouts\":[{\"primary\":\"weapon_ak47\",\"secondary\":\"weapon_hkusp\",\"primaryMags\":1,\"secondaryMags\":2},{},{}]}]}", old );
+	const tf_loadout_profile::Loadout &ol = old.profiles[0].loadouts[0];
+	DisplayOrder( ol.slot[0].c_str(), ol.slot[1].c_str(), order );
+	Check( ol.packs[IndexOf( "762x39" )] == 1 && ol.packs[IndexOf( "45acp" )] == 1 && !strcmp( tf_ammo_packs::At( order[0] ).ammo, "762x39" ) && !strcmp( tf_ammo_packs::At( order[1] ).ammo, "45acp" ), "P15cu.8 cards: a converted old profile shows its packs on the first two cards" );
+	char t[96];
+	GunRowText( "M4A1", 2, RoundsFor( IndexOf( "556nato" ), 2 ), t, sizeof( t ));
+	Check( !strcmp( t, "M4A1 - 2 spare magazines + 60 rounds" ), "P15cu.8 cards: the gun row reads \"M4A1 - 2 spare magazines + 60 rounds\"" );
+	GunRowText( "M4A1", 2, 0, t, sizeof( t ));
+	Check( !strcmp( t, "M4A1 - 2 spare magazines" ), "P15cu.8 cards: no packs of its type: \"M4A1 - 2 spare magazines\"" );
+}
+
 void LoadoutSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1590,6 +1627,7 @@ void LoadoutSelfTest_f( void )
 	TestLoadoutPackWire();
 	TestLoadoutPackCost();
 	TestLoadoutPackProfile();
+	TestPackCardRules();
 	gEngfuncs.Con_Printf( "tf_loadout_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

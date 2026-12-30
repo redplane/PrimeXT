@@ -125,9 +125,7 @@ public:
 	void GiveRolledPrimary( CBasePlayer *pl, const char *why );	// strip the old primary, roll a new one by class and preference, give and select it (tf_bot_loadout_run.cpp)
 	void GiveRolledSecondary( CBasePlayer *pl, const char *why );	// P15bn.1: roll the secondary ({ HK USP, TMP }, the TMP 25 %), swap the HUD-slot-2 item without a drop when it differs, active weapon unchanged (tf_bot_loadout_run.cpp)
 	void GiveShieldKit( CBasePlayer *pl, const char *why );		// P15bb.6: this bot carries the ballistic shield instead of a rolled primary (tf_bot_loadout_run.cpp)
-	void GiveGhostShieldKit( CBasePlayer *pl, const char *why );	// P15cj.1 (D6): a ghost bot carries the shield (on its back, the knife in hand): given, never selected (tf_bot_loadout_run.cpp)
-	void LogGhostEquip( CBasePlayer *pl, const char *why );		// P15cj.1: "TFGHOST bot-equip slot= shield= flash= trait= style= why="
-	void RemoveGhostShield( CBasePlayer *pl, const char *why );	// P15cj.1: a ghost bot that the round start did not draw as a carrier gives up the shield it spawned with (the knife is selected)
+	void LogGhostEquip( CBasePlayer *pl, const char *why );		// P15cj.1, P15cu.3: "TFGHOST bot-equip slot= flash= armour=<kind> trait= why="
 	bool ShieldCarrier( void ) const;				// P15bb.6: the bot holds a ballistic shield now (in hand or on its back): the mission leads with it, the shield posture applies
 	void RefillReserve( bool enabled );	// P15t, after pfnRunPlayerMove: 1 or 2 magazines of reserve at spawn and each time a reserve reaches 0 (tf_bot_unlimited_ammo); replaces the P15o top-up
 	void ResetLife( void );			// death: the per-life ammo and last-seen state
@@ -144,6 +142,9 @@ public:
 	tf_bot::HuntPhase HuntPhaseNow( void ) const { return m_huntPhase; }		// P15ct.4: a hunter's phase (ambush or chase)
 	bool AmbushPoint( Vector &out ) const { out = m_ambushPos; return m_ambushValid; }		// P15ct.4: where a hunter waits (15-30 m out along its escort route)
 	bool AmbushArrived( void ) const { return m_ambushValid && m_ambushArrived; }
+	float AmbushArrivedAt( void ) const { return m_ambushArrivedAt; }		// P15ct.4b: seconds after the round went live that the hunter stood at its ambush point (-1 not yet)
+	int AmbushBadCount( void ) const { return m_ambushBadN; }
+	float LiveAge( void ) const { return m_hostageLiveAt >= 0.0f ? gpGlobals->time - m_hostageLiveAt : -1.0f; }		// P15ct.4b: seconds since the round went live for this bot (-1 not live yet)
 	int HoldZoneNow( void ) const { return m_role == tf_bot::Role::HoldZone ? m_hostageGroup : -1; }		// P15ct.4: the zone a holder holds
 	int AimPickNow( void ) const { return m_aimPick; }		// P15ct.4 (R5): see m_aimPick
 	int HuntLeader( void ) const { return m_huntLeader; }				// P15cq.9: the Special Force leader a hunter chases (0 none)
@@ -299,14 +300,12 @@ public:
 		int rejected[8] = {}, nRejected = 0;		// flee spots the bot could not get nearer to (a link it cannot pass): not picked again this life
 		float bestSpotU = 1e9f, bestSpotAt = 0.0f, repickUntil = 0.0f, chargeStartAt = -100.0f, flashNextAt = 0.0f, fleeSkipAt = 0.0f;
 		int fleeSkip = 0;		// the candidates of the spot search already searched (the path budget of a frame is small)		// the nearest the bot has been to the spot and when
-		// P15cj.1 (D8, D11): the approach with the shield and the forced flashbang
-		tf_bot::GhostShieldStyle style = tf_bot::GhostShieldStyle::None;
+		// P15cj.1 (D8, D11): the approach step and the forced flashbang (P15cu.3: no shield styles any more)
 		tf_bot::GhostApproachStep step = tf_bot::GhostApproachStep::Stalk;
-		bool flashDone = false, flashAsk = false, faceSet = false;	// flashDone: thrown (or given up) for this target; flashAsk: the planner is asked for a forced throw; faceSet: this brain set m_face
-		float flashAskAt = 0.0f, stepLogAt = -100.0f, backUntil = 0.0f, backLatchUntil = 0.0f;	// backLatchUntil: the back approach keeps its back to him a moment after he stops being aware of it (the path curves out of his view)	// flashAskAt: when the ask began; backUntil: the back-style approach keeps its target (it cannot see him with its back turned)
-		int flashTarget = 0, backTarget = 0, loggedTarget = 0;
-		float approachBestU = 1e9f, approachBestAt = 0.0f, approachPathUntil = 0.0f;		// the straight approach that makes no headway for 1.5 s goes along the graph for 3 s
-		bool backHeld = false;		// the target is held (not seen: the back-style bot has its back to him)
+		bool flashDone = false, flashAsk = false;	// flashDone: thrown (or given up) for this target; flashAsk: the planner is asked for a forced throw
+		float flashAskAt = 0.0f, stepLogAt = -100.0f;	// flashAskAt: when the ask began
+		int flashTarget = 0, loggedTarget = 0;
+		bool backHeld = false;		// the target is held (not seen now: a guessed-blind or a push target the bot runs to)
 		tf_bot::GhostApproachStep loggedStep = tf_bot::GhostApproachStep::Stalk;
 		// P15cl.4: the guess of who a flashbang blinded (what the bot knows, never the real state): the time each Special Force player is guessed blind until
 		float blindGuessUntil[33] = {};
@@ -338,7 +337,6 @@ public:
 	int GhostGuessTarget( CBasePlayer *pl, float now, float &leftOut );
 	bool GhostGroupHolds( CBasePlayer *pl, float now );		// P15cl.5 (D4): another member throws the group's flash, this one waits for the burst
 	void GhostShareGuesses( CBasePlayer *pl, float now );		// P15cl.5 (D2): the guesses of the ghosts of this bot's group are its own too	// P15cl.4 (D4): the nearest guessed-blind player worth the run, 0 = none
-	void GhostWeaponStep( CBasePlayer *pl, float now );		// P15cj.1 (D8): a ghost bot with the shield: the shield in hand for the front approach, else the knife (the shield on its back)
 	bool GhostRebelMove( CBasePlayer *pl, float dt );		// every frame: true when the flee, the wait, the circle or the stalk took this frame's command
 #ifdef TF_DEV_TESTS
 	void TestRebelReset( void ) { m_gr = GhostRebel(); m_moveCap = 0.0f; }
@@ -763,6 +761,9 @@ private:
 	tf_bot::HuntPhase m_huntPhase = tf_bot::HuntPhase::Ambush;	// P15ct.4
 	Vector m_ambushPos = Vector( 0, 0, 0 );
 	bool m_ambushValid = false, m_ambushArrived = false;
+	int m_ambushNode = -1, m_ambushBad[4] = { -1, -1, -1, -1 }, m_ambushBadN = 0;
+	int m_ambushNoHostage[24], m_ambushNoHostageN = 0;		// route nodes the hostage links cannot reach from this bot (not searched again)	// the node of the ambush point, the nodes that were not reachable or made no progress
+	float m_ambushArrivedAt = -1.0f, m_ambushBest = 1e9f, m_ambushBestAt = 0.0f;
 	int m_ambushKey = -1;			// group * 8 + route of the ambush point chosen
 	float m_leashEvalAt = 0.0f;
 	int m_aimPick = -2;			// P15ct.4 (R5): the aim point of the last shot decision in a hostage round (0 first choice, 1 .. 3 another, -1 every point blocked, -2 no hostage rule)

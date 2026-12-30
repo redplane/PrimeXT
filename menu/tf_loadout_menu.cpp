@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_loadout_gate.h"
 #include "tf_vip_rules.h"
 #include "weapons/tf_magazines.h"
+#include "weapons/tf_ammo_packs.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -27,6 +28,8 @@ namespace st = tf_menu_style;
 
 namespace
 {
+constexpr int kPackBtn = 24;		// P15cu.8: the width of a pack card's "-" and "+"
+constexpr int kSmallChar = 12;		// P15cu.8: the small font of the pack cards' info and warning lines and of the gun rows
 CTFLoadoutMenu *Me( CMenuBaseItem *item ) { return static_cast<CTFLoadoutMenu *>( item->Parent()); }
 bool InGameNow( void ) { return CL_IsActive() != 0; }
 bool g_fromCreate = false;	// P15ba.4: the screen was opened by the Create server screen (menu_tfloadout_create), which has set the ban context itself
@@ -52,6 +55,11 @@ void CbCount( CMenuBaseItem *s, void *ex )	// P15bv.4: ex = grenade * 2 + ( plus
 {
 	const int v = (int)(intptr_t)ex;
 	Me( s )->OnGrenadeCount( ( v >> 1 ) == 0 ? Slot::Explosive : Slot::Flash, ( v & 1 ) ? 1 : -1 );
+}
+void CbPack( CMenuBaseItem *s, void *ex )	// P15cu.8: ex = window slot * 2 + ( plus ? 1 : 0 )
+{
+	const int v = (int)(intptr_t)ex;
+	Me( s )->OnPackStepAt( v >> 1, ( v & 1 ) ? 1 : -1 );
 }
 void CbTab( CMenuBaseItem *s, void *ex ) { Me( s )->OnTab( (int)(intptr_t)ex ); }
 void CbFilter( CMenuBaseItem *s, void *ex ) { Me( s )->OnFilter( (Filter)(int)(intptr_t)ex ); }
@@ -216,6 +224,15 @@ void CTFLoadoutMenu::_Init()
 		Mk( m_cardMark[i], m_markText[i], x + 8, y + 46, kCardW - 16, 20, 0, 0, true );
 		m_cardMark[i].eTextAlignment = QM_LEFT;
 		m_cardMark[i].colorBase = Amber();
+		// P15cu.8: the ammo pack card's warning line and its "-" / "+" over the lower right corner (shown only where a pack card is)
+		Mk( m_cardWarn[i], m_warnText[i], x + 8, y + 37, kCardW - 16, 12, 0, 0, true );
+		m_cardWarn[i].eTextAlignment = QM_LEFT;
+		m_cardWarn[i].colorBase = Dim();
+		Mk( m_packPlus[i], "+", x + kCardW - 6 - kPackBtn, y + kCardH - 20 - 2, kPackBtn, 20, Button(), ButtonFocus() );
+		Mk( m_packMinus[i], "-", x + kCardW - 6 - 2 * kPackBtn - 4, y + kCardH - 20 - 2, kPackBtn, 20, Button(), ButtonFocus() );
+		m_packPlus[i].onReleased = CEventCallback( CbPack, (void *)(intptr_t)( i * 2 + 1 ));
+		m_packMinus[i].onReleased = CEventCallback( CbPack, (void *)(intptr_t)( i * 2 ));
+		m_packTypeAt[i] = -1;
 	}
 	// P15bv.5: the points bar under the Armor row: the dark track, the fill (its width set by Refresh), the number centred on top
 	Mk( m_barTrack, "", kRowX, kBarY, kRowW, kBarH, Graphite(), Graphite(), true );
@@ -261,7 +278,8 @@ void CTFLoadoutMenu::_Init()
 	for( int g = 0; g < 2; g++ ) { AddItem( m_cntMinus[g] ); AddItem( m_cntPlus[g] ); }
 	for( int s = 0; s < kSlotCount; s++ ) AddItem( m_rowCost[s] );
 	AddItem( m_barTrack ); AddItem( m_barFill ); AddItem( m_barText );
-	for( int i = 0; i < kVisibleCards; i++ ) { AddItem( m_card[i] ); AddItem( m_cardKind[i] ); AddItem( m_cardCost[i] ); AddItem( m_cardMark[i] ); }
+	for( int i = 0; i < kVisibleCards; i++ ) { AddItem( m_card[i] ); AddItem( m_cardKind[i] ); AddItem( m_cardCost[i] ); AddItem( m_cardMark[i] ); AddItem( m_cardWarn[i] ); }
+	for( int i = 0; i < kVisibleCards; i++ ) { AddItem( m_packMinus[i] ); AddItem( m_packPlus[i] ); }
 	AddItem( m_scrollTrack ); AddItem( m_scrollThumb );
 	AddItem( m_emptyNote ); AddItem( m_readOnlyNote );
 	AddItem( m_editLabel ); AddItem( m_editField ); AddItem( m_editOk ); AddItem( m_editCancel ); AddItem( m_editMsg );
@@ -288,11 +306,22 @@ void CTFLoadoutMenu::_VidInit()
 		m_rowFont = CFontBuilder( "Trebuchet MS", tall, 500 ).Create();
 		m_rowFontTall = tall;
 	}
+	const int smallTall = (int)( kSmallChar * uiStatic.scaleY );
+	if( !g_FontMgr->GetIFontFromHandle( m_smallFont ) || m_smallFontTall != smallTall )
+	{
+		m_smallFont = CFontBuilder( "Trebuchet MS", smallTall, 500 ).Create();
+		m_smallFontTall = smallTall;
+	}
 	for( int s = 0; s < kSlotCount; s++ )
 	{
 		m_rowKind[s].font = m_rowFont;
 		m_rowName[s].font = m_rowFont;
 		m_rowCost[s].font = m_rowFont;
+	}
+	for( int s = (int)Slot::Primary; s <= (int)Slot::Secondary; s++ )	// P15cu.8: "M4A1 - 2 spare magazines + 120 rounds" needs the smaller font
+	{
+		m_rowName[s].font = m_smallFont;
+		m_rowName[s].charSize = kSmallChar + 1;
 	}
 	for( int f = 0; f < kFilterCount; f++ )	// P15bv.2: six tabs: the smaller font keeps "Secondary" and "Equipment" whole
 	{
@@ -703,6 +732,14 @@ void CTFLoadoutMenu::Refresh( void )
 			snprintf( b, sizeof( b ), "%s x%d", c->displayName, cnt );
 			FitText( b, 12, m_rowText[s], sizeof( m_rowText[s] ));
 		}
+		else if( c && ( s == (int)Slot::Primary || s == (int)Slot::Secondary ) && tf_magazines::Find( c->classname ))	// P15cu.8: "M4A1 - 2 spare magazines + 60 rounds"
+		{
+			const tf_magazines::Row *mr = tf_magazines::Find( c->classname );
+			const int type = tf_ammo_packs::TypeOfGun( c->classname );
+			char b[96];
+			tf_ammo_packs::GunRowText( c->displayName, tf_magazines::SpareAtSpawn( mr->kind ), tf_ammo_packs::RoundsFor( type, p->loadouts[p->selectedLoadout].packs[type >= 0 ? type : 0] ), b, sizeof( b ));
+			FitText( b, 40, m_rowText[s], sizeof( m_rowText[s] ));
+		}
 		else if( c )
 			FitText( c->displayName, maxc, m_rowText[s], sizeof( m_rowText[s] ));
 		else
@@ -786,8 +823,17 @@ void CTFLoadoutMenu::Refresh( void )
 	for( int i = 0; i < Count() && pre; i++ )
 		if( MatchesFilter( At( i ), m_filter ))
 			m_filtered.push_back( i );
+	if( pre && p && m_filter == Filter::Equipment )	// P15cu.8: after the armour cards, one card per ammo pack type: the loadout's types first (entries -1, -2 ... = display order index)
+	{
+		const tf_loadout_profile::Loadout *ld = p ? &p->loadouts[p->selectedLoadout] : nullptr;
+		tf_ammo_packs::DisplayOrder( ld ? ld->slot[(int)Slot::Primary].c_str() : nullptr, ld ? ld->slot[(int)Slot::Secondary].c_str() : nullptr, m_packOrder );
+		for( int t = 0; t < tf_ammo_packs::kTypes; t++ )
+			m_filtered.push_back( -( t + 1 ));
+	}
 	m_scrollRow = ClampScrollRow( m_scrollRow, (int)m_filtered.size(), st::kCardCols, st::kVisibleCardRows );
 	m_cardCount = 0;
+	for( int k = 0; k < st::kVisibleCards; k++ )
+		m_packTypeAt[k] = -1;
 	for( int k = 0; k < st::kVisibleCards; k++ )
 	{
 		const int idx = m_scrollRow * st::kCardCols + k;
@@ -795,6 +841,47 @@ void CTFLoadoutMenu::Refresh( void )
 			break;
 		m_card[k].colorBase = st::Text();
 		m_card[k].SetCharSize( QM_SMALLFONT );
+		m_cardKind[k].SetCharSize( QM_SMALLFONT );
+		m_cardWarn[k].SetCharSize( QM_SMALLFONT );
+		m_cardMark[k].SetCharSize( QM_SMALLFONT );
+		m_warnText[k][0] = 0;
+		{
+			const int cardY = st::kCardY0 + ( k / st::kCardCols ) * st::kCardStepY;	// a pack card's info line sits 3 units higher, its warning line below it
+			m_cardKind[k].pos.y = cardY + ( m_filtered[idx] < 0 ? 21 : 24 );
+			m_cardKind[k].CalcPosition();
+			m_cardWarn[k].pos.y = cardY + 37;
+			m_cardWarn[k].CalcPosition();
+		}
+		if( m_filtered[idx] < 0 )	// P15cu.8: an ammo pack card
+		{
+			const int type = m_packOrder[-m_filtered[idx] - 1];
+			const tf_ammo_packs::Row &row = tf_ammo_packs::At( type );
+			const tf_loadout_profile::Loadout *ld = &p->loadouts[p->selectedLoadout];
+			const int n = p ? ld->packs[type] : 0;
+			const bool compat = tf_ammo_packs::Compatible( type, ld->slot[(int)Slot::Primary].c_str(), ld->slot[(int)Slot::Secondary].c_str());
+			m_cardCount++;
+			m_packTypeAt[k] = type;
+			m_cardClass[k] = nullptr;
+			m_card[k].font = m_rowFont;	// the title in the row font, the info and warning lines in the small font
+			m_card[k].charSize = st::kRowCharHeight;
+			m_cardKind[k].font = m_smallFont;
+			m_cardKind[k].charSize = kSmallChar;
+			m_cardWarn[k].font = m_smallFont;
+			m_cardWarn[k].charSize = kSmallChar;
+			m_cardMark[k].font = m_rowFont;
+			m_cardMark[k].charSize = st::kRowCharHeight;
+			FitText( row.displayName, 17, m_cardText[k], sizeof( m_cardText[k] ));
+			snprintf( m_kindText[k], sizeof( m_kindText[k] ), "%d rounds - %d point", row.rounds, tf_ammo_packs::kPackCost );
+			snprintf( m_markText[k], sizeof( m_markText[k] ), "Packs: %d", n );
+			if( !compat )
+				snprintf( m_warnText[k], sizeof( m_warnText[k] ), "(No gun compatible)" );
+			m_cardCostText[k][0] = 0;
+			m_cardBanned[k] = false;
+			m_cardMark[k].colorBase = st::Amber();
+			m_cardWarn[k].colorBase = st::Warn();
+			m_card[k].SetBackground( Look( n > 0 ? st::CellInLoadout() : st::Cell()), Look( st::CellFocus()));
+			continue;
+		}
 		const Choice &c = At( m_filtered[idx] );
 		m_cardCount++;
 		m_cardClass[k] = c.classname;
@@ -831,6 +918,13 @@ void CTFLoadoutMenu::Refresh( void )
 		m_cardKind[i].SetVisibility( on );
 		m_cardCost[i].SetVisibility( on );
 		m_cardMark[i].SetVisibility( on );
+		m_cardWarn[i].SetVisibility( on && m_warnText[i][0] );
+		const bool pack = on && m_packTypeAt[i] >= 0;	// P15cu.8: "-" and "+" over a pack card, dim at the ends
+		const int n = pack && p ? p->loadouts[p->selectedLoadout].packs[m_packTypeAt[i]] : 0;
+		m_packMinus[i].SetVisibility( pack );
+		m_packPlus[i].SetVisibility( pack );
+		m_packMinus[i].colorBase = n > 0 ? st::Text() : st::Dim();
+		m_packPlus[i].colorBase = n < tf_ammo_packs::kMaxPacksPerType && m_pointsLeft > 0 ? st::Text() : st::Dim();
 	}
 	RefreshThumb();
 	m_emptyNote.szName = "Nothing to show.";
@@ -959,7 +1053,10 @@ void CTFLoadoutMenu::OnCardIndex( int index )
 {
 	if( index >= 0 && index < m_cardCount )
 	{
-		OnCard( m_cardClass[index] );
+		if( !m_cardClass[index] )	// P15cu.8: an ammo pack card: its buttons buy and sell
+			SetStatus( "A pack is kept whatever your guns: its rounds are carried from the spawn and fill any gun of this type you pick up" );
+		else
+			OnCard( m_cardClass[index] );
 	}	// bound by Refresh to the item the widget shows
 }
 
@@ -1018,6 +1115,55 @@ bool CTFLoadoutMenu::OnGrenadeCount( Slot slot, int delta )
 		return false;
 	default:
 		SetStatus( "Not a grenade slot", true );
+		return false;
+	}
+	Save();
+	Refresh();
+	return true;
+}
+
+bool CTFLoadoutMenu::OnPackStepAt( int slot, int delta )
+{
+	return slot >= 0 && slot < st::kVisibleCards && m_packTypeAt[slot] >= 0 && OnPackStep( m_packTypeAt[slot], delta );
+}
+
+bool CTFLoadoutMenu::OnPackStep( int type, int delta )
+{
+	const Profile *p = Selected();
+	if( m_mode != Mode::PreJoin )
+	{
+		SetStatus( "Read-only in a game: change your ammunition in Multiplayer > Loadouts", true );
+		return false;
+	}
+	if( !p )
+	{
+		SetStatus( "Create a profile first", true );
+		return false;
+	}
+	if( type < 0 || type >= tf_ammo_packs::kTypes )
+	{
+		SetStatus( "Not an ammunition type", true );
+		return false;
+	}
+	const char *name = tf_ammo_packs::At( type ).displayName;
+	char b[160];
+	switch( StepPacks( m_store, p->selectedLoadout, type, delta ))
+	{
+	case CountResult::Set:
+		break;
+	case CountResult::OverBudget:
+		snprintf( b, sizeof( b ), "Not enough points: one more %s pack costs %d, %d left", name, tf_ammo_packs::kPackCost, kBudget - LoadoutCost( p->loadouts[p->selectedLoadout] ));
+		SetStatus( b, true );
+		return false;
+	case CountResult::OutOfRange:
+		if( delta > 0 )
+			snprintf( b, sizeof( b ), "At most %d %s packs", tf_ammo_packs::kMaxPacksPerType, name );
+		else
+			snprintf( b, sizeof( b ), "No %s packs to give back", name );
+		SetStatus( b, true );
+		return false;
+	default:
+		SetStatus( "Not an ammunition type", true );
 		return false;
 	}
 	Save();
@@ -1216,6 +1362,7 @@ void CTFLoadoutMenu::OnDeleteYes( void )
 
 std::string CTFLoadoutMenu::StateLine( void ) const
 {
+	std::string warn;
 	const Profile *p = Selected();
 	std::string s = "TFMENUSTATE mode=" + std::string( m_mode == Mode::PreJoin ? "prejoin" : "ingame" ) + " profiles=" + std::to_string( m_store.profiles.size());
 	s += " profile=" + ( p ? p->name : std::string( "none" ));
@@ -1237,6 +1384,29 @@ std::string CTFLoadoutMenu::StateLine( void ) const
 			s += " row-" + std::string( SlotName( (Slot)i )) + "[banned]";
 	s += " filter=" + std::string( FilterLabel( m_filter )) + " cards=" + std::to_string( m_filtered.size()) + " visible=" + std::to_string( m_cardCount )
 		+ " scroll=" + std::to_string( m_scrollRow ) + "/" + std::to_string( ScrollMax()) + " bar=" + ( m_scrollThumb.IsVisible() ? "1" : "0" );
+	if( p )	// P15cu.8: the packs of the selected loadout, the pack cards' order, the types shown with the warning and the buttons shown (one bit per type, table order)
+	{
+		const tf_loadout_profile::Loadout &ld = p->loadouts[p->selectedLoadout];
+		s += " packs=";
+		for( int t = 0; t < tf_ammo_packs::kTypes; t++ )
+			s += ( t ? "," : "" ) + std::string( tf_ammo_packs::At( t ).ammo ) + ":" + std::to_string( ld.packs[t] );
+		s += " order=";
+		warn = "";
+		if( m_filter == Filter::Equipment && m_mode == Mode::PreJoin )
+		{
+			for( int t = 0; t < tf_ammo_packs::kTypes; t++ )
+			{
+				s += ( t ? "," : "" ) + std::string( tf_ammo_packs::At( m_packOrder[t] ).ammo );
+				if( !tf_ammo_packs::Compatible( m_packOrder[t], ld.slot[(int)Slot::Primary].c_str(), ld.slot[(int)Slot::Secondary].c_str()))
+					warn += ( warn.empty() ? "" : "," ) + std::string( tf_ammo_packs::At( m_packOrder[t] ).ammo );
+		}
+		}
+		std::string bits( tf_ammo_packs::kTypes, '0' );
+		for( int k = 0; k < st::kVisibleCards; k++ )
+			if( m_packTypeAt[k] >= 0 && m_packPlus[k].IsVisible())
+				bits[m_packTypeAt[k]] = '1';
+		s += " warn=" + ( warn.empty() ? std::string( "none" ) : warn ) + " packButtons=" + bits;
+	}
 	for( int idx : m_filtered )	// every filtered item, whatever the scroll position (P15bv.1)
 	{
 		if( idx < 0 )
@@ -1375,6 +1545,31 @@ static void TFDevLoadoutMenu_f( void )
 			const int n = atoi( how );
 			for( int k = 0; k < ( n < 0 ? -n : n ) && ok; k++ )
 				ok = m->OnGrenadeCount( sl, n < 0 ? -1 : 1 );
+		}
+	}
+	else if( !strcmp( a, "packs" ))	// P15cu.8: packs <type token, e.g. 556nato> <+n|-n|=n>
+	{
+		const char *how = EngFuncs::CmdArgc() > 3 ? EngFuncs::CmdArgv( 3 ) : "";
+		const int type = tf_ammo_packs::IndexOf( arg );
+		const Store &st = m->Store();
+		ok = st.selectedProfile >= 0 && how[0] && type >= 0;
+		if( ok && how[0] == '=' )
+		{
+			const int target = atoi( how + 1 );
+			for( int guard = 0; ok && guard < 14; guard++ )
+			{
+				const Profile &p = st.profiles[st.selectedProfile];
+				const int cur = p.loadouts[p.selectedLoadout].packs[type];
+				if( cur == target )
+					break;
+				ok = m->OnPackStep( type, target > cur ? 1 : -1 );
+			}
+		}
+		else if( ok )
+		{
+			const int n = atoi( how );
+			for( int k = 0; k < ( n < 0 ? -n : n ) && ok; k++ )
+				ok = m->OnPackStep( type, n < 0 ? -1 : 1 );
 		}
 	}
 	else if( !strcmp( a, "points" ))	// P15bv.5: the bar and the costs are in the state line below

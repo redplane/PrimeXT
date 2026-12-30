@@ -12,10 +12,8 @@ The Rebel bot is the one under test (it plays freely, health 1000, god mode off)
   check walk | run              the Rebel's top speed since setup is <= 75 u/s (the walk 68.75: silent below the run threshold 75) / >= 150 u/s (run)
   check charge | nocharge       a safe attack began (ghost-attack) and the dummy was struck / no attack began and the dummy is untouched
   check flash                   a flashbang was thrown for the charge (ghost-flash)
-  trait <rusher|normal|careful> (P15cj.1) the Rebel bot's personality (aggressive / neutral / defensive: the shield style back / front / front)
-  shield <0|1>                  (P15cj.1) gives the Rebel bot the ghost shield kit (the shield on its back, the knife in hand) / takes its shield away
+  trait <rusher|normal|careful> (P15cj.1) the Rebel bot's personality (aggressive / neutral / defensive)
   flash <0|1>                   (P15cj.1) gives the Rebel bot its one flashbang / takes it away
-  check shieldfront | shieldback (P15cj.1) the approach with the shield in hand, the bot facing the dummy within 45 degrees / the knife in hand, the shield on its back, the bot facing more than 135 degrees off the line to the dummy
   check flashfirst | noblind    (P15cj.1) the flashbang was thrown before the charge began / the Rebel bot was never blind
   burst <m>                     (P15cl.4) a real flashbang bursts (CPlayerGrenade::Detonate, so TF_FlashBlast runs) m metres from where the Rebel bot LAST KNEW the dummy's eye, toward the Rebel bot
   check flashguess yes|no       (P15cl.4) the Rebel bot made a guess of the dummy being blind (ghost-flashguess, left > 0) / made none since setup
@@ -75,7 +73,7 @@ constexpr float kRad2Deg = 180.0f / 3.14159265f;
 int g_pass = 0, g_fail = 0;
 struct Track { bool on = false; int rebel = 0, sf = 0; float maxSpeed = 0.0f, maxWalkSpeed = 0.0f, walkSecs = 0.0f, capOnSince = -1.0f, setupAt = 0.0f, sfHealth = 1000000.0f; bool stillSeen = false; int chargesBase = 0, fleesBase = 0, resumesBase = 0; float fleeSense = 0.0f;
 	bool spotCaptured = false, spotVisible = true; float spotFlat = 0.0f, spotAt = 0.0f, spotSpeed = 0.0f; int spotNode = -1;
-	int flashBase = 0, frontFrames = 0, frontOk = 0, backFrames = 0, backOk = 0; float flashAt = -1.0f, chargeAt = -1.0f; bool blindSeen = false, frontArmed = false, backArmed = false;		// P15cj.1
+	int flashBase = 0; float flashAt = -1.0f, chargeAt = -1.0f; bool blindSeen = false;		// P15cj.1
 	float atkTop = 0.0f, fleeTop = 0.0f; int fleeFrames = 0, fleeCapFrames = 0; int guessBase = 0, fcBase = 0; Vector burstAt = Vector( 0, 0, 0 ); bool burstDone = false; };		// P15cf.11: the top speed while g.flee == 1 and the frames of it with the walk cap on
 Track g_t;
 struct Cam { bool on = false; int host = 1, rebel = 0, sf = 0; float back = 130.0f, up = 50.0f, side = 40.0f; };
@@ -328,33 +326,7 @@ void Cmd_TestGhostRebel_f( void )
 		const bool ok = !_stricmp( t, "rusher" ) || !_stricmp( t, "normal" ) || !_stricmp( t, "careful" );
 		if( ok )
 			rb->TestSetPersonality( !_stricmp( t, "rusher" ) ? Personality::Rusher : ( !_stricmp( t, "careful" ) ? Personality::Careful : Personality::Normal ));
-		Line( "trait", ok && rb->Personality() == ( !_stricmp( t, "rusher" ) ? Personality::Rusher : ( !_stricmp( t, "careful" ) ? Personality::Careful : Personality::Normal )), "trait=%s style=%s", TraitName( rb->Personality()),
-			GhostShieldStyleName( GhostShieldStyleFor( rb->ShieldCarrier(), rb->Personality())));
-		return;
-	}
-	if( !strcmp( stage, "shield" ) && CMD_ARGC() >= 5 )
-	{
-		if( atoi( CMD_ARGV( 4 )) != 0 )
-			rb->GiveGhostShieldKit( reb, "test" );
-		else
-		{
-			for( int t = 0; t < MAX_ITEM_TYPES; t++ )
-			{
-				CBasePlayerItem *next = nullptr;
-				for( CBasePlayerItem *it = reb->m_rgpPlayerItems[t]; it; it = next )
-				{
-					next = it->m_pNext;
-					if( !strcmp( STRING( it->pev->classname ), "weapon_ballisticshield" ))
-					{
-						if( reb->m_pActiveItem == it )
-							reb->SelectItem( "weapon_knife", tf_weapon_switch::How::Instant );
-						reb->RemovePlayerItem( it );
-						it->Kill();
-					}
-				}
-			}
-		}
-		Line( "shield", rb->ShieldCarrier() == ( atoi( CMD_ARGV( 4 )) != 0 ), "carries-shield=%d", rb->ShieldCarrier() ? 1 : 0 );
+		Line( "trait", ok && rb->Personality() == ( !_stricmp( t, "rusher" ) ? Personality::Rusher : ( !_stricmp( t, "careful" ) ? Personality::Careful : Personality::Normal )), "trait=%s", TraitName( rb->Personality()));
 		return;
 	}
 	if( !strcmp( stage, "group" ) && CMD_ARGC() >= 6 )
@@ -649,16 +621,6 @@ void Cmd_TestGhostRebel_f( void )
 			Line( "noblind", g.flashesTotal > g_t.flashBase && !g_t.blindSeen, "flashes=%d the Rebel bot was blind at some moment=%d", g.flashesTotal - g_t.flashBase, g_t.blindSeen ? 1 : 0 );
 			return;
 		}
-		if( !strcmp( what, "shieldfront" ))
-		{
-			Line( "shieldfront", g_t.frontFrames >= 15 && g_t.frontOk * 10 >= g_t.frontFrames * 9, "approach frames=%d with the shield in hand facing the dummy within 45 deg=%d (>= 90 %%)", g_t.frontFrames, g_t.frontOk );
-			return;
-		}
-		if( !strcmp( what, "shieldback" ))
-		{
-			Line( "shieldback", g_t.backFrames >= 15 && g_t.backOk * 10 >= g_t.backFrames * 9, "approach frames=%d with the knife in hand, the back to the dummy (> 135 deg)=%d (>= 90 %%)", g_t.backFrames, g_t.backOk );
-			return;
-		}
 		if( !strcmp( what, "still" ))
 		{
 			Line( "still", g_t.stillSeen, "stood-still=%d isghost=%d", g_t.stillSeen ? 1 : 0, tf_ghost_server::IsGhost( reb ) ? 1 : 0 );
@@ -758,38 +720,7 @@ void TF_GhostRebel_TestFrame( void )
 	{
 		const CTfBot::GhostRebel &g = rb->RebelNow();
 		{
-			// P15cj.1: what the Rebel bot holds and where it faces while it closes in behind the shield (front) or back first (back); the flash before the charge; never blind
-			CBasePlayer *dsf = (CBasePlayer *)UTIL_PlayerByIndex( g_t.sf );
-			CBasePlayerItem *act = reb->m_pActiveItem;
-			const bool shieldAct = act && !strcmp( STRING( act->pev->classname ), "weapon_ballisticshield" ), knifeAct = act && !strcmp( STRING( act->pev->classname ), "weapon_knife" );
-			if( dsf && ( g.step == GhostApproachStep::ShieldFront || g.step == GhostApproachStep::ShieldBack ) && g.atkTarget > 0 )
-			{
-				float d = YawFromTo( reb->pev->origin, dsf->pev->origin ) - reb->pev->v_angle.y;
-				while( d > 180.0f ) d -= 360.0f;
-				while( d < -180.0f ) d += 360.0f;
-				if( g.step == GhostApproachStep::ShieldFront )
-				{
-					if( shieldAct )
-						g_t.frontArmed = true;		// the draw of the shield takes a moment: frames count from the first one with it in hand
-					if( g_t.frontArmed )
-					{
-						g_t.frontFrames++;
-						if( shieldAct && fabsf( d ) <= 45.0f )
-							g_t.frontOk++;
-					}
-				}
-				else
-				{
-					if( knifeAct && fabsf( d ) >= 135.0f )
-						g_t.backArmed = true;		// the turn round takes a moment: frames count from the first one with the back to him
-					if( g_t.backArmed )
-					{
-						g_t.backFrames++;
-						if( knifeAct && fabsf( d ) >= 135.0f )
-							g_t.backOk++;
-					}
-				}
-			}
+			// P15cj.1: the flash before the charge; never blind (P15cu.3: the shield approach checks are gone)
 			if( g.flashesTotal > g_t.flashBase && g_t.flashAt < 0.0f )
 				g_t.flashAt = gpGlobals->time;
 			if( g.chargesTotal > g_t.chargesBase && g_t.chargeAt < 0.0f )
