@@ -35,6 +35,15 @@ int BodySamples( CBasePlayer *pl, BodySample *out, int max );
 // The TakeDamage hook (melee and blast): the damage after the victim's own shield; unchanged when the line source -> victim centre misses it.
 float FilterDamage( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attacker, float damage, int bitsDamageType );
 
+// P15cu.5 (Q7b): a player's knife (tf_player_melee) tests the victim's shield itself, before any sound, so a knife hit that the shield stops or reduces plays the shield hit at the contact point.
+// crossed = the segment attacker eye -> victim origin crosses his shield box (in hand or on the back); then the spark, the shield's hit sound and the "TFSHIELD hit ... kind=melee" line
+// have been played and `after` = the damage left (never below 0). False (crossed false, after = before = damage) for a victim that is not a player, a hit the rules refuse (friendly fire off),
+// no shield box or a segment that misses it.
+struct MeleeStop { bool crossed; Vector point; tf_shield::Carry carry; int reduction; float before, after; };
+bool MeleeOnShield( CBaseEntity *victim, CBasePlayer *attacker, float damage, MeleeStop &out );
+// while one is open, FilterDamage leaves slash and club damage alone (the melee code has applied the shield already: never twice)
+struct MeleeFiltered { MeleeFiltered(); ~MeleeFiltered(); };
+
 // the spark and the metal ricochet of a hit the shield stopped (everyone sees and hears it) and the TFSHIELD log line (both builds)
 void HitEffects( CBasePlayer *holder, const Vector &point, const Vector &dir );
 void Log( CBasePlayer *holder, tf_shield::Carry carry, tf_shield::Kind kind, CBaseEntity *attacker, float dist, int before, int reduction, int after );

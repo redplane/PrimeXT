@@ -15,7 +15,6 @@ void BeginMap( const tf_game_mode::Resolution &res );	// InstallGameRules, once 
 bool MatchOn( void );	// a Ghost match is running (multiplayer, tf_mode ghost, a de_ / cs_ / as_ map): the one question every Ghost rule asks
 bool IsGhostTeam( const CBasePlayer *pl );	// MatchOn and the player is a Rebel
 bool IsGhost( const CBasePlayer *pl );	// IsGhostTeam, alive and not an observer
-bool ShieldAllowed( void );	// P15cj.1: the ghosts may carry the shield on this map (every map but an as_ map)
 // P15cj.1 (D2): a living ghost is immune to concussion (the flashbang's damage kind): CBasePlayer::TakeDamage returns 0 first for it (no health, no armour wear, no pain, no knockback). Logs
 // "TFGHOST immune player=<n> kind=concussion dmg=<d>" at most once a second per player.
 bool ImmuneToDamage( const CBasePlayer *pl, int bitsDamageType, float damage );
@@ -24,19 +23,20 @@ const char *GameDescription( void );
 // map start). The client prediction and PM_Duck read it so the ghost's +10 % speed matches the server. Logs "TFGHOST speedkey player=<n> value=<0|1>" on a change.
 void SyncPhysKey( CBasePlayer *pl );
 
-// P15cf.6 (D6.2): Equip: a Rebel of a Ghost match gets the filtered loadout (tf_ghost_rules::FilterLoadout: melee, flashbangs, a shield where the map allows it, no armour);
-// logs "TFGHOST equip player=<n> kept=<classes> removed=<classes> armour=0". False (loadout untouched, no log) for anybody else.
+// P15cf.6 (D6.2), P15cu.3: Equip: a Rebel of a Ghost match gets the filtered loadout (tf_ghost_rules::FilterLoadout: melee, flashbangs and the armour; never a shield);
+// logs "TFGHOST equip player=<n> kept=<classes> removed=<classes> armour=<none|kevlar|kevlar-helmet>". False (loadout untouched, no log) for anybody else.
 bool ApplyLoadout( CBasePlayer *pl, tf_loadout_choice::Loadout &l );
-// P15cf.6 (D6.3): the gate of every pick-up and give: true = this Rebel may not carry this weapon (a gun, an explosive grenade, a shield on an as_ map). False for a Special Force
-// player, outside a Ghost match and inside a DevGrantScope (test build). A pure answer, no log.
+// P15cf.6 (D6.3): the gate of every pick-up and give: true = this Rebel may not carry this weapon (a gun, an explosive grenade, a shield). False for a Special Force
+// player and outside a Ghost match; inside a DevGrantScope (test build) every ban but the shield stands down (P15cu.3). A pure answer, no log.
 bool WeaponBanned( const CBasePlayer *pl, int weaponId );
 // the pick-up guard's log: "TFGHOST pickup refused player=<n> weapon=<classname>" at most once a second
 void LogPickupRefused( const CBasePlayer *pl, const char *classname );
 // ---- P15cf.7: the ghost's visibility (D7.1 - D7.10). Pure rules: game_shared/tf_ghost_rules ----
 void Frame( void );	// StartFrame: the "still" tracking of every living ghost (D7.1); logs "TFGHOST still player=<n> on|off speed=<u/s>"
 void OnStrike( CBasePlayer *pl );	// tf_player_melee: a slash or a stab started (the ghost is shown at 10 % for 1 s)
-// P15cg.7 (D8.1): does this melee hit of `attacker` on `target` kill at once? A living ghost (human or bot) against a Special Force player of a Ghost match (tf_ghost_rules::MeleeOneHitKills)
-bool MeleeKillsAtOnce( const CBasePlayer *attacker, const CBaseEntity *target );
+// P15cu.5 (D5.3): the multiplier of this melee hit of `attacker` on `target`: 1.5 for a living ghost's knife (human or bot) on a Special Force player of a Ghost match from the victim's rear 90 degrees,
+// else 1.0. rearOffDeg = the flat angle used (tf_ghost_rules::RearOffDeg), or -1 when this is not a ghost knife on a Special Force player of a Ghost match (nothing to log). Logs nothing.
+float KnifeMultiplierFor( const CBasePlayer *attacker, const CBaseEntity *target, float &rearOffDeg );
 enum class SendDecision : unsigned char { NotGhost = 0, NotSent, Faded, CameraOnly };	// P15cg.2 (D2.2): CameraOnly appended
 // D7.4: what a client gets of this entity: NotGhost (not a living ghost, or the ghost's own client: nothing changes), NotSent (a still ghost for a Special Force / no-team viewer: the entity is
 // not in the packet at all), Faded (renderAmt 13 - 26; P15cg.2: the same for a Rebel viewer; the caller sets rendermode kRenderTransTexture and EF_NOSHADOW) or

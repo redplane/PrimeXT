@@ -12,6 +12,7 @@ Usage: tf_test_shield <client#> <stage> [args]. Stages (the holder is a client; 
                                the holder's health fall is checked against the weapon's falloff damage at the contact point and the reduction (stopped) or the unreduced hit (full)
   melee <front|side|behind> <box|body> <stopped|full>     a 35 point slash (the knife's damage) from 60 u out: box = on the shield side, in line with the shield box; body = from that side of the holder, at his chest
   knife <attacker#> <front|side|left|behind> <box|body> <stopped|full>     the real knife slash (tf_player_melee::Slash) of another client (a bot, tf_bot_add) from 22 u beyond the box (or at the body)
+  knifeback <attacker#>        (P15cu.5) a full stab from straight behind into the shield on the back (setup back): the shield and the flesh sound, the rest of the damage reaches him
   blast <front|side|behind> <box|body> <stopped|full>     RadiusDamage( 120, radius 300 ) from 100 u out, like an M61 (box / body as above)
   blastdirect <group> <blast|bullet> <from> <box|body> <stopped|full>   (P15az.13) one hit of 120 (blast) or 30 (bullet) with the trace hit group 1 head, 2 chest, 3 stomach, 6 leg: a blast takes no hit group (x1), a bullet keeps it
   blastradius <elevation> [n]  (P15az.13) n real RadiusDamage blasts of 120 from 100 u at that elevation (90 = above, a head hit): none does more than 120, none records a hit group
@@ -43,6 +44,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_bullets.h"
 #include "tf_shield_server.h"
 #include "tf_player_melee.h"
+#include "tf_ghost_server.h"
+#include "tf_loadout_choice.h"
 #include "weapons/tf_melee_weapon.h"
 #include "weapons/knife.h"
 #include "weapons/tf_ballistics.h"
@@ -314,16 +317,62 @@ void StageKnife( CBasePlayer *holder, CBasePlayer *attacker, const char *from, c
 	const int taken = (int)( h0 - holder->pev->health + 0.5f );
 	const bool stopped = tf_shield_server::g_lastHit.count > count0;
 	const int bot = ( attacker->pev->flags & FL_FAKECLIENT ) ? 1 : 0;
+	const char *snd = tf_player_melee::DevLastSound();	// P15cu.5: what the melee code played: shield (all stopped), shield+flesh (reduced), flesh (missed the box)
 	char why[260];
 	bool ok;
 	if( stopped )
-		ok = wantStop && tf_shield_server::g_lastHit.kind == tf_shield::Kind::Melee && taken == tf_shield_server::g_lastHit.after;
+		ok = wantStop && tf_shield_server::g_lastHit.kind == tf_shield::Kind::Melee && taken == tf_shield_server::g_lastHit.after && !strcmp( snd, taken > 0 ? "shield+flesh" : "shield" );
 	else
-		ok = !wantStop && r == tf_melee::SlashResult::Flesh && taken == ( bot ? 49 : 35 );
-	snprintf( why, sizeof( why ), "the real knife slash (%s attacker #%d) at the %s from the %s: result %s, %s (carry %s, reduction %d, before %d after %d), the holder lost %d", bot ? "bot" : "human", ENTINDEX( attacker->edict()),
-		target, from, tf_melee::SlashResultName( r ), stopped ? "STOPPED" : "not stopped", carry, reduction, stopped ? tf_shield_server::g_lastHit.before : 0, stopped ? tf_shield_server::g_lastHit.after : 0, taken );
+		ok = !wantStop && r == tf_melee::SlashResult::Flesh && taken == ( bot ? 49 : 35 ) && !strcmp( snd, "flesh" );
+	snprintf( why, sizeof( why ), "the real knife slash (%s attacker #%d) at the %s from the %s: result %s, %s (carry %s, reduction %d, before %d after %d), the holder lost %d, sound %s", bot ? "bot" : "human", ENTINDEX( attacker->edict()),
+		target, from, tf_melee::SlashResultName( r ), stopped ? "STOPPED" : "not stopped", carry, reduction, stopped ? tf_shield_server::g_lastHit.before : 0, stopped ? tf_shield_server::g_lastHit.after : 0, taken, snd );
 	holder->pev->health = 1000;
 	Line( "knife", ok, why );
+}
+
+// P15cu.5: a full stab (80) of client `attackerArg` from straight behind the holder, whose shield is on his back (stage `setup back`): the shield sound AND the flesh sound (the rest reaches him), the holder
+// loses (stab x the ghost back multiplier - the shield's reduction) x the armour share; with a plain knife (80 - 80 = 0) the shield stops it all and only the shield sound plays
+void StageKnifeBack( CBasePlayer *holder, CBasePlayer *attacker )
+{
+	const char *carry = "none";
+	int reduction = 0;
+	Vector src, aim;
+	if( !attacker || attacker == holder || !Source( holder, true, "behind", 22.0f, src, aim, &carry, &reduction ) || strcmp( carry, "back" ))
+	{
+		Line( "knifeback", false, "needs a second client (a bot: tf_bot_add) and a holder with the shield on his back (setup back)" );
+		return;
+	}
+	const Vector eyeToChest = holder->pev->origin - src;
+	const float horiz = sqrtf( eyeToChest.x * eyeToChest.x + eyeToChest.y * eyeToChest.y );
+	attacker->pev->origin = src - attacker->pev->view_ofs;
+	UTIL_SetOrigin( attacker, attacker->pev->origin );
+	attacker->pev->velocity = g_vecZero;
+	attacker->pev->v_angle = Vector( atan2f( -eyeToChest.z, horiz ) * 180.0f / 3.14159265f, UTIL_VecToYaw( eyeToChest ), 0 );
+	attacker->pev->angles = attacker->pev->v_angle;
+	attacker->pev->fixangle = 1;
+	holder->pev->health = 1000;
+	holder->pev->armorvalue = 100;
+	holder->m_iTfArmorKind = (int)tf_loadout_choice::ArmorKind::Kevlar;
+	const tf_melee::Def *d = tf_melee::DefFor( WEAPON_KNIFE );
+	TraceResult tr;
+	tf_player_melee::Hit h;
+	const bool touched = tf_player_melee::TraceMelee( attacker, d->stabReach, tr, h ) && h.target == holder;
+	const int bot = ( attacker->pev->flags & FL_FAKECLIENT ) ? 1 : 0, holderBot = ( holder->pev->flags & FL_FAKECLIENT ) ? 1 : 0;
+	const int raw = tf_melee::BotBonusDamage( tf_melee::StabDamage( *d, d->stabReach, 1.0f ), bot != 0, !holderBot );
+	float rear = -1.0f;
+	const float mult = tf_ghost_server::KnifeMultiplierFor( attacker, holder, rear );
+	const float left = (float)raw * mult - (float)reduction;
+	const int want = left > 0.0f ? (int)( left * 0.9f ) : 0;
+	const float h0 = holder->pev->health;
+	if( touched )
+		tf_player_melee::ApplyMeleeDamage( attacker, *d, h, tf_melee::StabDamage( *d, d->stabReach, 1.0f ), d->stabSound );
+	const int taken = (int)( h0 - holder->pev->health + 0.5f );
+	const char *snd = tf_player_melee::DevLastSound();
+	char why[260];
+	const bool ok = touched && abs( taken - want ) <= 1 && !strcmp( snd, left > 0.0f ? "shield+flesh" : "shield" );
+	snprintf( why, sizeof( why ), "a full stab (%s attacker #%d, x%.1f) at the shield on the back from behind: touched %d, the holder lost %d (expected %d), sound %s", bot ? "bot" : "human", ENTINDEX( attacker->edict()), mult, touched ? 1 : 0, taken, want, snd );
+	holder->pev->health = 1000;
+	Line( "knifeback", ok, why );
 }
 
 void StageBlast( CBasePlayer *pl, const char *from, const char *target, const char *expect )
@@ -639,6 +688,11 @@ void Cmd_TestShield_f( void )
 	{
 		edict_t *ae = INDEXENT( atoi( a3 ));
 		StageKnife( pl, ( !FNullEnt( ae ) && ( ae->v.flags & FL_CLIENT )) ? (CBasePlayer *)CBaseEntity::Instance( ae ) : nullptr, a4, a5, a6 );
+	}
+	else if( !strcmp( stage, "knifeback" ))	// knifeback <attacker#>
+	{
+		edict_t *ae = INDEXENT( atoi( a3 ));
+		StageKnifeBack( pl, ( !FNullEnt( ae ) && ( ae->v.flags & FL_CLIENT )) ? (CBasePlayer *)CBaseEntity::Instance( ae ) : nullptr );
 	}
 	else if( !strcmp( stage, "clear" )) StageClear();
 	else if( !strcmp( stage, "backfit" )) StageBackFit( pl, (float)atof( a3 ), (float)atof( a4 ), (float)atof( a5 ), a6[0] ? (float)atof( a6 ) : 0.0f );

@@ -16,32 +16,32 @@ namespace
 {
 const Row kRows[] =
 {
-	{ "weapon_ak47",       Kind::Rifle,            30 },
-	{ "weapon_famasg2",    Kind::Rifle,            30 },
-	{ "weapon_galil",      Kind::Rifle,            35 },
-	{ "weapon_m4a1",       Kind::Rifle,            30 },
-	{ "weapon_sg552",      Kind::Rifle,            30 },
-	{ "weapon_aug",        Kind::Marksman,         30 },
-	{ "weapon_awp",        Kind::Sniper,           10 },
-	{ "weapon_scout",      Kind::Sniper,           10 },
-	{ "weapon_ar10",       Kind::Sniper,           30 },
-	{ "weapon_dragunov",   Kind::Sniper,           10 },
-	{ "weapon_mac10",      Kind::Smg,              30 },
-	{ "weapon_mp5navy",    Kind::Smg,              30 },
-	{ "weapon_mp7",        Kind::Smg,              30 },
-	{ "weapon_p90",        Kind::Smg,              50 },
-	{ "weapon_ump45",      Kind::Smg,              25 },
-	{ "weapon_tmp",        Kind::Smg,              30 },
-	{ "weapon_hkusp",      Kind::Pistol,           12 },
-	{ "weapon_coltpython", Kind::Pistol,            6 },
-	{ "weapon_glock18",    Kind::Pistol,           20 },
-	{ "weapon_deagle",     Kind::Pistol,            7 },
-	{ "weapon_fiveseven",  Kind::Pistol,           20 },
-	{ "weapon_elite",      Kind::Pistol,           15 },
-	{ "weapon_p228",       Kind::Pistol,           13 },
-	{ "weapon_m3",         Kind::Shotgun,           8 },
-	{ "weapon_xm1014",     Kind::Shotgun,           7 },
-	{ "weapon_serbu",      Kind::SecondaryShotgun,  3 },
+	{ "weapon_ak47",       Kind::Rifle,            30, "762x39" },
+	{ "weapon_famasg2",    Kind::Rifle,            30, "556nato" },
+	{ "weapon_galil",      Kind::Rifle,            35, "556nato" },
+	{ "weapon_m4a1",       Kind::Rifle,            30, "556nato" },
+	{ "weapon_sg552",      Kind::Rifle,            30, "556nato" },
+	{ "weapon_aug",        Kind::Marksman,         30, "556nato" },
+	{ "weapon_awp",        Kind::Sniper,           10, "338mag" },
+	{ "weapon_scout",      Kind::Sniper,           10, "762nato" },
+	{ "weapon_ar10",       Kind::Sniper,           30, "556nato" },
+	{ "weapon_dragunov",   Kind::Sniper,           10, "762nato" },
+	{ "weapon_mac10",      Kind::Smg,              30, "45acp" },
+	{ "weapon_mp5navy",    Kind::Smg,              30, "9mm" },
+	{ "weapon_mp7",        Kind::Smg,              30, "46x30" },
+	{ "weapon_p90",        Kind::Smg,              50, "57mm" },
+	{ "weapon_ump45",      Kind::Smg,              25, "45acp" },
+	{ "weapon_tmp",        Kind::Smg,              30, "9mm" },
+	{ "weapon_hkusp",      Kind::Pistol,           12, "45acp" },
+	{ "weapon_coltpython", Kind::Pistol,            6, "357mag" },
+	{ "weapon_glock18",    Kind::Pistol,           20, "9mm" },
+	{ "weapon_deagle",     Kind::Pistol,            7, "50ae" },
+	{ "weapon_fiveseven",  Kind::Pistol,           20, "57mm" },
+	{ "weapon_elite",      Kind::Pistol,           15, "9mm" },
+	{ "weapon_p228",       Kind::Pistol,           13, "357sig" },
+	{ "weapon_m3",         Kind::Shotgun,           8, "12gauge" },
+	{ "weapon_xm1014",     Kind::Shotgun,           7, "12gauge" },
+	{ "weapon_serbu",      Kind::SecondaryShotgun,  3, "12gauge" },
 };
 }
 
@@ -94,39 +94,5 @@ int SpareRounds( const char *classname )
 int CapFor( int playerLimit, int typeMax )
 {
 	return playerLimit >= 0 ? playerLimit : typeMax;
-}
-
-int ExtraCost( Kind k )
-{
-	switch( k )
-	{
-	case Kind::Pistol: case Kind::SecondaryShotgun: return 1;
-	case Kind::Smg: case Kind::Shotgun: return 2;
-	case Kind::Rifle: case Kind::Marksman: return 3;
-	case Kind::Sniper: return 4;
-	default: return 0;
-	}
-}
-
-int ExtraCostFor( const char *classname )
-{
-	const Row *r = Find( classname );
-	return r ? ExtraCost( r->kind ) : 0;
-}
-
-int SpareText( const char *displayName, int spare, int extra, char *out, int size )
-{
-	if( !out || size <= 0 )
-		return 0;
-	const char *name = displayName ? displayName : "";
-	int n;
-	if( extra > 0 )
-		n = snprintf( out, size, "%s - %d + %d spare magazines", name, spare, extra );
-	else
-		n = snprintf( out, size, "%s - %d spare magazines", name, spare );
-	if( n < 0 ) { out[0] = 0; return 0; }
-	if( n >= size ) n = size - 1;
-	out[n] = 0;
-	return n;
 }
 }

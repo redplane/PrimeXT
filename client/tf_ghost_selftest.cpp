@@ -23,6 +23,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_shieldcarry.h"
 #include "tf_damage_kind.h"
 #include "tf_vip_rules.h"
+#include "tf_armour.h"
+#include "weapons/tf_melee.h"
+#include "weapons/tf_shield.h"
 #include <string.h>
 #include <math.h>
 
@@ -64,13 +67,12 @@ void TestMissions( void )
 void TestGhostMayCarry( void )
 {
 	using WC = tf_weapon_registry::WeaponClass;
-	const bool k = tf_ghost_rules::GhostMayCarry( (int)WC::Melee, false, true ), fl = tf_ghost_rules::GhostMayCarry( (int)WC::Grenade, false, true );
-	Check( k && tf_ghost_rules::GhostMayCarry( (int)WC::Melee, false, false ), "GhostMayCarry: the knife (melee) yes, with or without a shield allowed" );
-	Check( fl && tf_ghost_rules::GhostMayCarry( (int)WC::Grenade, false, false ), "GhostMayCarry: the flashbang (a grenade that is not a frag) yes" );
-	Check( !tf_ghost_rules::GhostMayCarry( (int)WC::Grenade, true, true ), "GhostMayCarry: the M61 (a frag) no" );
-	Check( tf_ghost_rules::GhostMayCarry( (int)WC::Equipment, false, false ), "GhostMayCarry: the C4 (equipment) yes" );
-	Check( tf_ghost_rules::GhostMayCarry( (int)WC::Shield, false, true ) && !tf_ghost_rules::GhostMayCarry( (int)WC::Shield, false, false ), "GhostMayCarry: the shield only when the map allows it" );
-	bool guns = true, sawGun = false, registry = true;
+	Check( tf_ghost_rules::GhostMayCarry( (int)WC::Melee, false ), "GhostMayCarry: the knife (melee) yes" );
+	Check( tf_ghost_rules::GhostMayCarry( (int)WC::Grenade, false ), "GhostMayCarry: the flashbang (a grenade that is not a frag) yes" );
+	Check( !tf_ghost_rules::GhostMayCarry( (int)WC::Grenade, true ), "GhostMayCarry: the M61 (a frag) no" );
+	Check( tf_ghost_rules::GhostMayCarry( (int)WC::Equipment, false ), "GhostMayCarry: the C4 (equipment) yes" );
+	Check( !tf_ghost_rules::GhostMayCarry( (int)WC::Shield, false ) && !tf_ghost_rules::GhostMayCarry( (int)WC::Shield, true ), "GhostMayCarry: a ghost never carries a shield (P15cu.3, Q7)" );
+	bool guns = true, sawGun = false, registry = true, shieldRows = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
@@ -80,11 +82,14 @@ void TestGhostMayCarry( void )
 		if( gun )
 		{
 			sawGun = true;
-			guns = guns && !tf_ghost_rules::GhostMayCarry( (int)e.weaponClass, frag, true );
+			guns = guns && !tf_ghost_rules::GhostMayCarry( (int)e.weaponClass, frag );
 		}
 		if( e.weaponClass == WC::Tool )
-			registry = registry && !tf_ghost_rules::GhostMayCarry( (int)e.weaponClass, frag, true );
+			registry = registry && !tf_ghost_rules::GhostMayCarry( (int)e.weaponClass, frag );
+		if( e.weaponClass == WC::Shield )
+			shieldRows = shieldRows && !tf_ghost_rules::GhostMayCarry( (int)e.weaponClass, frag );
 	}
+	Check( shieldRows, "GhostMayCarry: every shield row of the registry no" );
 	Check( sawGun && guns && registry, "GhostMayCarry: every pistol, shotgun, rifle, marksman, sniper and SMG row of the registry no, and the tools" );
 }
 
@@ -113,22 +118,27 @@ void TestFilterLoadout( void )
 		return l;
 	};
 	Loadout l = full( "weapon_ak47", 3 );
-	const int cleared = tf_ghost_rules::FilterLoadout( l, true );
-	Check( cleared == 4 && !l.slot[(int)Slot::Primary] && !l.slot[(int)Slot::Secondary] && !l.slot[(int)Slot::Explosive] && !l.slot[(int)Slot::Armor], "FilterLoadout: a full profile (AK-47, USP, M61, flashbangs, armour) on de_: gun, pistol, frag and armour cleared (4)" );
+	const int cleared = tf_ghost_rules::FilterLoadout( l );
+	Check( cleared == 3 && !l.slot[(int)Slot::Primary] && !l.slot[(int)Slot::Secondary] && !l.slot[(int)Slot::Explosive], "FilterLoadout: a full profile (AK-47, USP, M61, flashbangs, armour): gun, pistol and frag cleared (3)" );
+	Check( l.slot[(int)Slot::Armor] && ArmorOf( l ) == ArmorKind::KevlarHelmet, "FilterLoadout: the Kevlar + Helmet stays (P15cu.3, Q8)" );
 	Check( l.slot[(int)Slot::Melee] && !strcmp( l.slot[(int)Slot::Melee]->classname, "weapon_knife" ) && l.slot[(int)Slot::Flash] && l.count[(int)Slot::Flash] == 3, "FilterLoadout: the knife and the 3 flashbangs stay" );
 	l = full( "weapon_ballisticshield", 3 );
-	tf_ghost_rules::FilterLoadout( l, true );
-	Check( l.slot[(int)Slot::Primary] && !strcmp( l.slot[(int)Slot::Primary]->classname, "weapon_ballisticshield" ), "FilterLoadout: the shield stays where the map allows it (de_ / cs_)" );
+	tf_ghost_rules::FilterLoadout( l );
+	Check( !l.slot[(int)Slot::Primary] && l.count[(int)Slot::Primary] == 0 && l.slot[(int)Slot::Melee] && l.count[(int)Slot::Flash] == 3, "FilterLoadout: the shield is cleared (the function has no map input: de_, cs_ and as_ alike), the knife and flashbangs stay" );
 	l = full( "weapon_ballisticshield", 3 );
-	tf_ghost_rules::FilterLoadout( l, false );
-	Check( !l.slot[(int)Slot::Primary] && l.slot[(int)Slot::Melee] && l.count[(int)Slot::Flash] == 3, "FilterLoadout: the shield is cleared on an as_ map, the knife and flashbangs stay" );
+	l.slot[(int)Slot::Armor] = Row( "item_kevlar" );
+	l.slot[(int)Slot::Secondary] = nullptr; l.slot[(int)Slot::Explosive] = nullptr;
+	Check( tf_ghost_rules::FilterLoadout( l ) == 1 && !l.slot[(int)Slot::Primary] && ArmorOf( l ) == ArmorKind::Kevlar, "FilterLoadout: only a shield and Kevlar: the shield is cleared (1), the Kevlar stays" );
 	l = full( "weapon_ak47", 0 );
-	tf_ghost_rules::FilterLoadout( l, true );
+	l.slot[(int)Slot::Armor] = nullptr;
+	tf_ghost_rules::FilterLoadout( l );
+	Check( ArmorOf( l ) == ArmorKind::None, "FilterLoadout: a profile with no armour gets none" );
+	l = full( "weapon_ak47", 0 );
+	tf_ghost_rules::FilterLoadout( l );
 	Check( !l.slot[(int)Slot::Flash] && l.count[(int)Slot::Flash] == 0 && !l.slot[(int)Slot::Primary], "FilterLoadout: a loadout without a flashbang gets none (nothing added in its place)" );
 	Loadout e;
 	memset( &e, 0, sizeof( e ));
-	Check( tf_ghost_rules::FilterLoadout( e, true ) == 0 && !e.slot[(int)Slot::Melee] && !e.slot[(int)Slot::Flash], "FilterLoadout: an empty loadout stays empty (the server adds the knife)" );
-	Check( tf_ghost_rules::ShieldAllowedOn( "de_dust2_cz" ) && tf_ghost_rules::ShieldAllowedOn( "CS_Italy" ) && !tf_ghost_rules::ShieldAllowedOn( "as_oilrig" ) && !tf_ghost_rules::ShieldAllowedOn( "AS_Tundra" ), "ShieldAllowedOn: de_ and cs_ yes, as_ no (any case)" );
+	Check( tf_ghost_rules::FilterLoadout( e ) == 0 && !e.slot[(int)Slot::Melee] && !e.slot[(int)Slot::Flash], "FilterLoadout: an empty loadout stays empty (the server adds the knife)" );
 }
 
 // P15cg.4: only the Rebels use a shield in a Ghost match
@@ -181,9 +191,8 @@ void TestShieldPickupPerTeam( void )
 {
 	using WC = tf_weapon_registry::WeaponClass;
 	Check( !tf_ghost_rules::SpecialForceMayCarry( (int)WC::Shield ), "shield pick-up: the Special Force are refused it (the rule has no map input: de_, cs_, as_ alike)" );
-	auto rebel = []( const char *map ) { return tf_ghost_rules::GhostMayCarry( (int)WC::Shield, false, tf_ghost_rules::ShieldAllowedOn( map )); };
-	Check( rebel( "de_dust2" ) && rebel( "cs_office" ) && rebel( "DE_X" ), "shield pick-up: a Rebel takes it on de_ and cs_ (P15cf.6 unchanged)" );
-	Check( !rebel( "as_oilrig" ) && !rebel( "AS_X" ), "shield pick-up: a Rebel is refused it on as_ (P15cf.6 unchanged)" );
+	// P15cu.3 (Q7): a Rebel is refused it on every map (the rule has no map input: de_, cs_ and as_ alike)
+	Check( !tf_ghost_rules::GhostMayCarry( (int)WC::Shield, false ), "shield pick-up: a Rebel is refused it on de_, cs_ and as_ (P15cu.3)" );
 }
 
 void TestVipKitInGhost( void )
@@ -293,20 +302,71 @@ void TestSendFor( void )
 	Check( SendFor( View::Enemy, run, true, amt ) == Send::Faded && amt == 26, "TestSendFor: a Special Force spectator watching a running ghost gets 26" );
 }
 
-void TestMeleeOneHit( void )
+// P15cu.5 (Q10a): the rear 90 degree arc, flat, inclusive at 45 degrees
+void TestGhostBackArc( void )
 {
 	using namespace tf_ghost_rules;
-	const int rebel = 1, sf = 2;
-	Check( MeleeOneHitKills( true, rebel, sf ), "TestMeleeOneHit: a ghost (Rebel) hitting a Special Force player in a Ghost match kills at once" );
-	Check( !MeleeOneHitKills( false, rebel, sf ), "TestMeleeOneHit: outside a Ghost match the knife is unchanged" );
-	Check( !MeleeOneHitKills( true, sf, rebel ) && !MeleeOneHitKills( true, sf, sf ), "TestMeleeOneHit: the Special Force knife is unchanged (against a Rebel or a teammate)" );
-	Check( !MeleeOneHitKills( true, rebel, rebel ), "TestMeleeOneHit: a ghost never one-hits a Rebel teammate" );
-	Check( !MeleeOneHitKills( true, 0, sf ), "TestMeleeOneHit: an attacker who is not a living ghost (team 0) never does" );
-	Check( !MeleeOneHitKills( true, rebel, 0 ) && !MeleeOneHitKills( true, rebel, 3 ) && !MeleeOneHitKills( true, rebel, -1 ), "TestMeleeOneHit: an unassigned or unknown victim team is never one-hit" );
-	Check( MeleeHitDamage( 35, true ) == kOneHitDamage && MeleeHitDamage( 42, true ) == kOneHitDamage && MeleeHitDamage( 2000, true ) == 2000, "TestMeleeOneHit: the one-hit damage is kOneHitDamage, never below the knife damage" );
-	Check( MeleeHitDamage( 35, false ) == 35 && MeleeHitDamage( 42, false ) == 42, "TestMeleeOneHit: without a one-hit the damage is the knife damage" );
-	// through the melee armour share (0.90 to health): 100 HP, 100 armour, Kevlar + Helmet: the health damage is still above 100
-	Check( (float)kOneHitDamage * 0.90f >= 100.0f * 5.0f, "TestMeleeOneHit: even at a 90 % health share the hit is many times a full health bar" );
+	const float kPi = 3.14159265358979f;
+	// the victim at the origin facing yaw `yaw`; the attacker on a 100 u circle `off` degrees away from straight behind (side = +1 / -1)
+	const float yaws[4] = { 0.0f, 90.0f, 270.0f, -45.0f };
+	const float offs[6] = { 0.0f, 30.0f, 44.0f, 45.0f, 46.0f, 90.0f };
+	const bool want[6] = { true, true, true, true, false, false };
+	bool allOk = true, allMeasured = true;
+	for( int y = 0; y < 4; y++ )
+		for( int side = -1; side <= 1; side += 2 )
+			for( int k = 0; k < 6; k++ )
+			{
+				const float ang = ( yaws[y] + 180.0f + side * offs[k] ) * kPi / 180.0f;
+				const float off = RearOffDeg( yaws[y], 0.0f, 0.0f, 100.0f * cosf( ang ), 100.0f * sinf( ang ));
+				if( FromBehind( off ) != want[k] )
+					allOk = false;
+				if( fabsf( off - offs[k] ) > 0.05f )
+					allMeasured = false;
+			}
+	Check( allOk, "TestGhostBackArc: behind at 0, 30, 44 and 45 (inclusive) degrees, not at 46 or 90, every victim yaw, both sides" );
+	Check( allMeasured, "TestGhostBackArc: the measured angle is the angle off straight behind" );
+	Check( RearOffDeg( 0.0f, 0.0f, 0.0f, -100.0f, 0.0f ) < 0.01f && FromBehind( RearOffDeg( 0.0f, 0.0f, 0.0f, -100.0f, 0.0f )), "TestGhostBackArc: straight behind a victim facing east is 0 degrees" );
+	Check( RearOffDeg( 0.0f, 0.0f, 0.0f, 100.0f, 0.0f ) > 179.9f && !FromBehind( RearOffDeg( 0.0f, 0.0f, 0.0f, 100.0f, 0.0f )), "TestGhostBackArc: in front is 180 degrees, not behind" );
+	// height is not an argument at all: an attacker 100 u above at the same flat spot is the same call
+	Check( FromBehind( RearOffDeg( 0.0f, 0.0f, 0.0f, -50.0f, 0.0f )), "TestGhostBackArc: the flat spot decides (height, pitch and crouch are not inputs)" );
+	Check( RearOffDeg( 0.0f, 10.0f, 10.0f, 10.0f, 10.0f ) == 180.0f && !FromBehind( 180.0f ), "TestGhostBackArc: an attacker on the victim's spot is 180, not behind" );
+	Check( RearOffDeg( 0.0f, 10.0f, 10.0f, 10.5f, 10.0f ) == 180.0f, "TestGhostBackArc: under 1 u flat distance is 180" );
+	const float nan = nanf( "" );
+	Check( RearOffDeg( nan, 0.0f, 0.0f, -100.0f, 0.0f ) == 180.0f && RearOffDeg( 0.0f, nan, 0.0f, -100.0f, 0.0f ) == 180.0f && RearOffDeg( 0.0f, 0.0f, 0.0f, nan, 0.0f ) == 180.0f, "TestGhostBackArc: NaN inputs are not behind" );
+	Check( !FromBehind( nan ) && FromBehind( 45.0f ) && !FromBehind( 45.01f ), "TestGhostBackArc: FromBehind is inclusive at 45, false for NaN" );
+	Check( kBackArcHalfDeg == 45.0f && kBackMultiplier == 1.5f, "TestGhostBackArc: the constants are 45 degrees and x 1.5" );
+}
+
+// P15cu.5 (D5.3): who gets the x 1.5
+void TestGhostKnifeMultiplier( void )
+{
+	using namespace tf_ghost_rules;
+	const int sf = 2, rebel = 1;
+	Check( KnifeMultiplier( true, true, sf, true, true ) == 1.5f, "TestGhostKnifeMultiplier: a living ghost's knife on a Special Force player from behind in a Ghost match is x 1.5" );
+	Check( KnifeMultiplier( true, true, sf, true, false ) == 1.0f, "TestGhostKnifeMultiplier: not from behind: x 1" );
+	Check( KnifeMultiplier( false, true, sf, true, true ) == 1.0f, "TestGhostKnifeMultiplier: outside a Ghost match: x 1" );
+	Check( KnifeMultiplier( true, false, sf, true, true ) == 1.0f, "TestGhostKnifeMultiplier: a knife that is not a living ghost's (Special Force, zombie, nemesis): x 1" );
+	Check( KnifeMultiplier( true, true, rebel, true, true ) == 1.0f && KnifeMultiplier( true, true, 0, true, true ) == 1.0f, "TestGhostKnifeMultiplier: a Rebel or unassigned victim: x 1" );
+	Check( KnifeMultiplier( true, true, sf, false, true ) == 1.0f, "TestGhostKnifeMultiplier: a hostage (not a player): x 1" );
+}
+
+// P15cu.5 (D5.4): the order: knife damage (and bot bonus) x 1.5 -> the shield reduction -> the armour (90 % of melee to health), all in floats
+void TestGhostKnifeDamageOrder( void )
+{
+	using namespace tf_ghost_rules;
+	const float armour = tf_armour::kMeleeHealthShare;
+	const float slash = 35.0f, stab = 80.0f;
+	const float mul = KnifeMultiplier( true, true, 2, true, true );
+	Check( fabsf( slash * armour - 31.5f ) < 0.001f && fabsf( stab * armour - 72.0f ) < 0.001f, "TestGhostKnifeDamageOrder: from the front a slash takes 31.5 and a full stab 72 through Kevlar, no one-hit kill" );
+	Check( fabsf( slash * mul - 52.5f ) < 0.001f && fabsf( slash * mul * armour - 47.25f ) < 0.001f && (int)( slash * mul * armour ) == 47, "TestGhostKnifeDamageOrder: a slash from behind is 52.5, 47.25 through Kevlar (47 dealt)" );
+	Check( fabsf( stab * mul - 120.0f ) < 0.001f && fabsf( stab * mul * armour - 108.0f ) < 0.001f && stab * mul * armour >= 100.0f, "TestGhostKnifeDamageOrder: a full stab from behind is 120, 108 through Kevlar: it kills a 100 HP man" );
+	Check( stab * mul >= 100.0f, "TestGhostKnifeDamageOrder: without armour a full stab from behind does 120 (it kills)" );
+	const int botSlash = tf_melee::BotBonusDamage( 35, true, true ), botStab = tf_melee::BotBonusDamage( 80, true, true );
+	Check( botSlash == 42 && fabsf( botSlash * mul - 63.0f ) < 0.001f && fabsf( botStab * mul - 144.0f ) < 0.001f, "TestGhostKnifeDamageOrder: a bot ghost against a human: x 1.2 then x 1.5 (63 and 144)" );
+	// the shield (reduction 80 on the back): 120 -> 40 -> 36 through armour; a slash from the front into a hand-held shield: 35 -> 0
+	const float afterBack = 120.0f <= 80.0f ? 0.0f : 120.0f - 80.0f;
+	Check( afterBack == 40.0f && fabsf( afterBack * armour - 36.0f ) < 0.001f, "TestGhostKnifeDamageOrder: a full stab from behind into a back-carried shield (80): 120 -> 40 -> 36 through armour" );
+	Check( tf_shield::ReduceDamage( 35, 80 ) == 0 && tf_shield::ReduceDamage( 80, 80 ) == 0 && tf_shield::ReduceDamage( 81, 80 ) == 1, "TestGhostKnifeDamageOrder: a slash into a shield of 80 is stopped, as before" );
 }
 
 // P15cj.1 (D1): a living ghost takes no concussion (flashbang) damage; nobody else is protected, no other kind is stopped
@@ -326,29 +386,6 @@ void TestConcussionImmune( void )
 	Check( flashKind == Kind::Concussion && ConcussionImmune( true, (int)tf_damage_kind::FromBits( m.concussion, m )), "TestConcussionImmune: the flashbang's damage is concussion and a ghost is immune to it" );
 	Check( fragKind == Kind::Explosion && !ConcussionImmune( true, (int)tf_damage_kind::FromBits( m.blast, m )), "TestConcussionImmune: the frag's damage is an explosion and a ghost is not immune to it" );
 	Check( ConcussionImmune( true, (int)tf_damage_kind::FromBits( m.blast | m.concussion, m )), "TestConcussionImmune: a blast that also carries the concussion bit is concussion (FromBits' precedence)" );
-}
-
-// P15cj.1 (D4): the 70 % of the Rebel bots that carry the shield
-void TestGhostShieldCount( void )
-{
-	using namespace tf_ghost_rules;
-	Check( fabsf( kGhostShieldShare - 0.70f ) < 1e-6f, "TestGhostShieldCount: the share is 70 %" );
-	const int in[] = { 0, 1, 2, 3, 4, 5, 6, 10, 32 };
-	const int want[] = { 0, 1, 1, 2, 3, 4, 4, 7, 22 };
-	bool all = true;
-	for( int i = 0; i < 9; i++ )
-		all = all && GhostShieldCount( in[i], true ) == want[i];
-	Check( all, "TestGhostShieldCount: 0 1 2 3 4 5 6 10 32 Rebel bots -> 0 1 1 2 3 4 4 7 22 carriers (rounded to the nearest)" );
-	bool none = true;
-	for( int i = 0; i < 9; i++ )
-		none = none && GhostShieldCount( in[i], false ) == 0;
-	Check( none, "TestGhostShieldCount: on a map that bans the shield (as_) nobody carries one" );
-	Check( GhostShieldCount( -1, true ) == 0 && GhostShieldCount( -100, true ) == 0, "TestGhostShieldCount: a negative bot count is 0" );
-	bool bound = true;
-	for( int n = 0; n <= 40; n++ )
-		bound = bound && GhostShieldCount( n, true ) >= 0 && GhostShieldCount( n, true ) <= n;
-	Check( bound, "TestGhostShieldCount: never above the number of bots, never negative" );
-	Check( GhostShieldCount( 1, true ) == 1, "TestGhostShieldCount: a lone Rebel bot carries the shield (0.7 rounds to 1)" );
 }
 
 void TestViewOf( void )
@@ -488,9 +525,10 @@ void GhostSelfTest_f( void )
 	TestRenderAmt();
 	TestSendFor();
 	TestViewOf();
-	TestMeleeOneHit();	// P15cg.7
+	TestGhostBackArc();	// P15cu.5 (replaces TestMeleeOneHit, P15cg.7)
+	TestGhostKnifeMultiplier();
+	TestGhostKnifeDamageOrder();
 	TestConcussionImmune();	// P15cj.1
-	TestGhostShieldCount();	// P15cj.1
 	TestGhostSpeed();
 	TestMaxSpeedCvarRaise();
 	TestViewModelAmt();	// P15cg.3

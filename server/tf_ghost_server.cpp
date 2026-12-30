@@ -287,12 +287,16 @@ void OnStrike( CBasePlayer *pl )
 		g_lastStrike[i] = gpGlobals->time;
 }
 
-bool MeleeKillsAtOnce( const CBasePlayer *attacker, const CBaseEntity *target )
+float KnifeMultiplierFor( const CBasePlayer *attacker, const CBaseEntity *target, float &rearOffDeg )
 {
-	if( !target || !const_cast<CBaseEntity *>( target )->IsPlayer())
-		return false;
-	const int attackerTeam = IsGhost( attacker ) ? (int)attacker->m_tfTeam : 0;
-	return tf_ghost_rules::MeleeOneHitKills( MatchOn(), attackerTeam, (int)static_cast<const CBasePlayer *>( target )->m_tfTeam );
+	rearOffDeg = -1.0f;
+	if( !attacker || !target || !const_cast<CBaseEntity *>( target )->IsPlayer() || !MatchOn() || !IsGhost( attacker ))
+		return 1.0f;
+	const CBasePlayer *victim = static_cast<const CBasePlayer *>( target );
+	if( victim->m_tfTeam != tf_teams::Team::SpecialForce )
+		return 1.0f;
+	rearOffDeg = tf_ghost_rules::RearOffDeg( victim->pev->angles.y, victim->pev->origin.x, victim->pev->origin.y, attacker->pev->origin.x, attacker->pev->origin.y );
+	return tf_ghost_rules::KnifeMultiplier( true, true, (int)victim->m_tfTeam, true, tf_ghost_rules::FromBehind( rearOffDeg ));
 }
 
 #ifdef TF_DEV_TESTS
@@ -409,11 +413,6 @@ const char *GameDescription( void )
 	return "Tactical Force - Ghost";
 }
 
-bool ShieldAllowed( void )
-{
-	return tf_ghost_rules::ShieldAllowedOn( STRING( gpGlobals->mapname ));
-}
-
 bool ImmuneToDamage( const CBasePlayer *pl, int bitsDamageType, float damage )
 {
 	if( !pl || !tf_ghost_rules::ConcussionImmune( IsGhost( pl ), (int)tf_damage_kind::FromBits( bitsDamageType, TF_DamageMasks())))
@@ -468,7 +467,7 @@ bool ApplyLoadout( CBasePlayer *pl, tf_loadout_choice::Loadout &l )
 	char before[tf_loadout_choice::kSlotCount][32];
 	for( int s = 0; s < tf_loadout_choice::kSlotCount; s++ )
 		snprintf( before[s], sizeof( before[s] ), "%s", l.slot[s] ? l.slot[s]->classname : "" );
-	tf_ghost_rules::FilterLoadout( l, ShieldAllowed());
+	tf_ghost_rules::FilterLoadout( l );
 	char kept[256] = "", removed[256] = "";
 	for( int s = 0; s < tf_loadout_choice::kSlotCount; s++ )
 	{
@@ -476,25 +475,30 @@ bool ApplyLoadout( CBasePlayer *pl, tf_loadout_choice::Loadout &l )
 			continue;
 		AppendClass( l.slot[s] ? kept : removed, 256, before[s] );
 	}
-	ALERT( at_console, "TFGHOST equip player=%d kept=%s removed=%s armour=0\n", pl->entindex(), kept[0] ? kept : "none", removed[0] ? removed : "none" );
+	const tf_loadout_choice::ArmorKind armour = tf_loadout_choice::ArmorOf( l );	// P15cu.3: a ghost keeps the Armor slot of his loadout
+	ALERT( at_console, "TFGHOST equip player=%d kept=%s removed=%s armour=%s\n", pl->entindex(), kept[0] ? kept : "none", removed[0] ? removed : "none",
+		armour == tf_loadout_choice::ArmorKind::KevlarHelmet ? "kevlar-helmet" : ( armour == tf_loadout_choice::ArmorKind::Kevlar ? "kevlar" : "none" ));
 	return true;
 }
 
 bool WeaponBanned( const CBasePlayer *pl, int weaponId )
 {
+	const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( weaponId );
+	// P15cu.3 (Q7): a ghost never holds a shield: checked before the test-build DevGrantScope bypass, so no give, tf_test_give, touch or armoury path hands him one
+	if( pl && we && IsGhostTeam( pl ) && we->weaponClass == tf_weapon_registry::WeaponClass::Shield )
+		return true;
 #ifdef TF_DEV_TESTS
 	if( g_devGrant > 0 )
 		return false;
 #endif
 	if( !pl || !MatchOn())
 		return false;
-	const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( weaponId );
 	if( !we )
 		return false;
 	if( !IsGhostTeam( pl ))
 		return !tf_ghost_rules::SpecialForceMayCarry( (int)we->weaponClass );	// P15cg.4 (D4.2): the Special Force never use a shield in a Ghost match
 	const tf_grenade::Def *gd = tf_grenade::DefFor( weaponId );
-	return !tf_ghost_rules::GhostMayCarry( (int)we->weaponClass, gd && gd->blastKind == tf_grenade::BlastKind::Frag, ShieldAllowed());
+	return !tf_ghost_rules::GhostMayCarry( (int)we->weaponClass, gd && gd->blastKind == tf_grenade::BlastKind::Frag );
 }
 
 void LogPickupRefused( const CBasePlayer *pl, const char *classname )

@@ -180,7 +180,8 @@ if(BUILD_MENU)
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_control.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_lost.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/weapons/tf_map_loadout.cpp"
-		"${CMAKE_SOURCE_DIR}/game_shared/weapons/tf_magazines.cpp"	# P15cr.2: the magazine table (task 29 prices extra magazines in the menu)
+		"${CMAKE_SOURCE_DIR}/game_shared/weapons/tf_magazines.cpp"	# P15cr.2: the magazine table
+		"${CMAKE_SOURCE_DIR}/game_shared/weapons/tf_ammo_packs.cpp"	# P15cu.7: the ammo pack table (task 55 shows the packs in the menu)
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_version.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_choice.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_profile.cpp")

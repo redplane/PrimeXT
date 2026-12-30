@@ -61,24 +61,19 @@ GhostRunWhy GhostStepRuns( const GhostStepIn &in );		// a fleeing bot always run
 const char *GhostRunWhyName( GhostRunWhy w );			// "walk" "safe" "rush-plant" "attack" "flee"
 inline bool Runs( GhostRunWhy w ) { return w != GhostRunWhy::Walk; }
 
-// ---- P15cj.1 (human 2026-12-24): the ghost bots carry the shield and the flashbang and use them on the way to the Special Force player (D7, D8) ----
-// D7: how a ghost bot that carries the shield covers its approach: the aggressive one (Rusher) keeps the knife in hand and its back (the shield on it) toward him (Back); the neutral (Normal) and
-// the defensive (Careful) hold the shield in hand toward him (Front); a bot with no shield has no style (None)
-enum class GhostShieldStyle : unsigned char { None = 0, Back, Front };
-GhostShieldStyle GhostShieldStyleFor( bool carriesShield, Personality p );
-const char *GhostShieldStyleName( GhostShieldStyle s );		// "none" "back" "front"
+// ---- P15cj.1 (human 2026-12-24): the ghost bots carry the flashbang and use it on the way to the Special Force player (D8). P15cu.3 (human 2026-12-30): no ghost carries a shield any more,
+// so the shield approach styles (Back, Front) are gone; task 53 adds the approach from behind ----
 constexpr float kGhostApproachM = 20.0f;			// the approach starts when the target is within this (= kSafeRunM)
 constexpr float kGhostFlashM = 12.0f;				// the flashbang is thrown from within this (the flashbang's throw range)
-constexpr float kGhostShieldDropM = 4.0f;			// a front-shield bot with no flashbang to throw draws the knife and charges within this
 constexpr float kGhostFlashWaitMax = 3.0f;			// s: the wait for a throw in progress and for the burst (the throw animation plus the 1.5 s fuse)
 constexpr float kGhostFlashSearchS = 2.0f;			// s: no landing found in this time: the flash is given up (flashDone, why=no-landing)
-enum class GhostApproachStep : unsigned char { Stalk = 0, ShieldFront, ShieldBack, Flash, Charge };
-struct GhostApproachIn { GhostShieldStyle style; bool hasFlash, flashDone, flashWaiting; float distU; bool attackSafe, targetAware; bool guessBlind = false; };	// P15cl.4: guessBlind appended (default false: the order is unchanged)
+enum class GhostApproachStep : unsigned char { Stalk = 0, Flash, Charge };
+struct GhostApproachIn { bool hasFlash, flashDone, flashWaiting; float distU; bool attackSafe, targetAware; bool guessBlind = false; };	// P15cl.4: guessBlind appended (default false: the order is unchanged)
 // D8: what the ghost bot does on its way to the Special Force target this step. First match wins: (0) a NaN distance -> Stalk; (1) flashWaiting -> Flash; (1a) P15cl.4: guessBlind within kFlashChargeM -> Charge; (1b) beyond kGhostApproachM -> Stalk;
-// (2) a flashbang not thrown yet within kGhostFlashM -> Flash; (3) attackSafe and (flash thrown or none) -> Charge; (4) style Front: beyond kGhostShieldDropM -> ShieldFront, within it -> Charge;
-// (5) style Back and the target aware of the bot -> ShieldBack; (6) otherwise Stalk (P15cf.10: stalk to his back, wait or circle). The edges 12 m and 4 m are inclusive.
+// (2) a flashbang not thrown yet within kGhostFlashM -> Flash; (3) attackSafe and (flash thrown or none) -> Charge; (4) otherwise Stalk (P15cf.10: stalk to his back, wait or circle).
+// The edge 12 m is inclusive. P15cu.3: the shield rows (Front, Back) are removed.
 GhostApproachStep NextGhostApproach( const GhostApproachIn &in );
-const char *GhostApproachStepName( GhostApproachStep s );	// "stalk" "shield-front" "shield-back" "flash" "charge"
+const char *GhostApproachStepName( GhostApproachStep s );	// "stalk" "flash" "charge"
 
 // ---- P15cl.4 (human 2026-12-25): a ghost bot attacks the Special Force players it GUESSES a flashbang blinded ----
 constexpr float kGuessBlindMin = 0.5f, kGuessBlindShare = 0.8f, kFlashChargeM = 15.0f, kFlashChargeSlack = 0.5f, kBurstNoticeM = 25.0f;	// L4.3 L4.5; kSfFresh (3 s) is the age of what it knows

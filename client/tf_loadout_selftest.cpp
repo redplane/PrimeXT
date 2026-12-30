@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_magazines.h"
+#include "weapons/tf_ammo_packs.h"
 #include "weapon_context.h"
 #include "weapons/tf_grenade.h"
 #include <string.h>
@@ -158,8 +159,8 @@ void TestLoadoutWireParse( void )
 	Check( p.malformed == Malformed::TooLong && !p.loadout.slot[0], "P15aq wire: 80 characters is too long (the whole loadout is empty)" );
 	Check( ParseWire( "1,ak47,glock18,,m61", Known ).malformed == Malformed::Fields && ParseWire( "1,ak47,glock18,,m61,flashbang,x", Known ).malformed == Malformed::Fields,
 		"P15aq wire: 5 or 7 fields is malformed" );
-	p = ParseWire( "5,ak47,,,,,,,,,", Known );
-	Check( p.malformed == Malformed::Version && !p.loadout.slot[0], "P15aq wire: version 5 is malformed (P15bv.2: version 2 is the armour wire; P15bv.4: version 3 has the grenade counts; P15cr.3: version 4 has the extra magazines)" );
+	p = ParseWire( "6,ak47,,,,,,,,,", Known );
+	Check( p.malformed == Malformed::Version && !p.loadout.slot[0], "P15aq wire: version 6 is malformed (P15bv.2: version 2 is the armour wire; P15bv.4: version 3 has the grenade counts; P15cr.3: version 4 has the extra magazines; P15cu.7: version 5 has the ammo packs)" );
 	p = ParseWire( "1,a\x01z\xff,,,,", Known );
 	bool clean = p.rejectCount == 1;
 	for( const char *c = p.rejects[0].token; *c; c++ )
@@ -836,7 +837,7 @@ void TestLoadoutArmorWire( void )
 	Check( p.malformed == Malformed::None && ArmorOf( p.loadout ) == ArmorKind::None && p.loadout.slot[0], "P15bv.2 wire: a v1 wire (6 fields) still parses, no armour" );
 	Check( ParseWire( "2,ak47,hkusp,knife,m61,flashbang", Known ).malformed == Malformed::Fields && ParseWire( "1,ak47,hkusp,knife,m61,flashbang,kevlar", Known ).malformed == Malformed::Fields, "P15bv.2 wire: v2 with 6 fields and v1 with 7 fields are Fields" );
 	Check( ParseWire( "2,,,,,,,", Known ).malformed == Malformed::Fields, "P15bv.2 wire: 8 fields are Fields" );
-	Check( ParseWire( "5,,,,,,", Known ).malformed == Malformed::Version && ParseWire( "0,,,,,", Known ).malformed == Malformed::Version, "P15bv.2 wire: version 5 and 0 are Version" );
+	Check( ParseWire( "6,,,,,,", Known ).malformed == Malformed::Version && ParseWire( "0,,,,,", Known ).malformed == Malformed::Version, "P15bv.2 wire: version 6 and 0 are Version (P15cu.7: 5 is the pack wire)" );
 	p = ParseWire( "2,,,knife,,,ak47", Known );
 	Check( HasReject( p, Slot::Armor, Reject::WrongSlot ) && ArmorOf( p.loadout ) == ArmorKind::None, "P15bv.2 wire: a weapon in the armour field is WrongSlot" );
 	p = ParseWire( "2,,,knife,,,xyz", Known );
@@ -859,7 +860,7 @@ void TestLoadoutArmorWire( void )
 	char longest[kMaxWireLength + 1];
 	const int n = BuildWire( big, longest, sizeof( longest ));
 	Check( n == 64 && n <= kMaxWireLength && !strcmp( longest, "3,ballisticshield,coltpython,knife,m61,flashbang,assaultsuit,1,1" ), "P15bv.2 wire: the longest wire is 64 characters with the P15bv.4 counts (limit 79)" );
-	Check( WireFieldCount( 1 ) == 6 && WireFieldCount( 2 ) == 7 && WireFieldCount( 0 ) == 0 && WireFieldCount( 3 ) == 9 && WireFieldCount( 4 ) == 11 && WireFieldCount( 5 ) == 0 && kWireVersion == 4 && kBaseWireVersion == 3 && kMinWireVersion == 1, "P15bv.2 wire: WireFieldCount" );
+	Check( WireFieldCount( 1 ) == 6 && WireFieldCount( 2 ) == 7 && WireFieldCount( 0 ) == 0 && WireFieldCount( 3 ) == 9 && WireFieldCount( 4 ) == 11 && WireFieldCount( 5 ) == 10 && WireFieldCount( 6 ) == 0 && kWireVersion == 5 && kBaseWireVersion == 3 && kMinWireVersion == 1, "P15bv.2 wire: WireFieldCount (P15cu.7: version 5 has 10 fields)" );
 }
 
 void TestLoadoutArmorProfile( void )
@@ -1279,66 +1280,181 @@ void TestAmmoCap( void )
 }
 
 
-// P15cr.3: the price of one extra magazine by kind (the human named them 2026-12-29): every number pinned, as TestLoadoutCosts pins the weapon costs
-void TestMagazineCosts( void )
+// ---- P15cu.7: ammunition packs by calibre (replaces the P15cr.3 per-kind extra-magazine prices) ----
+
+// the pinned pack table (human 2026-12-30; Q18): changed only by the human
+void TestAmmoPackTable( void )
 {
-	using namespace tf_magazines;
-	Check( ExtraCost( Kind::Pistol ) == 1 && ExtraCost( Kind::Smg ) == 2 && ExtraCost( Kind::Rifle ) == 3 && ExtraCost( Kind::Marksman ) == 3 && ExtraCost( Kind::Sniper ) == 4
-		&& ExtraCost( Kind::Shotgun ) == 2 && ExtraCost( Kind::SecondaryShotgun ) == 1 && ExtraCost( Kind::None ) == 0 && ExtraCost( Kind::Count ) == 0,
-		"P15cr.3 magazine cost: pistol 1, SMG 2, rifle 3, marksman 3, sniper 4, shotgun 2, Serbu 1, none 0" );
-	const struct { const char *cls; int cost; } table[] = {
-		{ "weapon_ak47", 3 }, { "weapon_famasg2", 3 }, { "weapon_galil", 3 }, { "weapon_m4a1", 3 }, { "weapon_sg552", 3 }, { "weapon_aug", 3 },
-		{ "weapon_awp", 4 }, { "weapon_scout", 4 }, { "weapon_ar10", 4 }, { "weapon_dragunov", 4 },
-		{ "weapon_mac10", 2 }, { "weapon_mp5navy", 2 }, { "weapon_mp7", 2 }, { "weapon_p90", 2 }, { "weapon_ump45", 2 }, { "weapon_tmp", 2 },
-		{ "weapon_hkusp", 1 }, { "weapon_coltpython", 1 }, { "weapon_glock18", 1 }, { "weapon_deagle", 1 }, { "weapon_fiveseven", 1 }, { "weapon_elite", 1 }, { "weapon_p228", 1 },
-		{ "weapon_m3", 2 }, { "weapon_xm1014", 2 }, { "weapon_serbu", 1 },
-		{ "weapon_knife", 0 }, { "weapon_m61", 0 }, { "weapon_flashbang", 0 }, { "weapon_ballisticshield", 0 }, { "", 0 } };
-	bool all = true;
-	for( const auto &t : table )
+	const struct { const char *ammo; const char *name; int rounds; } want[tf_ammo_packs::kTypes] = {
+		{ "338mag", ".338 Lapua Magnum", 10 }, { "762nato", "7.62 NATO", 10 }, { "556nato", "5.56 NATO", 30 }, { "762x39", "7.62x39mm", 30 }, { "9mm", "9x19mm", 30 }, { "45acp", ".45 ACP", 30 },
+		{ "46x30", "4.6x30mm", 30 }, { "57mm", "5.7x28mm", 30 }, { "357sig", ".357 SIG", 26 }, { "50ae", ".50 AE", 14 }, { "357mag", ".357 Magnum", 12 }, { "12gauge", "12-gauge", 8 } };
+	bool same = tf_ammo_packs::Count() == 12 && tf_ammo_packs::kTypes == 12 && tf_ammo_packs::kPackCost == 1 && tf_ammo_packs::kMaxPacksPerType == kBudget && tf_loadout_choice::kPackTypes == tf_ammo_packs::kTypes;
+	for( int i = 0; same && i < tf_ammo_packs::kTypes; i++ )
+		same = !strcmp( tf_ammo_packs::At( i ).ammo, want[i].ammo ) && !strcmp( tf_ammo_packs::At( i ).displayName, want[i].name ) && tf_ammo_packs::At( i ).rounds == want[i].rounds && tf_ammo_packs::IndexOf( want[i].ammo ) == i;
+	Check( same, "P15cu.7 pack table: exactly the 12 rows (.338 10, 7.62 NATO 10, 5.56 30, 7.62x39 30, 9 mm 30, .45 30, 4.6x30 30, 5.7x28 30, .357 SIG 26, .50 AE 14, .357 Mag 12, 12-gauge 8), 1 point each" );
+	bool names = true;
+	int ammoTypes = 0;
+	for( int i = 0; i < tf_ammo::Count(); i++ )
+		if( !tf_ammo::At( i ).isGrenade )
+			ammoTypes++;
+	for( int i = 0; i < tf_ammo_packs::kTypes; i++ )
 	{
-		all = all && ExtraCostFor( t.cls ) == t.cost;
-		if( ExtraCostFor( t.cls ) != t.cost )
-			gEngfuncs.Con_Printf( "  magazine cost mismatch: %s\n", t.cls );
+		const tf_ammo::AmmoType *a = tf_ammo::ByName( tf_ammo_packs::At( i ).ammo );
+		names = names && a && !a->isGrenade && !strcmp( a->displayName, tf_ammo_packs::At( i ).displayName );
+		if( !a || strcmp( a->displayName, tf_ammo_packs::At( i ).displayName ))
+			gEngfuncs.Con_Printf( "  pack type %s does not agree with tf_ammo\n", tf_ammo_packs::At( i ).ammo );
 	}
-	Check( all && ExtraCostFor( nullptr ) == 0 && ExtraCostFor( "weapon_nothere" ) == 0, "P15cr.3 magazine cost: every gun row has its price, the knife, grenades and shield 0, null and unknown 0" );
-	bool rowsPriced = true;
-	for( int i = 0; i < RowCount(); i++ )
-		rowsPriced = rowsPriced && ExtraCostFor( RowAt( i ).classname ) > 0;
-	Check( rowsPriced, "P15cr.3 magazine cost: every table gun has a price above 0" );
+	Check( names && ammoTypes == tf_ammo_packs::kTypes, "P15cu.7 pack table: every row names a tf_ammo non-grenade type with the same display name, and tf_ammo has no other" );
+	Check( tf_ammo_packs::IndexOf( nullptr ) == -1 && tf_ammo_packs::IndexOf( "" ) == -1 && tf_ammo_packs::IndexOf( "m61" ) == -1 && tf_ammo_packs::IndexOf( "556NATO" ) == -1 && tf_ammo_packs::IndexOf( "nothere" ) == -1, "P15cu.7 pack table: IndexOf of null, empty, a grenade, a wrong case and an unknown name is -1" );
 }
 
-void TestMagSpareText( void )
+// the rule behind every new gun: its ammo type has a pack row
+void TestAmmoPackCoversGuns( void )
 {
-	using namespace tf_magazines;
-	char b[64];
-	const int n = SpareText( "AK-47", 2, 1, b, sizeof( b ));
-	Check( n == (int)strlen( b ) && !strcmp( b, "AK-47 - 2 + 1 spare magazines" ), "P15cr.3 spare text: AK-47 with one bought" );
-	SpareText( "AK-47", 2, 0, b, sizeof( b ));
-	Check( !strcmp( b, "AK-47 - 2 spare magazines" ), "P15cr.3 spare text: no extra magazines" );
-	char s[8];
-	const int m = SpareText( "Desert Eagle", 5, 3, s, sizeof( s ));
-	Check( m == 7 && s[7] == 0 && SpareText( nullptr, 1, 0, b, sizeof( b )) > 0 && SpareText( "x", 1, 0, nullptr, 0 ) == 0, "P15cr.3 spare text: a small buffer is cut and terminated, null name and null buffer are safe" );
+	bool agree = true, covered = true;
+	bool used[tf_ammo_packs::kTypes] = {};
+	for( int i = 0; i < tf_magazines::RowCount(); i++ )
+	{
+		const tf_magazines::Row &r = tf_magazines::RowAt( i );
+		const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( r.classname );
+		const char *a = e ? CBaseWeaponContext::ItemInfoArray[e->weaponId].pszAmmo1 : nullptr;
+		if( !a || !r.ammo || strcmp( a, r.ammo ))
+		{
+			gEngfuncs.Con_Printf( "  gun %s: table ammo %s, weapon ammo %s\n", r.classname, r.ammo ? r.ammo : "(null)", a ? a : "(null)" );
+			agree = false;
+		}
+		const int t = tf_ammo_packs::TypeOfGun( r.classname );
+		if( t < 0 )
+		{
+			gEngfuncs.Con_Printf( "  gun %s: its ammo type has no pack row\n", r.classname );
+			covered = false;
+		}
+		else
+			used[t] = true;
+	}
+	bool allUsed = true;
+	for( int t = 0; t < tf_ammo_packs::kTypes; t++ )
+		allUsed = allUsed && used[t];
+	Check( agree, "P15cu.7 packs: every magazine row's ammo equals the weapon's pszAmmo1" );
+	Check( covered, "P15cu.7 packs: every gun's ammo type has a pack row (a new gun adds its row)" );
+	Check( allUsed && tf_ammo_packs::TypeOfGun( "weapon_knife" ) == -1 && tf_ammo_packs::TypeOfGun( nullptr ) == -1 && tf_ammo_packs::TypeOfGun( "weapon_m61" ) == -1, "P15cu.7 packs: every pack type is used by a gun; the knife, a grenade and null have no type" );
 }
 
-void TestLoadoutMagWire( void )
+void TestAmmoPackHelpers( void )
+{
+	Check( tf_ammo_packs::RoundsFor( 2, 3 ) == 90 && tf_ammo_packs::RoundsFor( 0, 2 ) == 20 && tf_ammo_packs::RoundsFor( 11, 1 ) == 8 && tf_ammo_packs::RoundsFor( 2, 0 ) == 0 && tf_ammo_packs::RoundsFor( 2, -1 ) == 0 && tf_ammo_packs::RoundsFor( -1, 3 ) == 0 && tf_ammo_packs::RoundsFor( 12, 3 ) == 0, "P15cu.7 packs: RoundsFor" );
+	Check( tf_ammo_packs::PacksForRounds( 5, 24 ) == 1 && tf_ammo_packs::PacksForRounds( 5, 30 ) == 1 && tf_ammo_packs::PacksForRounds( 5, 31 ) == 2 && tf_ammo_packs::PacksForRounds( 5, 0 ) == 0 && tf_ammo_packs::PacksForRounds( 5, -4 ) == 0 && tf_ammo_packs::PacksForRounds( 0, 400 ) == 10 && tf_ammo_packs::PacksForRounds( 12, 30 ) == 0,
+		"P15cu.7 packs: PacksForRounds rounds up (24 -> 1, 30 -> 1, 31 -> 2), 0 for nothing, capped at 10" );
+	int pk[tf_ammo_packs::kTypes] = { 3, 0, 2, -5, 1 };
+	Check( tf_ammo_packs::PacksCost( pk ) == 6, "P15cu.7 packs: PacksCost is the sum, a negative entry counts 0" );
+	Check( tf_ammo_packs::Compatible( 2, "weapon_m4a1", nullptr ) && tf_ammo_packs::Compatible( 4, "weapon_m4a1", "weapon_glock18" ) && !tf_ammo_packs::Compatible( 3, "weapon_m4a1", nullptr ) && !tf_ammo_packs::Compatible( 2, "weapon_knife", nullptr ) && !tf_ammo_packs::Compatible( 2, nullptr, nullptr ) && !tf_ammo_packs::Compatible( 99, "weapon_m4a1", nullptr ),
+		"P15cu.7 packs: Compatible (M4A1 uses 5.56, M4A1 + Glock use 9 mm, M4A1 does not use 7.62x39, no gun uses nothing)" );
+	int order[tf_ammo_packs::kTypes];
+	Check( tf_ammo_packs::DisplayOrder( "weapon_m4a1", "weapon_hkusp", order ) == tf_ammo_packs::kTypes && order[0] == 2 && order[1] == 5 && order[2] == 0 && order[3] == 1 && order[4] == 3 && order[5] == 4 && order[11] == 11,
+		"P15cu.7 packs: DisplayOrder lists the Primary's type, the Secondary's, then the rest in table order" );
+	tf_ammo_packs::DisplayOrder( "weapon_mp5navy", "weapon_glock18", order );
+	bool once = order[0] == 4 && order[1] == 0 && order[2] == 1 && order[3] == 2;
+	int seen[tf_ammo_packs::kTypes] = {};
+	for( int i = 0; i < tf_ammo_packs::kTypes; i++ )
+		seen[order[i]]++;
+	for( int i = 0; i < tf_ammo_packs::kTypes; i++ )
+		once = once && seen[i] == 1;
+	tf_ammo_packs::DisplayOrder( nullptr, nullptr, order );
+	bool plain = true;
+	for( int i = 0; i < tf_ammo_packs::kTypes; i++ )
+		plain = plain && order[i] == i;
+	Check( once && plain, "P15cu.7 packs: DisplayOrder lists a shared type once (MP5 + Glock: 9 mm first) and null + null is the table order" );
+	char b[64];
+	const int n = tf_ammo_packs::GunRowText( "M4A1", 2, 60, b, sizeof( b ));
+	Check( n == (int)strlen( b ) && !strcmp( b, "M4A1 - 2 spare magazines + 60 rounds" ), "P15cu.7 packs: GunRowText with pack rounds" );
+	tf_ammo_packs::GunRowText( "M4A1", 2, 0, b, sizeof( b ));
+	Check( !strcmp( b, "M4A1 - 2 spare magazines" ), "P15cu.7 packs: GunRowText without pack rounds" );
+	char s[8];
+	const int m = tf_ammo_packs::GunRowText( "Desert Eagle", 5, 0, s, sizeof( s ));
+	Check( m == 7 && s[7] == 0 && tf_ammo_packs::GunRowText( nullptr, 1, 0, b, sizeof( b )) > 0 && tf_ammo_packs::GunRowText( "x", 1, 0, nullptr, 0 ) == 0, "P15cu.7 packs: GunRowText cuts a small buffer and terminates it; null name and null buffer are safe" );
+	Check( tf_ammo_packs::GivenAtSpawn( false, false ) && tf_ammo_packs::GivenAtSpawn( true, false ) && tf_ammo_packs::GivenAtSpawn( false, true ) && tf_ammo_packs::GivenAtSpawn( true, true ), "P15cu.7 packs: given at every spawn: a normal one, a melee-only map, the VIP (human 2026-12-30: 1. Yes, 2. Yes)" );
+	int tk[tf_ammo_packs::kTypes] = {};
+	char tok[16];
+	tk[2] = 3;
+	Check( tf_ammo_packs::EncodeToken( tk, tok, sizeof( tok )) == 12 && !strcmp( tok, "003000000000" ), "P15cu.7 packs: EncodeToken 3 packs of 5.56" );
+	tk[11] = 10;
+	Check( tf_ammo_packs::EncodeToken( tk, tok, sizeof( tok )) == 12 && !strcmp( tok, "00300000000a" ), "P15cu.7 packs: 10 packs is the character a" );
+	int back[tf_ammo_packs::kTypes];
+	Check( tf_ammo_packs::DecodeToken( tok, 12, back ) && back[2] == 3 && back[11] == 10 && back[0] == 0, "P15cu.7 packs: DecodeToken round trip" );
+	tk[11] = 11;
+	Check( tf_ammo_packs::EncodeToken( tk, tok, sizeof( tok )) == -1, "P15cu.7 packs: EncodeToken refuses 11" );
+	tk[11] = 0; tk[3] = -1;
+	Check( tf_ammo_packs::EncodeToken( tk, tok, sizeof( tok )) == -1 && tf_ammo_packs::EncodeToken( back, tok, 12 ) == -1 && tf_ammo_packs::EncodeToken( back, nullptr, 16 ) == -1, "P15cu.7 packs: EncodeToken refuses a negative, a small buffer and null" );
+	bool bad = true;
+	bad = bad && !tf_ammo_packs::DecodeToken( "00300000000", 11, back ) && back[2] == 0;
+	bad = bad && !tf_ammo_packs::DecodeToken( "0030000000000", 13, back );
+	bad = bad && !tf_ammo_packs::DecodeToken( "00300000000b", 12, back );
+	bad = bad && !tf_ammo_packs::DecodeToken( "-03000000000", 12, back );
+	bad = bad && !tf_ammo_packs::DecodeToken( nullptr, 12, back );
+	Check( bad, "P15cu.7 packs: DecodeToken refuses length 11 / 13, b, a sign and null (the counts are zeroed)" );
+	int cv[tf_ammo_packs::kTypes] = {};
+	const int a1 = tf_ammo_packs::ConvertExtraMags( "weapon_ak47", 1, cv );
+	const int a2 = tf_ammo_packs::ConvertExtraMags( "weapon_hkusp", 2, cv );
+	int cv2[tf_ammo_packs::kTypes] = {};
+	tf_ammo_packs::ConvertExtraMags( "weapon_p90", 1, cv2 );
+	tf_ammo_packs::ConvertExtraMags( "weapon_awp", 1, cv2 );
+	Check( a1 == 1 && a2 == 1 && cv[3] == 1 && cv[5] == 1 && cv2[7] == 2 && cv2[0] == 1, "P15cu.7 packs: old extra magazines convert (AK-47 +1 -> 1 pack 7.62x39, USP +2 -> 1 pack .45, P90 +1 -> 2 packs 5.7x28, AWP +1 -> 1 pack .338)" );
+	int cv3[tf_ammo_packs::kTypes] = {};
+	cv3[2] = 9;
+	const int a3 = tf_ammo_packs::ConvertExtraMags( "weapon_m4a1", 5, cv3 );
+	int cv4[tf_ammo_packs::kTypes] = {};
+	Check( a3 == 1 && cv3[2] == 10 && tf_ammo_packs::ConvertExtraMags( "weapon_knife", 3, cv4 ) == 0 && tf_ammo_packs::ConvertExtraMags( nullptr, 3, cv4 ) == 0 && tf_ammo_packs::ConvertExtraMags( "weapon_ak47", 0, cv4 ) == 0 && tf_ammo_packs::ConvertExtraMags( "weapon_ak47", -2, cv4 ) == 0 && tf_ammo_packs::PacksCost( cv4 ) == 0,
+		"P15cu.7 packs: a conversion is capped at 10 packs of a type; a knife, null, 0 or negative converts to nothing" );
+}
+
+void TestLoadoutPackWire( void )
 {
 	Parsed r = ParseWire( "3,ak47,hkusp,knife,,,,,", Known );
-	Check( r.malformed == Malformed::None && r.rejectCount == 0 && r.loadout.extraMags[0] == 0 && r.loadout.extraMags[1] == 0, "P15cr.3 wire: a v3 wire parses with 0 extra magazines" );
-	r = ParseWire( "4,ak47,hkusp,knife,,,,,,1,2", Known );
-	Check( r.malformed == Malformed::None && r.rejectCount == 0 && r.loadout.extraMags[0] == 1 && r.loadout.extraMags[1] == 2 && r.loadout.slot[0] && r.loadout.slot[1], "P15cr.3 wire: a v4 wire parses 1 / 2" );
-	Check( Validate( r ).cost == 5 + 3 + 2 + 2 * 1 && Validate( r ).kind == ValidityKind::OverBudget, "P15cr.3 wire: that loadout costs 12 and is over budget" );
+	bool none = r.malformed == Malformed::None && r.rejectCount == 0;
+	for( int i = 0; i < kPackTypes; i++ )
+		none = none && r.loadout.packs[i] == 0;
+	Check( none, "P15cu.7 wire: a v3 wire parses with no packs" );
+	r = ParseWire( "5,m4a1,hkusp,knife,,,,,,003000000000", Known );
+	Check( r.malformed == Malformed::None && r.rejectCount == 0 && r.loadout.packs[2] == 3 && PacksCost( r.loadout ) == 3 && Validate( r ).cost == 4 + 2 + 3 && Validate( r ).kind == ValidityKind::Valid, "P15cu.7 wire: a v5 wire parses 3 packs of 5.56 (cost 4 + 2 + 3 = 9)" );
 	Loadout l = {};
-	l.slot[0] = FindByToken( "ak47" ); l.slot[1] = FindByToken( "hkusp" ); l.count[0] = l.count[1] = 1;
+	l.slot[0] = FindByToken( "m4a1" ); l.slot[1] = FindByToken( "hkusp" ); l.count[0] = l.count[1] = 1;
 	char buf[96];
 	int n = BuildWire( l, buf, sizeof( buf ));
-	Check( n > 0 && !strcmp( buf, "3,ak47,hkusp,,,,,," ), "P15cr.3 wire: 0 / 0 is written as the v3 text of before" );
-	l.extraMags[0] = 1;
+	Check( n > 0 && !strcmp( buf, "3,m4a1,hkusp,,,,,," ), "P15cu.7 wire: no pack is written as the v3 text of before" );
+	l.packs[2] = 3; l.packs[11] = 10;
 	n = BuildWire( l, buf, sizeof( buf ));
-	Check( n > 0 && !strcmp( buf, "4,ak47,hkusp,,,,,,,1,0" ), "P15cr.3 wire: 1 / 0 is written as v4" );
+	Check( n > 0 && !strcmp( buf, "5,m4a1,hkusp,,,,,,,00300000000a" ), "P15cu.7 wire: packs are written as v5" );
 	r = ParseWire( buf, Known );
-	Check( r.malformed == Malformed::None && r.rejectCount == 0 && r.loadout.extraMags[0] == 1 && r.loadout.extraMags[1] == 0, "P15cr.3 wire: the v4 text round-trips" );
-	Check( WireFieldCount( 4 ) == 11 && WireFieldCount( 5 ) == 0 && kWireVersion == 4 && kBaseWireVersion == 3 && MagSlotIndex( Slot::Primary ) == 0 && MagSlotIndex( Slot::Secondary ) == 1 && MagSlotIndex( Slot::Melee ) == -1 && kMaxExtraMags == kBudget,
-		"P15cr.3 wire: v4 has 11 fields, the slot indices, the cap is the budget" );
+	Check( r.malformed == Malformed::None && r.rejectCount == 0 && r.loadout.packs[2] == 3 && r.loadout.packs[11] == 10 && r.loadout.slot[0] && r.loadout.slot[1], "P15cu.7 wire: the v5 text round-trips" );
+	Check( WireFieldCount( 5 ) == 10 && WireFieldCount( 4 ) == 11 && WireFieldCount( 6 ) == 0 && kWireVersion == 5 && kBaseWireVersion == 3 && kPackTypes == 12 && kMaxExtraMags == kBudget, "P15cu.7 wire: v5 has 10 fields, v4 still 11, the constants" );
+	Loadout bigPacks = l;
+	bigPacks.packs[0] = 11;
+	Check( BuildWire( bigPacks, buf, sizeof( buf )) == -1 && BuildWire( l, buf, 10 ) == -1, "P15cu.7 wire: a count above 10 and a small buffer have no wire form" );
+	const char *badPacks[] = { "5,m4a1,hkusp,knife,,,,,,00300000000", "5,m4a1,hkusp,knife,,,,,,0030000000000", "5,m4a1,hkusp,knife,,,,,,00300000000x", "5,m4a1,hkusp,knife,,,,,,00300000000b", "5,m4a1,hkusp,knife,,,,,,-03000000000", "5,m4a1,hkusp,knife,,,,,," };
+	bool allBad = true;
+	for( const char *w : badPacks )
+	{
+		r = ParseWire( w, Known );
+		const bool one = r.malformed == Malformed::Packs && Validate( r ).kind == ValidityKind::Malformed;
+		if( !one )
+			gEngfuncs.Con_Printf( "  not refused as packs: %s\n", w );
+		allBad = allBad && one;
+	}
+	Check( allBad && !strcmp( MalformedName( Malformed::Packs ), "packs" ), "P15cu.7 wire: a pack field that is not 12 characters of 0-9 / a is Malformed::Packs" );
+	r = ParseWire( "5,m4a1,hkusp,knife,,,,,003000000000", Known );
+	Check( r.malformed == Malformed::Fields, "P15cu.7 wire: a v5 wire with 9 fields is malformed" );
+	Loadout big = {};
+	big.slot[0] = FindByToken( "ballisticshield" ); big.slot[1] = FindByToken( "coltpython" ); big.slot[2] = FindByToken( "knife" ); big.slot[3] = FindByToken( "m61" ); big.slot[4] = FindByToken( "flashbang" ); big.slot[5] = FindByToken( "assaultsuit" );
+	big.count[3] = big.count[4] = 5;
+	for( int i = 0; i < kPackTypes; i++ )
+		big.packs[i] = 10;
+	char longest[kMaxWireLength + 1];
+	n = BuildWire( big, longest, sizeof( longest ));
+	Check( n == 77 && n <= kMaxWireLength && !strcmp( longest, "5,ballisticshield,coltpython,knife,m61,flashbang,assaultsuit,5,5,aaaaaaaaaaaa" ), "P15cu.7 wire: the longest v5 wire is 77 characters (limit 79)" );
+	// an old client's v4 wire: its extra magazines convert to packs
+	r = ParseWire( "4,ak47,hkusp,knife,,,,,,1,2", Known );
+	Check( r.malformed == Malformed::None && r.rejectCount == 0 && r.loadout.packs[3] == 1 && r.loadout.packs[5] == 1 && PacksCost( r.loadout ) == 2 && Validate( r ).cost == 5 + 2 + 2 && Validate( r ).kind == ValidityKind::Valid,
+		"P15cu.7 wire: a v4 wire 1 / 2 converts to 1 pack of 7.62x39 and 1 of .45 (cost 9, valid: it was 12, over budget, before)" );
 	const char *bad[] = { "4,ak47,hkusp,knife,,,,,,-1,0", "4,ak47,hkusp,knife,,,,,,11,0", "4,ak47,hkusp,knife,,,,,,x,0", "4,ak47,hkusp,knife,,,,,,,0", "4,ak47,hkusp,knife,,,,,,01,0", "4,,hkusp,knife,,,,,,1,0", "4,ak47,hkusp,knife,,,,,,0,3x" };
 	for( int i = 0; i < 7; i++ )
 	{
@@ -1346,84 +1462,117 @@ void TestLoadoutMagWire( void )
 		bool primaryBad = r.rejectCount == 1 && r.rejects[0].why == Reject::BadCount && r.rejects[0].slot == ( i == 6 ? Slot::Secondary : Slot::Primary ) && Validate( r ).kind == ValidityKind::Rejected;
 		Check( primaryBad, bad[i] );
 	}
-	r = ParseWire( "4,knife,hkusp,knife,,,,,,1,0", Known );	// the Primary slot holds a knife: wrong slot; the extra count then sits on an empty slot
-	Check( r.rejectCount >= 1, "P15cr.3 wire: an extra count on a slot whose weapon was rejected is refused" );
+	r = ParseWire( "4,knife,hkusp,knife,,,,,,1,0", Known );
+	Check( r.rejectCount >= 1, "P15cu.7 wire: a v4 count on a slot whose weapon was rejected is still refused" );
 	r = ParseWire( "4,ak47,hkusp,knife,,,,,,1", Known );
-	Check( r.malformed == Malformed::Fields, "P15cr.3 wire: a v4 wire with 10 fields is malformed" );
-	Loadout big = {};
-	big.slot[0] = FindByToken( "ballisticshield" ); big.slot[1] = FindByToken( "coltpython" ); big.slot[2] = FindByToken( "knife" ); big.slot[3] = FindByToken( "m61" ); big.slot[4] = FindByToken( "flashbang" ); big.slot[5] = FindByToken( "assaultsuit" );
-	big.count[3] = big.count[4] = 5; big.extraMags[0] = 10; big.extraMags[1] = 10;
-	char longest[kMaxWireLength + 1];
-	n = BuildWire( big, longest, sizeof( longest ));
-	Check( n > 0 && n <= 70 && n <= kMaxWireLength && !strcmp( longest, "4,ballisticshield,coltpython,knife,m61,flashbang,assaultsuit,5,5,10,10" ), "P15cr.3 wire: the longest v4 wire is 70 characters (limit 79)" );
+	Check( r.malformed == Malformed::Fields, "P15cu.7 wire: a v4 wire with 10 fields is malformed" );
+	r = ParseWire( "4,ballisticshield,hkusp,knife,,,,,,2,0", Known );
+	Check( r.rejectCount == 1 && r.rejects[0].why == Reject::BadCount && r.rejects[0].slot == Slot::Primary, "P15cu.7 wire: a v4 count on a shield (no magazine row) is refused" );
 }
 
-void TestLoadoutMagCost( void )
+void TestLoadoutPackCost( void )
 {
 	Loadout l = {};
-	l.slot[0] = FindByToken( "ak47" ); l.slot[1] = FindByToken( "hkusp" ); l.slot[2] = FindByToken( "knife" ); l.extraMags[0] = 1;
-	Check( LoadoutCost( l ) == 10 && SlotCost( l, Slot::Primary ) == 8 && SlotCost( l, Slot::Secondary ) == 2, "P15cr.3 mag cost: AK-47 (5) + 1 magazine (3) + HK USP (2) = 10; the Primary slot includes its magazines" );
-	Check( Validate( ParseWire( "4,ak47,hkusp,knife,,,,,,1,0", Known )).kind == ValidityKind::Valid, "P15cr.3 mag cost: that loadout is valid" );
-	l.extraMags[1] = 1;
-	Check( LoadoutCost( l ) == 11 && Validate( ParseWire( "4,ak47,hkusp,knife,,,,,,1,1", Known )).kind == ValidityKind::OverBudget && Validate( ParseWire( "4,ak47,hkusp,knife,,,,,,1,1", Known )).cost == 11,
-		"P15cr.3 mag cost: one more USP magazine (1) = 11, over budget" );
-	Check( Validate( ParseWire( "4,awp,,knife,,,,,,1,0", Known )).kind == ValidityKind::Valid && Validate( ParseWire( "4,awp,,knife,,,,,,1,0", Known )).cost == 10, "P15cr.3 mag cost: AWP (6) + 1 magazine (4) = 10, valid" );
-	Loadout m = {};
-	m.slot[0] = FindByToken( "mac10" ); m.slot[1] = FindByToken( "hkusp" ); m.slot[2] = FindByToken( "knife" ); m.extraMags[0] = 1; m.extraMags[1] = 2;
-	Check( LoadoutCost( m ) == 8, "P15cr.3 mag cost: MAC-10 (2) + 1 magazine (2) + USP (2) + 2 magazines (2) = 8" );
+	l.slot[0] = FindByToken( "m4a1" ); l.slot[1] = FindByToken( "hkusp" ); l.slot[2] = FindByToken( "knife" ); l.packs[2] = 4;
+	Check( LoadoutCost( l ) == 10 && SlotCost( l, Slot::Primary ) == 4 && SlotCost( l, Slot::Secondary ) == 2 && PacksCost( l ) == 4, "P15cu.7 pack cost: M4A1 (4) + HK USP (2) + 4 packs = 10; the packs are no slot's" );
+	Check( Validate( ParseWire( "5,m4a1,hkusp,knife,,,,,,004000000000", Known )).kind == ValidityKind::Valid, "P15cu.7 pack cost: that loadout is valid" );
+	const Validity over = Validate( ParseWire( "5,m4a1,hkusp,knife,,,,,,005000000000", Known ));
+	char text[96];
+	ValidityText( over, text, sizeof( text ));
+	Check( over.kind == ValidityKind::OverBudget && over.cost == 11 && strstr( text, "over 10 points" ), "P15cu.7 pack cost: one more pack is refused with 'over 10 points'" );
 	Loadout k = {};
 	k.slot[2] = FindByToken( "knife" );
-	Check( LoadoutCost( k ) == 0 && SlotCost( k, Slot::Melee ) == 0, "P15cr.3 mag cost: the knife stays free" );
-	Loadout e = {};
-	e.extraMags[0] = 3;
-	Check( LoadoutCost( e ) == 0 && SlotCost( e, Slot::Primary ) == 0, "P15cr.3 mag cost: magazines of an empty slot cost nothing" );
-	Loadout sh = {};
-	sh.slot[0] = FindByToken( "ballisticshield" ); sh.extraMags[0] = 2;
-	Check( LoadoutCost( sh ) == 4, "P15cr.3 mag cost: a gun with no price (the shield) adds nothing" );
-	Loadout s2 = {};
-	s2.slot[1] = FindByToken( "serbu" ); s2.extraMags[1] = 2;
-	Check( LoadoutCost( s2 ) == 7, "P15cr.3 mag cost: Serbu (5) + 2 magazines (1 each) = 7" );
+	Check( LoadoutCost( k ) == 0, "P15cu.7 pack cost: the knife stays free" );
+	k.packs[0] = 10;
+	Check( LoadoutCost( k ) == 10 && Validate( ParseWire( "5,,,knife,,,,,,a00000000000", Known )).kind == ValidityKind::Valid, "P15cu.7 pack cost: packs with no gun cost their points (10 packs of .338 = 10, valid)" );
+	k.packs[1] = 1;
+	Check( LoadoutCost( k ) == 11 && Validate( ParseWire( "5,,,knife,,,,,,a10000000000", Known )).kind == ValidityKind::OverBudget, "P15cu.7 pack cost: 11 packs with no gun are over budget" );
+	k.packs[0] = 0; k.packs[1] = 0; k.packs[5] = -3;
+	Check( LoadoutCost( k ) == 0, "P15cu.7 pack cost: a negative count costs nothing" );
+	Check( Validate( ParseWire( "5,,,knife,,,,,,a0000000000", Known )).malformed == Malformed::Packs && Validate( ParseWire( "5,,,knife,,,,,,a0000000000b", Known )).malformed == Malformed::Packs, "P15cu.7 pack cost: a non-number is refused" );
 }
 
-void TestLoadoutMagProfile( void )
+void TestLoadoutPackProfile( void )
 {
 	using namespace tf_loadout_profile;
 	Store s;
 	ParseJson( "{\"format\":1,\"profiles\":[{\"name\":\"A\",\"selectedLoadout\":1,\"loadouts\":[{\"primary\":\"weapon_ak47\",\"secondary\":\"weapon_hkusp\",\"melee\":\"weapon_knife\"},{},{}]}]}", s );
-	Check( s.profiles.size() == 1 && s.profiles[0].loadouts[0].mags[0] == 0 && s.profiles[0].loadouts[0].mags[1] == 0, "P15cr.3 profile: a file without the keys loads 0 / 0" );
-	const std::string plain = ToJson( s );
-	Check( plain.find( "primaryMags" ) == std::string::npos && plain.find( "secondaryMags" ) == std::string::npos, "P15cr.3 profile: nothing is written until a count is set" );
-	Check( WireForSelected( s ) == "3,ak47,hkusp,knife,,,,,", "P15cr.3 profile: the wire of 0 / 0 is the v3 text" );
-	Check( StepExtraMags( s, 0, Slot::Primary, 1 ) == CountResult::Set && s.profiles[0].loadouts[0].mags[0] == 1, "P15cr.3 profile: + on the Primary slot sets 1" );
-	Check( StepExtraMags( s, 0, Slot::Secondary, 1 ) == CountResult::OverBudget && s.profiles[0].loadouts[0].mags[1] == 0, "P15cr.3 profile: + over the budget (AK-47 5 + 3 + USP 2 + 1 = 11) is refused" );
-	Check( WireForSelected( s ) == "4,ak47,hkusp,knife,,,,,,1,0", "P15cr.3 profile: WireForSelected carries the counts (v4)" );
-	Check( StepExtraMags( s, 0, Slot::Primary, 1 ) == CountResult::OverBudget, "P15cr.3 profile: a second AK-47 magazine (3) is over budget" );
+	bool zero = s.profiles.size() == 1;
+	for( int t = 0; t < kPackTypes; t++ )
+		zero = zero && s.profiles[0].loadouts[0].packs[t] == 0;
+	Check( zero, "P15cu.7 profile: a file without the key loads no packs" );
+	Check( ToJson( s ).find( "ammoPacks" ) == std::string::npos && WireForSelected( s ) == "3,ak47,hkusp,knife,,,,,", "P15cu.7 profile: nothing is written until a pack is bought; the wire is the v3 text" );
+	Check( StepPacks( s, 0, 3, 1 ) == CountResult::Set && s.profiles[0].loadouts[0].packs[3] == 1, "P15cu.7 profile: + a 7.62x39 pack" );
+	Check( StepPacks( s, 0, 3, 1 ) == CountResult::Set && StepPacks( s, 0, 3, 1 ) == CountResult::Set && StepPacks( s, 0, 3, 1 ) == CountResult::OverBudget && s.profiles[0].loadouts[0].packs[3] == 3, "P15cu.7 profile: + over the budget (AK-47 5 + USP 2 + 4 packs = 11) is refused" );
+	Check( WireForSelected( s ) == "5,ak47,hkusp,knife,,,,,,000300000000", "P15cu.7 profile: WireForSelected carries the packs (v5)" );
 	const std::string json = ToJson( s );
-	Check( json.find( "\"primaryMags\": 1" ) != std::string::npos && json.find( "secondaryMags" ) == std::string::npos, "P15cr.3 profile: only the set key is written" );
+	Check( json.find( "\"ammoPacks\"" ) != std::string::npos && json.find( "\"762x39\": 3" ) != std::string::npos && json.find( "primaryMags" ) == std::string::npos, "P15cu.7 profile: only the bought type is written, under ammoPacks" );
 	Store back;
 	ParseJson( json.c_str(), back );
-	Check( back.profiles.size() == 1 && back.profiles[0].loadouts[0].mags[0] == 1 && back.profiles[0].loadouts[0].mags[1] == 0 && WireForSelected( back ) == WireForSelected( s ), "P15cr.3 profile: the counts round-trip through the file" );
-	Check( StepExtraMags( s, 0, Slot::Primary, -1 ) == CountResult::Set && s.profiles[0].loadouts[0].mags[0] == 0, "P15cr.3 profile: - gives it back" );
-	Check( StepExtraMags( s, 0, Slot::Primary, -1 ) == CountResult::OutOfRange, "P15cr.3 profile: - below 0 is OutOfRange" );
-	Check( StepExtraMags( s, 0, Slot::Melee, 1 ) == CountResult::NotMagSlot && StepExtraMags( s, 0, Slot::Explosive, 1 ) == CountResult::NotMagSlot, "P15cr.3 profile: Melee and grenade slots are NotMagSlot" );
-	Check( StepExtraMags( s, 1, Slot::Primary, 1 ) == CountResult::Empty, "P15cr.3 profile: an empty slot is Empty" );
-	Check( StepExtraMags( s, 7, Slot::Primary, 1 ) == CountResult::NoProfile, "P15cr.3 profile: a bad loadout index is NoProfile" );
-	// a different gun, and Remove, reset the count
-	s.profiles[0].loadouts[0].mags[0] = 1;
+	Check( back.profiles.size() == 1 && back.profiles[0].loadouts[0].packs[3] == 3 && WireForSelected( back ) == WireForSelected( s ), "P15cu.7 profile: the packs round-trip through the file" );
+	Check( StepPacks( s, 0, 3, -3 ) == CountResult::Set && s.profiles[0].loadouts[0].packs[3] == 0 && StepPacks( s, 0, 3, -1 ) == CountResult::OutOfRange, "P15cu.7 profile: - gives packs back; below 0 is OutOfRange" );
+	Check( StepPacks( s, 0, 12, 1 ) == CountResult::NotPackType && StepPacks( s, 0, -1, 1 ) == CountResult::NotPackType && StepPacks( s, 7, 0, 1 ) == CountResult::NoProfile, "P15cu.7 profile: a bad type is NotPackType, a bad loadout index NoProfile" );
+	// a pack belongs to no slot
+	s.profiles[0].loadouts[0].packs[2] = 2;
 	int cost = 0;
-	Check( TryPlace( s, 0, "weapon_ak47", nullptr, &cost ) == PlaceResult::Placed && s.profiles[0].loadouts[0].mags[0] == 1, "P15cr.3 profile: the same gun again keeps its magazines" );
-	Check( TryPlace( s, 0, "weapon_mac10", nullptr, &cost ) == PlaceResult::Placed && s.profiles[0].loadouts[0].mags[0] == 0 && cost == 4, "P15cr.3 profile: another gun in the slot resets its magazines (cost 2 + 2 = 4)" );
-	s.profiles[0].loadouts[0].mags[1] = 2;
-	Check( ClearSlot( s, 0, Slot::Secondary ) && s.profiles[0].loadouts[0].mags[1] == 0, "P15cr.3 profile: Remove resets the count" );
-	s.profiles[0].loadouts[0].mags[0] = 3;
-	Check( PlaceWeapon( s, 0, "weapon_ak47", nullptr ) == PlaceResult::Placed && s.profiles[0].loadouts[0].mags[0] == 0, "P15cr.3 profile: PlaceWeapon of another gun resets the count" );
+	Check( TryPlace( s, 0, "weapon_mac10", nullptr, &cost ) == PlaceResult::Placed && s.profiles[0].loadouts[0].packs[2] == 2 && cost == 2 + 2 + 2, "P15cu.7 profile: another gun in the slot keeps the packs (cost 2 + 2 + 2 packs)" );
+	Check( ClearSlot( s, 0, Slot::Secondary ) && s.profiles[0].loadouts[0].packs[2] == 2, "P15cu.7 profile: Remove keeps the packs" );
+	Check( PlaceWeapon( s, 0, "weapon_ak47", nullptr ) == PlaceResult::Placed && s.profiles[0].loadouts[0].packs[2] == 2, "P15cu.7 profile: PlaceWeapon keeps the packs" );
+	// old keys convert
+	Store old;
+	const LoadReport rep = ParseJson( "{\"format\":1,\"profiles\":[{\"name\":\"A\",\"loadouts\":[{\"primary\":\"weapon_ak47\",\"secondary\":\"weapon_hkusp\",\"primaryMags\":1,\"secondaryMags\":2},{},{}]}]}", old );
+	Check( rep.convertedMags == 2 && old.profiles[0].loadouts[0].packs[3] == 1 && old.profiles[0].loadouts[0].packs[5] == 1 && ProfileValidity( old.profiles[0] ).loadout == -1 && LoadoutCost( old.profiles[0].loadouts[0] ) == 9,
+		"P15cu.7 profile: an old file (AK-47 primaryMags 1, HK USP secondaryMags 2) loads as 1 pack of 7.62x39 and 1 of .45 ACP (convertedMags 2, cost 9, valid)" );
+	const std::string newForm = ToJson( old );
+	Check( newForm.find( "primaryMags" ) == std::string::npos && newForm.find( "secondaryMags" ) == std::string::npos && newForm.find( "\"ammoPacks\"" ) != std::string::npos, "P15cu.7 profile: the saved file has ammoPacks and no old key" );
+	Store again;
+	const LoadReport rep2 = ParseJson( newForm.c_str(), again );
+	Check( rep2.convertedMags == 0 && again.profiles[0].loadouts[0].packs[3] == 1 && again.profiles[0].loadouts[0].packs[5] == 1, "P15cu.7 profile: the new form loads with nothing to convert" );
 	Store hand;
-	ParseJson( "{\"format\":1,\"profiles\":[{\"name\":\"A\",\"loadouts\":[{\"primary\":\"weapon_ak47\",\"primaryMags\":40,\"secondaryMags\":-3},{},{}]}]}", hand );
-	Check( hand.profiles[0].loadouts[0].mags[0] == 40 && hand.profiles[0].loadouts[0].mags[1] == 0 && ProfileValidity( hand.profiles[0] ).loadout == 0, "P15cr.3 profile: a hand-edited value is kept as read (negative -> 0) and the profile is refused" );
-	Store over;
-	ParseJson( "{\"format\":1,\"profiles\":[{\"name\":\"A\",\"loadouts\":[{\"primary\":\"weapon_ak47\",\"secondary\":\"weapon_hkusp\",\"primaryMags\":2},{},{}]}]}", over );
-	Check( ProfileValidity( over.profiles[0] ).loadout == 0 && ProfileValidity( over.profiles[0] ).validity.kind == ValidityKind::OverBudget, "P15cr.3 profile: a profile over budget with magazines is refused as today" );
-	Check( LoadoutCost( over.profiles[0].loadouts[0] ) == 13 && SlotCostOf( over.profiles[0].loadouts[0], Slot::Primary ) == 11, "P15cr.3 profile: LoadoutCost and SlotCostOf count the magazines" );
+	const LoadReport rep3 = ParseJson( "{\"format\":1,\"profiles\":[{\"name\":\"A\",\"loadouts\":[{\"primary\":\"weapon_m4a1\",\"ammoPacks\":{\"556nato\":3,\"badtype\":2,\"9mm\":-1,\"45acp\":\"x\",\"57mm\":11}},{},{}]}]}", hand );
+	Check( rep3.rejectedPacks == 4 && hand.profiles[0].loadouts[0].packs[2] == 3 && hand.profiles[0].loadouts[0].packs[4] == 0 && hand.profiles[0].loadouts[0].packs[5] == 0 && hand.profiles[0].loadouts[0].packs[7] == 0,
+		"P15cu.7 profile: a hand-edited ammoPacks keeps the good entry and drops an unknown type, a negative, a non-number and 11 (rejectedPacks 4)" );
+	Store both;
+	ParseJson( "{\"format\":1,\"profiles\":[{\"name\":\"A\",\"loadouts\":[{\"primary\":\"weapon_ak47\",\"primaryMags\":40,\"secondaryMags\":-3,\"ammoPacks\":{\"762x39\":2}},{},{}]}]}", both );
+	Check( both.profiles[0].loadouts[0].packs[3] == 10 && ProfileValidity( both.profiles[0] ).loadout == 0, "P15cu.7 profile: a hand-edited old count is capped at 10 packs and the profile is refused as over budget" );
+	Check( LoadoutCost( both.profiles[0].loadouts[0] ) == 15 && SlotCostOf( both.profiles[0].loadouts[0], Slot::Primary ) == 5, "P15cu.7 profile: LoadoutCost counts the packs, SlotCostOf does not" );
+}
+
+// P15cu.8: the pure inputs of the Equipment tab's ammo pack cards (order, warning, the packs kept when the gun changes)
+void TestPackCardRules( void )
+{
+	using namespace tf_ammo_packs;
+	int order[kTypes];
+	auto warned = [&]( const char *pri, const char *sec ) { int n = 0; for( int t = 0; t < kTypes; t++ ) if( !Compatible( t, pri, sec )) n++; return n; };
+	Check( DisplayOrder( "weapon_m4a1", "weapon_hkusp", order ) == kTypes && !strcmp( tf_ammo_packs::At( order[0] ).ammo, "556nato" ) && !strcmp( tf_ammo_packs::At( order[1] ).ammo, "45acp" ), "P15cu.8 cards: M4A1 + HK USP show 5.56 NATO then .45 ACP first" );
+	Check( warned( "weapon_m4a1", "weapon_hkusp" ) == 10 && Compatible( IndexOf( "556nato" ), "weapon_m4a1", "weapon_hkusp" ) && Compatible( IndexOf( "45acp" ), "weapon_m4a1", "weapon_hkusp" ), "P15cu.8 cards: the warning is on the other 10 types" );
+	Check( DisplayOrder( "weapon_ak47", "weapon_hkusp", order ) == kTypes && !strcmp( tf_ammo_packs::At( order[0] ).ammo, "762x39" ) && !strcmp( tf_ammo_packs::At( order[1] ).ammo, "45acp" ) && !Compatible( IndexOf( "556nato" ), "weapon_ak47", "weapon_hkusp" ) && Compatible( IndexOf( "762x39" ), "weapon_ak47", "weapon_hkusp" ),
+		"P15cu.8 cards: with an AK-47 the 7.62x39 card is first and the 5.56 card has the warning" );
+	// the packs stay when the Primary changes (task 54), so the warning moves with the 5.56 packs kept
+	tf_loadout_profile::Store s;
+	tf_loadout_profile::ParseJson( "{\"format\":1,\"profiles\":[{\"name\":\"A\",\"loadouts\":[{\"primary\":\"weapon_m4a1\",\"secondary\":\"weapon_hkusp\",\"ammoPacks\":{\"556nato\":3}},{},{}]}]}", s );
+	Check( s.profiles.size() == 1 && s.profiles[0].loadouts[0].packs[IndexOf( "556nato" )] == 3, "P15cu.8 cards: the file's 5.56 packs load" );
+	Check( tf_loadout_profile::PlaceWeapon( s, 0, "weapon_ak47", nullptr ) == tf_loadout_profile::PlaceResult::Placed && s.profiles[0].loadouts[0].packs[IndexOf( "556nato" )] == 3
+		&& !Compatible( IndexOf( "556nato" ), s.profiles[0].loadouts[0].slot[0].c_str(), s.profiles[0].loadouts[0].slot[1].c_str()) && Compatible( IndexOf( "762x39" ), s.profiles[0].loadouts[0].slot[0].c_str(), s.profiles[0].loadouts[0].slot[1].c_str()),
+		"P15cu.8 cards: M4A1 -> AK-47 moves the warning to the 5.56 card and keeps its 3 packs" );
+	Check( warned( "", "" ) == kTypes && warned( nullptr, nullptr ) == kTypes && warned( "weapon_knife", "weapon_ballisticshield" ) == kTypes, "P15cu.8 cards: a knife-only or shield-only loadout warns all 12 cards" );
+	Check( DisplayOrder( "weapon_mp5navy", "weapon_glock18", order ) == kTypes && !strcmp( tf_ammo_packs::At( order[0] ).ammo, "9mm" ) && strcmp( tf_ammo_packs::At( order[1] ).ammo, "9mm" ) && Compatible( IndexOf( "9mm" ), "weapon_mp5navy", "weapon_glock18" ) && warned( "weapon_mp5navy", "weapon_glock18" ) == 11,
+		"P15cu.8 cards: MP5 + Glock 18 show one 9 mm card first, without the warning" );
+	bool seen[kTypes] = {};
+	DisplayOrder( "weapon_awp", "weapon_deagle", order );
+	bool perm = true;
+	for( int t = 0; t < kTypes; t++ ) { perm = perm && order[t] >= 0 && order[t] < kTypes && !seen[order[t]]; seen[order[t]] = true; }
+	Check( perm, "P15cu.8 cards: the order is a permutation of the 12 types" );
+	tf_loadout_profile::Store old;
+	tf_loadout_profile::ParseJson( "{\"format\":1,\"profiles\":[{\"name\":\"A\",\"loadouts\":[{\"primary\":\"weapon_ak47\",\"secondary\":\"weapon_hkusp\",\"primaryMags\":1,\"secondaryMags\":2},{},{}]}]}", old );
+	const tf_loadout_profile::Loadout &ol = old.profiles[0].loadouts[0];
+	DisplayOrder( ol.slot[0].c_str(), ol.slot[1].c_str(), order );
+	Check( ol.packs[IndexOf( "762x39" )] == 1 && ol.packs[IndexOf( "45acp" )] == 1 && !strcmp( tf_ammo_packs::At( order[0] ).ammo, "762x39" ) && !strcmp( tf_ammo_packs::At( order[1] ).ammo, "45acp" ), "P15cu.8 cards: a converted old profile shows its packs on the first two cards" );
+	char t[96];
+	GunRowText( "M4A1", 2, RoundsFor( IndexOf( "556nato" ), 2 ), t, sizeof( t ));
+	Check( !strcmp( t, "M4A1 - 2 spare magazines + 60 rounds" ), "P15cu.8 cards: the gun row reads \"M4A1 - 2 spare magazines + 60 rounds\"" );
+	GunRowText( "M4A1", 2, 0, t, sizeof( t ));
+	Check( !strcmp( t, "M4A1 - 2 spare magazines" ), "P15cu.8 cards: no packs of its type: \"M4A1 - 2 spare magazines\"" );
 }
 
 void LoadoutSelfTest_f( void )
@@ -1472,11 +1621,13 @@ void LoadoutSelfTest_f( void )
 	TestLoadoutPointsBar();
 	TestLoadoutRetired();
 	TestLoadoutRetiredAug();
-	TestMagazineCosts();
-	TestMagSpareText();
-	TestLoadoutMagWire();
-	TestLoadoutMagCost();
-	TestLoadoutMagProfile();
+	TestAmmoPackTable();
+	TestAmmoPackCoversGuns();
+	TestAmmoPackHelpers();
+	TestLoadoutPackWire();
+	TestLoadoutPackCost();
+	TestLoadoutPackProfile();
+	TestPackCardRules();
 	gEngfuncs.Con_Printf( "tf_loadout_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

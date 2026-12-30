@@ -57,6 +57,7 @@ constexpr float kZoneSwitchSlack = 150.0f;		// P15cm.7d: and by this much path c
 constexpr float kZoneSwitchFactor = 0.8f;		// another zone replaces the current one only when its path is shorter than this share of the current zone's			// the lead zone is chosen again at most this often
 constexpr float kGotoGiveUpS = 25.0f;			// no progress toward a hostage for this long: it is unreachable for this bot (retried after kUnreachableForgetS)
 constexpr float kUnreachableForgetS = 20.0f;
+constexpr float kAmbushSpacing = 3.0f * 39.37f;		// P15ct.4b: two hunters never hold ambush points closer than this
 constexpr float kCoverDist = 6.0f * 39.37f;		// P15cm.7: a covering bot stays within this of its leader
 
 Vector Feet( CBasePlayer *pl ) { return pl->pev->origin + Vector( 0, 0, pl->pev->mins.z ); }
@@ -142,6 +143,9 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 		m_guardWatchValid = false;
 		m_ambushValid = m_ambushArrived = false;
 		m_ambushKey = -1;
+		m_ambushBadN = 0;
+		m_ambushNoHostageN = 0;
+		m_ambushArrivedAt = -1.0f;
 		m_huntPhase = tf_bot::HuntPhase::Ambush;
 		m_hostageLiveAt = -1.0f;
 		SetPlanMode( false );
@@ -223,7 +227,11 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 				m_ambushKey = ambushKey;
 				m_ambushValid = false;
 				m_ambushArrived = false;
+				m_ambushBadN = 0;
+				m_ambushNoHostageN = 0;
+				m_ambushArrivedAt = -1.0f;
 			}
+			SetPlanMode( false );		// the plan mode is the hunter's ambush walk only (ChooseAmbush sets it)
 			if( want == Role::HuntRescue && hunt > 0 )
 				ALERT( at_console, "TFBOTH hunt slot=%d leader=%d role=hunt-rescue\n", m_index, hunt );
 		}
@@ -281,7 +289,10 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 		if( want == Role::HuntRescue )
 		{
 			if( hunt > 0 )
+			{
+				SetPlanMode( false );
 				HunterDecide( pl, now );
+			}
 			else
 			{
 				if( !m_ambushValid )
@@ -1148,26 +1159,104 @@ void CTfBot::HostageHunterStep( CBasePlayer *pl, float dt )
 // P15ct.4: the ambush point of a hunter: the route point 15-30 m of path from the hostages (cover preferred, tf_bot::AmbushIndex); a hunter whose group has no escort route ambushes from cover within 15 m of the group
 void CTfBot::ChooseAmbush( CBasePlayer *pl, int group, int route )
 {
-	float p[3];
-	int node = -1;
+	// the ambush point must be a node this bot can walk to (its own links, not the hostage's): try the route's point, then the points left on the route, then the group's other routes
+	const float now = gpGlobals->time;
 	Vector centre;
 	const bool haveCentre = tf_bot_team::HostageGroupCentre( group, centre );
-	bool byRoute = false;
-	if( tf_bot_escort_routes::AmbushPoint( group, route, p, &node ))
+	float p[3];
+	int node = -1;
+	bool found = false, byRoute = false, busy = false, hostageWalk = false;
+	int bad[16], nbad = 0;
+	for( int i = 0; i < m_ambushBadN && nbad < 16; i++ )
+		bad[nbad++] = m_ambushBad[i];
+	const int routes = tf_bot_escort_routes::RouteCount( group );
+	// the hunter first walks the ways a hostage can walk (the escort routes: no ladder, no swim, no long drop; bots stall on ladders), from its spawn; only when no point is reachable that way the player's own links
+	for( int pass = 0; pass < 2 && !found && !busy; pass++ )
 	{
-		m_ambushPos = Vector( p[0], p[1], p[2] );
-		byRoute = true;
+		const tf_nav::AbilityMask mask = pass == 0 ? tf_hostage_rules::kAbilityHostage : tf_bot_nav::kMask;
+		const tf_nav::ILinkCost *cost = pass == 0 ? tf_hostage_server::HostageLinkCost() : nullptr;
+		const int from = tf_nav_world::NearestReachableNode( Feet( pl ), mask, m_edict );
+		const int fromComp = pass == 0 && from >= 0 ? tf_hostage_server::HostageComponent( from, now ) : -1;
+		int searches = 0;
+		for( int step = 0; step < routes * 8 && !found && !busy && from >= 0; step++ )
+		{
+			const int r = ( route + step / 8 ) % routes;
+			if( !tf_bot_escort_routes::AmbushPoint( group, r, p, &node, bad, nbad ))
+				continue;
+			if( tf_bot_team::CampNear( tf_bot_map::Floor( node ), m_index, kAmbushSpacing ))
+			{
+				if( nbad < 16 )
+					bad[nbad++] = node;		// another hunter holds a point within 3 m: it would stand in this one's way (two bodies on one point were the cs_italy no-progress)
+				continue;
+			}
+			if( pass == 0 )
+			{
+				bool known = false;
+				for( int k = 0; k < m_ambushNoHostageN && !known; k++ )
+					known = m_ambushNoHostage[k] == node;
+				if( known || ( fromComp >= 0 && tf_hostage_server::HostageComponent( node, now ) != fromComp ))
+				{
+					if( nbad < 16 )
+						bad[nbad++] = node;		// another hostage component, or found unreachable before: no search
+					continue;
+				}
+			}
+			if( ++searches > 4 )
+			{
+				busy = true;		// at most 4 searches per call: the rest next tick
+				break;
+			}
+			tf_nav::Path *path = new tf_nav::Path();
+			const tf_nav::SearchResult res = tf_nav_world::FindPath( from, node, mask, &m_blacklist, now, *path, cost, (int)pl->m_tfTeam, false );
+			delete path;
+			if( res == tf_nav::SearchResult::Busy )
+			{
+				busy = true;
+				break;
+			}
+			if( res == tf_nav::SearchResult::Found )
+			{
+				found = true;
+				byRoute = true;
+				hostageWalk = pass == 0;
+				m_ambushPos = Vector( p[0], p[1], p[2] );
+				if( r != route )
+					ALERT( at_console, "TFBOTH ambush slot=%d route=%d unreachable: took route %d" "\n", m_index, route + 1, r + 1 );
+			}
+			else
+			{
+				if( pass == 0 && m_ambushNoHostageN < 24 )
+					m_ambushNoHostage[m_ambushNoHostageN++] = node;
+				ALERT( at_aiconsole, "TFBOTH ambush slot=%d route=%d node=%d not reachable from node %d (%s links): another point" "\n", m_index, r + 1, node, from, pass == 0 ? "hostage" : "player" );
+				if( nbad < 16 )
+					bad[nbad++] = node;
+			}
+		}
+		if( !found && !busy )
+			nbad = m_ambushBadN;		// the second pass starts from the persistent no-progress list only
 	}
-	else if( haveCentre )
+	if( busy )
+		return;		// the search budget is spent this frame: asked again at the next decision
+	if( !found )
 	{
-		const int cn = PickCamp( pl, centre );
-		node = cn >= 0 ? cn : tf_nav_world::NearestReachableNode( centre, tf_bot_nav::kMask, m_edict );
-		m_ambushPos = node >= 0 ? tf_bot_map::Floor( node ) : centre;
+		node = -1;
+		if( haveCentre )
+		{
+			const int cn = PickCamp( pl, centre );
+			node = cn >= 0 ? cn : tf_nav_world::NearestReachableNode( centre, tf_bot_nav::kMask, m_edict );
+			m_ambushPos = node >= 0 ? tf_bot_map::Floor( node ) : centre;
+		}
+		else
+			m_ambushPos = pl->pev->origin;
 	}
-	else
-		m_ambushPos = pl->pev->origin;
+	SetPlanMode( found && hostageWalk );		// the walk to the point uses the abilities and link view of the pass that found it
+	m_ambushNode = node;
+	if( node >= 0 )
+		tf_bot_team::ClaimCamp( node, m_index );
 	m_ambushValid = true;
 	m_ambushArrived = false;
+	m_ambushBest = 1e9f;
+	m_ambushBestAt = now;
 	m_hostageCentre = m_ambushPos;
 	ALERT( at_console, "TFBOTH ambush slot=%d route=%d at=%d group=%d by=%s dist-to-hostages=%.0f\n", m_index, route + 1, node, group, byRoute ? "route" : "centre", haveCentre ? ( m_ambushPos - centre ).Length2D() / 39.37f : -1.0f );
 }
@@ -1180,17 +1269,36 @@ void CTfBot::HunterAmbushStep( CBasePlayer *pl, float dt )
 		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
 		return;
 	}
+	const float now = gpGlobals->time;
 	const Vector feet = Feet( pl );
-	if(( m_ambushPos - feet ).Length2D() > 48.0f || fabsf( m_ambushPos.z - feet.z ) > 80.0f )
+	const float flat = ( m_ambushPos - feet ).Length2D();
+	if( flat > 48.0f || fabsf( m_ambushPos.z - feet.z ) > 80.0f )
 	{
 		m_ambushArrived = false;
+		// P15ct.4b: no progress toward the point for 12 s: that node is dropped and the next point of the route is chosen (a node the walk cannot take)
+		if( flat < m_ambushBest - 60.0f )
+		{
+			m_ambushBest = flat;
+			m_ambushBestAt = now;
+		}
+		else if( now - m_ambushBestAt > 12.0f )
+		{
+			if( m_ambushNode >= 0 && m_ambushBadN < 4 )
+				m_ambushBad[m_ambushBadN++] = m_ambushNode;
+			ALERT( at_console, "TFBOTH ambush-repick slot=%d node=%d why=no-progress flat=%.0f bad=%d" "\n", m_index, m_ambushNode, flat, m_ambushBadN );
+			m_ambushValid = false;
+			m_follower.Clear();
+			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+			return;
+		}
 		WalkTo( pl, m_ambushPos, dt, false, true );
 		return;
 	}
 	if( !m_ambushArrived )
 	{
 		m_ambushArrived = true;
-		ALERT( at_console, "TFBOTH ambush slot=%d arrived dist=%.0f\n", m_index, ( m_ambushPos - feet ).Length2D());
+		m_ambushArrivedAt = m_hostageLiveAt >= 0.0f ? now - m_hostageLiveAt : 0.0f;
+		ALERT( at_console, "TFBOTH ambush-arrived slot=%d route=%d at=%d dist=%.0f t=%.1f" "\n", m_index, m_ambushKey >= 0 ? m_ambushKey % 8 + 1 : 0, m_ambushNode, flat, m_ambushArrivedAt );
 	}
 	Vector centre;
 	if( tf_bot_team::HostageGroupCentre( m_hostageGroup, centre ))

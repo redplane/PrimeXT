@@ -55,6 +55,8 @@ void ResetLimits( CBasePlayer *pl )
 		pl->m_tfAmmoLimit[i] = -1;
 	pl->m_tfMagCounted = 0;
 	pl->m_tfMagLoadoutTypes = 0;
+	for( int i = 0; i < MAX_AMMO_SLOTS; i++ )
+		pl->m_tfMagBought[i] = 0;
 	pl->m_tfMagEquipping = false;
 	pl->m_tfMagLimited = false;
 	pl->m_tfMagNextCapLog = 0.0f;
@@ -87,7 +89,7 @@ EquipScope::~EquipScope()
 		m_pl->m_tfMagEquipping = m_was;
 }
 
-int GiveSpare( CBasePlayer *pl, const char *classname, int extraMags )
+int GiveSpare( CBasePlayer *pl, const char *classname )
 {
 	if( !Limited( pl ))
 		return 0;
@@ -95,7 +97,7 @@ int GiveSpare( CBasePlayer *pl, const char *classname, int extraMags )
 	int idx = -1, wid = -1;
 	if( !row || !TypeOf( classname, &idx, &wid ))
 		return 0;
-	const int mags = tf_magazines::SpareAtSpawn( row->kind ) + ( extraMags > 0 ? extraMags : 0 );
+	const int mags = tf_magazines::SpareAtSpawn( row->kind );
 	int limit = pl->m_tfAmmoLimit[idx] + mags * row->magazine;
 	if( limit > tf_magazines::kMaxReserve )
 		limit = tf_magazines::kMaxReserve;
@@ -107,6 +109,54 @@ int GiveSpare( CBasePlayer *pl, const char *classname, int extraMags )
 		pl->m_tfMagCounted |= Bit( wid );
 	pl->m_tfMagLoadoutTypes |= Bit( idx );
 	return added;
+}
+
+int GivePacks( CBasePlayer *pl, const int packs[tf_ammo_packs::kTypes] )
+{
+	if( !Limited( pl ))
+		return 0;
+	int total = 0, kinds = 0;
+	char list[256] = "";
+	for( int t = 0; t < tf_ammo_packs::kTypes; t++ )
+	{
+		if( packs[t] <= 0 )
+			continue;
+		const tf_ammo::AmmoType *ammo = tf_ammo::ByName( tf_ammo_packs::At( t ).ammo );
+		const int idx = ammo ? CBasePlayer::GetAmmoIndex( ammo->name ) : -1;
+		if( idx < 0 || idx >= MAX_AMMO_SLOTS )
+			continue;
+		int limit = pl->m_tfAmmoLimit[idx] + tf_ammo_packs::RoundsFor( t, packs[t] );
+		if( limit > tf_magazines::kMaxReserve )
+			limit = tf_magazines::kMaxReserve;
+		const int added = limit - pl->m_tfAmmoLimit[idx];
+		pl->m_tfAmmoLimit[idx] = limit;
+		const int reserve = pl->m_rgAmmo[idx] + added;
+		pl->m_rgAmmo[idx] = reserve > limit ? limit : reserve;
+		pl->m_tfMagBought[idx] += added;
+		total += added;
+		kinds++;
+		char one[48];
+		snprintf( one, sizeof( one ), "%s%s:%d(%d)", list[0] ? "," : "", ammo->name, packs[t], added );
+		strncat( list, one, sizeof( list ) - strlen( list ) - 1 );
+	}
+	if( kinds )
+		ALERT( at_console, "TFMAG packs player=%d list=%s rounds=%d\n", pl->entindex(), list, total );
+	return total;
+}
+
+int BoughtRounds( const CBasePlayer *pl, int ammoIndex )
+{
+	if( !Limited( pl ) || ammoIndex < 0 || ammoIndex >= MAX_AMMO_SLOTS )
+		return 0;
+	return pl->m_tfMagBought[ammoIndex];
+}
+
+void ClampToLimit( CBasePlayer *pl, int ammoIndex )
+{
+	if( !Limited( pl ) || ammoIndex < 0 || ammoIndex >= MAX_AMMO_SLOTS )
+		return;
+	if( pl->m_rgAmmo[ammoIndex] > pl->m_tfAmmoLimit[ammoIndex] )
+		pl->m_rgAmmo[ammoIndex] = pl->m_tfAmmoLimit[ammoIndex];
 }
 
 void BeforeNewGun( CBasePlayer *pl, int weaponId )
@@ -133,7 +183,7 @@ void BeforeNewGun( CBasePlayer *pl, int weaponId )
 	ALERT( at_console, "TFMAG raise player=%d weapon=%s type=%s limit=%d->%d\n", pl->entindex(), e->classname, CBaseWeaponContext::AmmoInfoArray[idx].pszName, old, limit );
 }
 
-void OnGunRemoved( CBasePlayer *pl, const char *classname, int extraMags )
+void OnGunRemoved( CBasePlayer *pl, const char *classname )
 {
 	if( !Limited( pl ))
 		return;
@@ -142,12 +192,14 @@ void OnGunRemoved( CBasePlayer *pl, const char *classname, int extraMags )
 	if( !row || !TypeOf( classname, &idx, &wid ) || !( pl->m_tfMagCounted & Bit( wid )))
 		return;
 	pl->m_tfMagCounted &= ~Bit( wid );
-	int limit = pl->m_tfAmmoLimit[idx] - tf_magazines::SpareRounds( classname ) - ( extraMags > 0 ? extraMags : 0 ) * row->magazine;
+	int limit = pl->m_tfAmmoLimit[idx] - tf_magazines::SpareRounds( classname );
+	if( limit < pl->m_tfMagBought[idx] )
+		limit = pl->m_tfMagBought[idx];	// P15cu.7: the bought pack rounds stay
 	if( limit < 0 )
 		limit = 0;
 	pl->m_tfAmmoLimit[idx] = limit;
-	if( limit == 0 )
-		pl->m_tfMagLoadoutTypes &= ~Bit( idx );
+	if( limit == pl->m_tfMagBought[idx] )
+		pl->m_tfMagLoadoutTypes &= ~Bit( idx );	// no gun of the loadout holds this type any more: the next one picked up raises the limit again
 	if( pl->m_rgAmmo[idx] > limit )
 		pl->m_rgAmmo[idx] = limit;
 }
@@ -174,8 +226,8 @@ void LogSpawn( CBasePlayer *pl )
 	int lines = 0;
 	for( int idx = 0; idx < MAX_AMMO_SLOTS; idx++ )
 	{
-		if( !( pl->m_tfMagLoadoutTypes & Bit( idx )))
-			continue;
+		if( !( pl->m_tfMagLoadoutTypes & Bit( idx )) && pl->m_tfMagBought[idx] <= 0 )
+			continue;	// P15cu.7: a type with bought rounds and no gun of it is listed too
 		char guns[256] = "";
 		for( int t = 0; t < MAX_ITEM_TYPES; t++ )
 			for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
@@ -189,7 +241,7 @@ void LogSpawn( CBasePlayer *pl )
 					strncat( guns, cn, sizeof( guns ) - strlen( guns ) - 1 );
 				}
 			}
-		ALERT( at_console, "TFMAG spawn player=%d type=%s reserve=%d limit=%d guns=%s\n", pl->entindex(), CBaseWeaponContext::AmmoInfoArray[idx].pszName, pl->m_rgAmmo[idx], pl->m_tfAmmoLimit[idx], guns );
+		ALERT( at_console, "TFMAG spawn player=%d type=%s reserve=%d limit=%d bought=%d guns=%s\n", pl->entindex(), CBaseWeaponContext::AmmoInfoArray[idx].pszName, pl->m_rgAmmo[idx], pl->m_tfAmmoLimit[idx], pl->m_tfMagBought[idx], guns );
 		lines++;
 	}
 	if( !lines )
