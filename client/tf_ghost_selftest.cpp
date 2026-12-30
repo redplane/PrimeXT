@@ -23,6 +23,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_shieldcarry.h"
 #include "tf_damage_kind.h"
 #include "tf_vip_rules.h"
+#include "tf_armour.h"
+#include "weapons/tf_melee.h"
+#include "weapons/tf_shield.h"
 #include <string.h>
 #include <math.h>
 
@@ -293,20 +296,71 @@ void TestSendFor( void )
 	Check( SendFor( View::Enemy, run, true, amt ) == Send::Faded && amt == 26, "TestSendFor: a Special Force spectator watching a running ghost gets 26" );
 }
 
-void TestMeleeOneHit( void )
+// P15cu.5 (Q10a): the rear 90 degree arc, flat, inclusive at 45 degrees
+void TestGhostBackArc( void )
 {
 	using namespace tf_ghost_rules;
-	const int rebel = 1, sf = 2;
-	Check( MeleeOneHitKills( true, rebel, sf ), "TestMeleeOneHit: a ghost (Rebel) hitting a Special Force player in a Ghost match kills at once" );
-	Check( !MeleeOneHitKills( false, rebel, sf ), "TestMeleeOneHit: outside a Ghost match the knife is unchanged" );
-	Check( !MeleeOneHitKills( true, sf, rebel ) && !MeleeOneHitKills( true, sf, sf ), "TestMeleeOneHit: the Special Force knife is unchanged (against a Rebel or a teammate)" );
-	Check( !MeleeOneHitKills( true, rebel, rebel ), "TestMeleeOneHit: a ghost never one-hits a Rebel teammate" );
-	Check( !MeleeOneHitKills( true, 0, sf ), "TestMeleeOneHit: an attacker who is not a living ghost (team 0) never does" );
-	Check( !MeleeOneHitKills( true, rebel, 0 ) && !MeleeOneHitKills( true, rebel, 3 ) && !MeleeOneHitKills( true, rebel, -1 ), "TestMeleeOneHit: an unassigned or unknown victim team is never one-hit" );
-	Check( MeleeHitDamage( 35, true ) == kOneHitDamage && MeleeHitDamage( 42, true ) == kOneHitDamage && MeleeHitDamage( 2000, true ) == 2000, "TestMeleeOneHit: the one-hit damage is kOneHitDamage, never below the knife damage" );
-	Check( MeleeHitDamage( 35, false ) == 35 && MeleeHitDamage( 42, false ) == 42, "TestMeleeOneHit: without a one-hit the damage is the knife damage" );
-	// through the melee armour share (0.90 to health): 100 HP, 100 armour, Kevlar + Helmet: the health damage is still above 100
-	Check( (float)kOneHitDamage * 0.90f >= 100.0f * 5.0f, "TestMeleeOneHit: even at a 90 % health share the hit is many times a full health bar" );
+	const float kPi = 3.14159265358979f;
+	// the victim at the origin facing yaw `yaw`; the attacker on a 100 u circle `off` degrees away from straight behind (side = +1 / -1)
+	const float yaws[4] = { 0.0f, 90.0f, 270.0f, -45.0f };
+	const float offs[6] = { 0.0f, 30.0f, 44.0f, 45.0f, 46.0f, 90.0f };
+	const bool want[6] = { true, true, true, true, false, false };
+	bool allOk = true, allMeasured = true;
+	for( int y = 0; y < 4; y++ )
+		for( int side = -1; side <= 1; side += 2 )
+			for( int k = 0; k < 6; k++ )
+			{
+				const float ang = ( yaws[y] + 180.0f + side * offs[k] ) * kPi / 180.0f;
+				const float off = RearOffDeg( yaws[y], 0.0f, 0.0f, 100.0f * cosf( ang ), 100.0f * sinf( ang ));
+				if( FromBehind( off ) != want[k] )
+					allOk = false;
+				if( fabsf( off - offs[k] ) > 0.05f )
+					allMeasured = false;
+			}
+	Check( allOk, "TestGhostBackArc: behind at 0, 30, 44 and 45 (inclusive) degrees, not at 46 or 90, every victim yaw, both sides" );
+	Check( allMeasured, "TestGhostBackArc: the measured angle is the angle off straight behind" );
+	Check( RearOffDeg( 0.0f, 0.0f, 0.0f, -100.0f, 0.0f ) < 0.01f && FromBehind( RearOffDeg( 0.0f, 0.0f, 0.0f, -100.0f, 0.0f )), "TestGhostBackArc: straight behind a victim facing east is 0 degrees" );
+	Check( RearOffDeg( 0.0f, 0.0f, 0.0f, 100.0f, 0.0f ) > 179.9f && !FromBehind( RearOffDeg( 0.0f, 0.0f, 0.0f, 100.0f, 0.0f )), "TestGhostBackArc: in front is 180 degrees, not behind" );
+	// height is not an argument at all: an attacker 100 u above at the same flat spot is the same call
+	Check( FromBehind( RearOffDeg( 0.0f, 0.0f, 0.0f, -50.0f, 0.0f )), "TestGhostBackArc: the flat spot decides (height, pitch and crouch are not inputs)" );
+	Check( RearOffDeg( 0.0f, 10.0f, 10.0f, 10.0f, 10.0f ) == 180.0f && !FromBehind( 180.0f ), "TestGhostBackArc: an attacker on the victim's spot is 180, not behind" );
+	Check( RearOffDeg( 0.0f, 10.0f, 10.0f, 10.5f, 10.0f ) == 180.0f, "TestGhostBackArc: under 1 u flat distance is 180" );
+	const float nan = nanf( "" );
+	Check( RearOffDeg( nan, 0.0f, 0.0f, -100.0f, 0.0f ) == 180.0f && RearOffDeg( 0.0f, nan, 0.0f, -100.0f, 0.0f ) == 180.0f && RearOffDeg( 0.0f, 0.0f, 0.0f, nan, 0.0f ) == 180.0f, "TestGhostBackArc: NaN inputs are not behind" );
+	Check( !FromBehind( nan ) && FromBehind( 45.0f ) && !FromBehind( 45.01f ), "TestGhostBackArc: FromBehind is inclusive at 45, false for NaN" );
+	Check( kBackArcHalfDeg == 45.0f && kBackMultiplier == 1.5f, "TestGhostBackArc: the constants are 45 degrees and x 1.5" );
+}
+
+// P15cu.5 (D5.3): who gets the x 1.5
+void TestGhostKnifeMultiplier( void )
+{
+	using namespace tf_ghost_rules;
+	const int sf = 2, rebel = 1;
+	Check( KnifeMultiplier( true, true, sf, true, true ) == 1.5f, "TestGhostKnifeMultiplier: a living ghost's knife on a Special Force player from behind in a Ghost match is x 1.5" );
+	Check( KnifeMultiplier( true, true, sf, true, false ) == 1.0f, "TestGhostKnifeMultiplier: not from behind: x 1" );
+	Check( KnifeMultiplier( false, true, sf, true, true ) == 1.0f, "TestGhostKnifeMultiplier: outside a Ghost match: x 1" );
+	Check( KnifeMultiplier( true, false, sf, true, true ) == 1.0f, "TestGhostKnifeMultiplier: a knife that is not a living ghost's (Special Force, zombie, nemesis): x 1" );
+	Check( KnifeMultiplier( true, true, rebel, true, true ) == 1.0f && KnifeMultiplier( true, true, 0, true, true ) == 1.0f, "TestGhostKnifeMultiplier: a Rebel or unassigned victim: x 1" );
+	Check( KnifeMultiplier( true, true, sf, false, true ) == 1.0f, "TestGhostKnifeMultiplier: a hostage (not a player): x 1" );
+}
+
+// P15cu.5 (D5.4): the order: knife damage (and bot bonus) x 1.5 -> the shield reduction -> the armour (90 % of melee to health), all in floats
+void TestGhostKnifeDamageOrder( void )
+{
+	using namespace tf_ghost_rules;
+	const float armour = tf_armour::kMeleeHealthShare;
+	const float slash = 35.0f, stab = 80.0f;
+	const float mul = KnifeMultiplier( true, true, 2, true, true );
+	Check( fabsf( slash * armour - 31.5f ) < 0.001f && fabsf( stab * armour - 72.0f ) < 0.001f, "TestGhostKnifeDamageOrder: from the front a slash takes 31.5 and a full stab 72 through Kevlar, no one-hit kill" );
+	Check( fabsf( slash * mul - 52.5f ) < 0.001f && fabsf( slash * mul * armour - 47.25f ) < 0.001f && (int)( slash * mul * armour ) == 47, "TestGhostKnifeDamageOrder: a slash from behind is 52.5, 47.25 through Kevlar (47 dealt)" );
+	Check( fabsf( stab * mul - 120.0f ) < 0.001f && fabsf( stab * mul * armour - 108.0f ) < 0.001f && stab * mul * armour >= 100.0f, "TestGhostKnifeDamageOrder: a full stab from behind is 120, 108 through Kevlar: it kills a 100 HP man" );
+	Check( stab * mul >= 100.0f, "TestGhostKnifeDamageOrder: without armour a full stab from behind does 120 (it kills)" );
+	const int botSlash = tf_melee::BotBonusDamage( 35, true, true ), botStab = tf_melee::BotBonusDamage( 80, true, true );
+	Check( botSlash == 42 && fabsf( botSlash * mul - 63.0f ) < 0.001f && fabsf( botStab * mul - 144.0f ) < 0.001f, "TestGhostKnifeDamageOrder: a bot ghost against a human: x 1.2 then x 1.5 (63 and 144)" );
+	// the shield (reduction 80 on the back): 120 -> 40 -> 36 through armour; a slash from the front into a hand-held shield: 35 -> 0
+	const float afterBack = 120.0f <= 80.0f ? 0.0f : 120.0f - 80.0f;
+	Check( afterBack == 40.0f && fabsf( afterBack * armour - 36.0f ) < 0.001f, "TestGhostKnifeDamageOrder: a full stab from behind into a back-carried shield (80): 120 -> 40 -> 36 through armour" );
+	Check( tf_shield::ReduceDamage( 35, 80 ) == 0 && tf_shield::ReduceDamage( 80, 80 ) == 0 && tf_shield::ReduceDamage( 81, 80 ) == 1, "TestGhostKnifeDamageOrder: a slash into a shield of 80 is stopped, as before" );
 }
 
 // P15cj.1 (D1): a living ghost takes no concussion (flashbang) damage; nobody else is protected, no other kind is stopped
@@ -488,7 +542,9 @@ void GhostSelfTest_f( void )
 	TestRenderAmt();
 	TestSendFor();
 	TestViewOf();
-	TestMeleeOneHit();	// P15cg.7
+	TestGhostBackArc();	// P15cu.5 (replaces TestMeleeOneHit, P15cg.7)
+	TestGhostKnifeMultiplier();
+	TestGhostKnifeDamageOrder();
 	TestConcussionImmune();	// P15cj.1
 	TestGhostShieldCount();	// P15cj.1
 	TestGhostSpeed();

@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_player_melee.h"
 #include "tf_ghost_server.h"
 #include "tf_ghost_rules.h"
+#include "tf_shield_server.h"
 #include "tf_zombie_server.h"
 #include "tf_hitbox_pose.h"
 #include <stdio.h>
@@ -69,6 +70,11 @@ bool BotBonusApplies( CBasePlayer *pl, CBaseEntity *target )
 {
 	return FBitSet( pl->pev->flags, FL_FAKECLIENT ) && target && target->IsPlayer() && !FBitSet( target->pev->flags, FL_FAKECLIENT );
 }
+
+#ifdef TF_DEV_TESTS
+enum { kSoundNone = 0, kSoundShield, kSoundShieldFlesh, kSoundFlesh, kSoundWall };
+int g_lastSound = kSoundNone;
+#endif
 
 const char *PickOne( const char *const *list, int n )
 {
@@ -125,16 +131,28 @@ int ApplyMeleeDamage( CBasePlayer *pl, const tf_melee::Def &d, const Hit &h, int
 	const Vector dir = gpGlobals->v_forward;
 	int dealt = 0;
 	damage = tf_melee::BotBonusDamage( damage, FBitSet( pl->pev->flags, FL_FAKECLIENT ) != 0, BotBonusApplies( pl, target ));
-	const int bloodDamage = damage;	// the blood of a one-hit kill is the blood of the knife's own damage
-	// P15cg.7: a living ghost's hit kills the Special Force player it touches, health and armour aside (a slash and a stab alike, a human or a bot ghost)
-	const bool oneHit = tf_ghost_server::MeleeKillsAtOnce( pl, target );
-	damage = tf_ghost_rules::MeleeHitDamage( damage, oneHit );
-	if( oneHit && h.kind == tf_melee::SlashResult::Flesh && target->pev->takedamage != DAMAGE_NO && target->IsAlive())
-		ALERT( at_console, "TFGHOST onehit attacker=%d victim=%d hp=%.0f armour=%.0f dmg=%d\n", pl->entindex(), target->entindex(), target->pev->health, target->pev->armorvalue, damage );
+	const int bloodDamage = damage;	// the blood is the blood of the knife's own damage (before the back multiplier)
+	const float hpStart = target->pev->health;
+	const bool live = target->pev->takedamage != DAMAGE_NO && target->IsAlive();
+	// P15cu.5 (Q10): a living ghost's knife does x 1.5 on a Special Force player from behind (the value stays a float from here: 35 -> 52.5, a full stab 80 -> 120)
+	float rearOff = -1.0f;
+	const float mult = ( h.kind == tf_melee::SlashResult::Flesh && live ) ? tf_ghost_server::KnifeMultiplierFor( pl, target, rearOff ) : 1.0f;
+	const float baseDamage = (float)damage * mult;
+	float dmg = baseDamage;
+	// P15cu.5 (Q7b): the victim's shield (in hand or on the back) is tested here, before any sound: a knife hit it stops or reduces plays the shield hit at the contact point
+	tf_shield_server::MeleeStop stop;
+	stop.crossed = false;
+	if( h.kind == tf_melee::SlashResult::Flesh && live && tf_shield_server::MeleeOnShield( target, pl, dmg, stop ))
+		dmg = stop.after;
+	const bool stoppedAll = stop.crossed && dmg < 1.0f;	// nothing left: no flesh sound, no blood, no pain
+#ifdef TF_DEV_TESTS
+	g_lastSound = h.kind == tf_melee::SlashResult::Flesh ? ( stop.crossed ? ( stoppedAll ? kSoundShield : kSoundShieldFlesh ) : kSoundFlesh ) : kSoundWall;
+#endif
 
 	if( h.kind == tf_melee::SlashResult::Flesh )
 	{
-		EMIT_SOUND_DYN( ENT( pl->pev ), CHAN_ITEM, fleshSound ? fleshSound : PickOne( d.hitSound, 4 ), 1.0f, ATTN_NORM, 0, 94 + RANDOM_LONG( 0, 15 ));
+		if( !stoppedAll )
+			EMIT_SOUND_DYN( ENT( pl->pev ), CHAN_ITEM, fleshSound ? fleshSound : PickOne( d.hitSound, 4 ), 1.0f, ATTN_NORM, 0, 94 + RANDOM_LONG( 0, 15 ));
 	}
 	else
 	{
@@ -143,7 +161,7 @@ int ApplyMeleeDamage( CBasePlayer *pl, const tf_melee::Def &d, const Hit &h, int
 	}
 
 	// a dead body (a corpse), a weapon on the floor or a spectator takes nothing (they are not solid or cannot take damage); the world takes none
-	if( target->pev->takedamage != DAMAGE_NO && target->IsAlive())
+	if( live && !stoppedAll )
 	{
 		const float before = target->pev->health;
 		if( h.kind == tf_melee::SlashResult::Flesh )
@@ -157,16 +175,24 @@ int ApplyMeleeDamage( CBasePlayer *pl, const tf_melee::Def &d, const Hit &h, int
 		// P15ci.3 (Z14): a zombie's hand on a living human infects him at once, armour and hit group ignored: the hit does no damage (the blood and the sound above played)
 		if( h.kind == tf_melee::SlashResult::Flesh && tf_zombie_server::OnMeleeHit( pl, target, fleshSound != nullptr ) == tf_zombie_server::MeleeHit::Handled )
 			return 0;
-		target->TakeDamage( pl->pev, pl->pev, (float)damage, DMG_SLASH | DMG_NEVERGIB );
+		{
+			tf_shield_server::MeleeFiltered applied;	// the shield was applied above: TakeDamage's own shield hook leaves a knife alone
+			target->TakeDamage( pl->pev, pl->pev, dmg, DMG_SLASH | DMG_NEVERGIB );
+		}
 		const float after = target->pev->health;
 		dealt = (int)( before - after + 0.5f );
 		if( dealt < 0 )
 			dealt = 0;
 	}
+	// P15cu.5 (D5.6): one line per ghost knife hit on a Special Force player (both builds)
+	if( rearOff >= 0.0f )
+		ALERT( at_console, "TFGHOST knife attacker=%d victim=%d kind=%s angle=%.1f behind=%d mult=%.1f base=%.1f after-shield=%.1f hp=%.0f->%.0f\n", pl->entindex(), target->entindex(), fleshSound ? "stab" : "slash",
+			rearOff, mult > 1.0f ? 1 : 0, mult, baseDamage, dmg, hpStart, target->pev->health );
 	return dealt;
 }
 
 #ifdef TF_DEV_TESTS
+const char *DevLastSound() { return g_lastSound == kSoundShield ? "shield" : g_lastSound == kSoundShieldFlesh ? "shield+flesh" : g_lastSound == kSoundFlesh ? "flesh" : g_lastSound == kSoundWall ? "wall" : "none"; }
 namespace
 {
 Record g_records[kMaxRecords];

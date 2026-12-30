@@ -1,7 +1,7 @@
 /*
 tf_player_melee.h - Tactical Force P15as: the server swing of a melee weapon (called from CPlayerBaseMelee)
 The trace (a line, then a hull so a near-miss still connects), the sounds, the blood or the wall decal and the damage. The knife's numbers are the tf_melee::Def row.
-The first target along the aim is the only one hit. Every slash does the row's damage wherever it lands (no backstab, no hit-group multiplier): TakeDamage( DMG_SLASH )
+The first target along the aim is the only one hit. Every slash does the row's damage wherever it lands (no hit-group multiplier; only a ghost's knife from behind does x 1.5, P15cu.5): TakeDamage( DMG_SLASH )
 goes through the same armour and friendly-fire rules as a bullet. Single-player and multiplayer run this one code.
 Shared by the stab (P15as.2) and the bot bonus (P15as.4).
 
@@ -51,6 +51,8 @@ void StabSwing( CBasePlayer *pl, const tf_melee::Def &d, const char *weaponCode 
 void StabMiss( CBasePlayer *pl, const tf_melee::Def &d, const char *weaponCode, float elapsed );
 
 #ifdef TF_DEV_TESTS
+// P15cu.5: what the last ApplyMeleeDamage played on the attacker's side: "shield" (a shield stopped it all), "shield+flesh", "flesh", "wall", or "none"
+const char *DevLastSound();
 // test build: the record of the stabs (tf_test_melee reads it); result Miss = the window passed with nothing in reach
 struct StabRecord { int player; tf_melee::SlashResult result; int target; int dealt; float dist, reach, elapsed, progress, time, hpBefore, hpAfter; };
 int StabSwingTotal();			// swings since the last ResetStabRecords
