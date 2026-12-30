@@ -2595,7 +2595,7 @@ bool StDriveLeader( StrictRun &st, CBasePlayer *sf, float now )
 	}
 	// a leader that a crate, a corner or a ledge holds for 2 s (the straight walk between two waypoints is not always one a person walks) is put on the next waypoint: a test aid for the leader only, logged;
 	// the hostages are never moved by the stage
-	if(( feet - st.lastLeaderPos ).Length() > 24.0f || now < st.stopUntil )
+	if(( feet - st.lastLeaderPos ).Length2D() > 24.0f || now < st.stopUntil )
 	{
 		st.lastLeaderPos = feet;
 		st.leaderMovedAt = now;
