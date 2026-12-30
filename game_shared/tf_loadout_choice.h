@@ -15,10 +15,10 @@ namespace tf_loadout_choice
 
 enum class Slot : unsigned char { Primary = 0, Secondary, Melee, Explosive, Flash, Armor };	// P15bv.2: Armor is the sixth slot (Kevlar or Kevlar + Helmet; not a weapon)
 constexpr int kSlotCount = 6;
-constexpr int kWireVersion = 4;	// the newest version; ParseWire reads 1 (no armour field), 2 (no grenade counts), 3 and 4 (P15cr.3: the two extra-magazine counts)
-constexpr int kBaseWireVersion = 3;	// BuildWire writes 3 exactly as before, and 4 only when an extra-magazine count is not 0 (a 0 / 0 wire stays byte-identical)
+constexpr int kWireVersion = 5;	// the newest version; ParseWire reads 1 (no armour field), 2 (no grenade counts), 3, 4 (P15cr.3: the two extra-magazine counts, converted to packs on reading) and 5 (P15cu.7: the ammo packs)
+constexpr int kBaseWireVersion = 3;	// BuildWire writes 3 exactly as before, and 5 only when a pack is bought (a wire with no pack stays byte-identical)
 constexpr int kMinWireVersion = 1;
-int WireFieldCount( int version );	// P15bv.2, P15bv.4, P15cr.3: 1 -> 6, 2 -> 7, 3 -> 9, 4 -> 11, any other version 0
+int WireFieldCount( int version );	// P15bv.2, P15bv.4, P15cr.3, P15cu.7: 1 -> 6, 2 -> 7, 3 -> 9, 4 -> 11, 5 -> 10, any other version 0
 constexpr int kMaxWireLength = 79;	// P15bv.4: was 63 (the longest v3 wire is 64: 60 + the two counts)
 constexpr int kMaxTokenLength = 16;
 constexpr const char *kUserInfoKey = "_tfl";	// a "_" key is never sent to the other clients by the engine
@@ -50,11 +50,10 @@ const char *ReplacementFor( const char *classname );	// "weapon_glock17" -> "wea
 constexpr int kMaxGrenadeCount = 5, kDefaultGrenadeCount = 1;
 bool IsGrenadeSlot( Slot s );				// Explosive, Flash
 // nullptr = empty; count is 0 for an empty slot, 1 for a filled weapon or armour slot, 1..kMaxGrenadeCount for a filled grenade slot (ParseWire sets it; a hand-built Loadout sets it for a grenade slot)
-// P15cr.3: extraMags = the extra magazines bought for the gun of the Primary (index 0) and Secondary (index 1) slot; each costs tf_magazines::ExtraCostFor( gun ) points
-constexpr int kMagSlots = 2;
-constexpr int kMaxExtraMags = 10;	// the parse sanity cap (= kBudget; the budget is the only real limit)
-int MagSlotIndex( Slot s );		// Primary 0, Secondary 1, any other slot -1
-struct Loadout { const Choice *slot[kSlotCount]; int count[kSlotCount]; int extraMags[kMagSlots]; };
+// P15cu.7: packs[type] = the ammunition packs bought of each ammo type (tf_ammo_packs::kTypes, in table order); each costs 1 point; they belong to no slot
+constexpr int kPackTypes = 12;		// = tf_ammo_packs::kTypes (a static_assert in the .cpp)
+constexpr int kMaxExtraMags = 10;	// the sanity cap of the v4 (P15cr.3) extra-magazine counts, read only to be converted to packs
+struct Loadout { const Choice *slot[kSlotCount]; int count[kSlotCount]; int packs[kPackTypes]; };
 
 // P15bv.2: the armour of a loadout (the Armor slot: item_kevlar or item_assaultsuit; they are not weapons, never in the weapon registry)
 enum class ArmorKind : unsigned char { None = 0, Kevlar, KevlarHelmet };
@@ -73,7 +72,7 @@ bool IsMeleeChoice( const char *classname );	// a catalogue row in Slot::Melee
 int PickInHand( const int weights[kSlotCount] );
 
 enum class Reject : unsigned char { None = 0, Unknown, WrongSlot, NotChoosable, BadCount };	// BadCount (P15bv.4): a grenade count that is missing, not 1..5, or without a grenade
-enum class Malformed : unsigned char { None = 0, TooLong, Fields, Version };
+enum class Malformed : unsigned char { None = 0, TooLong, Fields, Version, Packs };	// Packs (P15cu.7): the pack field of a v5 wire is not 12 characters of 0-9 / a
 
 struct SlotReject { Slot slot; Reject why; char token[kMaxTokenLength + 1]; };	// token sanitised (printable, cut to 16)
 struct Parsed
@@ -89,8 +88,9 @@ Parsed ParseWire( const char *wire, bool ( *isKnownWeapon )( const char *classna
 // P15bv.5 (human 2026-12-16): every loadout has 10 points; each item costs points (Choice::cost; a grenade slot costs cost x count); the knife is free.
 constexpr int kBudget = 10;
 constexpr int kLowPointsLeft = 2;	// the points bar turns red at or below this many points left (human 2026-12-16)
-int LoadoutCost( const Loadout &l );	// the sum over the filled slots of cost x count (count 1 outside the grenade slots; a grenade slot with count 0 counts 1)
-int SlotCost( const Loadout &l, Slot s );	// one slot's points (0 for an empty slot)
+int LoadoutCost( const Loadout &l );	// the sum over the filled slots of cost x count (count 1 outside the grenade slots; a grenade slot with count 0 counts 1), plus 1 point per ammunition pack (P15cu.7)
+int SlotCost( const Loadout &l, Slot s );	// one slot's points (0 for an empty slot; the packs are not a slot)
+int PacksCost( const Loadout &l );	// P15cu.7: the points of the ammunition packs
 // the one validity rule (the server at connect and at a userinfo change, the menu, the client): the first problem in this order: Malformed, a reject, over budget.
 // An empty wire (no profile), a missing melee entry and an item the as_ VIP rule bans are valid.
 enum class ValidityKind : unsigned char { Valid = 0, Malformed, Rejected, OverBudget };
@@ -119,7 +119,7 @@ int RowForThumbDrag( int thumbTopY, int trackY, int trackH, int thumbH, int item
 
 int BuildWire( const Loadout &loadout, char *out, int size );	// the length written, -1 if size is too small
 const char *RejectName( Reject r );		// "", "unknown", "wrong-slot", "not-choosable", "bad-count"
-const char *MalformedName( Malformed m );	// "none", "too-long", "fields", "version"
+const char *MalformedName( Malformed m );	// "none", "too-long", "fields", "version", "packs"
 
 // P15aq.3: the in-game change (B). The rule is pure; the server judges, the client and the menu only show the verdict it sends.
 constexpr float kChangeRadius = 10.0f * 39.37f;	// 393.7 u: 10 m from the spawn point (inclusive)
