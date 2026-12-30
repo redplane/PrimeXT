@@ -32,6 +32,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_weapon_tactics.h"
 #include "bot/tf_bot_fire_hold.h"
 #include "bot/tf_bot_ghost.h"
+#include "bot/tf_bot_ghost_sneak.h"
 #include "bot/tf_bot_zombie.h"
 #include "bot/tf_bot_reroute.h"
 #include "bot/tf_bot_learn.h"
@@ -326,12 +327,37 @@ public:
 		Vector pushPos = Vector( 0, 0, 0 );		// where the push target was last known (seen now, own memory, or a mate's)
 		bool pushing = false;		// the current attack target is the low-health push target (the unaware-or-busy test is skipped)
 		int lowFlees = 0, lowPushes = 0, groupFlees = 0, groupPushes = 0, revengeGoals = 0;
+		// P15cu.6: sneak, mission, side, wait, flank, ambush (all reset with the struct)
+		bool sneak = false, waiting = false, sneakApproach = false, paceCrouch = false, frozenLeave = false, flankPending = false, flankRoute = false;
+		int preferEnt = 0, sneakTarget = 0, watchersWay = 0, heldCount = 0, ambushHits = 0, approachesStarted = 0, approachesBlocked = 0, freezes = 0, flankThrows = 0;
+		tf_bot::GhostTargetWhy sneakWhy = tf_bot::GhostTargetWhy::None;
+		tf_bot::AttackSide side = tf_bot::AttackSide::Back;
+		tf_bot::ShieldCarry carry = tf_bot::ShieldCarry::None;
+		tf_bot::SneakPace pace = tf_bot::SneakPace::Walk;
+		float waitSince = -100.0f, waitLogAt = -100.0f, frontSince = -100.0f, flankUntil = 0.0f, sidePtAt = -100.0f, approachLogAt = -100.0f, targetLogAt = -100.0f, avoidUntil[33] = {}, heldSince[33] = {};
+		float offBot = 0.0f;
+		Vector heldAt[33];
+		Vector sidePt = Vector( 0, 0, 0 );
+		int loggedSneakTarget = 0, loggedSide = -1, loggedPace = -1;
+		// the hold spot: 1 = an ambush spot on a Special Force route (no mission), 2 = the plant cover near the bomb site
+		int spotKind = 0, spotNode = -1;
+		bool spotArrived = false;
+		float spotSince = 0.0f, spotArrivedAt = 0.0f, spotLogAt = -100.0f;
+		Vector spotPos = Vector( 0, 0, 0 ), spotLook = Vector( 0, 0, 0 );
+		int spotRound = -1, viewCount = 0, sneakKeepEnt = 0;
+		bool inApproach = false, targetBlindBusy = false;
+		int spotWant = 0;
+		tf_bot::GhostMission mission = tf_bot::GhostMission::None;
 	};
 	void GhostGroupOrder( int kind, int fromEnt, float now, const Vector *pos, int n, int target, int teammates, int enemies );		// P15cl.6: a mate's order (1 flee, 2 push); read at this bot's next step
 	int GhostEnemiesNear( CBasePlayer *pl, float now, int *entOut, Vector *posOut, float *distOut, int maxOut ) const;		// P15cl.6: the Special Force players this bot and its group know (fresh, within kLowHealthEnemyM), nearest first
 	bool GhostKnownSf( int sf, float &timeOut, Vector &posOut ) const;		// P15cl.5: this bot's newest Seen / LastSeen / Heard entry of a Special Force player (the group query reads it; nothing is written)
 	const GhostRebel &RebelNow( void ) const { return m_gr; }
 	float MoveCapNow( void ) const { return m_moveCap; }
+	int GhostSneakPick( CBasePlayer *pl, float now, const int *ents, const float *distU, int n, int &watchersOut );		// P15cu.6 (D6.1): the mission target among the known Special Force players (0 none), reason in m_gr.sneakWhy
+	bool GhostSneakMove( CBasePlayer *pl, const Vector &tpos, float dt );		// P15cu.6: the wait, the walk to the side point (pace, crouch), the flank entry; true when it took the command
+	void GhostSpotUpdate( CBasePlayer *pl, float now, bool ambushOk );		// P15cu.6 (D6.6, D6.1 cover): the hold spot choice (tf_bot_ghost_ambush.cpp)
+	bool GhostSpotMove( CBasePlayer *pl, float dt );		// P15cu.6: the walk to the hold spot and the crouched hold; true when it took the command
 	void GhostRebelStep( CBasePlayer *pl, float now );		// D10.3 - D10.9, 10 Hz (after the brain): run / walk / still, the attack test, the flee state
 	void GhostNoticeBursts( CBasePlayer *pl, float now );		// P15cl.4 (D3): the guess of who a flashbang blinded
 	int GhostGuessTarget( CBasePlayer *pl, float now, float &leftOut );

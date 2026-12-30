@@ -376,6 +376,10 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 	const int forcedTarget = ReactForcedTarget();		// P15bb.2: a reaction in progress fights its attacker as soon as he is in view
 	if( forcedTarget > 0 )
 		pick = forcedTarget;
+	else if( m_gr.on && m_gr.preferEnt > 0 )		// P15cu.6 (D6.1): a ghost bot fights its mission target when he is in view
+		for( int i = 0; i < n; i++ )
+			if( ti[i].ent == m_gr.preferEnt )
+				pick = m_gr.preferEnt;
 	if( pick > 0 && now >= m_targetLogAt )
 	{
 		// log a pick that the shield preference changed (what the plain P15o score would have taken)

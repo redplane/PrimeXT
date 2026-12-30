@@ -1,0 +1,370 @@
+/*
+tf_bot_ghost_ambush.cpp - Tactical Force P15cu.6: the hold spots of a ghost bot (CTfBot members)
+D6.6: on a map with no mission the ghost bots are spread over ambush spots 3-10 m off the route from the Special Force spawn to the Rebel spawn, out of the passers' view until they are
+near; D6.1: on a bomb map one ghost covers the carrier's site from a spot within 15 m of it. The scoring is tf_bot::AmbushScore (game_shared/bot/tf_bot_ghost_sneak.h).
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+#include "player.h"
+#include "gamerules.h"
+#include "gamerules/tf_mode.h"
+#include "tf_ghost_server.h"
+#include "tf_teams.h"
+#include "nav/tf_nav_world.h"
+#include "bot/tf_bot_nav.h"
+#include "bot/tf_bot_map.h"
+#include "bot/tf_bot.h"
+#include "bot/tf_bot_manager.h"
+#include "bot/tf_bot_steer.h"
+#include <math.h>
+
+using namespace tf_bot;
+
+namespace
+{
+constexpr int kMaxRoute = 160, kMaxSpots = 160;
+constexpr float kRad2Deg = 180.0f / 3.14159265f;
+constexpr float kEyeUp = 64.0f, kBackM1 = 8.0f, kBackM2 = 12.0f, kBackM3 = 15.0f;
+
+struct Spot { int node; float distToRouteU; bool seen, corner; Vector pos, look; };
+
+// the route and the candidate spots, built once per round (the first ghost bot that asks)
+struct Board
+{
+	int round = -1, generation = -1;
+	bool haveSpawns = false, routeDone = false, spotsDone = false, routeFailed = false;
+	Vector sfSpawn = Vector( 0, 0, 0 ), rebSpawn = Vector( 0, 0, 0 );
+	int routeN = 0;
+	Vector route[kMaxRoute];
+	int nSpots = 0;
+	Spot spots[kMaxSpots];
+	Vector claim[33];
+	bool claimed[33] = {};
+};
+Board g_board;
+
+void NewRound( int round )
+{
+	if( g_board.round == round && g_board.generation == tf_nav_world::Generation())
+		return;
+	const int keepRound = round;
+	g_board = Board();
+	g_board.round = keepRound;
+	g_board.generation = tf_nav_world::Generation();
+}
+
+float DistToRoute( const Vector &p, int &idx )
+{
+	float best = 1e9f;
+	idx = -1;
+	for( int i = 0; i < g_board.routeN; i++ )
+	{
+		if( fabsf( g_board.route[i].z - p.z ) > 96.0f )
+			continue;
+		const float d = ( g_board.route[i] - p ).Length2D();
+		if( d < best )
+		{
+			best = d;
+			idx = i;
+		}
+	}
+	return best;
+}
+
+// the route point `backU` of walking before index i (towards the Special Force spawn)
+int BackIndex( int i, float backU )
+{
+	float walked = 0.0f;
+	int k = i;
+	while( k > 0 && walked < backU )
+	{
+		walked += ( g_board.route[k] - g_board.route[k - 1] ).Length2D();
+		k--;
+	}
+	return k;
+}
+
+bool ClearLine( const Vector &a, const Vector &b )
+{
+	TraceResult tr;
+	UTIL_TraceLine( a, b, ignore_monsters, ignore_glass, nullptr, &tr );
+	return tr.flFraction >= 0.99f;
+}
+}
+
+// one pass of the board: the spawns (the teams' positions at the round start), the route, the scored spots. Returns true when the spots are ready
+static bool BuildBoard( CBasePlayer *pl, int round, tf_nav::EdgeBlacklist *bl, float now )
+{
+	NewRound( round );
+	Board &b = g_board;
+	if( !b.haveSpawns )
+	{
+		Vector sf = g_vecZero, rb = g_vecZero;
+		int ns = 0, nr = 0;
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( !p || !p->IsPlayer() || !p->IsAlive())
+				continue;
+			if( p->m_tfTeam == tf_teams::Team::SpecialForce )
+			{
+				sf = sf + p->pev->origin;
+				ns++;
+			}
+			else if( p->m_tfTeam == tf_teams::Team::Rebel )
+			{
+				rb = rb + p->pev->origin;
+				nr++;
+			}
+		}
+		if( ns == 0 || nr == 0 )
+			return false;
+		b.sfSpawn = sf * ( 1.0f / ns );
+		b.rebSpawn = rb * ( 1.0f / nr );
+		b.haveSpawns = true;
+	}
+	if( !b.routeDone )
+	{
+		const tf_nav::AbilityMask mask = tf_bot_nav::kMask;
+		const int from = tf_nav_world::NearestReachableNode( b.sfSpawn + Vector( 0, 0, -36 ), mask, pl->edict());
+		const int to = tf_nav_world::NearestReachableNode( b.rebSpawn + Vector( 0, 0, -36 ), mask, pl->edict());
+		if( from < 0 || to < 0 )
+		{
+			b.routeDone = b.spotsDone = b.routeFailed = true;
+			ALERT( at_console, "TFBOT ghost-ambush route=none (no node near a spawn)\n" );
+			return false;
+		}
+		tf_nav::Path *path = new tf_nav::Path();
+		const tf_nav::SearchResult res = tf_nav_world::FindPath( from, to, mask, bl, now, *path );
+		if( res == tf_nav::SearchResult::Busy )
+		{
+			delete path;
+			return false;
+		}
+		if( res != tf_nav::SearchResult::Found )
+		{
+			delete path;
+			b.routeDone = b.spotsDone = b.routeFailed = true;
+			ALERT( at_console, "TFBOT ghost-ambush route=none (no path between the spawns)\n" );
+			return false;
+		}
+		const tf_nav::Graph &gr = tf_nav_world::Graph();
+		const int step = path->count > kMaxRoute ? ( path->count + kMaxRoute - 1 ) / kMaxRoute : 1;
+		for( int k = 0; k < path->count && b.routeN < kMaxRoute; k += step )
+			b.route[b.routeN++] = tf_nav_world::ToVector( gr.At( path->nodes[k] ).floor );
+		delete path;
+		b.routeDone = true;
+		ALERT( at_console, "TFBOT ghost-ambush route points=%d length=%.0f m\n", b.routeN, b.routeN > 1 ? ( b.route[0] - b.route[b.routeN - 1] ).Length() / kUnitsPerMeter : 0.0f );
+	}
+	if( !b.spotsDone )
+	{
+		const tf_nav::Graph &gr = tf_nav_world::Graph();
+		const int total = gr.Count();
+		const int stride = total > 4 * kMaxSpots ? total / ( 4 * kMaxSpots ) : 1;
+		const float lo = kAmbushMinM * kUnitsPerMeter, hi = kAmbushMaxM * kUnitsPerMeter;
+		for( int node = 0; node < total && b.nSpots < kMaxSpots; node += stride )
+		{
+			const Vector fl = tf_nav_world::ToVector( gr.At( node ).floor );
+			int ri;
+			const float d = DistToRoute( fl, ri );
+			if( ri < 0 || d < lo || d > hi )
+				continue;
+			// the passers walk from the Special Force spawn: a spot is seen when the route 8, 12 or 15 m before it has a clear line to it inside the 50 degree view along the route
+			const float backs[3] = { kBackM1 * kUnitsPerMeter, kBackM2 * kUnitsPerMeter, kBackM3 * kUnitsPerMeter };
+			bool seen = false, anyClear = false;
+			const Vector me = fl + Vector( 0, 0, 40.0f );
+			for( int q = 0; q < 3 && !seen; q++ )
+			{
+				const int pi = BackIndex( ri, backs[q] );
+				const int ni = pi + 1 < b.routeN ? pi + 1 : pi;
+				Vector dir = b.route[ni] - b.route[pi];
+				dir.z = 0.0f;
+				Vector to = fl - b.route[pi];
+				to.z = 0.0f;
+				if( dir.Length() < 1.0f || to.Length() < 1.0f )
+					continue;
+				const bool clear = ClearLine( b.route[pi] + Vector( 0, 0, kEyeUp ), me );
+				anyClear = anyClear || clear;
+				const float cosA = DotProduct( dir.Normalize(), to.Normalize());
+				if( clear && acosf( bound( -1.0f, cosA, 1.0f )) * kRad2Deg <= kSfViewHalfDeg )
+					seen = true;
+			}
+			Spot &s = b.spots[b.nSpots++];
+			s.node = node;
+			s.distToRouteU = d;
+			s.seen = seen;
+			s.corner = !anyClear;		// no line to the route 8 to 15 m before: it sees the passers only when they are near
+			s.pos = fl;
+			s.look = b.route[ri];
+		}
+		b.spotsDone = true;
+		ALERT( at_console, "TFBOT ghost-ambush spots=%d of %d nodes\n", b.nSpots, total );
+	}
+	return b.nSpots > 0;
+}
+
+// the choice of the hold spot, every 10 Hz step
+void CTfBot::GhostSpotUpdate( CBasePlayer *pl, float now, bool active )
+{
+	GhostRebel &g = m_gr;
+	const int me = ENTINDEX( m_edict );
+	if( !active )
+	{
+		if( g.spotKind != 0 && me > 0 && me < 33 )
+			g_board.claimed[me] = false;
+		g.spotKind = 0;
+		g.spotNode = -1;
+		g.spotArrived = false;
+		return;
+	}
+	MissionFacts f = { false, Phase::NoMission, 0, 0.0f, 0, 0.0f };
+	if( tf_mode::Active())
+		tf_mode::Active()->GetMissionFacts( f );
+	if( f.phase != Phase::Live && f.phase != Phase::Freeze )
+	{
+		g.spotKind = 0;
+		return;
+	}
+	NewRound( f.round );
+	if( g.spotRound != f.round )
+	{
+		g.spotRound = f.round;
+		g.spotKind = 0;
+		g.spotNode = -1;
+		g.spotArrived = false;
+	}
+	const int want = ( g.mission == GhostMission::None && !HasC4( pl )) ? 1 : ( g.sneakWhy == GhostTargetWhy::PlantCover || g.spotWant == 2 ? 2 : 0 );
+	if( want != g.spotKind )
+	{
+		if( g.spotKind != 0 && me > 0 && me < 33 )
+			g_board.claimed[me] = false;
+		g.spotKind = 0;
+		g.spotNode = -1;
+		g.spotArrived = false;
+	}
+	if( want == 0 )
+		return;
+	// an ambusher leaves a spot where nobody came in 45 s, or when a player sees it
+	if( g.spotKind == 1 && g.spotArrived && ( now - g.spotArrivedAt > kAmbushRepickS || g.viewCount > 0 ))
+	{
+		ALERT( at_console, "TFBOT ghost-ambush slot=%d spot=%d leaves why=%s\n", m_index, g.spotNode, g.viewCount > 0 ? "seen" : "no-passer" );
+		if( me > 0 && me < 33 )
+			g_board.claimed[me] = false;
+		g_board.claim[me > 0 && me < 33 ? me : 0] = g.spotPos;		// the old spot stays as a claim of nobody: the next pick avoids it by the 8 m rule only while claimed
+		g.spotKind = 0;
+		g.spotArrived = false;
+		g.spotNode = -1;
+	}
+	if( g.spotKind == want && now - g.spotSince > 50.0f && !g.spotArrived )
+	{
+		// it did not get there: another spot
+		ALERT( at_console, "TFBOT ghost-ambush slot=%d spot=%d unreachable\n", m_index, g.spotNode );
+		g.spotKind = 0;
+		g.spotNode = -1;
+	}
+	if( g.spotKind == want )
+		return;
+	if( want == 2 )
+	{
+		const Vector centre = g.spotLook;
+		int nodes[48];
+		const int n = tf_bot_map::CampAround( centre, nodes, 48 );
+		int best = -1;
+		float bestScore = 1e9f;
+		for( int i = 0; i < n; i++ )
+		{
+			const Vector fl = tf_bot_map::Floor( nodes[i] );
+			const float d = ( fl - centre ).Length2D() / kUnitsPerMeter;
+			if( d < 4.0f || d > kPlantCoverM )
+				continue;
+			const float score = fabsf( d - 9.0f );
+			if( score < bestScore )
+			{
+				bestScore = score;
+				best = nodes[i];
+			}
+		}
+		if( best < 0 )
+			return;
+		g.spotKind = 2;
+		g.spotNode = best;
+		g.spotPos = tf_bot_map::Floor( best );
+		g.spotSince = now;
+		g.spotArrived = false;
+		ALERT( at_console, "TFBOT ghost-target slot=%d target=0 why=plant-cover spot=%d dist-site=%.1f\n", m_index, best, ( g.spotPos - centre ).Length2D() / kUnitsPerMeter );
+		return;
+	}
+	if( !tf_bot_nav::Available())
+		return;
+	if( !BuildBoard( pl, f.round, &m_blacklist, now ))
+		return;
+	Board &b = g_board;
+	int best = -1;
+	float bestScore = -1.0f;
+	for( int i = 0; i < b.nSpots; i++ )
+	{
+		const Spot &s = b.spots[i];
+		if( s.node == g.spotNode )
+			continue;
+		float mate = 1e9f;
+		for( int k = 1; k < 33; k++ )
+			if( k != me && b.claimed[k] )
+				mate = fminf( mate, ( b.claim[k] - s.pos ).Length2D());
+		const AmbushCand c = { s.distToRouteU, s.seen, s.corner, mate };
+		const float sc = AmbushScore( c ) + RANDOM_FLOAT( 0.0f, 0.4f );
+		if( AmbushScore( c ) >= 0.0f && sc > bestScore )
+		{
+			bestScore = sc;
+			best = i;
+		}
+	}
+	if( best < 0 )
+		return;
+	const Spot &s = b.spots[best];
+	g.spotKind = 1;
+	g.spotNode = s.node;
+	g.spotPos = s.pos;
+	g.spotLook = s.look;
+	g.spotSince = now;
+	g.spotArrived = false;
+	if( me > 0 && me < 33 )
+	{
+		b.claimed[me] = true;
+		b.claim[me] = s.pos;
+	}
+	ALERT( at_console, "TFBOT ghost-ambush slot=%d spot=%d route=0 dist-route=%.1f corner=%d\n", m_index, s.node, s.distToRouteU / kUnitsPerMeter, s.corner ? 1 : 0 );
+}
+
+// the walk to the spot, then the crouched hold facing the route (or the site)
+bool CTfBot::GhostSpotMove( CBasePlayer *pl, float dt )
+{
+	GhostRebel &g = m_gr;
+	if( g.spotKind == 0 )
+		return false;
+	const float now = gpGlobals->time;
+	const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
+	const float flat = ( g.spotPos - feet ).Length2D();
+	if( flat > 48.0f || fabsf( g.spotPos.z - feet.z ) > 80.0f )
+	{
+		g.spotArrived = false;
+		WalkTo( pl, g.spotPos, dt, false, true );
+		return true;
+	}
+	if( !g.spotArrived )
+	{
+		g.spotArrived = true;
+		g.spotArrivedAt = now;
+		ALERT( at_console, "TFBOT ghost-ambush slot=%d spot=%d arrived kind=%d after=%.1f\n", m_index, g.spotNode, g.spotKind, now - g.spotSince );
+	}
+	Look( pl, g.spotLook, dt, 1.0f );
+	m_triggerDown = false;
+	Send( pl, 0.0f, 0.0f, 0.0f, tf_bot::kBtnDuck, dt );
+	g.stillNow = true;
+	return true;
+}

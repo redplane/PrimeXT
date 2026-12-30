@@ -20,6 +20,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_zombie_server.h"
 #include "tf_teams.h"
 #include "tf_bomb.h"
+#include "tf_hostage_server.h"
+#include "tf_shield_server.h"
+#include "bot/tf_bot_steer.h"
 #include "tf_radar.h"
 #include "weapons/tf_speed.h"
 #include "nav/tf_nav_world.h"
@@ -40,6 +43,14 @@ the Free Software Foundation, either version 3 of the License, or
 #include <math.h>
 
 using namespace tf_bot;
+
+// P15cu.6 (D6.8): the test-build switch: 0 = the target and approach code of before this task (the evidence's baseline); the real game always sneaks
+#ifdef TF_DEV_TESTS
+extern cvar_t tf_dev_ghost_sneak_cvar, tf_dev_ghost_nomission_cvar;
+static bool SneakOn( void ) { return tf_dev_ghost_sneak_cvar.value > 0.0f; }
+#else
+static bool SneakOn( void ) { return true; }
+#endif
 
 namespace
 {
@@ -464,6 +475,9 @@ constexpr float kAtkLatch = 1.0f;			// a charge, once started, is kept this long
 constexpr float kFleeGiveUp = 40.0f;			// s: a flee that has not reached the spot hides where it stands
 constexpr float kRouteFactor = 1.3f;			// straight line -> path length to the bomb site (the risky-plant estimate)
 constexpr int kMaxKnown = 12;
+constexpr int kMaxKnownPick = 12;
+constexpr float kSneakKeepS = 8.0f;		// P15cu.6: how long the target of an approach stays known after it was last seen
+constexpr float kStrikeStartU = 120.0f;		// P15cu.6: the swing of an unaware, not blind player starts within 3 m (D6.4: the pace within 10 m is the walk)
 
 struct KnownSf { CBasePlayer *pl; float distU; bool inView; };
 
@@ -511,6 +525,55 @@ bool Reloading( CBasePlayer *p )
 	return w && w->m_pWeaponContext && w->m_pWeaponContext->m_fInReload != 0;
 }
 
+// ---- P15cu.6 helpers ----
+float WrapDeg( float a )
+{
+	while( a > 180.0f )
+		a -= 360.0f;
+	while( a < -180.0f )
+		a += 360.0f;
+	return a;
+}
+
+// signed degrees from a player's facing to the direction from his origin to `from` (0 = in front of him, + = his left)
+float OffFacingDeg( CBasePlayer *tp, const Vector &from )
+{
+	const Vector d = from - tp->pev->origin;
+	return WrapDeg( atan2f( d.y, d.x ) * kRad2Deg - tp->pev->v_angle.y );
+}
+
+bool Watches( CBasePlayer *sf, const Vector &at )
+{
+	bool clear;
+	const float off = ViewOffDeg( sf, at, clear );
+	return InSfView( off, clear );
+}
+
+ShieldCarry ShieldCarryOf( CBasePlayer *p )
+{
+	tf_shield::Box box;
+	int red = 0;
+	tf_shield::Carry c = tf_shield::Carry::None;
+	if( !tf_shield_server::BoxFor( p, box, red, c ))
+		return ShieldCarry::None;
+	return c == tf_shield::Carry::InHand ? ShieldCarry::InHand : ( c == tf_shield::Carry::OnBack ? ShieldCarry::OnBack : ShieldCarry::None );
+}
+
+// the living Special Force players other than `skip` that see one of the points (the bot's chest and the way in)
+int WayWatchers( const int *ents, int n, int skip, const Vector &a, const Vector &b )
+{
+	int w = 0;
+	for( int i = 0; i < n; i++ )
+	{
+		if( ents[i] == skip )
+			continue;
+		CBasePlayer *q = (CBasePlayer *)UTIL_PlayerByIndex( ents[i] );
+		if( SfAlive( q ) && ( Watches( q, a ) || Watches( q, b )))
+			w++;
+	}
+	return w;
+}
+
 // P15ci.6 (D6.5): the nearest a flee path comes to a living human it leads toward (a human the path only moves away from does not count): the way out of a zombie, 1e9 = none
 float PathApproachU( const tf_nav::Graph &gr, const tf_nav::Path &path, const Vector &feet )
 {
@@ -538,6 +601,117 @@ float PathApproachU( const tf_nav::Graph &gr, const tf_nav::Path &path, const Ve
 	}
 	return best;
 }
+}
+
+// P15cu.6 (D6.1): the mission target among the Special Force players the bot knows (ents / distU: fresh, its own senses and its group). 0 = none; the reason in m_gr.sneakWhy, the mission in m_gr.mission
+int CTfBot::GhostSneakPick( CBasePlayer *pl, float now, const int *ents, const float *distU, int n, int &watchersOut )
+{
+	GhostRebel &g = m_gr;
+	watchersOut = 0;
+	g.sneakWhy = GhostTargetWhy::None;
+	MissionFacts f = { false, Phase::NoMission, 0, 0.0f, 0, 0.0f };
+	if( tf_mode::Active())
+		tf_mode::Active()->GetMissionFacts( f );
+	GhostMission mission = GhostMission::None;
+	if( f.vipRound )
+		mission = GhostMission::Vip;
+	else if( f.hasMission && tf_bot_map::SiteCount() > 0 )
+		mission = GhostMission::Bomb;
+	else if( f.hostageRound && f.hostagesAlive > 0 )
+		mission = GhostMission::Hostage;
+#ifdef TF_DEV_TESTS
+	if( tf_dev_ghost_nomission_cvar.value > 0.0f )
+		mission = GhostMission::None;		// the evidence of a map with no mission (no cs_ map of the install lacks hostages)
+#endif
+	g.mission = mission;
+	const bool planted = f.bombState == 1;
+	const bool carrier = mission == GhostMission::Bomb && HasC4( pl );
+	// the plant cover: the first ghost bot that is not the carrier, while a ghost bot carries the C4 and it is not planted
+	bool cover = false;
+	Vector siteCentre = g_vecZero;
+	if( mission == GhostMission::Bomb && !planted && !carrier )
+	{
+		int carrierEnt = 0, coverEnt = 0;
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			CTfBot *b = ( p && p->IsPlayer() && p->IsAlive() && tf_ghost_server::IsGhost( p )) ? tf_bot_manager::Find( i ) : nullptr;
+			if( !b )
+				continue;
+			if( b->HasC4( p ))
+				carrierEnt = i;
+			else if( !coverEnt )
+				coverEnt = i;
+		}
+		cover = carrierEnt && coverEnt == ENTINDEX( m_edict );
+		if( cover )
+		{
+			CBasePlayer *cp = (CBasePlayer *)UTIL_PlayerByIndex( carrierEnt );
+			float bd = 1e30f;
+			for( int s = 0; s < tf_bot_map::SiteCount(); s++ )
+			{
+				const float d = ( tf_bot_map::Centre( s ) - cp->pev->origin ).Length();
+				if( d < bd )
+				{
+					bd = d;
+					siteCentre = tf_bot_map::Centre( s );
+				}
+			}
+			g.spotLook = siteCentre;
+		}
+	}
+	g.spotWant = cover ? 2 : ( mission == GhostMission::None ? 1 : 0 );
+	bool leads[33] = {};
+	if( mission == GhostMission::Hostage )
+	{
+		CBaseEntity *hs[tf_hostage_server::kMaxRecords];
+		const int nh = tf_hostage_server::HostageEntitiesFrame( hs, tf_hostage_server::kMaxRecords );
+		for( int i = 0; i < nh; i++ )
+			if( tf_hostage_server::ControlOf( hs[i] ) == tf_hostage_control::Control::LedBySf )
+			{
+				const int l = tf_hostage_server::ControlLeaderOf( hs[i]->entindex());
+				if( l > 0 && l < 33 )
+					leads[l] = true;
+			}
+	}
+	GhostTargetCand cand[kMaxKnownPick];
+	int m = 0;
+	const bool holding = g.spotKind == 1 && g.spotArrived;		// an ambusher in place waits for a passer within 10 m only
+	for( int i = 0; i < n && m < kMaxKnownPick; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( ents[i] );
+		if( !SfAlive( p ))
+			continue;
+		const int e = ents[i];
+		GhostTargetCand &c = cand[m++];
+		c.ent = e;
+		c.known = g.avoidUntil[e] <= now && !( holding && distU[i] > kAmbushMaxM * kUnitsPerMeter );
+		c.isVip = f.vipRound && e == f.vipEnt;
+		c.defusing = planted && tf_bomb::IsFrozen( p );
+		c.leadsHostages = leads[e];
+		c.pathU = cover ? ( p->pev->origin - siteCentre ).Length() : distU[i] * kRouteFactor;
+		c.watchersOfWay = 0;
+		if( distU[i] <= kGhostApproachM * kUnitsPerMeter && c.known )
+		{
+			float back[3], org[3] = { p->pev->origin.x, p->pev->origin.y, p->pev->origin.z };
+			SidePoint( org, p->pev->v_angle.y, AttackSide::Back, kStandOffU, back );
+			c.watchersOfWay = WayWatchers( ents, n, e, pl->pev->origin, Vector( back[0], back[1], back[2] ));
+		}
+	}
+	const GhostTargetIn in = { mission, carrier, cover, planted };
+	GhostTargetWhy why = GhostTargetWhy::None;
+	const int idx = PickGhostTarget( in, cand, m, why );
+	g.sneakWhy = why;
+	if( idx < 0 )
+		return 0;
+	watchersOut = cand[idx].watchersOfWay;
+	if( cand[idx].ent != g.loggedSneakTarget && now >= g.targetLogAt )
+	{
+		g.targetLogAt = now + 1.0f;
+		g.loggedSneakTarget = cand[idx].ent;
+		ALERT( at_console, "TFBOT ghost-target slot=%d target=%d why=%s watchers=%d path=%.1f\n", m_index, cand[idx].ent, GhostTargetWhyName( why ), cand[idx].watchersOfWay, cand[idx].pathU / kUnitsPerMeter );
+	}
+	return cand[idx].ent;
 }
 
 void CTfBot::GhostRebelResume( float now, const char *why )
@@ -1022,7 +1196,8 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		if( !SfAlive( p ) || i == me )
 			continue;
 		const Entry *e = m_mem.LastKnown( i );
-		if( !e || ( e->src != KnowSource::Seen && e->src != KnowSource::LastSeen ) || now - e->time > kSfFresh )
+		const bool keep = g.sneak && i == g.sneakKeepEnt && e && now - e->time <= kSneakKeepS;		// P15cu.6: the mission target stays known a little longer while the bot circles to his side (it cannot look at him all the way)
+		if( !e || ( e->src != KnowSource::Seen && e->src != KnowSource::LastSeen ) || ( now - e->time > kSfFresh && !keep ))
 			continue;
 		bool clear;
 		const float off = ViewOffDeg( p, chest, clear );
@@ -1043,6 +1218,27 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 	g.knownCount = nk;
 	g.nearestU = nearest;
 	g.inView = anyView;
+	// ---- P15cu.6: how many known players see the bot, and who holds still (D6.5) ----
+	g.sneak = SneakOn();
+	g.viewCount = 0;
+	g.heldCount = 0;
+	int entsK[kMaxKnown];
+	float distsK[kMaxKnown];
+	for( int k = 0; k < nk; k++ )
+	{
+		const int ent = ks[k].pl->entindex();
+		entsK[k] = ent;
+		distsK[k] = ks[k].distU;
+		g.viewCount += ks[k].inView ? 1 : 0;
+		const float moved = ( ks[k].pl->pev->origin - g.heldAt[ent] ).Length();
+		if( moved >= kHeldMoveU || g.heldSince[ent] <= 0.0f )
+		{
+			g.heldAt[ent] = ks[k].pl->pev->origin;
+			g.heldSince[ent] = now;
+		}
+		else if( IsHeld( moved, now - g.heldSince[ent], false ))
+			g.heldCount++;
+	}
 	const bool hitRecently = now - m_hitAt < kSfFresh;
 	// ---- D10.3: walk unless it is safe to run ----
 	const bool safeRun = SafeToRun( nearest, anyView );
@@ -1152,7 +1348,7 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 	else if( lh == LowHealthChoice::Attack || now < g.pushUntil )
 		wantFlee = false;		// the group is strong enough (or a push is on): no flee
 	else
-		wantFlee = ShouldFlee( pl->pev->health, seen, 0, now - g.lastResume ) || ( ShouldFlee( kFleeHealth + 1.0f, 0, aware, now - g.lastResume ) && !AwareFleeStays( teammates, aware ));
+		wantFlee = ShouldFlee( pl->pev->health, seen, 0, now - g.lastResume ) || ( ShouldFlee( kFleeHealth + 1.0f, 0, aware, now - g.lastResume ) && !AwareFleeStays( teammates, aware )) || ( g.sneak && g.frozenLeave );
 	if( g.flee == 0 && now >= g.noSpotUntil && ( now < g.repickUntil || wantFlee ))
 	{
 		const int r = PickFleeSpot( pl );
@@ -1163,6 +1359,7 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		}
 		if( r == 1 )
 		{
+			g.frozenLeave = false;
 			g.flee = 1;
 			g.fleeStartAt = now;
 			g.bestSpotU = 1e9f;
@@ -1257,15 +1454,48 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 				g.pushPos = pt->pev->origin;
 		}
 	}
+	// ---- P15cu.6 (D6.1): the mission target among the known players (the brain prefers it next tick), and the hold spot (D6.6) ----
+	g.preferEnt = 0;
+	g.sneakTarget = 0;
+	g.sneakApproach = false;
+	int sneakEnt = 0, sneakWatchers = 0;
+	if( g.sneak && g.flee == 0 )
+		sneakEnt = GhostSneakPick( pl, now, entsK, distsK, nk, sneakWatchers );
+	else
+		g.mission = GhostMission::None;
+	GhostSpotUpdate( pl, now, g.sneak && g.flee == 0 );
 	if( g.flee == 0 && !g.guessing && !g.pushing )
 	{
+		bool seenTarget = false;
 		if( m_targetEnt > 0 && m_targetEnt <= gpGlobals->maxClients )
 		{
 			CBasePlayer *tp0 = (CBasePlayer *)UTIL_PlayerByIndex( m_targetEnt );
 			const Entry *te0 = SfAlive( tp0 ) ? m_mem.LastKnown( m_targetEnt ) : nullptr;
-			if( te0 && te0->src == KnowSource::Seen && now - te0->time < 0.6f )
-				tgt = m_targetEnt;
+			seenTarget = te0 && te0->src == KnowSource::Seen && now - te0->time < 0.6f;
 		}
+		const bool holdOnly = g.sneak && g.spotKind != 0 && g.spotArrived && sneakEnt == 0 && !hitRecently;		// an ambusher or the plant cover in place fights only what comes near
+		if( sneakEnt > 0 )
+		{
+			tgt = sneakEnt;
+			g.sneakTarget = sneakEnt;
+			g.sneakKeepEnt = sneakEnt;
+			g.preferEnt = sneakEnt;
+			const Entry *se = m_mem.LastKnown( sneakEnt );
+			held = !( se && se->src == KnowSource::Seen && now - se->time < 0.6f );
+			// self-defence: the player the brain fights wins when he hurts the bot or is within 5 m
+			if( seenTarget && m_targetEnt != sneakEnt )
+			{
+				CBasePlayer *bt = (CBasePlayer *)UTIL_PlayerByIndex( m_targetEnt );
+				if( hitRecently || ( bt->pev->origin - chest ).Length() < 5.0f * kUnitsPerMeter )
+				{
+					tgt = m_targetEnt;
+					held = false;
+					g.sneakTarget = 0;
+				}
+			}
+		}
+		else if( seenTarget && !holdOnly )
+			tgt = m_targetEnt;
 	}
 	if( tgt > 0 )
 	{
@@ -1277,6 +1507,9 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 			tNow = g.pushPos;
 		if( g.guessing && held )
 			tNow = g.guessPos;		// P15cl.4: a guessed-blind player it does not see is run to where it last knew him (P15cl.5: or a mate did), not where he is
+		if( g.sneakTarget == tgt && held )
+			if( const Entry *ke = m_mem.LastKnown( tgt ))
+				tNow = Vector( ke->pos.x, ke->pos.y, ke->pos.z );		// P15cu.6: a mission target it does not see now: where it last knew him
 		const float dist = ( tNow - chest ).Length();
 		g.atkDist = dist;
 		bool clear;
@@ -1305,11 +1538,124 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		const bool safe = GhostAttackSafe( in ) || g.pushing;		// P15cl.6: a push goes although he is aware
 		// being hit on the way and close to the target: fight back (no freeze, D10.8)
 		g.fightBack = hitRecently && dist <= kChargeM * kUnitsPerMeter && now - m_hitAt < 1.5f;
-		const bool go = safe || g.fightBack || dist < kMeleeLatchU;
+		bool go = safe || g.fightBack || dist < kMeleeLatchU;
 		const bool was = now < g.atkLatchUntil;
-		const GhostApproachIn ain = { hasFlash && !g.fightBack, g.flashDone, g.chargeWant && now < g.flashWaitUntil, dist, go, inHis, g.guessing };
+		bool hasFlashEff = hasFlash && !g.fightBack;
+		bool shieldFront = false;
+		const bool blindOrBusy = reloading || planting || blind;
+		g.targetBlindBusy = blindOrBusy;
+		// ---- P15cu.6: who sees the way in (both modes: the baseline counts too), the side, the wait, the freeze guard, the flash only where it pays ----
+		int wayW = 0;
+		float backPt[3];
+		const float org[3] = { tNow.x, tNow.y, tNow.z };
+		SidePoint( org, tp->pev->v_angle.y, AttackSide::Back, kStandOffU, backPt );
+		if( dist <= kGhostApproachM * kUnitsPerMeter )
+			wayW = WayWatchers( entsK, nk, tgt, chest, Vector( backPt[0], backPt[1], backPt[2] ));
+		g.watchersWay = wayW;
+		g.sneakApproach = g.sneak && !g.guessing && !g.pushing;
+		g.waiting = false;
+		ShieldCarry carry = ShieldCarry::None;
+		float offBot = 0.0f;
+		AttackSide side = AttackSide::Back;
+		if( g.sneak )
+		{
+			// the side and its point are kept for every target (a guessed-blind one too: the flank entry runs to it)
+			carry = ShieldCarryOf( tp );
+			offBot = OffFacingDeg( tp, chest );
+			g.offBot = offBot;
+			bool preferredWatched = wayW > 0 && carry != ShieldCarry::OnBack;
+			if( carry == ShieldCarry::OnBack )
+			{
+				float frontPt[3];
+				SidePoint( org, tp->pev->v_angle.y, AttackSide::Front, kStandOffU, frontPt );
+				preferredWatched = WayWatchers( entsK, nk, tgt, chest, Vector( frontPt[0], frontPt[1], frontPt[2] )) > 0;
+			}
+			side = AttackSideFor( carry, preferredWatched, offBot > 0.0f );
+			float sp[3];
+			SidePoint( org, tp->pev->v_angle.y, side, kStandOffU, sp );
+			g.sidePt = Vector( sp[0], sp[1], sp[2] );
+			g.sidePtAt = now;
+			g.side = side;
+			g.carry = carry;
+			if( (int)side * 4 + (int)carry != g.loggedSide )
+			{
+				g.loggedSide = (int)side * 4 + (int)carry;
+				ALERT( at_console, "TFBOT ghost-side slot=%d target=%d carry=%s side=%s\n", m_index, tgt, ShieldCarryName( carry ), AttackSideName( side ));
+			}
+		}
+		if( g.sneakApproach )
+		{
+			const bool arcOk = InSideArc( side, offBot );
+			shieldFront = carry == ShieldCarry::InHand && fabsf( offBot ) < 45.0f;		// the covered face: the knife never meets it
+			const bool arcGate = ( arcOk || blindOrBusy ) && !shieldFront;
+			go = ( safe || dist < kMeleeLatchU ) && arcGate && ( blindOrBusy || dist <= kStrikeStartU );		// a player who is not blind or busy is struck from within 3 m: the dash is the last 96 u
+			if( g.fightBack && !shieldFront )
+				go = true;
+			// the freeze guard (D6.7): within 3 m of a player who faces the bot for 2 s, it swings or leaves
+			const bool facing = inHis && dist <= kFreezeM * kUnitsPerMeter;
+			if( facing )
+			{
+				if( g.frontSince < 0.0f )
+					g.frontSince = now;
+			}
+			else
+				g.frontSince = -100.0f;
+			if( facing && FrozenInFront( dist, true, now - g.frontSince ) && g.frozenLeave == false )
+			{
+				const bool swing = pl->pev->health >= 50.0f && wayW == 0 && !shieldFront;
+				g.freezes++;
+				g.frontSince = now;
+				ALERT( at_console, "TFBOT ghost-freeze slot=%d target=%d action=%s dist=%.1f\n", m_index, tgt, swing ? "swing" : "leave", dist / kUnitsPerMeter );
+				if( swing )
+					go = true;
+				else
+					g.frozenLeave = true;
+			}
+			const bool held2 = g.heldSince[tgt] > 0.0f && IsHeld(( tp->pev->origin - g.heldAt[tgt] ).Length(), now - g.heldSince[tgt], blindOrBusy );
+			hasFlashEff = hasFlashEff && ( held2 || wayW >= kGroupWatchers || inHis );		// a flashbang pays on a held position, a group or a player who faces the bot; an unaware lone player gets the knife
+			if( !was && dist <= kGhostApproachM * kUnitsPerMeter && !g.fightBack && !MayStartApproach( wayW, blindOrBusy ))
+			{
+				g.waiting = true;
+				go = false;
+				if( g.waitSince < 0.0f )
+				{
+					g.waitSince = now;
+					g.approachesBlocked++;
+					g.waitLogAt = now;
+					ALERT( at_console, "TFBOT ghost-wait slot=%d target=%d watchers=%d dist=%.1f\n", m_index, tgt, wayW, dist / kUnitsPerMeter );
+				}
+				else if( now - g.waitSince >= kWaitSwitchS )
+				{
+					g.avoidUntil[tgt] = now + 8.0f;
+					g.waitSince = -100.0f;
+					if( g.sneakKeepEnt == tgt )
+						g.sneakKeepEnt = 0;
+					ALERT( at_console, "TFBOT ghost-wait slot=%d target=%d watchers=%d switch=1\n", m_index, tgt, wayW );
+				}
+			}
+			else
+				g.waitSince = -100.0f;
+		}
+		else
+		{
+			g.waitSince = -100.0f;
+			g.frontSince = -100.0f;
+		}
+		// the approach start (the baseline logs it too, for the same count): the target is within 20 m and nothing holds the bot back
+		if( dist <= kGhostApproachM * kUnitsPerMeter && !g.waiting )
+		{
+			if( !g.inApproach )
+			{
+				g.inApproach = true;
+				g.approachesStarted++;
+				ALERT( at_console, "TFBOT ghost-approach-start slot=%d target=%d watchers=%d sneak=%d dist=%.1f busy=%d\n", m_index, tgt, wayW, g.sneak ? 1 : 0, dist / kUnitsPerMeter, blindOrBusy ? 1 : 0 );
+			}
+		}
+		else if( dist > kGhostApproachM * kUnitsPerMeter )
+			g.inApproach = false;
+		const GhostApproachIn ain = { hasFlashEff, g.flashDone, g.chargeWant && now < g.flashWaitUntil, dist, go, inHis, g.guessing };
 		g.step = NextGhostApproach( ain );
-		if( was && g.step != GhostApproachStep::Flash )
+		if( was && g.step != GhostApproachStep::Flash && !( g.sneakApproach && shieldFront && !blindOrBusy ))
 			g.step = GhostApproachStep::Charge;		// a charge that began goes on (kAtkLatch)
 		if( g.step == GhostApproachStep::Charge )
 		{
@@ -1336,6 +1682,23 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 				else
 					ALERT( at_console, "TFBOT ghost-attack slot=%d target=%d why=%s dist=%.1f known=%d near=%d flash=%d\n", m_index, tgt, w, dist / kUnitsPerMeter, nk, nearTarget ? 1 : 0, hasFlash ? 1 : 0 );
 				g.chargeStartAt = now;
+				if( g.sneak && g.spotKind == 1 && g.spotArrived )
+				{
+					g.ambushHits++;
+					g.spotArrivedAt = now;
+					ALERT( at_console, "TFBOT ghost-ambush-hit slot=%d target=%d spot=%d dist=%.1f\n", m_index, tgt, g.spotNode, dist / kUnitsPerMeter );
+				}
+				if( g.sneak && g.flankPending )
+				{
+					g.flankPending = false;
+					const bool ok = FlankEntryOk( g.offBot );
+					ALERT( at_console, "TFBOT ghost-flank-entry slot=%d target=%d angle=%.0f ok=%d\n", m_index, tgt, fabsf( g.offBot ), ok ? 1 : 0 );
+					if( !ok )
+					{
+						g.flankRoute = true;
+						g.flankUntil = now + 3.0f;
+					}
+				}
 			}
 			g.atkLatchUntil = now + kAtkLatch;
 		}
@@ -1383,6 +1746,9 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		tf_ghost_bot::NoteGroupFlash( me, now + 2.2f );
 		g.flashWaitUntil = now + 1.8f;		// the 1.5 s fuse and the burst: the charge starts when the Special Force player is blind
 		ALERT( at_console, "TFBOT ghost-flash slot=%d target=%d thrown after=%.1f\n", m_index, g.flashTarget, now - g.flashAskAt );
+		g.flankThrows++;
+		g.flankPending = g.sneak;
+		ALERT( at_console, "TFBOT ghost-flank slot=%d target=%d holders=%d watchers=%d throw=ok\n", m_index, g.flashTarget, g.heldCount, g.watchersWay );
 	}
 	if( g.chargeWant && g.flashAsk && now >= g.flashWaitUntil && !m_throw.active )
 	{
@@ -1392,6 +1758,8 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		g.flashNextAt = now + 6.0f;
 		tf_ghost_bot::NoteGroupFlash( me, 0.0f );
 		ALERT( at_console, "TFBOT ghost-flash slot=%d target=%d skipped why=%s\n", m_index, g.flashTarget, hasFlash ? "no-landing" : "no-flash" );
+		if( hasFlash )
+			ALERT( at_console, "TFBOT ghost-flank slot=%d target=%d holders=%d watchers=%d throw=no-landing\n", m_index, g.flashTarget, g.heldCount, g.watchersWay );
 	}
 	if( g.chargeWant && !g.flashAsk && now >= g.flashWaitUntil )
 		g.chargeWant = false;		// the burst has been waited for
@@ -1413,10 +1781,33 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 	// ---- the speed of this step (P15cf.11 D30: Flee > Attack > Rush > Safe > Walk; a fleeing bot is never walk-capped) ----
 	const GhostStepIn stepIn = { g.flee == 1, safeRun, now >= g.walkUntil, g.rush, g.atkSafe && !g.chargeWant };	// P15cu.3: no shield approach run any more
 	const GhostRunWhy runWhy = GhostStepRuns( stepIn );
-	const bool run = Runs( runWhy );
+	bool run = Runs( runWhy );
 	const char *why = run ? GhostRunWhyName( runWhy ) : walkWhy;
-	g.runNow = run;
 	m_moveCap = run ? 0.0f : tf_speed::kMinMaxSpeed;
+	// ---- P15cu.6 (D6.4): closing on a target the bot walks, or crouches when he or a second player may see it; a spot walk is a silent walk ----
+	g.paceCrouch = false;
+	if( g.sneak && g.flee == 0 && g.atkTarget > 0 && g.sneakApproach && !g.atkSafe )
+	{
+		const bool nearView = fabsf( g.offBot ) <= kSfViewHalfDeg + kSneakViewNearDeg;
+		const PaceIn pin = { g.atkDist, g.targetBlindBusy, g.atkDist <= kFinalDashU, false, g.rush, nearView, g.watchersWay, safeRun && now >= g.walkUntil };
+		g.pace = PaceFor( pin );
+		run = g.pace == SneakPace::Run;
+		why = run ? "approach-run" : "sneak";
+		m_moveCap = run ? 0.0f : tf_speed::kMinMaxSpeed;
+		g.paceCrouch = g.pace == SneakPace::Crouch;
+		if( (int)g.pace != g.loggedPace || now >= g.approachLogAt )
+		{
+			g.loggedPace = (int)g.pace;
+			g.approachLogAt = now + 1.5f;
+			ALERT( at_console, "TFBOT ghost-approach-pace slot=%d target=%d dist=%.1f pace=%s seen-by=%d\n", m_index, g.atkTarget, g.atkDist / kUnitsPerMeter, SneakPaceName( g.pace ), g.watchersWay + ( g.offBot != 0.0f && fabsf( g.offBot ) <= kSfViewHalfDeg ? 1 : 0 ));
+		}
+	}
+	else if( g.sneak && g.flee == 0 && g.atkTarget <= 0 && g.spotKind != 0 )
+	{
+		run = false;
+		m_moveCap = tf_speed::kMinMaxSpeed;
+	}
+	g.runNow = run;
 	// ---- the log: on a change only ----
 	const int mode = g.stillNow ? 2 : ( run ? 1 : 0 );
 	const char *lw = g.stillNow ? ( g.flee == 2 ? "hide" : ( m_tasks.Current().id == TaskId::Camp ? "ambush" : ( g.flee == 0 && g.atkTarget > 0 ? "aware-target" : "wait" ))) : why;
@@ -1493,6 +1884,13 @@ bool CTfBot::GhostRebelMove( CBasePlayer *pl, float dt )
 		g.stillNow = true;
 		return true;
 	}
+	// P15cu.6: an ambusher or the plant cover walks to its spot and holds it crouched, when nothing is in play
+	if( g.sneak && g.atkTarget <= 0 && g.spotKind != 0 && !m_throw.active )
+	{
+		const TaskId c0 = m_tasks.Current().id;
+		if(( c0 == TaskId::Normal || c0 == TaskId::Pause || c0 == TaskId::MoveToPosition || c0 == TaskId::Camp || c0 == TaskId::HuntEnemy ) && GhostSpotMove( pl, dt ))
+			return true;
+	}
 	const TaskId cur = m_tasks.Current().id;
 	// a held target (the back-shield approach cannot see him) is walked to from any task that is not busy with something else
 	const bool taskOk = cur == TaskId::FightEnemy || ( g.backHeld && cur != TaskId::Retreat && cur != TaskId::AnswerHit && cur != TaskId::ThrowGrenade && cur != TaskId::PlantBomb
@@ -1508,6 +1906,9 @@ bool CTfBot::GhostRebelMove( CBasePlayer *pl, float dt )
 			tpos = Vector( ke->pos.x, ke->pos.y, ke->pos.z );		// P15cl.4: where it last knew him
 	if( g.pushing && g.backHeld )
 		tpos = g.pushPos;		// P15cl.6: where it (or a mate) last knew the push target
+	if( g.sneakTarget == g.atkTarget && g.backHeld )
+		if( const Entry *ke = m_mem.LastKnown( g.atkTarget ))
+			tpos = Vector( ke->pos.x, ke->pos.y, ke->pos.z );		// P15cu.6: where it last knew the mission target
 	if( g.step == GhostApproachStep::Flash )
 	{
 		// P15cj.1 (D8, D11): the flash goes first: it waits still, facing him (the throw task, when planned, takes over from the brain tick), then for the burst
@@ -1517,13 +1918,48 @@ bool CTfBot::GhostRebelMove( CBasePlayer *pl, float dt )
 		g.stillNow = true;
 		return true;
 	}
-	if( g.atkSafe && ( g.guessing || g.pushing ) && g.backHeld )
+	if( g.sneak && g.flankRoute && !g.fightBack )
+	{
+		// P15cu.6 (D6.5): the follow-up of a flashbang goes in from the side or the back: it runs to the side point until its angle is 60 degrees off his facing, or 2.5 s
+		if( FlankEntryOk( g.offBot ) || now >= g.flankUntil )
+		{
+			g.flankRoute = false;
+			ALERT( at_console, "TFBOT ghost-flank-entry slot=%d target=%d angle=%.0f reached=%d\n", m_index, g.atkTarget, fabsf( g.offBot ), FlankEntryOk( g.offBot ) ? 1 : 0 );
+		}
+		else
+		{
+			// the entry goes in from a side (90 degrees off his facing), the side the bot is already on, so the run is a curve and not a straight line at his face
+			float fp[3];
+			CBasePlayer *ft = (CBasePlayer *)UTIL_PlayerByIndex( g.atkTarget );
+			const float org[3] = { ft->pev->origin.x, ft->pev->origin.y, ft->pev->origin.z };
+			SidePoint( org, ft->pev->v_angle.y, g.offBot > 0.0f ? AttackSide::Left : AttackSide::Right, kStandOffU, fp );
+			const Vector fpv( fp[0], fp[1], fp[2] );
+			TraceResult htr;
+			UTIL_TraceHull( pl->pev->origin, Vector( fpv.x, fpv.y, pl->pev->origin.z ), ignore_monsters, human_hull, pl->edict(), &htr );
+			if( htr.flFraction >= 1.0f )
+			{
+				// a clear way: it runs straight to the side point with its eyes on him
+				Look( pl, ft->pev->origin, dt, 1.0f );
+				m_triggerDown = false;
+				float fwd = 0.0f, sd = 0.0f;
+				const Vector dd = fpv - feet;
+				MoveFromDirection( m_viewYaw, atan2f( dd.y, dd.x ) * kRad2Deg, pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed, fwd, sd );
+				Send( pl, fwd, sd, 0.0f, 0, dt );
+				return true;
+			}
+			WalkTo( pl, fpv, dt, false, true );
+			return true;
+		}
+	}
+	if( g.atkSafe && ( g.guessing || g.pushing || g.sneakTarget == g.atkTarget ) && g.backHeld )
 	{
 		WalkTo( pl, tpos, dt, false, true );		// P15cl.4: a guessed-blind player it does not see now: it runs to where he is (the knife fight takes over when it sees him)
 		return true;
 	}
 	if( g.atkSafe )
 		return false;		// the knife fight (MeleeFightStep) at the run
+	if( g.sneakApproach )
+		return GhostSneakMove( pl, tpos, dt );		// P15cu.6 (D6.2 - D6.4): wait, or walk to the side point at the sneaking pace
 	if( g.atkDist > kChargeM * kUnitsPerMeter )
 	{
 		// D10.6: too far to charge: it stalks toward his back along the graph, walking
@@ -1560,6 +1996,42 @@ bool CTfBot::GhostRebelMove( CBasePlayer *pl, float dt )
 	}
 	Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
 	g.stillNow = true;
+	return true;
+}
+
+// P15cu.6: the wait, the walk to the side point, the stand at it (the approach of D6.2 - D6.4)
+bool CTfBot::GhostSneakMove( CBasePlayer *pl, const Vector &tpos, float dt )
+{
+	GhostRebel &g = m_gr;
+	const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
+	if( g.waiting || ( g.sidePt - feet ).Length2D() < 40.0f )
+	{
+		Look( pl, tpos, dt, 1.0f );
+		m_triggerDown = false;
+		Send( pl, 0.0f, 0.0f, 0.0f, tf_bot::kBtnDuck, dt );
+		g.stillNow = true;
+		return true;
+	}
+	// the last 6 m with a clear way: it keeps its eyes on him and strafes round to the point (the walk of a path looks along the path, and the target would leave its view and its memory)
+	const float flat = ( g.sidePt - feet ).Length2D();
+	if( flat < 6.0f * kUnitsPerMeter && fabsf( g.sidePt.z - feet.z ) < 40.0f )
+	{
+		TraceResult tr;
+		UTIL_TraceHull( pl->pev->origin, Vector( g.sidePt.x, g.sidePt.y, pl->pev->origin.z ), ignore_monsters, human_hull, pl->edict(), &tr );
+		if( tr.flFraction >= 1.0f )
+		{
+			Look( pl, tpos, dt, 1.0f );
+			m_triggerDown = false;
+			float fwd = 0.0f, sd = 0.0f;
+			const Vector d = g.sidePt - feet;
+			MoveFromDirection( m_viewYaw, atan2f( d.y, d.x ) * kRad2Deg, pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed, fwd, sd );
+			Send( pl, fwd, sd, 0.0f, g.paceCrouch ? tf_bot::kBtnDuck : 0, dt );
+			return true;
+		}
+	}
+	if( g.paceCrouch )
+		m_extraButtons |= tf_bot::kBtnDuck;
+	WalkTo( pl, g.sidePt, dt, false, true );
 	return true;
 }
 

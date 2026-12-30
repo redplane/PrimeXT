@@ -34,6 +34,12 @@ The Rebel bot is the one under test (it plays freely, health 1000, god mode off)
   check revenge | revenge2      (P15cl.6) after the flee and the 10 s quiet the wounded bot (revenge2: the mate too) took a revenge goal (ghost-resume goal=revenge) within 2 m of a dummy (the remembered position)
   check rush                    the C4 carrier runs (the risky plant: tf_dev_round_time 30 first; every Rebel bot is asked, the arguments are not used)
   cam [back] [up] [side] | cam off  the host (slot 1, noclip) follows the Rebel bot from behind, looking between it and the dummy (screenshots)
+  shield <none|hand|back>       (P15cu.6) the dummy takes the ballistic shield (hand: in hand; back: knife in hand, the shield on the back)
+  check side <none|hand|back>   (P15cu.6) the first knife swing of the Rebel bot came from the side the rules give the dummy's carry (none: behind; hand: never the front 45 degrees; back: never behind)
+  check wait | nowait           (P15cu.6) the bot waited (ghost-wait with 2 or more watchers) and never started an attack / it started with the second watcher gone
+  check sneak                   (P15cu.6) the bot's speed in the last 10 m, outside the last 96 u, never above 75 u/s
+  check flank                   (P15cu.6) a flashbang was thrown at the held dummy and the follow-up swing came 60 degrees or more off his facing
+  check freeze                  (P15cu.6) no stand within 3 m of the facing dummy for more than 2.3 s without a swing or a flee
   status                        prints the state
 Summary: "TFGHOSTREBELTEST summary pass=<n> fail=<n>" after every check.
 
@@ -61,6 +67,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/flashbang.h"
 #include "tf_player_grenade.h"
 #include "tf_radar.h"
+#include "tf_shield_server.h"
+#include "tf_vip_server.h"
 #include <string.h>
 #include <math.h>
 #include <stdarg.h>
@@ -81,6 +89,9 @@ Cam g_cam;
 // P15cl.5: the second Rebel bot of the group stages
 struct Group2 { int reb2 = 0, chargeBase = 0, flashBase2 = 0, skipBase = 0; float burstAt = -100.0f, chargeAt = -100.0f; bool unseen = false, knewAtBurst = false; };
 Group2 g_g2;
+// P15cu.6: the samples of the sneak stages (reset by setup)
+struct Sneak2 { int blockedBase = 0, startedBase = 0, chargeBase = 0, flankBase = 0; float sneakMax = 0.0f, offAtCharge = -999.0f, freezeSince = -1.0f, freezeLongest = 0.0f, flankOff = -1.0f; bool charged = false; int sideAtCharge = 0, carryAtCharge = 0, flankSeen = 0; };
+Sneak2 g_s2;
 // P15cl.6: the counters of both bots at the moment the group is placed (the low-health checks count from there), and the second dummy of the pair stage
 struct Low2 { int sf2 = 0, lowFlee1 = 0, lowPush1 = 0, grpFlee2 = 0, grpPush2 = 0, flee2 = 0, charge1 = 0, charge2 = 0, rev1 = 0, rev2 = 0; };
 Low2 g_low;
@@ -261,6 +272,11 @@ void Cmd_TestGhostRebel_f( void )
 				}
 			o->pev->velocity = g_vecZero;
 		}
+		g_s2 = Sneak2();
+		g_s2.blockedBase = g.approachesBlocked;
+		g_s2.startedBase = g.approachesStarted;
+		g_s2.chargeBase = g.chargesTotal;
+		g_s2.flankBase = g.flankThrows;
 		g_t = Track();
 		g_t.on = true;
 		g_t.rebel = reb->entindex();
@@ -288,8 +304,10 @@ void Cmd_TestGhostRebel_f( void )
 		UTIL_MakeVectors( sf->pev->v_angle );
 		Vector org;
 		bool placed = false;
-		const float offs[6] = { 150.0f, -150.0f, 110.0f, -110.0f, 200.0f, -200.0f };
-		for( int k = 0; k < 6 && !placed; k++ )
+		const bool toward = CMD_ARGC() >= 6 && !strcmp( CMD_ARGV( 5 ), "toward" );		// P15cu.6: it looks at the Rebel bot (it watches the way in)
+		const int nthPair = g_low.sf2 != 0 && g_low.sf2 != sf2->entindex() ? 1 : 0;		// a second dummy of the group takes the other side
+		const float offs[12] = { nthPair ? -150.0f : 150.0f, nthPair ? 150.0f : -150.0f, 110.0f, -110.0f, 200.0f, -200.0f, 70.0f, -70.0f, 250.0f, -250.0f, 300.0f, -300.0f };
+		for( int k = 0; k < 12 && !placed; k++ )
 		{
 			// a spot beside him that the Rebel bot can also see (a clear line from its eye)
 			TraceResult tr;
@@ -298,6 +316,8 @@ void Cmd_TestGhostRebel_f( void )
 			UTIL_TraceLine( reb->pev->origin + reb->pev->view_ofs, org + Vector( 0, 0, 28 ), ignore_monsters, reb->edict(), &tr );
 			placed = tr.flFraction >= 1.0f;
 		}
+		for( int k = 0; k < 12 && !placed && toward; k++ )		// P15cu.6: no clear line to the Rebel bot's eye: any floor beside him (the dummy looks at the Rebel bot)
+			placed = FloorSpot( sf->pev->origin + gpGlobals->v_right * offs[k] - Vector( 0, 0, 36 ), sf2, org );
 		if( !placed )
 		{
 			Line( "pair", false, "no floor beside the dummy" );
@@ -315,7 +335,7 @@ void Cmd_TestGhostRebel_f( void )
 		sb2->ClearKnowledge();
 		sb2->SetPaused( true );
 		sb2->SetStand( true );
-		Face( sf2, sb2, sf->pev->v_angle.y );
+		Face( sf2, sb2, toward ? YawFromTo( org, reb->pev->origin ) : sf->pev->v_angle.y );
 		g_low.sf2 = sf2->entindex();
 		Line( "pair", true, "second dummy %d is %.1f m from the first", sf2->entindex(), ( sf2->pev->origin - sf->pev->origin ).Length() / kUnitsPerMeter );
 		return;
@@ -528,6 +548,44 @@ void Cmd_TestGhostRebel_f( void )
 		Line( "cam", true, "host follows the Rebel bot %d (the dummy %d)", g_cam.rebel, g_cam.sf );
 		return;
 	}
+	if( !strcmp( stage, "away" ) && CMD_ARGC() >= 5 )
+	{
+		// P15cu.6: a dummy of the group goes 90 m away (the group is gone)
+		CBasePlayer *o = (CBasePlayer *)UTIL_PlayerByIndex( atoi( CMD_ARGV( 4 )));
+		bool moved = false;
+		Vector farSpot;
+		const float radii[4] = { 90.0f, 60.0f, 40.0f, 25.0f };
+		for( int ri = 0; o && ri < 4 && !moved; ri++ )
+			for( int k = 0; k < 72 && !moved; k++ )
+				if( FloorSpot( reb->pev->origin + Vector( cosf( k * 5.0f / kRad2Deg ), sinf( k * 5.0f / kRad2Deg ), 0 ) * ( radii[ri] * kUnitsPerMeter ), o, farSpot ))
+				{
+					UTIL_SetOrigin( o, farSpot );
+					moved = true;
+				}
+		if( o )
+			o->pev->velocity = g_vecZero;
+		Line( "away", moved, "player %s is far away (%.0f m)", CMD_ARGV( 4 ), o ? ( o->pev->origin - reb->pev->origin ).Length() / kUnitsPerMeter : 0.0f );
+		return;
+	}
+	if( !strcmp( stage, "shield" ) && CMD_ARGC() >= 5 )
+	{
+		const char *how = CMD_ARGV( 4 );
+		const tf_weapon_registry::WeaponEntry *sh = tf_weapon_registry::FindByCode( "ballistic-shield" ), *kn = tf_weapon_registry::FindByCode( "knife" );
+		if( !strcmp( how, "none" ) || !sh || !kn )
+		{
+			Line( "shield", !strcmp( how, "none" ), "dummy carry=none" );
+			return;
+		}
+		tf_vip_server::GrantScope grant;		// the test hands a Special Force bot the shield the way the VIP kit does
+		sf->TF_GiveWeapon( *sh );
+		sf->SelectItem( !strcmp( how, "hand" ) ? sh->classname : kn->classname, tf_weapon_switch::How::Instant );
+		tf_shield::Box bx;
+		int red = 0;
+		tf_shield::Carry cr = tf_shield::Carry::None;
+		const bool box = tf_shield_server::BoxFor( sf, bx, red, cr );
+		Line( "shield", box, "dummy carry=%s box=%d tf-carry=%s has=%d", how, box ? 1 : 0, tf_shield::CarryName( cr ), sf->HasNamedPlayerItem( "weapon_ballisticshield" ) ? 1 : 0 );
+		return;
+	}
 	if( !strcmp( stage, "status" ))
 	{
 		ALERT( at_console, "TFGHOSTREBELTEST status dist=%.2fm speed=%.1f max=%.1f cap=%.1f mode=%d why=%s flee=%d node=%d path=%.1fm charges=%d flees=%d resumes=%d still=%d known=%d nearest=%.1f inview=%d safe-atk=%d target=%d health=%.0f sf-health=%.0f task=%s\n",
@@ -538,6 +596,46 @@ void Cmd_TestGhostRebel_f( void )
 	if( !strcmp( stage, "check" ) && CMD_ARGC() >= 5 )
 	{
 		const char *what = CMD_ARGV( 4 );
+		if( !strcmp( what, "side" ) && CMD_ARGC() >= 6 )
+		{
+			const char *carry = CMD_ARGV( 5 );
+			const AttackSide s = (AttackSide)g_s2.sideAtCharge;
+			const float off = g_s2.offAtCharge;
+			bool ok = g_s2.charged;
+			if( !strcmp( carry, "hand" ))
+				ok = ok && fabsf( off ) >= 45.0f;
+			else if( !strcmp( carry, "back" ))
+				ok = ok && fabsf( off ) < 135.0f;
+			else
+				ok = ok && InSideArc( s, off );
+			Line( "side", ok, "carry=%s first swing at %.0f degrees off his facing (side=%s, charged=%d) dummy-health=%.0f", carry, off, AttackSideName( s ), g_s2.charged ? 1 : 0, sf->pev->health );
+			return;
+		}
+		if( !strcmp( what, "wait" ))
+		{
+			Line( "wait", g.approachesBlocked > g_s2.blockedBase && g.chargesTotal == g_s2.chargeBase, "blocked=%d started=%d charges=%d watchers=%d", g.approachesBlocked - g_s2.blockedBase, g.approachesStarted - g_s2.startedBase, g.chargesTotal - g_s2.chargeBase, g.watchersWay );
+			return;
+		}
+		if( !strcmp( what, "nowait" ))
+		{
+			Line( "nowait", g.chargesTotal > g_s2.chargeBase, "started=%d charges=%d watchers=%d", g.approachesStarted - g_s2.startedBase, g.chargesTotal - g_s2.chargeBase, g.watchersWay );
+			return;
+		}
+		if( !strcmp( what, "sneak" ))
+		{
+			Line( "sneak", g_s2.sneakMax > 5.0f && g_s2.sneakMax <= 75.0f, "top speed in the last 10 m outside the last 96 u = %.1f u/s (walk 68.75)", g_s2.sneakMax );
+			return;
+		}
+		if( !strcmp( what, "flank" ))
+		{
+			Line( "flank", g.flankThrows > g_s2.flankBase && g_s2.flankOff >= 60.0f, "throws=%d entry-angle=%.0f", g.flankThrows - g_s2.flankBase, g_s2.flankOff );
+			return;
+		}
+		if( !strcmp( what, "freeze" ))
+		{
+			Line( "freeze", g_s2.freezeLongest <= 2.3f, "longest stand within 3 m of the facing dummy without swing or flee = %.1f s, freezes=%d", g_s2.freezeLongest, g.freezes );
+			return;
+		}
 		if( !strcmp( what, "walk" ))
 		{
 			Line( "walk", g_t.walkSecs > 1.0f && g_t.maxWalkSpeed > 20.0f && g_t.maxWalkSpeed <= 75.0f, "top-speed-while-walk-cap-on=%.1f u/s over %.1f s (walk 68.75, silent up to 75, and moving) nearest-sf=%.1fm", g_t.maxWalkSpeed, g_t.walkSecs, g.nearestU > 1e8f ? -1.0f : g.nearestU / kUnitsPerMeter );
@@ -708,6 +806,42 @@ void TF_GhostRebel_TestFrame( void )
 		if( CTfBot *rb2 = tf_bot_manager::Find( g_g2.reb2 ))
 			if( rb2->RebelNow().groupCharges > g_g2.chargeBase )
 				g_g2.chargeAt = gpGlobals->time;
+	if( g_t.on )
+	{
+		// P15cu.6: the samples of the sneak stages
+		CBasePlayer *r = (CBasePlayer *)UTIL_PlayerByIndex( g_t.rebel ), *f = (CBasePlayer *)UTIL_PlayerByIndex( g_t.sf );
+		CTfBot *rbs = r ? tf_bot_manager::Find( g_t.rebel ) : nullptr;
+		if( rbs && f && r->IsAlive() && f->IsAlive())
+		{
+			const CTfBot::GhostRebel &gs = rbs->RebelNow();
+			const float d = ( f->pev->origin - r->pev->origin ).Length();
+			const float spd = sqrtf( r->pev->velocity.x * r->pev->velocity.x + r->pev->velocity.y * r->pev->velocity.y );
+			if( gs.sneakApproach && d <= kSneakM * kUnitsPerMeter && d > kFinalDashU && !gs.atkSafe && gs.pace != SneakPace::Run && gs.atkTarget == g_t.sf && gs.step != GhostApproachStep::Flash && gpGlobals->time - g_t.setupAt > 1.0f )
+				g_s2.sneakMax = fmaxf( g_s2.sneakMax, spd );
+			if( gs.chargesTotal > g_s2.chargeBase && !g_s2.charged )
+			{
+				g_s2.charged = true;
+				g_s2.offAtCharge = gs.offBot;
+				g_s2.sideAtCharge = (int)gs.side;
+			}
+			if( gs.flankThrows > g_s2.flankBase )
+			{
+				g_s2.flankSeen = 1;
+				if( gs.chargesTotal > g_s2.chargeBase )
+					g_s2.flankOff = fmaxf( g_s2.flankOff, fabsf( gs.offBot ));
+			}
+			// the freeze guard: within 3 m of the facing dummy, not attacking, not fleeing
+			const bool facing = d <= kFreezeM * kUnitsPerMeter && gs.inView && gs.flee == 0;
+			if( facing && f->pev->health >= g_t.sfHealth && !gs.atkSafe )
+			{
+				if( g_s2.freezeSince < 0.0f )
+					g_s2.freezeSince = gpGlobals->time;
+				g_s2.freezeLongest = fmaxf( g_s2.freezeLongest, gpGlobals->time - g_s2.freezeSince );
+			}
+			else
+				g_s2.freezeSince = -1.0f;
+		}
+	}
 	if( !g_t.on )
 		return;
 	CBasePlayer *reb = (CBasePlayer *)UTIL_PlayerByIndex( g_t.rebel );
@@ -792,8 +926,15 @@ void TF_GhostRebel_TestFrame( void )
 		g_t.stillSeen = true;
 }
 
+// tf_dev_ghost_sneak 0: the target and approach code of before P15cu.6 (the baseline of the evidence)
+cvar_t tf_dev_ghost_sneak_cvar = { "tf_dev_ghost_sneak", "1", 0 };
+// tf_dev_ghost_nomission 1: the ghost bots treat the map as one with no mission (ambush spots and the lone-target rule), whatever the map has
+cvar_t tf_dev_ghost_nomission_cvar = { "tf_dev_ghost_nomission", "0", 0 };
+
 void TF_Bot_RegisterGhostRebelTest( void )
 {
+	CVAR_REGISTER( &tf_dev_ghost_sneak_cvar );
+	CVAR_REGISTER( &tf_dev_ghost_nomission_cvar );
 	g_engfuncs.pfnAddServerCommand( "tf_test_ghostrebel", Cmd_TestGhostRebel_f );
 }
 #endif // TF_DEV_TESTS
