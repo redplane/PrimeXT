@@ -537,6 +537,9 @@ bool tf_bot_perception::FriendInLine( CBasePlayer *shooter, const Vector &aimDir
 	return TeammateInLine( shooter, aimDir, dist );
 }
 
+#ifdef TF_DEV_TESTS
+extern cvar_t tf_dev_hunt_blind_cvar;		// tf_bot_hostage_test.cpp
+#endif
 void tf_bot_perception::Update( CTfBot &bot, float now )
 {
 	CBaseEntity *self = CBaseEntity::Instance( bot.Edict());
@@ -547,6 +550,10 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 		return;
 	tf_bot::Memory &mem = bot.Mem();
 	CTfBot::Percept &pc = bot.Pc();
+#ifdef TF_DEV_TESTS
+	if( tf_dev_hunt_blind_cvar.value > 0.0f && bot.MissionRole() == tf_bot::Role::HuntRescue )
+		return;		// P15ct.4b (tf_dev_hunt_blind 1): a hunter sees no enemy, so the hunt-ambush stage measures only its walk
+#endif
 	pc.seenCount = 0;
 	pc.unknownEnt = 0;
 	pc.item.valid = false;
