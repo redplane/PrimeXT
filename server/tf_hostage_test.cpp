@@ -264,6 +264,11 @@ bool Place( CBasePlayer *pl, CNpcHostage *h, float dist, float startDeg, bool ne
 		}
 		if( !clear )
 			continue;
+		// P15cu.9: a call is judged by the 3D distance from the caller's eye to the hostage's box centre (CNpcHostage::Call), not by the distance on the floor. A stage that wants the
+		// caller inside the 2 m close range (kCloseRange: the coward's yield, the Rebel's Use) must not take a spot on a stair or a ledge whose eye is 40 u above the hostage: that call
+		// is 2.1 m, a coward yields and every later check of the stage fails. So such a spot is skipped (the next angle).
+		if( dist <= tf_hostage_rules::kCloseRange && ( ( h->pev->absmin + h->pev->absmax ) * 0.5f - ( o + pl->pev->view_ofs )).Length() > tf_hostage_rules::kCloseRange - 2.0f )
+			continue;
 		UTIL_SetOrigin( pl, o );
 		pl->pev->velocity = g_vecZero;
 		const Vector eye = o + pl->pev->view_ofs;
@@ -1923,6 +1928,7 @@ void ControlThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 		return;
 	case 8:	// the Special Force leader dies: Lost (P15cq.5: it acts by its trait; the Rebels are first parked far away, a Rebel near it would send it home); a Rebel's Use within 2 m leads it (H72, H76)
 		ParkRebels( h );
+		ParkOtherSf( h, sf );		// P15cu.9: P15ct.7 (H104) hands a hostage whose rescuer dies to a Special Force member within 10 m in sight (a bot beside it did, then rescued it): nobody near, as the other death stages do
 		sf->pev->flags &= ~FL_GODMODE;
 		sf->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 1000.0f, DMG_BULLET );
 		g_s.step = 9;

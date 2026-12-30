@@ -37,6 +37,7 @@ The Rebel bot is the one under test (it plays freely, health 1000, god mode off)
   shield <none|hand|back>       (P15cu.6) the dummy takes the ballistic shield (hand: in hand; back: knife in hand, the shield on the back)
   check side <none|hand|back>   (P15cu.6) the first knife swing of the Rebel bot came from the side the rules give the dummy's carry (none: behind; hand: never the front 45 degrees; back: never behind)
   check wait | nowait           (P15cu.6) the bot waited (ghost-wait with 2 or more watchers) and never started an attack / it started with the second watcher gone
+                                (P15cu.9) for nowait the evidence cfg sends `look back` to the target after the two `away` commands: a target who keeps staring at the bot freezes it in his view, and outside the 3 m freeze guard it may stand for good (started=1 charges=0)
   check sneak                   (P15cu.6) the bot's speed in the last 10 m, outside the last 96 u, never above 75 u/s
   check flank                   (P15cu.6) a flashbang was thrown at the held dummy and the follow-up swing came 60 degrees or more off his facing
   check freeze                  (P15cu.6) no stand within 3 m of the facing dummy for more than 2.3 s without a swing or a flee
@@ -61,6 +62,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "player.h"
 #include "weapons.h"
 #include "gamerules.h"
+#include "gamerules/tf_match_mode.h"
 #include "tf_ghost_server.h"
 #include "tf_teams.h"
 #include "weapons/tf_weapon_registry.h"
@@ -223,6 +225,11 @@ void Cmd_TestGhostRebel_f( void )
 			Line( "setup", false, "teams rebel=%d sf=%d (the first must be a Rebel, the second a Special Force player)", (int)reb->m_tfTeam, (int)sf->m_tfTeam );
 			return;
 		}
+		// P15cu.9: a stage is a few minutes of frame waits in an evidence cfg, and the first round of a map starts (2:30) before the cfg's mp_roundtime applies: the round clock ran out in the
+		// middle of the slow sneaking approach of `check nowait` (TFROUND end why=target-saved), the restart wiped the dummies and the check read a fresh bot (started=0 charges=0).
+		// Every stage now starts with 5 minutes on the clock.
+		if( CMatchModeBase *rm = CMatchModeBase::Active())
+			rm->DevSetClock( 300.0f );		// at once: SERVER_COMMAND would queue behind the rest of the evidence cfg and its frame waits
 		for( int i = 1; i <= gpGlobals->maxClients; i++ )
 		{
 			CBasePlayer *o = (CBasePlayer *)UTIL_PlayerByIndex( i );

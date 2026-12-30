@@ -1948,6 +1948,7 @@ void Cmd_Test_f( void )
 					UTIL_SetOrigin( hn, hostagePos[q] );
 					hn->pev->velocity = Vector( 0, 0, 0 );
 					hn->pev->angles = Vector( 0, yaw + 180.0f, 0 );
+					if(( follow || led || ledRebel ) && q == 0 ) hn->DevSetTrait( tf_hostage_rules::Trait::Brave );	// P15cu.9: the hostage stands 3.6 m from its caller: a coward (one round in three) yields beyond 2 m and is never led, so the bar stages are flaky without it
 					if( follow && q == 0 ) { tf_hostage_server::SetForcedRoll( 0.0f ); hn->Call( h, false ); tf_hostage_server::SetForcedRoll( -1.0f ); }
 					// P15cu.2: `led` = the human leads the first hostage, `ledrebel` = a Rebel (the human when he is one, else the bot) leads it; `hurt`: it takes 25 damage from the bot at 1.5 s and 3 s (the bar changes)
 					if(( led || ledRebel ) && q == 0 )
@@ -2332,16 +2333,22 @@ void Cmd_Test_f( void )
 	}
 	else if( !strcmp( stage, "final" ))
 	{
-		CBasePlayer *b = EnemyBot( nullptr );
+		// P15cu.9: after a `hostages` stage the killer is the staged bot and the last victim the staged human (the final kill cam then replays the staged scene with its hostages and their HP bars)
+		CBasePlayer *b = g_scene.valid ? PlayerAt( g_scene.bot ) : nullptr;
+		if( !b || !b->IsAlive()) b = EnemyBot( nullptr );
+		CBasePlayer *last = g_scene.valid ? PlayerAt( g_scene.human ) : nullptr;
 		if( !b ) { ok = false; what = "needs an alive bot"; }
 		else
 		{
 			g_cnt = Counters();
-			for( int i = 1; i <= gpGlobals->maxClients; i++ )
-			{
-				CBasePlayer *p = PlayerAt( i );
-				if( p && p != b && p->IsAlive() && !tf_teams::SameTeam( p->m_tfTeam, b->m_tfTeam )) Kill( b, p );
-			}
+			for( int pass = 0; pass < 2; pass++ )
+				for( int i = 1; i <= gpGlobals->maxClients; i++ )
+				{
+					CBasePlayer *p = PlayerAt( i );
+					if( !p || p == b || !p->IsAlive() || tf_teams::SameTeam( p->m_tfTeam, b->m_tfTeam )) continue;
+					if(( p == last ) != ( pass == 1 )) continue;
+					Kill( b, p );
+				}
 		}
 	}
 	else if( !strcmp( stage, "hold" ))
