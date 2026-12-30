@@ -57,6 +57,7 @@ namespace tf_hitbox_debug { void Frame( void ); }	// server/tf_hitbox_debug.cpp 
 #include "user_messages.h"
 #include "tf_killcam_server.h"
 #include "tf_name_tags_server.h"	// P15ca.20
+#include "tf_hostage_hp_server.h"	// P15cu.1
 #include "tf_player_marks_server.h"	// P15ch.1
 #include "tf_killcam_gate.h"
 #include "tf_radar.h"
@@ -165,6 +166,7 @@ void ClientDisconnect( edict_t *pEdict )
 	TFRadar_OnPlayerDisconnect( pEdict );	// P15by.1: the reveal records of this player (as hearer and as shooter)
 	{ CBaseEntity *pDc = CBaseEntity::Instance( pEdict ); if( pDc && pDc->IsPlayer()) tf_killcam_server::OnDisconnect( (CBasePlayer *)pDc ); }	// P15ca.14
 	tf_player_marks_server::OnDisconnect( ENTINDEX( pEdict ));	// P15ch.1
+	tf_hostage_hp_server::OnDisconnect( ENTINDEX( pEdict ));	// P15cu.1
 	tf_name_tags_server::OnDisconnect( ENTINDEX( pEdict ));	// P15ca.20: his tag leaves every list at once
 	tf_team_vote_server::OnDisconnect( pEdict && pEdict->pvPrivateData ? GetClassPtr((CBasePlayer *)&pEdict->v ) : nullptr );	// P15cn.2: his planned place is not reserved any more
 	tf_map_vote_server::OnDisconnect( pEdict && pEdict->pvPrivateData ? GetClassPtr((CBasePlayer *)&pEdict->v ) : nullptr );	// P15ca.17: his vote goes (before the game-over return below)
@@ -277,6 +279,7 @@ void ClientPutInServer( edict_t *pEntity )
 	// Reset interpolation during first frame
 	pPlayer->pev->effects |= EF_NOINTERP;
 	tf_player_marks_server::OnPutInServer( ENTINDEX( pEntity ));	// P15ch.1
+	tf_hostage_hp_server::OnPutInServer( ENTINDEX( pEntity ));	// P15cu.1
 	tf_name_tags_server::OnPutInServer( ENTINDEX( pEntity ));	// P15ca.20: a full TFTags send
 	pPlayer->m_tfChatFlood.Reset();	// P15co.1
 	tf_chat_server::OnPutInServer( pPlayer );	// P15co.3: the chat roster: everybody else learns his chat id
@@ -869,6 +872,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 	tf_killcam_server::Reset();	// P15ca.14
 	tf_hitbox_pose::MapStart();	// P15ct.9
 	tf_player_marks_server::Reset();	// P15ch.1
+	tf_hostage_hp_server::Reset();	// P15cu.1
 	tf_name_tags_server::Reset();	// P15ca.20
 
 	// Every call to ServerActivate should be matched by a call to ServerDeactivate
@@ -1028,6 +1032,7 @@ void StartFrame( void )
 	tf_zombie_server::Frame();	// P15ci.2: the healing of every zombie, sv_maxspeed, the TFZombie message
 	tf_killcam_server::Frame();	// P15ca.14: record every player, advance the killcam builds and streams
 	tf_player_marks_server::Frame();	// P15ch.1: the TFMarks message (the player marks and the DEAD tag)
+	tf_hostage_hp_server::Frame();	// P15cu.1: the TFHostHP message (the hostage health bar)
 	tf_name_tags_server::Frame();	// P15ca.20: the TFTags message (the overhead teammate names)
 	tf_nav_world::StartFrame();	// P14b: the search budget (test build: the debug drawing)
 	tf_weather_server::Frame( gpGlobals->time );	// P15ck.7: the thunderstorm strikes (the TFThunder message)

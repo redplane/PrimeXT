@@ -29,6 +29,7 @@ void CalcRefdef( struct ref_params_s *pparams );	// the eye and the view model o
 void CreateEntities( void );				// HUD_CreateEntities: puppets and shot effects
 bool SuppressEntity( int type, const struct cl_entity_s *ent );	// HUD_AddEntity: true = do not draw (the live players)
 void DrawBanner( void );
+void DrawNpcBars( void );				// P15cu.2 (H119): the HP bar over a replayed hostage the watcher's team led, drawn right before the banner
 void MarkReplayTempEntity( struct tempent_s *pTemp );	// P15ca.18.3: a temp entity the replay itself made (its muzzle flash) stays drawn while the live ones are hidden
 bool DropLiveEvent( void );				// P15ca.18.3: a live gunfire / impact event while a replay plays: true = drop it (counted)
 bool MuteTempSound( void );				// P15ca.18.3: a live temp entity wants to play a sound (a shell bounce): true = mute it (counted)

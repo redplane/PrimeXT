@@ -39,6 +39,7 @@ extern int gmsgTFMarks;	// P15ch.1: the player marks: byte n, then n x ( byte in
 extern int gmsgTFTagPos;	// P15cg.2: the position of a hidden ghost teammate for his tag (Rebel clients only): byte n, then n x ( byte index, byte flags, short x, y, z )
 extern int gmsgTFHostage;	// P15cm.5: the hostage counts and the hostage kill (see tf_hostage_server::SendCounts)
 extern int gmsgTFZombie;	// P15ci.2: the zombie HUD state (see tf_zombie_server::SendState)
+extern int gmsgTFHostHP;	// P15cu.1: the hostage health bar: byte n, then n x ( u16 entity index, byte health % ), to the leader's team only
 extern int gmsgTFTags;	// P15ca.20: the overhead teammate names: byte n, then n x ( byte index, byte health %, byte armour % )
 extern int gmsgTFKillcam;	// P15ca.14: the killcam replay stream (size -1)
 extern int gmsgTFKillMark;	// P15ca.6: the kill mark image (byte tf_kill_mark::Mark)

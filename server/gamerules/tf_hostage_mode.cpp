@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_hostage_rules.h"
 #include "tf_hostage_ban.h"
 #include "tf_hostage_server.h"
+#include "tf_ghost_server.h"
 #include "tf_hostage_spawn_server.h"
 #include "tf_hostage_spawn.h"
 #include "npc/npc_hostage.h"
@@ -73,6 +74,10 @@ public:
 	static bool HostageVerdictBans( const CBasePlayer *pl, int weaponId, tf_hostage_ban::Use use )
 	{
 		if( !pl )
+			return false;
+		// P15cu.6 (human 2026-12-30: "in cs_ maps I didn't see a Ghost use a flashbang"): a ghost's kit is the Ghost rule's (knife, flashbangs, armour), so the hostage round's Rebel list
+		// (no flashbang) must not take his flashbang away; the Ghost rule itself (above) still bans everything else
+		if( tf_ghost_server::IsGhostTeam( pl ))
 			return false;
 		const tf_hostage_ban::Team team = pl->m_tfTeam == tf_teams::Team::Rebel ? tf_hostage_ban::Team::Rebel : ( pl->m_tfTeam == tf_teams::Team::SpecialForce ? tf_hostage_ban::Team::SpecialForce : tf_hostage_ban::Team::Other );
 		const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( weaponId );

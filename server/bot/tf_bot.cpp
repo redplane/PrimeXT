@@ -164,6 +164,8 @@ void CTfBot::RunDead( CBasePlayer *pl, float dt )
 		// P15cf.11 (D11.8): the evidence counts the Rebel bots that die while fleeing (still on the way, or hiding at the spot)
 		if( m_gr.flee != 0 )
 			ALERT( at_console, "TFBOT ghost-flee slot=%d died state=%s since=%.1f\n", m_index, m_gr.flee == 1 ? "fleeing" : "hiding", gpGlobals->time - m_gr.fleeStartAt );
+		if( m_gr.on )		// P15cu.6 (AC3): a ghost bot's death: was it running at a group
+			ALERT( at_console, "TFBOT ghost-death slot=%d target=%d run=%d view=%d watchers=%d flee=%d sneak=%d\n", m_index, m_gr.atkTarget, m_gr.runNow ? 1 : 0, m_gr.viewCount, m_gr.watchersWay, m_gr.flee, m_gr.sneak ? 1 : 0 );
 		m_follower.Clear();
 		ZombieTripEnd( pl, tf_bot_learn::TripResult::Killed, "dead" );		// P15ci.5d (B5)
 		ClimbEnd( pl, false );

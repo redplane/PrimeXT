@@ -40,6 +40,7 @@ extern void TF_Shield_RegisterSelfTest( void );	// P15az.5
 #include "tf_flash_effect.h"	// P15ag
 #include "tf_hitbox_drawn.h"	// P15ct.9
 #include "tf_name_tags_client.h"	// P15ca.20
+#include "tf_hostage_hp_client.h"	// P15cu.1
 #include "tf_sprint_fx_client.h"	// P15cr.1
 
 // Tactical Force P12o: one-time bind migration. T becomes switch_fire_mode; if T was the spray logo (impulse 201, the HL default),
@@ -247,6 +248,7 @@ void CHud :: VidInit( void )
 	tf_sprint_fx_client::Reset();	// P15cr.1: a new map starts with no sprint effect
 	TF_MapVote_VidInit();	// P15ca.17
 	TF_FlashEffect_Reset();	// P15ag
+	tf_hostage_hp_client::Reset();	// P15cu.1
 	tf_name_tags_client::Reset();	// P15ca.20: a new map shows no name from before
 	tf_zombie_hud::Reset();	// P15ci.2
 	tf_weather_client::Reset();	// P15ck.2: a new map has no plan until the server sends one

@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "pmtrace.h"
 #include "pm_defs.h"
 #include "tf_name_tags.h"
+#include "tf_overhead_draw.h"
 #include "tf_tdm_rules.h"
 #include "tf_name_tags_client.h"
 #include "tf_nemesis_rules.h"
@@ -44,27 +45,11 @@ struct Drawn
 	int r, g, b, health, armour;
 };
 
-// one point trace from the camera to the head: the world and brush entities (doors) block, glass and players do not
-bool HeadClear( const Vector &eye, const Vector &head )
-{
-	pmtrace_t tr;
-	memset( &tr, 0, sizeof( tr ));
-	gEngfuncs.pEventAPI->EV_SetUpPlayerPrediction( false, true );
-	gEngfuncs.pEventAPI->EV_PushPMStates();
-	gEngfuncs.pEventAPI->EV_SetSolidPlayers( -1 );
-	gEngfuncs.pEventAPI->EV_SetTraceHull( 2 );
-	gEngfuncs.pEventAPI->EV_PlayerTrace( const_cast<float *>( &eye.x ), const_cast<float *>( &head.x ), PM_STUDIO_IGNORE | PM_GLASS_IGNORE, -1, &tr );
-	gEngfuncs.pEventAPI->EV_PopPMStates();
-	return tr.fraction >= 1.0f && !tr.startsolid && !tr.allsolid;
-}
+bool HeadClear( const Vector &eye, const Vector &head ) { return tf_overhead_draw::HeadClear( eye, head ); }	// P15cu.1: shared with the hostage bar
 
 void DrawBar( int x, int y, int w, int h, int percent, const tf_tdm_rules::Rgb &c )
 {
-	// pfnFillRGBABlend: alpha blended (the plain FillRGBA adds, so a dark part would vanish and a colour would wash out on a bright wall)
-	gEngfuncs.pfnFillRGBABlend( x - 1, y - 1, w + 2, h + 2, 0, 0, 0, 200 );	// the dark outline
-	gEngfuncs.pfnFillRGBABlend( x, y, w, h, 28, 28, 28, 230 );	// the dark empty part
-	const int f = FilledPx( percent, w );
-	if( f > 0 ) gEngfuncs.pfnFillRGBABlend( x, y, f, h, c.r, c.g, c.b, 255 );
+	tf_overhead_draw::DrawBar( x, y, w, h, percent, c.r, c.g, c.b );
 }
 }
 
