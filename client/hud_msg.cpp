@@ -29,6 +29,7 @@
 #include "postfx_controller.h"
 #include "tf_flash_effect.h"
 #include "tf_name_tags_client.h"	// P15ca.20
+#include "tf_hostage_hp_client.h"	// P15cu.1
 #include "tf_vip_rules.h"
 
 // CHud message handlers
@@ -85,6 +86,7 @@ int CHud :: InitHUDMessages( void )
 	gEngfuncs.pfnHookUserMsg( "TFThunder", tf_weather_storm_client::MsgTFThunder );	// P15ck.7: one lightning strike (a seed)
 	gEngfuncs.pfnHookUserMsg( "TFWeather", tf_weather_client::MsgTFWeather );	// P15ck.2: the weather plan of this map (multiplayer only)
 	gEngfuncs.pfnHookUserMsg( "TFZombie", tf_zombie_hud::MsgTFZombie );	// P15ci.2: a zombie's real health
+	gEngfuncs.pfnHookUserMsg( "TFHostHP", tf_hostage_hp_client::MsgTFHostHP );	// P15cu.1: the hostage health bar
 	gEngfuncs.pfnHookUserMsg( "TFTags", tf_name_tags_client::MsgTFTags );	// P15ca.20: the overhead teammate names
 	gEngfuncs.pfnHookUserMsg( "TFTagPos", tf_name_tags_client::MsgTFTagPos );	// P15cg.2: the position of a hidden ghost teammate
 

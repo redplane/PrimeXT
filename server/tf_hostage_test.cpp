@@ -36,6 +36,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_hostage_spawn.h"
 #include "tf_radar.h"
 #include "tf_radar_rules.h"
+#include "tf_hostage_hp_server.h"
 #include "tf_hostage_rules.h"
 #include "tf_hostage_lost.h"
 #include "tf_hostage_ban.h"
@@ -91,6 +92,17 @@ CBasePlayer *HumanHost( void )
 	{
 		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
 		if( p && p->IsPlayer() && p->IsAlive() && !( p->pev->flags & FL_FAKECLIENT ) && p->m_tfTeam != tf_teams::Team::Unassigned )
+			return p;
+	}
+	return nullptr;
+}
+
+CBasePlayer *HumanHostAny( void )
+{
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && !( p->pev->flags & FL_FAKECLIENT ))
 			return p;
 	}
 	return nullptr;
@@ -1511,6 +1523,142 @@ void RadarThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 			has = true;
 	Line( "radar-step", !has && sentAt > 0.0f, "killed: the dead hostage %d is %s on the minimap (%d hostage entries sent)", eh, has ? "SHOWN" : "not shown", n );
 	Finish( name, g_s.n == 0 && !has, "%d of %d rows wrong (each control state, a Rebel and a Special Force receiver, then the kill)", g_s.n + ( has ? 1 : 0 ), total + 1 );
+}
+
+// P15cu.1 (H115 to H118): the hostage health bar. The one human host is the receiver; it is switched to each team in turn (Rebel, Special Force, none = a pure spectator), the server is left to send
+// (TFHostHP, every frame), and the last list sent to him is read back with its time (the message as written, not a rule call). The rule list of each team (BuildForTeam) is also read in the very frame the
+// event is applied (the same-frame check). g_s.step = row * 3 + side; g_s.hp0 != 0 means the row's event was applied; g_s.n counts the failed reads.
+enum HpAct { HpRebelLead, HpHealth40, HpHealthLow, HpSfTakeover, HpSfStop, HpSfRecall, HpLost, HpGoingHome, HpHeld, HpRebelLead2, HpRebelStop, HpEscaping, HpRunEnded, HpRebelLead3, HpKilled };
+struct HpRow { const char *label; HpAct act; bool has[3]; };	// has: the Rebel, Special Force and no-team receiver's list holds the hostage
+const HpRow kHpRows[] = {
+	{ "rebel-lead",       HpRebelLead,  { true,  false, true  } },
+	{ "health-40",        HpHealth40,   { true,  false, true  } },
+	{ "health-below-1",   HpHealthLow,  { true,  false, true  } },
+	{ "sf-takeover",      HpSfTakeover, { false, true,  true  } },
+	{ "sf-stopped",       HpSfStop,     { false, false, false } },
+	{ "sf-recall",        HpSfRecall,   { false, true,  true  } },
+	{ "lost",             HpLost,       { false, false, false } },
+	{ "going-home",       HpGoingHome,  { false, false, false } },
+	{ "held",             HpHeld,       { false, false, false } },
+	{ "rebel-lead-2",     HpRebelLead2, { true,  false, true  } },
+	{ "rebel-stopped",    HpRebelStop,  { false, false, false } },
+	{ "escaping-alone",   HpEscaping,   { false, false, false } },
+	{ "zone-run-ended",   HpRunEnded,   { false, false, false } },
+	{ "rebel-lead-3",     HpRebelLead3, { true,  false, true  } },
+	{ "killed",           HpKilled,     { false, false, false } },
+};
+constexpr int kHpRowCount = (int)( sizeof( kHpRows ) / sizeof( kHpRows[0] ));
+const char *kHpSide[3] = { "Rebel", "Special Force", "no team" };
+const tf_teams::Team kHpTeam[3] = { tf_teams::Team::Rebel, tf_teams::Team::SpecialForce, tf_teams::Team::Unassigned };
+
+void ApplyHpRow( int row, CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
+{
+	using tf_hostage_control::Event;
+	const float m = tf_hostage_rules::kInchesPerMeter;
+	switch( kHpRows[row].act )
+	{
+	case HpRebelLead: case HpRebelLead2: case HpRebelLead3: h->DevResetCall(); h->pev->health = h->pev->max_health; if( Place( rb, h, 1.5f * m, 20.0f )) h->Call( rb, true ); break;
+	case HpHealth40: h->pev->health = 40.0f; break;
+	case HpHealthLow: h->pev->health = 0.4f; break;
+	case HpSfTakeover: h->pev->health = h->pev->max_health; if( Place( sf, h, 1.5f * m, 20.0f )) h->Call( sf, true ); break;
+	case HpSfStop: if( Place( sf, h, 1.5f * m, 20.0f )) h->Call( sf, true ); break;
+	case HpSfRecall: if( Place( sf, h, 1.5f * m, 20.0f )) h->Call( sf, true ); break;
+	case HpLost: h->RaiseControl( Event::LeaderDied ); break;
+	case HpGoingHome: h->RaiseControl( Event::SentHome ); break;
+	case HpHeld: h->RaiseControl( Event::ArrivedHome ); break;
+	case HpRebelStop: h->RaiseControl( Event::StoppedByRebel ); break;
+	case HpEscaping: h->DevResetCall(); h->RaiseControl( Event::ZoneRunStart ); break;
+	case HpRunEnded: h->RaiseControl( Event::ZoneRunEnd ); break;
+	case HpKilled: h->TakeDamage( rb->pev, rb->pev, 10000.0f, DMG_BULLET ); break;
+	}
+}
+
+bool HpListHas( const tf_hostage_hp::List &l, int ent, int *health )
+{
+	for( int i = 0; i < l.n; i++ )
+		if( l.e[i].ent == ent ) { if( health ) *health = l.e[i].health; return true; }
+	return false;
+}
+
+void HpBarThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
+{
+	const char *name = "hpbar";
+	CBasePlayer *host = g_s.host ? (CBasePlayer *)(CBaseEntity *)g_s.host : nullptr;
+	const int total = kHpRowCount * 3;
+	if( !host || !sf || !rb )
+	{
+		Finish( name, false, "the human host, the Rebel bot or the Special Force bot is gone" );
+		return;
+	}
+	if( g_s.step < total )
+	{
+		const int row = g_s.step / 3, side = g_s.step % 3;
+		const HpRow &r = kHpRows[row];
+		const int ent = g_s.which;	// the hostage's entity index (it stays valid after its death for the killed row)
+		if( !h && r.act != HpKilled && row < kHpRowCount )
+		{
+			Finish( name, false, "the hostage is gone at row %s", r.label );
+			return;
+		}
+		if( g_s.hp0 == 0.0f )	// the first look at this step: apply the row's event (once per row) and the receiver's team, then wait for the server to send
+		{
+			if( side == 0 )
+			{
+				ApplyHpRow( row, h, sf, rb );
+				g_s.t0 = gpGlobals->time;
+				// the same frame as the event: the lists the rule gives to a Rebel, a Special Force member and a spectator
+				bool same = true;
+				char got[64] = "";
+				for( int t = 0; t < 3; t++ )
+				{
+					tf_hostage_hp::List now;
+					tf_hostage_hp_server::BuildForTeam( (int)kHpTeam[t], now );
+					const bool has = HpListHas( now, ent, nullptr );
+					same = same && has == r.has[t];
+					snprintf( got + strlen( got ), sizeof( got ) - strlen( got ), "%s%d", t ? "," : "", has ? 1 : 0 );
+				}
+				if( !same ) g_s.n++;
+				Line( "hpbar-frame", same, "%s: in the frame of the event the rule lists hold the hostage for (Rebel, Special Force, no team) = (%s), wanted (%d,%d,%d)", r.label, got, r.has[0] ? 1 : 0, r.has[1] ? 1 : 0, r.has[2] ? 1 : 0 );
+			}
+			host->m_tfTeam = kHpTeam[side];
+			g_s.hp0 = gpGlobals->time;
+			g_s.at = gpGlobals->time + 0.3f;
+			return;
+		}
+		tf_hostage_hp::List sent;
+		float sentAt = 0.0f;
+		const bool any = tf_hostage_hp_server::DevSent( host->entindex(), sent, &sentAt );
+		if( !any ) sent.n = 0;
+		int pct = 0;
+		const bool has = HpListHas( sent, ent, &pct );
+		bool ok = has == r.has[side];
+		char extra[120] = "";
+		if( ok && has && r.act == HpHealth40 && pct != 40 ) { ok = false; snprintf( extra, sizeof( extra ), " (health %d %%, wanted 40)", pct ); }
+		if( ok && has && r.act == HpHealthLow && pct != 1 ) { ok = false; snprintf( extra, sizeof( extra ), " (health %d %%, wanted 1: a living hostage never shows an empty bar)", pct ); }
+		if( ok && has && ( r.act == HpRebelLead || r.act == HpSfTakeover ) && pct != 100 ) { ok = false; snprintf( extra, sizeof( extra ), " (health %d %%, wanted 100)", pct ); }
+		if( ok && side == 0 && r.act != HpKilled && has && sentAt < g_s.t0 && ( r.act == HpHealth40 || r.act == HpHealthLow || r.act == HpRebelLead || r.act == HpRebelLead2 || r.act == HpRebelLead3 ))
+		{
+			ok = false;
+			snprintf( extra, sizeof( extra ), " (the list was sent at %.2f, before the event at %.2f)", sentAt, g_s.t0 );
+		}
+		if( !ok ) g_s.n++;
+		Line( "hpbar-step", ok, "%s: client %d is %s, hostage %d control=%s following=%d: %d entr%s sent, this hostage %s (wanted %s)%s", r.label, host->entindex(), kHpSide[side], ent,
+			h ? tf_hostage_control::ControlName( h->ControlNow()) : "dead", h && h->Following() ? 1 : 0, sent.n, sent.n == 1 ? "y" : "ies", has ? "SHOWN" : "not shown", r.has[side] ? "shown" : "not shown", extra );
+		g_s.hp0 = 0.0f;
+		g_s.step++;
+		g_s.at = gpGlobals->time + 0.05f;
+		return;
+	}
+	// the end: the bots never got a message
+	int botSends = 0;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && ( p->pev->flags & FL_FAKECLIENT ))
+			botSends += tf_hostage_hp_server::DevSends( i );
+	}
+	Line( "hpbar-step", botSends == 0, "bots: %d TFHostHP messages sent to bots (must be 0)", botSends );
+	Finish( name, g_s.n == 0 && botSends == 0, "%d of %d reads wrong (every control state, a Rebel, a Special Force and a no-team receiver, health, take-over and the kill)", g_s.n + ( botSends ? 1 : 0 ), total + kHpRowCount );
 }
 
 // P15cq.5: every living Rebel is put 40 m or more from the hostage (a Lost hostage reacts to a Rebel near it or in its sight), spread over different spots
@@ -3441,6 +3589,12 @@ void Think( void )
 		RadarThink( raw, sf, rb );
 		return;
 	}
+	if( !strcmp( name, "hpbar" ))
+	{
+		CNpcHostage *raw = g_s.hostage ? dynamic_cast<CNpcHostage *>( (CBaseEntity *)g_s.hostage ) : nullptr;
+		HpBarThink( raw && raw->pev->deadflag == DEAD_NO && !raw->Dying() ? raw : nullptr, sf, rb );
+		return;
+	}
 	if( !strcmp( name, "control" ))
 	{
 		CNpcHostage *raw = g_s.hostage ? dynamic_cast<CNpcHostage *>( (CBaseEntity *)g_s.hostage ) : nullptr;
@@ -4854,6 +5008,89 @@ bool Run( const char *what )
 		g_s.sf = sf;
 		g_s.rebel = rb;
 		g_s.host = host;
+		return true;
+	}
+	if( !strcmp( what, "hpbar" ))
+	{
+		// P15cu.1: the hostage health bar: every control state, a Rebel, a Special Force and a no-team receiver (the human host, switched), health 40 and below 1 %, a take-over and the kill; needs the human host, a Special Force bot and a Rebel bot
+		CNpcHostage *h = HostageN( 0 );
+		CBasePlayer *host = HumanHost(), *sf = BotOfTeam( tf_teams::Team::SpecialForce ), *rb = BotOfTeam( tf_teams::Team::Rebel );
+		if( !h || !host || !sf || !rb )
+		{
+			Line( what, false, "needs a living hostage, a human host, a Special Force bot and a Rebel bot" );
+			return true;
+		}
+		Prepare();
+		h->DevResetCall();
+		Begin( what, 0.5f );
+		g_s.hostage = h;
+		g_s.which = h->entindex();
+		g_s.sf = sf;
+		g_s.rebel = rb;
+		g_s.host = host;
+		return true;
+	}
+	if( !strcmp( what, "hpbar-team" ))
+	{
+		// P15cu.1: hpbar-team <rebel|sf|none> switches the human host's team (screenshots of the bar for each receiver)
+		CBasePlayer *host = HumanHostAny();
+		const char *t = CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "";
+		if( !host ) { Line( what, false, "needs a human host" ); return true; }
+		if( !strcmp( t, "rebel" )) host->m_tfTeam = tf_teams::Team::Rebel;
+		else if( !strcmp( t, "sf" )) host->m_tfTeam = tf_teams::Team::SpecialForce;
+		else if( !strcmp( t, "none" )) host->m_tfTeam = tf_teams::Team::Unassigned;
+		else { Line( what, false, "usage: hpbar-team <rebel|sf|none>" ); return true; }
+		Line( what, true, "host %d is now team %d", host->entindex(), (int)host->m_tfTeam );
+		return true;
+	}
+	if( !strcmp( what, "hpbar-view" ))
+	{
+		// P15cu.1: hpbar-view <clear|blocked> <metres>: the host (noclip) goes to a spot that far (eye to the hostage's head) from the first hostage and aims at its head; the line is clear of the world (clear) or crosses it (blocked)
+		CNpcHostage *h = HostageN( 0 );
+		CBasePlayer *v = HumanHostAny();
+		if( !h || !v || CMD_ARGC() < 4 ) { Line( what, false, "usage: hpbar-view <clear|blocked> <metres> with a living hostage and a human host" ); return true; }
+		const bool wantClear = !strcmp( CMD_ARGV( 2 ), "clear" );
+		const float D = (float)atof( CMD_ARGV( 3 )) * tf_hostage_rules::kInchesPerMeter;
+		const Vector head = h->pev->origin + Vector( 0, 0, 56 );
+		static const float kRise[] = { 0.0f, 150.0f, 400.0f, 800.0f, 1200.0f };
+		for( float rise : kRise )
+			for( int deg = 0; deg < 360; deg += 7 )
+			{
+				const float dz = rise + v->pev->view_ofs.z - 56.0f, h2 = D * D - dz * dz;
+				if( h2 <= 0.0f ) continue;
+				const float r = sqrtf( h2 ), rad = deg * 0.017453292f;
+				const Vector pos = h->pev->origin + Vector( cosf( rad ) * r, sinf( rad ) * r, rise );
+				if( UTIL_PointContents( pos ) != CONTENTS_EMPTY ) continue;
+				const Vector eye = pos + v->pev->view_ofs;
+				if( UTIL_PointContents( eye ) != CONTENTS_EMPTY ) continue;
+				TraceResult tr;
+				UTIL_TraceLine( eye, head, ignore_monsters, ignore_glass, v->edict(), &tr );
+				const bool clear = tr.flFraction >= 1.0f && !tr.fStartSolid;
+				if( clear != wantClear ) continue;
+				const Vector d = head - eye;
+				v->SetAbsOrigin( pos );
+				v->SetAbsVelocity( g_vecZero );
+				v->pev->angles = v->pev->v_angle = Vector( -atan2f( d.z, sqrtf( d.x * d.x + d.y * d.y )) * 57.29578f, atan2f( d.y, d.x ) * 57.29578f, 0.0f );
+				v->pev->fixangle = 1;
+				Line( what, true, "viewer %d at %.0f %.0f %.0f, %.1f u (%.1f m) from the hostage's head, %s", v->entindex(), pos.x, pos.y, pos.z, d.Length(), d.Length() / tf_hostage_rules::kInchesPerMeter, wantClear ? "clear" : "blocked" );
+				return true;
+			}
+		Line( what, false, "no spot found" );
+		return true;
+	}
+	if( !strcmp( what, "hpbar-state" ))
+	{
+		// P15cu.1: hpbar-state <row> puts the first hostage into row <row> of the table (a screenshot run walks the rows 0 to 14 for the bar of a team, switching the host's team by hand)
+		CNpcHostage *h = HostageN( 0 );
+		CBasePlayer *sf = LeaderOfTeam( tf_teams::Team::SpecialForce ), *rb = LeaderOfTeam( tf_teams::Team::Rebel );
+		const int row = CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 0;
+		if( !h || !sf || !rb || row < 0 || row >= kHpRowCount )
+		{
+			Line( what, false, "needs a living hostage (%s), a living Special Force player (%s) and a living Rebel (%s), row 0 to %d", h ? "yes" : "no", sf ? "yes" : "no", rb ? "yes" : "no", kHpRowCount - 1 );
+			return true;
+		}
+		ApplyHpRow( row, h, sf, rb );
+		Line( what, true, "row %d (%s): hostage %d control=%s following=%d health=%.1f", row, kHpRows[row].label, h->entindex(), tf_hostage_control::ControlName( h->ControlNow()), h->Following() ? 1 : 0, h->pev->health );
 		return true;
 	}
 	if( !strcmp( what, "control" ))
