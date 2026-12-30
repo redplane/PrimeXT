@@ -5,7 +5,7 @@ tf_test_bot_flank <stage> [args], every result a line "TFBOTFLANKTEST stage=<s> 
   check                       ok when a plan is held and the deal is the rule's (routes: every used route has a bot, the counts differ by at most 1; waves: both waves have a bot)
   push timeout|arrived        forces the push of the plan (the push line is logged with "(forced)")
   forget                      drops the plan: the next 0.5 s tick makes a new one (the round's bots and hostages as they are)
-  cam route1|route2|route3|wave2|<slot> [dist] [up]   the host (noclip) beside the first bot with that plan role, looking at it, for the screenshots
+  cam route1|route2|route3|wave2|leader|escort|flanker|<slot> [dist] [up]   the host (noclip) beside the first bot with that plan role, looking at it, for the screenshots
   arm-shots                   event-driven screenshots: one when a route bot walks (hop 2 or later), one when a group holds, one when the plan pushes
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -21,6 +21,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_flank_run.h"
+#include "bot/tf_bot_escort.h"
+#include "bot/tf_bot_escort_routes.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdarg.h>
@@ -83,7 +85,8 @@ CBasePlayer *BotWithRole( const char *who )
 			continue;
 		}
 		const Role r = RoleOf( i );
-		if(( !strncmp( who, "route", 5 ) && r == Role::Route && RouteOf( i ) == atoi( who + 5 ) - 1 ) || ( !strcmp( who, "wave2" ) && r == Role::Wave2 ))
+		if(( !strncmp( who, "route", 5 ) && r == Role::Route && RouteOf( i ) == atoi( who + 5 ) - 1 ) || ( !strcmp( who, "wave2" ) && r == Role::Wave2 )
+			|| ( !strcmp( who, "leader" ) && r == Role::Leader ) || ( !strcmp( who, "escort" ) && r == Role::Escort ) || ( !strcmp( who, "flanker" ) && r == Role::Flanker ))
 			return p;
 	}
 	return nullptr;
@@ -153,6 +156,22 @@ void Check( void )
 	}
 	bool ok = false;
 	char counts[64] = "";
+	if( ObjectiveKind() == Objective::Escort )
+	{
+		// P15ct.5: an escort plan (a hostage round): the leaders, escorts and flankers add up to the living bots, and every flanker walks route 2 or 3 when there are several routes
+		const int L = Count( Role::Leader, nullptr ), E = Count( Role::Escort, nullptr ), F = Count( Role::Flanker, nullptr );
+		int badFlank = 0;
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+			if( RoleOf( i ) == Role::Flanker && RouteCount() > 1 && FlankRouteOf( i ) < 1 )
+				badFlank++;
+		int groups = 0;
+		for( int k = 0; k < tf_bot_escort_routes::Groups(); k++ )
+			groups++;
+		const tf_bot_escort::Split sp = tf_bot_escort::EscortRoles( sf, groups > 0 ? groups : 1, RouteCount());
+		snprintf( counts, sizeof( counts ), "%d/%d/%d", L, E, F );
+		Line( "check", L + E + F == sf && L >= 1 && badFlank == 0, "objective=zone leaders/escorts/flankers=%s (rule for %d bots in %d groups: %d/%d/%d) routes=%d sf-alive=%d", counts, sf, groups, sp.leaders, sp.escorts, sp.flankers, RouteCount(), sf );
+		return;
+	}
 	if( Kind() == tf_bot_flank::PlanKind::Routes )
 	{
 		int lo = 99, hi = 0, total = 0, used = 0;
@@ -192,6 +211,39 @@ void ShotsThink( void )
 	if( !g_shotsOn || gpGlobals->time < g_shotNext || !Active())
 		return;
 	g_shotNext = gpGlobals->time + 0.5f;
+	if( Escorting())
+	{
+		// P15ct.5: a leader leading, an escort ahead of him, a flanker on another route (pushing or waiting)
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CTfBot *b = tf_bot_manager::Find( i );
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( !b || !p || !p->IsAlive())
+				continue;
+			if( !g_shotDone[0] && RoleOf( i ) == Role::Leader && b->HostageFollowers() > 0 && p->pev->velocity.Length2D() > 60.0f )
+			{
+				g_shotDone[0] = true;
+				ALERT( at_console, "TFBOTFLANKTEST shot kind=leader-leads slot=%d followers=%d\n", i, b->HostageFollowers());
+				Shot( p, 190.0f, 60.0f );
+				return;
+			}
+			if( !g_shotDone[1] && g_shotDone[0] && RoleOf( i ) == Role::Escort && b->EscortAheadU() > 5.5f * 39.37f && b->EscortAheadU() < 12.5f * 39.37f )
+			{
+				g_shotDone[1] = true;
+				ALERT( at_console, "TFBOTFLANKTEST shot kind=escort-ahead slot=%d ahead=%.1f m\n", i, b->EscortAheadU() / 39.37f );
+				Shot( p, 190.0f, 60.0f );
+				return;
+			}
+			if( !g_shotDone[2] && g_shotDone[1] && RoleOf( i ) == Role::Flanker && p->pev->velocity.Length2D() > 60.0f )
+			{
+				g_shotDone[2] = true;
+				ALERT( at_console, "TFBOTFLANKTEST shot kind=flanker-route slot=%d route=%d\n", i, FlankRouteOf( i ) + 1 );
+				Shot( p, 190.0f, 60.0f );
+				return;
+			}
+		}
+		return;
+	}
 	if( !g_shotDone[0] )
 		for( int i = 1; i <= gpGlobals->maxClients; i++ )
 		{
@@ -243,6 +295,11 @@ void Cmd_f( void )
 	else if( !strcmp( stage, "push" ))
 	{
 		const bool arrived = CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "arrived" );
+		if( Escorting())
+		{
+			Line( "push", true, "no push in an escort plan (H89: nobody holds at a cover spot first)" );
+			return;
+		}
 		const bool was = Active() && !Pushed();
 		DevForcePush( arrived ? tf_bot_flank::PushWhy::AllInPlace : tf_bot_flank::PushWhy::Timeout );
 		Line( "push", was && Pushed(), "why=%s", arrived ? "arrived" : "timeout" );

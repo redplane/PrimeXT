@@ -164,6 +164,22 @@ public:
 	bool PlanIsHostage( void ) const { return m_planHostage; }
 	tf_nav::AbilityMask PlanMask( void ) const { return m_planMask; }
 	int RefusedCount( void ) const { return m_refusedBy.n; }
+	// P15ct.5 (H110 to H112): the Special Force escort of a hostage round (tf_bot_hostage_run.cpp)
+	bool Refuses( int ent ) const { return m_refusedBy.Has( ent ); }		// this bot learned that hostage `ent` refuses him
+	int LeadPathPoints( float ( *out )[3], int cap ) const;			// the leader's path to the zone: his feet, then the floor points of the nodes left (count written, 0 when he has no path)
+	bool LeadStopped( void ) const { return m_role == tf_bot::Role::LeadOut && gpGlobals->time - m_leadStoppedAt < 0.7f; }	// he waits for a straggler, goes back for it, or stands in the zone
+	void HostageEscortStep( CBasePlayer *pl, float dt );					// an escort walks ahead of the leader, a flanker walks its route, a caller waits for his group, a cover bot stays by a running hostage
+	void LeadFightMove( CBasePlayer *pl, const tf_bot::Entry &te, unsigned short buttons, bool fire, float dist, float dt );	// H111: a leader keeps walking his route while he fights
+	bool FightWhileLeading( void ) const;
+#ifdef TF_DEV_TESTS
+	float EscortAheadU( void ) const { return m_escortAhead; }		// the tests: how far ahead of his leader this escort walks (u, negative = behind)
+	float LeadStopMaxS( void ) const { return m_leadStopMax; }		// H111: the longest continuous stop of this leader while he fought since the last reset
+	float LeadOffMaxU( void ) const { return m_leadOffMax; }		// H111: the farthest he was from the path he had when the fight began (u)
+	int LeadFightTicks( void ) const { return m_leadFightTicks; }		// H111: the frames he fought while leading
+	void LeadFightReset( void ) { m_leadStopMax = m_leadOffMax = m_leadStopRun = 0.0f; m_leadFightTicks = 0; }
+#endif					// H111: this bot leads hostages and keeps walking his route while he fights
+	void EscortFlankerStep( CBasePlayer *pl, float dt, int group, int route );
+	void EscortCoverStep( CBasePlayer *pl, float dt, int ent );
 	bool ToBomb( void ) const { return m_toBomb; }
 	int GuardNode( void ) const { return m_guardNode; }
 	bool GuardArrived( void ) const { return m_guardNode >= 0 && m_guardArrived == m_guardNode; }
@@ -589,7 +605,7 @@ private:
 	// P15cq.9: the Rebel defence of a hostage round (tf_bot_hostage_run.cpp)
 	void HunterAmbushStep( CBasePlayer *pl, float dt );
 	void ChooseAmbush( CBasePlayer *pl, int group, int route );					// P15ct.4: the hunter's ambush point (tf_bot::AmbushIndex on its escort route)					// P15ct.4: a hunter with no leader to chase walks to its ambush point on the escort route and waits there
-	bool GuardRole( void ) const { return m_role == tf_bot::Role::GuardHostages || m_role == tf_bot::Role::HoldZone; }	// P15ct.4: the roles with a guard area (a post, a leash)
+	bool GuardRole( void ) const { return m_role == tf_bot::Role::GuardHostages || m_role == tf_bot::Role::HoldZone || m_flankerPush; }	// P15ct.4: the roles with a guard area (a post, a leash)
 	void GuardStrayMove( CBasePlayer *pl, float dt );					// a guard fetches a Lost / Escaping-alone hostage (Use at 2 m) and leads it to its hold spot
 	void HostageHunterStep( CBasePlayer *pl, float dt );					// a hunter walks to the Special Force leader of a rescue, or shoots his hostage when the pick says so
 	bool HostageShootStep( CBasePlayer *pl, float dt );					// the hunter aims at the led hostage and fires (true = this tick's move and fire are decided)
@@ -791,6 +807,12 @@ private:
 	int m_hostageEnt = 0, m_hostageGroup = -1, m_followers = 0;
 	float m_callAimSince = -1.0f, m_lastUse = -100.0f, m_callJudgeAt = 0.0f, m_hostageLogAt = 0.0f, m_leadLag = 0.0f, m_zoneChosenAt = -100.0f, m_hostagePathAt = -100.0f, m_leadWaitAt = -100.0f;
 	int m_callEnt = 0, m_callFails = 0, m_leadZone = -1, m_followerEnt[8] = {}, m_gotoEnt = 0;
+	// P15ct.5: the escort plan of a hostage round
+	float m_leadStoppedAt = -100.0f, m_leadFightSince = -1.0f, m_leadFightSeenAt = -100.0f, m_leadLogAt = 0.0f, m_escortLogAt = 0.0f, m_flankWaitSince = -1.0f, m_flankPaceLogAt = 0.0f, m_escortStandAt = -100.0f;
+	bool m_flankerPush = false;
+	float m_flankWaited = 0.0f, m_leadFightPath[24][3] = {}, m_escortAhead = 0.0f, m_leadStopRun = 0.0f, m_leadStopMax = 0.0f, m_leadOffMax = 0.0f;
+	int m_leadFightTicks = 0;
+	int m_flankPaceState = -1, m_escortFetchLog = 0, m_leadFightPathN = 0;
 	float m_gotoBest = 0.0f, m_gotoBestAt = 0.0f, m_gotoLastAt = 0.0f, m_callHoldUntil = 0.0f, m_hostageTaskAt = -100.0f, m_hostageLiveAt = -1.0f, m_hostageGoAt = 0.0f;
 	bool m_leadWalking = false, m_planHostage = false, m_leadBack = false;
 	Vector m_leadBackPos = Vector( 0, 0, 0 );
