@@ -40,6 +40,8 @@ The Rebel bot is the one under test (it plays freely, health 1000, god mode off)
   check sneak                   (P15cu.6) the bot's speed in the last 10 m, outside the last 96 u, never above 75 u/s
   check flank                   (P15cu.6) a flashbang was thrown at the held dummy and the follow-up swing came 60 degrees or more off his facing
   check freeze                  (P15cu.6) no stand within 3 m of the facing dummy for more than 2.3 s without a swing or a flee
+  ambush <m>                    (P15cu.6) the Rebel bot must be holding its ambush spot (tf_dev_ghost_nomission 1, arrived): the dummy is placed m metres from it on a clear line, looking away (a passer)
+  check ambushhit               (P15cu.6) the Rebel bot struck the passer from its spot (ghost-ambush-hit) and hurt him
   status                        prints the state
 Summary: "TFGHOSTREBELTEST summary pass=<n> fail=<n>" after every check.
 
@@ -548,6 +550,57 @@ void Cmd_TestGhostRebel_f( void )
 		Line( "cam", true, "host follows the Rebel bot %d (the dummy %d)", g_cam.rebel, g_cam.sf );
 		return;
 	}
+	if( !strcmp( stage, "ambush" ) && CMD_ARGC() >= 5 )
+	{
+		if( !g.spotArrived || g.spotKind != 1 )
+		{
+			Line( "ambush", false, "the Rebel bot holds no ambush spot (kind=%d arrived=%d)", g.spotKind, g.spotArrived ? 1 : 0 );
+			return;
+		}
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CBasePlayer *o = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( !o || !o->IsPlayer() || !o->IsAlive() || o == reb || o == sf )
+				continue;
+			if( CTfBot *ob = tf_bot_manager::Find( i ))
+				ob->SetPaused( true );
+			o->pev->flags |= FL_NOTARGET | FL_GODMODE;
+		}
+		sb->ClearKnowledge();
+		sf->RemoveAllItems( FALSE );
+		if( const tf_weapon_registry::WeaponEntry *kn = tf_weapon_registry::FindByCode( "knife" ))
+		{
+			sf->TF_GiveWeapon( *kn );
+			sf->SelectItem( kn->classname, tf_weapon_switch::How::Instant );
+		}
+		sb->SetPaused( true );
+		sb->SetStand( true );
+		sf->pev->health = 1000000.0f;
+		sf->pev->flags &= ~( FL_NOTARGET | FL_GODMODE );
+		Vector org;
+		float yaw = 0.0f;
+		// the passer: a clear spot m metres from the ambusher; the ambusher turns to him (the passer walked into its view)
+		if( !FindSpot( reb, sf, (float)atof( CMD_ARGV( 4 )) * kUnitsPerMeter, org, yaw ))
+		{
+			Line( "ambush", false, "no clear line of %s m from the ambush spot", CMD_ARGV( 4 ));
+			return;
+		}
+		rb->SetView( yaw );
+		UTIL_SetOrigin( sf, org );
+		sf->pev->velocity = g_vecZero;
+		Face( sf, sb, yaw );		// looking away from the Rebel bot: a passer who has not seen it
+		g_s2 = Sneak2();
+		g_s2.chargeBase = g.chargesTotal;
+		g_s2.blockedBase = g.ambushHits;
+		g_t = Track();
+		g_t.on = true;
+		g_t.rebel = reb->entindex();
+		g_t.sf = sf->entindex();
+		g_t.setupAt = now;
+		g_t.sfHealth = sf->pev->health;
+		Line( "ambush", true, "passer %d placed %.1f m from the ambusher at spot %d", sf->entindex(), ( sf->pev->origin - reb->pev->origin ).Length() / kUnitsPerMeter, g.spotNode );
+		return;
+	}
 	if( !strcmp( stage, "away" ) && CMD_ARGC() >= 5 )
 	{
 		// P15cu.6: a dummy of the group goes 90 m away (the group is gone)
@@ -609,6 +662,11 @@ void Cmd_TestGhostRebel_f( void )
 			else
 				ok = ok && InSideArc( s, off );
 			Line( "side", ok, "carry=%s first swing at %.0f degrees off his facing (side=%s, charged=%d) dummy-health=%.0f", carry, off, AttackSideName( s ), g_s2.charged ? 1 : 0, sf->pev->health );
+			return;
+		}
+		if( !strcmp( what, "ambushhit" ))
+		{
+			Line( "ambushhit", g.ambushHits > g_s2.blockedBase && sf->pev->health < g_t.sfHealth, "ambush hits=%d dummy-health=%.0f->%.0f", g.ambushHits - g_s2.blockedBase, g_t.sfHealth, sf->pev->health );
 			return;
 		}
 		if( !strcmp( what, "wait" ))

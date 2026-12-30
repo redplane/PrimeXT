@@ -2016,14 +2016,28 @@ bool CTfBot::GhostSneakMove( CBasePlayer *pl, const Vector &tpos, float dt )
 	const float flat = ( g.sidePt - feet ).Length2D();
 	if( flat < 6.0f * kUnitsPerMeter && fabsf( g.sidePt.z - feet.z ) < 40.0f )
 	{
+		// near him it goes round on a circle (a straight line to the point behind him runs into his body): a step of at most 35 degrees along it, never closer than the stand-off
+		Vector goal = g.sidePt;
+		const Vector rel( feet.x - tpos.x, feet.y - tpos.y, 0.0f );
+		const float rl = rel.Length();
+		if( rl > 1.0f && rl < 5.0f * kUnitsPerMeter )
+		{
+			const float curAng = atan2f( rel.y, rel.x ) * kRad2Deg, goalAng = atan2f( g.sidePt.y - tpos.y, g.sidePt.x - tpos.x ) * kRad2Deg;
+			const float da = WrapDeg( goalAng - curAng );
+			if( fabsf( da ) > 25.0f )
+			{
+				const float a = ( curAng + ( da > 0.0f ? 35.0f : -35.0f )) / kRad2Deg, rr = fmaxf( rl, kStandOffU );
+				goal = Vector( tpos.x + cosf( a ) * rr, tpos.y + sinf( a ) * rr, g.sidePt.z );
+			}
+		}
 		TraceResult tr;
-		UTIL_TraceHull( pl->pev->origin, Vector( g.sidePt.x, g.sidePt.y, pl->pev->origin.z ), ignore_monsters, human_hull, pl->edict(), &tr );
+		UTIL_TraceHull( pl->pev->origin, Vector( goal.x, goal.y, pl->pev->origin.z ), ignore_monsters, human_hull, pl->edict(), &tr );
 		if( tr.flFraction >= 1.0f )
 		{
 			Look( pl, tpos, dt, 1.0f );
 			m_triggerDown = false;
 			float fwd = 0.0f, sd = 0.0f;
-			const Vector d = g.sidePt - feet;
+			const Vector d = goal - feet;
 			MoveFromDirection( m_viewYaw, atan2f( d.y, d.x ) * kRad2Deg, pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed, fwd, sd );
 			Send( pl, fwd, sd, 0.0f, g.paceCrouch ? tf_bot::kBtnDuck : 0, dt );
 			return true;
