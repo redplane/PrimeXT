@@ -152,14 +152,28 @@ int RenderAmt( float opacity )
 	return a < 0 ? 0 : ( a > 255 ? 255 : a );
 }
 
-bool MeleeOneHitKills( bool ghostMatch, int attackerTeam, int victimTeam )
+float RearOffDeg( float victimYawDeg, float victimX, float victimY, float attackerX, float attackerY )
 {
-	return ghostMatch && attackerTeam == (int)tf_teams::Team::Rebel && victimTeam == (int)tf_teams::Team::SpecialForce;
+	const float dx = attackerX - victimX, dy = attackerY - victimY;
+	const float flat2 = dx * dx + dy * dy;
+	if( !( flat2 >= 1.0f ) || !( victimYawDeg == victimYawDeg ))	// NaN compares false; too close to say
+		return 180.0f;
+	const float toAttacker = atan2f( dy, dx ) * ( 180.0f / 3.14159265358979f );
+	float off = fabsf( toAttacker - ( victimYawDeg + 180.0f ));
+	off = fmodf( off, 360.0f );
+	if( off > 180.0f )
+		off = 360.0f - off;
+	return off;
 }
 
-int MeleeHitDamage( int knifeDamage, bool oneHit )
+bool FromBehind( float rearOffDeg )
 {
-	return oneHit && knifeDamage < kOneHitDamage ? kOneHitDamage : knifeDamage;
+	return rearOffDeg <= kBackArcHalfDeg + 1e-3f;	// NaN compares false
+}
+
+float KnifeMultiplier( bool ghostMatch, bool attackerIsLivingGhost, int victimTeam, bool victimIsPlayer, bool behind )
+{
+	return ghostMatch && attackerIsLivingGhost && victimIsPlayer && victimTeam == (int)tf_teams::Team::SpecialForce && behind ? kBackMultiplier : 1.0f;
 }
 
 bool ConcussionImmune( bool livingGhost, int damageKind )

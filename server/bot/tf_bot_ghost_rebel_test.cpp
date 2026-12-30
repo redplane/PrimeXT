@@ -223,7 +223,7 @@ void Cmd_TestGhostRebel_f( void )
 		sb->SetStand( true );
 		reb->pev->health = 1000.0f;
 		reb->pev->flags &= ~( FL_GODMODE | FL_NOTARGET );
-		sf->pev->health = 1000000.0f;		// P15cj.1: far above the one-hit damage (1000) and the repeated strikes, so the dummy survives and the next stage can use it
+		sf->pev->health = 1000000.0f;		// P15cj.1: far above the repeated strikes, so the dummy survives and the next stage can use it
 		sf->pev->flags &= ~( FL_NOTARGET | FL_GODMODE );		// the knife must hurt it: its health shows the strike
 		Vector org;
 		float yaw = 0.0f;

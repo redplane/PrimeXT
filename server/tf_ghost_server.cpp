@@ -295,12 +295,16 @@ void OnStrike( CBasePlayer *pl )
 		g_lastStrike[i] = gpGlobals->time;
 }
 
-bool MeleeKillsAtOnce( const CBasePlayer *attacker, const CBaseEntity *target )
+float KnifeMultiplierFor( const CBasePlayer *attacker, const CBaseEntity *target, float &rearOffDeg )
 {
-	if( !target || !const_cast<CBaseEntity *>( target )->IsPlayer())
-		return false;
-	const int attackerTeam = IsGhost( attacker ) ? (int)attacker->m_tfTeam : 0;
-	return tf_ghost_rules::MeleeOneHitKills( MatchOn(), attackerTeam, (int)static_cast<const CBasePlayer *>( target )->m_tfTeam );
+	rearOffDeg = -1.0f;
+	if( !attacker || !target || !const_cast<CBaseEntity *>( target )->IsPlayer() || !MatchOn() || !IsGhost( attacker ))
+		return 1.0f;
+	const CBasePlayer *victim = static_cast<const CBasePlayer *>( target );
+	if( victim->m_tfTeam != tf_teams::Team::SpecialForce )
+		return 1.0f;
+	rearOffDeg = tf_ghost_rules::RearOffDeg( victim->pev->angles.y, victim->pev->origin.x, victim->pev->origin.y, attacker->pev->origin.x, attacker->pev->origin.y );
+	return tf_ghost_rules::KnifeMultiplier( true, true, (int)victim->m_tfTeam, true, tf_ghost_rules::FromBehind( rearOffDeg ));
 }
 
 #ifdef TF_DEV_TESTS

@@ -35,8 +35,9 @@ void LogPickupRefused( const CBasePlayer *pl, const char *classname );
 // ---- P15cf.7: the ghost's visibility (D7.1 - D7.10). Pure rules: game_shared/tf_ghost_rules ----
 void Frame( void );	// StartFrame: the "still" tracking of every living ghost (D7.1); logs "TFGHOST still player=<n> on|off speed=<u/s>"
 void OnStrike( CBasePlayer *pl );	// tf_player_melee: a slash or a stab started (the ghost is shown at 10 % for 1 s)
-// P15cg.7 (D8.1): does this melee hit of `attacker` on `target` kill at once? A living ghost (human or bot) against a Special Force player of a Ghost match (tf_ghost_rules::MeleeOneHitKills)
-bool MeleeKillsAtOnce( const CBasePlayer *attacker, const CBaseEntity *target );
+// P15cu.5 (D5.3): the multiplier of this melee hit of `attacker` on `target`: 1.5 for a living ghost's knife (human or bot) on a Special Force player of a Ghost match from the victim's rear 90 degrees,
+// else 1.0. rearOffDeg = the flat angle used (tf_ghost_rules::RearOffDeg), or -1 when this is not a ghost knife on a Special Force player of a Ghost match (nothing to log). Logs nothing.
+float KnifeMultiplierFor( const CBasePlayer *attacker, const CBaseEntity *target, float &rearOffDeg );
 enum class SendDecision : unsigned char { NotGhost = 0, NotSent, Faded, CameraOnly };	// P15cg.2 (D2.2): CameraOnly appended
 // D7.4: what a client gets of this entity: NotGhost (not a living ghost, or the ghost's own client: nothing changes), NotSent (a still ghost for a Special Force / no-team viewer: the entity is
 // not in the packet at all), Faded (renderAmt 13 - 26; P15cg.2: the same for a Rebel viewer; the caller sets rendermode kRenderTransTexture and EF_NOSHADOW) or
