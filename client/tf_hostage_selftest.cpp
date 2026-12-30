@@ -32,6 +32,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_score_panel.h"
 #include "tf_spectate_rules.h"
 #include "tf_name_tags.h"
+#include "tf_hostage_hp.h"
+#include "tf_hostage_hp_client.h"
+#include "minimap_markers.h"
 #include "hud_panels.h"
 #include <string.h>
 #include <math.h>
@@ -1710,6 +1713,124 @@ void TestDecideCallTaken( void )
 	Check( DecideCall( g ) == CallResult::Yield, "P15ct.7 DecideCall: ... and the coward beyond 2 m still yields" );
 	Check( !strcmp( CallResultName( CallResult::Taken ), "taken" ) && (int)CallResult::Count == (int)CallResult::Taken + 1 && !strcmp( CallResultName( CallResult::Count ), "" ), "P15ct.7 CallResultName: taken, appended before Count" );
 }
+
+// ---- P15cu.1: the hostage health bar (H115 to H118) ----
+void TestHostageHpLed( void )
+{
+	using namespace tf_hostage_hp;
+	using tf_hostage_control::Control;
+	Check( LedTeamOf( (int)Control::LedByRebel, true ) == LedTeam::Rebels, "P15cu.1 LedTeamOf: Led by a Rebel and following -> the Rebels" );
+	Check( LedTeamOf( (int)Control::LedBySf, true ) == LedTeam::SpecialForce, "P15cu.1 LedTeamOf: Led by Special Force and following -> Special Force" );
+	Check( LedTeamOf( (int)Control::LedBySf, false ) == LedTeam::None && LedTeamOf( (int)Control::LedByRebel, false ) == LedTeam::None, "P15cu.1 LedTeamOf: a hostage its leader stopped (control kept, not following, H59) -> nobody (H118)" );
+	bool allNone = true;
+	const Control others[] = { Control::Held, Control::GoingHome, Control::Lost, Control::EscapingAlone, Control::Rescued, Control::Dead };
+	for( Control c : others )
+		allNone = allNone && LedTeamOf( (int)c, true ) == LedTeam::None && LedTeamOf( (int)c, false ) == LedTeam::None;
+	Check( allNone, "P15cu.1 LedTeamOf: Held, Going home, Lost, Escaping alone, Rescued, Dead -> nobody, following or not (H115)" );
+	Check( LedTeamOf( -1, true ) == LedTeam::None && LedTeamOf( (int)Control::Count, true ) == LedTeam::None && LedTeamOf( 99, true ) == LedTeam::None, "P15cu.1 LedTeamOf: an out-of-range control -> nobody" );
+}
+
+void TestHostageHpShows( void )
+{
+	using namespace tf_hostage_hp;
+	const int none = 0, mates = 1, everyone = 2, rebel = 1, sf = 2;
+	bool noneOk = true;
+	for( int t = 0; t <= 2; t++ )
+		noneOk = noneOk && !Shows( none, t, LedTeam::Rebels ) && !Shows( none, t, LedTeam::SpecialForce );
+	Check( noneOk, "P15cu.1 Shows: viewer None (single-player, a mode without teams) sees nothing" );
+	Check( Shows( mates, rebel, LedTeam::Rebels ) && !Shows( mates, rebel, LedTeam::SpecialForce ), "P15cu.1 Shows: a Rebel sees the Rebel-led hostages only (H116)" );
+	Check( Shows( mates, sf, LedTeam::SpecialForce ) && !Shows( mates, sf, LedTeam::Rebels ), "P15cu.1 Shows: a Special Force member sees the Special Force-led hostages only" );
+	Check( Shows( everyone, 0, LedTeam::Rebels ) && Shows( everyone, 0, LedTeam::SpecialForce ), "P15cu.1 Shows: a team-less spectator sees every led hostage" );
+	bool ledNone = true;
+	for( int v = 0; v <= 2; v++ )
+		for( int t = 0; t <= 2; t++ )
+			ledNone = ledNone && !Shows( v, t, LedTeam::None );
+	Check( ledNone, "P15cu.1 Shows: a hostage nobody leads is shown to nobody" );
+	Check( !Shows( mates, 0, LedTeam::Rebels ) && !Shows( mates, 0, LedTeam::SpecialForce ), "P15cu.1 Shows: a Teammates viewer on no team sees nothing" );
+}
+
+void TestHostageHpWire( void )
+{
+	using namespace tf_hostage_hp;
+	unsigned char buf[1 + 3 * kMaxHostages + 8];
+	List l, r;
+	l.n = 0;
+	Check( Encode( l, buf, sizeof( buf )) == 1 && buf[0] == 0 && Decode( buf, 1, r ) && r.n == 0, "P15cu.1 wire: an empty list is 1 byte and round-trips" );
+	l.n = 1; l.e[0].ent = 33; l.e[0].health = 1;
+	int len = Encode( l, buf, sizeof( buf ));
+	Check( len == 4 && Decode( buf, len, r ) && r.n == 1 && r.e[0].ent == 33 && r.e[0].health == 1, "P15cu.1 wire: one entry (entity 33, health 1) round-trips" );
+	l.n = kMaxHostages;
+	for( int i = 0; i < kMaxHostages; i++ ) { l.e[i].ent = (unsigned short)( i == 0 ? 2047 : 100 + i * 7 ); l.e[i].health = (unsigned char)( i == 1 ? 100 : 1 + i ); }
+	len = Encode( l, buf, sizeof( buf ));
+	bool same = len == 1 + 3 * kMaxHostages && Decode( buf, len, r ) && r.n == kMaxHostages;
+	for( int i = 0; same && i < kMaxHostages; i++ ) same = r.e[i].ent == l.e[i].ent && r.e[i].health == l.e[i].health;
+	Check( same, "P15cu.1 wire: 32 entries (entity 2047, health 100) round-trip, little-endian u16" );
+	Check( Encode( l, buf, 0 ) == 0 && Encode( l, nullptr, 8 ) == 0 && Encode( l, buf, 1 ) == 1 && buf[0] == 0 && Encode( l, buf, 8 ) == 7 && buf[0] == 2, "P15cu.1 wire: no buffer -> 0, a buffer of 1 -> n 0, of 8 -> n clamped to 2" );
+	unsigned char bad[1 + 3 * 33] = {};
+	bad[0] = 1; bad[1] = 40; bad[2] = 0; bad[3] = 50;
+	Check( Decode( bad, 4, r ) && r.n == 1, "P15cu.1 wire: a good hand-made message decodes" );
+	Check( !Decode( bad, 0, r ) && r.n == 0 && !Decode( nullptr, 4, r ), "P15cu.1 wire: no bytes or no buffer -> false, n 0" );
+	bad[0] = 33;
+	Check( !Decode( bad, 1 + 3 * 33, r ) && r.n == 0, "P15cu.1 wire: n 33 -> false, n 0" );
+	bad[0] = 1;
+	Check( !Decode( bad, 3, r ) && !Decode( bad, 5, r ) && r.n == 0, "P15cu.1 wire: a size that is not 1 + 3n (short or long) -> false" );
+	bad[3] = 0;
+	Check( !Decode( bad, 4, r ) && r.n == 0, "P15cu.1 wire: health 0 -> false" );
+	bad[3] = 101;
+	Check( !Decode( bad, 4, r ) && r.n == 0, "P15cu.1 wire: health 101 -> false" );
+	bad[3] = 50; bad[1] = 0; bad[2] = 0;
+	Check( !Decode( bad, 4, r ) && r.n == 0, "P15cu.1 wire: entity 0 -> false" );
+	List a, b;
+	a.n = b.n = 2;
+	a.e[0] = { 40, 100 }; a.e[1] = { 50, 80 };
+	b.e[0] = { 50, 80 }; b.e[1] = { 40, 100 };
+	Check( Compare( a, b ) == 0, "P15cu.1 Compare: the same list in another order -> None" );
+	b.e[0].health = 70;
+	Check( Compare( a, b ) == 1, "P15cu.1 Compare: one health differs -> Values" );
+	b.e[0].ent = 51;
+	Check( Compare( a, b ) == 2, "P15cu.1 Compare: another entity -> Set" );
+	b.n = 1;
+	Check( Compare( a, b ) == 2 && Compare( b, a ) == 2, "P15cu.1 Compare: another count -> Set" );
+	Check( (int)tf_name_tags::Change::Set == 2 && (int)tf_name_tags::Change::Values == 1 && (int)tf_name_tags::Change::None == 0, "P15cu.1 Compare: the numbers are tf_name_tags::Change" );
+	Check( kMaxHostages == 32, "P15cu.1: kMaxHostages is tf_hostage_server::kMaxRecords (32)" );
+	const float *m = MinimapMath::kHostageRgb;
+	Check( kBarRgb[0] == (int)floorf( 255.0f * m[0] + 0.5f ) && kBarRgb[1] == (int)floorf( 255.0f * m[1] + 0.5f ) && kBarRgb[2] == (int)floorf( 255.0f * m[2] + 0.5f ), "P15cu.1 look: the bar is the pale yellow of the hostage minimap marker (H117)" );
+}
+
+void TestHostageHpHeights( void )
+{
+	using namespace tf_hostage_hp;
+	const float nan = NAN;
+	Check( AnchorHeight( 62.0f, false ) == 68.0f && AnchorHeight( 36.0f, true ) == 42.0f, "P15cu.1 AnchorHeight: the entity top + 6 (68 standing, 42 ducked)" );
+	Check( AnchorHeight( 0.0f, false ) == 68.0f && AnchorHeight( -3.0f, true ) == 42.0f && AnchorHeight( nan, true ) == 42.0f, "P15cu.1 AnchorHeight: no top (0, negative, NaN) -> the stand / duck default" );
+	Check( HeadHeight( 62.0f, false ) == 56.0f && HeadHeight( 36.0f, true ) == 30.0f && HeadHeight( 0.0f, true ) == 30.0f, "P15cu.1 HeadHeight: the entity top - 6 (56 standing, 30 ducked)" );
+	BarBox b = PlaceBar( 800.0f, 450.0f, 1600, 900 );
+	Check( b.onScreen && b.w == 64 && b.h == 5 && b.x == 768 && b.y == 441, "P15cu.1 PlaceBar: 64 x 5 px centred on the anchor, its bottom 4 px above it" );
+	Check( !PlaceBar( 20.0f, 450.0f, 1600, 900 ).onScreen && !PlaceBar( 1590.0f, 450.0f, 1600, 900 ).onScreen && !PlaceBar( 800.0f, 5.0f, 1600, 900 ).onScreen && !PlaceBar( 800.0f, 905.0f, 1600, 900 ).onScreen, "P15cu.1 PlaceBar: a bar not fully on screen (left, right, top, bottom) -> not on screen" );
+	Check( !PlaceBar( nan, 450.0f, 1600, 900 ).onScreen && !PlaceBar( 800.0f, 1.0e9f, 1600, 900 ).onScreen, "P15cu.1 PlaceBar: NaN or huge -> not on screen" );
+}
+
+void TestHostageHpClientStore( void )
+{
+	unsigned char msg[7] = { 2, 40, 0, 100, 0x01, 0x05, 7 };	// entity 40 at 100 %, entity 1281 at 7 %
+	int h = 0;
+	tf_hostage_hp_client::Reset();
+	tf_hostage_hp_client::MsgTFHostHP( "TFHostHP", 7, msg );
+	Check( tf_hostage_hp_client::Count() == 2 && tf_hostage_hp_client::Has( 40, h ) && h == 100 && tf_hostage_hp_client::Has( 1281, h ) && h == 7 && !tf_hostage_hp_client::Has( 41, h ), "P15cu.1 client store: a 2-entry message -> both stored with their health" );
+	unsigned char one[4] = { 1, 41, 0, 55 };
+	tf_hostage_hp_client::MsgTFHostHP( "TFHostHP", 4, one );
+	Check( tf_hostage_hp_client::Count() == 1 && !tf_hostage_hp_client::Has( 40, h ) && tf_hostage_hp_client::Has( 41, h ) && h == 55, "P15cu.1 client store: a message is the whole list (the old entries are gone)" );
+	unsigned char empty[1] = { 0 };
+	tf_hostage_hp_client::MsgTFHostHP( "TFHostHP", 1, empty );
+	Check( tf_hostage_hp_client::Count() == 0 && !tf_hostage_hp_client::Has( 41, h ), "P15cu.1 client store: an empty message -> nothing stored" );
+	tf_hostage_hp_client::MsgTFHostHP( "TFHostHP", 4, one );
+	unsigned char bad[4] = { 1, 41, 0, 0 };
+	tf_hostage_hp_client::MsgTFHostHP( "TFHostHP", 4, bad );
+	Check( tf_hostage_hp_client::Count() == 0 && !tf_hostage_hp_client::Has( 41, h ), "P15cu.1 client store: a bad message clears the store, never left stale" );
+	tf_hostage_hp_client::MsgTFHostHP( "TFHostHP", 4, one );
+	tf_hostage_hp_client::Reset();
+	Check( tf_hostage_hp_client::Count() == 0 && !tf_hostage_hp_client::Has( 41, h ) && !tf_hostage_hp_client::Has( 0, h ) && !tf_hostage_hp_client::Has( 5000, h ), "P15cu.1 client store: Reset clears it; out-of-range entities are never present" );
+}
 }
 
 static void HostageSelfTest_f( void )
@@ -1768,6 +1889,11 @@ static void HostageSelfTest_f( void )
 	TestHandover();
 	TestLagStats();
 	TestDecideCallTaken();
+	TestHostageHpLed();
+	TestHostageHpShows();
+	TestHostageHpWire();
+	TestHostageHpHeights();
+	TestHostageHpClientStore();
 	gEngfuncs.Con_Printf( "tf_hostage_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );
 }
 

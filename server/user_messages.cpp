@@ -34,6 +34,7 @@ int gmsgTFWeather = 0;
 int gmsgTFThunder = 0;
 int gmsgTFVip = 0;
 int gmsgTFFlash = 0;
+int gmsgTFHostHP = 0;
 int gmsgTFTags = 0;
 int gmsgTFHostage = 0;
 int gmsgTFZombie = 0;
@@ -109,6 +110,7 @@ void LinkUserMessages()
 	gmsgTFFlash = REG_USER_MSG("TFFlash", -1);	// P15ag: byte afterimage, byte tinnitus, short effect time (cs), coord x3 blast point
 	gmsgTFHostage = REG_USER_MSG("TFHostage", -1);	// P15cm.5: byte kind (0 counts: byte alive, byte rescued, byte dead; 1 hostage killed: byte killer index); an older client has no hook and skips it by size
 	gmsgTFZombie = REG_USER_MSG("TFZombie", -1);	// P15ci.2: byte kind (0 state), byte phase, byte countdown, short health (-1 not a zombie), byte skill state, byte skill tenths
+	gmsgTFHostHP = REG_USER_MSG("TFHostHP", -1);	// P15cu.1: byte n, n x ( u16 entity index, byte health % ): health only, never the trait, never a position
 	gmsgTFTags = REG_USER_MSG("TFTags", -1);	// P15ca.20: byte n, n x ( byte index, byte health %, byte armour % )
 	gmsgTFMarks = REG_USER_MSG("TFMarks", -1);	// P15ch.1: byte n, n x ( byte index, byte flags: team bits 0-1, alive bit 2 ), in place order
 	gmsgTFTagPos = REG_USER_MSG("TFTagPos", -1);	// P15cg.2: byte n, n x ( byte index, byte flags (bit 0 ducking), short x, short y, short z ): hidden ghost teammates, Rebel clients only
