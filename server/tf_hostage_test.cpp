@@ -2063,7 +2063,7 @@ void ZoneRunThink( void )
 		g_s.at = now + 0.05f;
 		return;
 	case 2:	// in range: a spot from which it finds a hostage route (other angles are tried)
-		if( !PlaceHostageForZone( h, who, ( coward ? ( fight ? 7.0f : 1.0f ) : 10.0f ) * m, ( coward ? 9.4f : 19.4f ) * m, g_s.n ))
+		if( !PlaceHostageForZone( h, who, ( coward ? ( fight ? 12.0f : 1.0f ) : 10.0f ) * m, ( coward ? ( fight ? 17.0f : 9.4f ) : 19.4f ) * m, g_s.n ))	// P15ct.8: a scared coward runs 5 to 10 m of path from the fight: 12 m or more from the zone it cannot run into it
 		{
 			if( ++g_s.n >= 24 )
 			{
@@ -2343,6 +2343,11 @@ void SafeRunThink( void )
 			{
 				Finish( name, false, "not rescued in 120 s (control=%s phase=%d, flags 0x%x)", tf_hostage_control::ControlName( h->ControlNow()), h->DevZonePhase(), g_s.flags );
 				return;
+			}
+			if( g_s.wantRole == 1 && g_s.n < 3 && now - g_s.t0 > 1.0f + 1.2f * g_s.n )
+			{
+				ShotNow();	// the hostage running alone (evidence)
+				g_s.n++;
 			}
 			g_s.at = now + 0.3f;
 			return;
@@ -5606,7 +5611,7 @@ bool Run( const char *what )
 		g_s.rebel = rb;
 		g_s.sf = sf;
 		g_s.which = (int)t;
-		g_s.wantRole = unsafe && CMD_ARGC() > 3 && !strcmp( CMD_ARGV( 3 ), "shots" ) ? 1 : 0;	// the evidence option: screenshots at the two moments
+		g_s.wantRole = ( unsafe && CMD_ARGC() > 3 && !strcmp( CMD_ARGV( 3 ), "shots" )) || ( !unsafe && !cower && CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "shots" )) ? 1 : 0;	// the evidence option: screenshots at the moments
 		Hold( rb, "knife" );
 		Hold( sf, "knife" );
 		return true;

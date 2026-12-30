@@ -2392,6 +2392,7 @@ bool CNpcHostage::ServiceZoneRun( float now )
 	{
 		m_zrFight = m_fightPos = m_fleeFrom = mark;
 		m_zrHoldStart = now;
+		m_zrWalkIn = false;
 		tf_hostage_server::NoteRun( tf_hostage_server::RunEvent::Hid );
 		MoveTo( FollowMove::Stand, GetAbsOrigin());
 		if( react == ZoneRunReaction::TakeCover )
