@@ -41,7 +41,11 @@ The Rebel bot is the one under test (it plays freely, health 1000, god mode off)
   check flank                   (P15cu.6) a flashbang was thrown at the held dummy and the follow-up swing came 60 degrees or more off his facing
   check freeze                  (P15cu.6) no stand within 3 m of the facing dummy for more than 2.3 s without a swing or a flee
   ambush <m>                    (P15cu.6) the Rebel bot must be holding its ambush spot (tf_dev_ghost_nomission 1, arrived): the dummy is placed m metres from it on a clear line, looking away (a passer)
+  ambushmove <m>                (P15cu.6b) like ambush, but the passer starts m metres away and WALKS (147.5 u/s, looking along his way) on a line that passes the ambusher at 4 m: the ambusher must run to where he will be (intercept)
   check ambushhit               (P15cu.6) the Rebel bot struck the passer from its spot (ghost-ambush-hit) and hurt him
+  hostage <last|held|escort>    (P15cu.6b) cs_ map in a Ghost match: the dummy (frozen) leads the first hostage 9 m from the Rebel bot on a clear line (last: every other hostage is killed first; held: nobody leads it;
+                                escort: another hostage lives, so the leader is the target and the hostage is not hit)
+  check hostage hit | safe      (P15cu.6b) the led (last) hostage was hunted and killed by the Rebel bot's knife / a held hostage lost no health / nohunt: the hostage was never hunted and the leader was struck
   status                        prints the state
 Summary: "TFGHOSTREBELTEST summary pass=<n> fail=<n>" after every check.
 
@@ -71,6 +75,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_radar.h"
 #include "tf_shield_server.h"
 #include "tf_vip_server.h"
+#include "tf_hostage_server.h"
+#include "weapons/tf_speed.h"
+#include "npc/npc_hostage.h"
 #include <string.h>
 #include <math.h>
 #include <stdarg.h>
@@ -94,6 +101,10 @@ Group2 g_g2;
 // P15cu.6: the samples of the sneak stages (reset by setup)
 struct Sneak2 { int blockedBase = 0, startedBase = 0, chargeBase = 0, flankBase = 0; float sneakMax = 0.0f, offAtCharge = -999.0f, freezeSince = -1.0f, freezeLongest = 0.0f, flankOff = -1.0f; bool charged = false; int sideAtCharge = 0, carryAtCharge = 0, flankSeen = 0; };
 Sneak2 g_s2;
+struct HostTest { int ent = 0, huntBase = 0, ledAtSwingsBad = 0, huntsMax = 0, hitsMax = 0; float hp0 = 100.0f, setupAt = 0.0f, minHp = 100.0f; };
+HostTest g_hostTest;
+struct Mover { bool on = false; int sf = 0; Vector dir = Vector( 0, 0, 0 ); float until = 0.0f, placedAt = 0.0f; };
+Mover g_mover;
 // P15cl.6: the counters of both bots at the moment the group is placed (the low-health checks count from there), and the second dummy of the pair stage
 struct Low2 { int sf2 = 0, lowFlee1 = 0, lowPush1 = 0, grpFlee2 = 0, grpPush2 = 0, flee2 = 0, charge1 = 0, charge2 = 0, rev1 = 0, rev2 = 0; };
 Low2 g_low;
@@ -601,6 +612,97 @@ void Cmd_TestGhostRebel_f( void )
 		Line( "ambush", true, "passer %d placed %.1f m from the ambusher at spot %d", sf->entindex(), ( sf->pev->origin - reb->pev->origin ).Length() / kUnitsPerMeter, g.spotNode );
 		return;
 	}
+	if( !strcmp( stage, "ambushmove" ) && CMD_ARGC() >= 5 )
+	{
+		// asked again and again by the config (the ambusher leaves a spot after 45 s with no passer): it acts at the first ask while a spot is held, and ignores the asks after
+		if( g_mover.placedAt > 0.0f && now - g_mover.placedAt < 120.0f )
+			return;
+		if( !g.spotArrived || g.spotKind != 1 )
+		{
+			ALERT( at_console, "TFGHOSTREBELTEST ambushmove waiting: no ambush spot held yet (kind=%d arrived=%d)\n", g.spotKind, g.spotArrived ? 1 : 0 );
+			return;
+		}
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CBasePlayer *o = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( !o || !o->IsPlayer() || !o->IsAlive() || o == reb || o == sf )
+				continue;
+			if( CTfBot *ob = tf_bot_manager::Find( i ))
+				ob->SetPaused( true );
+			o->pev->flags |= FL_NOTARGET | FL_GODMODE;
+		}
+		sb->ClearKnowledge();
+		sf->RemoveAllItems( FALSE );
+		if( const tf_weapon_registry::WeaponEntry *kn = tf_weapon_registry::FindByCode( "knife" ))
+		{
+			sf->TF_GiveWeapon( *kn );
+			sf->SelectItem( kn->classname, tf_weapon_switch::How::Instant );
+		}
+		sb->SetPaused( true );
+		sb->SetStand( true );
+		sf->pev->health = 1000000.0f;
+		sf->pev->flags &= ~( FL_NOTARGET | FL_GODMODE );
+		const float R = (float)atof( CMD_ARGV( 4 )) * kUnitsPerMeter;
+		const Vector me = reb->pev->origin;
+		const Vector eye = reb->pev->origin + reb->pev->view_ofs;
+		bool placed = false;
+		for( int k = 0; k < 144 && !placed; k++ )
+		{
+			const float th = ( k % 72 ) * 5.0f / kRad2Deg, side = k < 72 ? 1.0f : -1.0f;
+			Vector s0;
+			if( !FloorSpot( me + Vector( cosf( th ), sinf( th ), 0 ) * R, sf, s0 ))
+				continue;
+			const Vector pass = me + Vector( cosf( th + side * 1.5708f ), sinf( th + side * 1.5708f ), 0 ) * ( 4.0f * kUnitsPerMeter );
+			Vector dir = pass - s0;
+			dir.z = 0.0f;
+			if( dir.Length() < 100.0f )
+				continue;
+			dir = dir * ( 1.0f / dir.Length());
+			bool clear = true;
+			const float zs[3] = { 28.0f, 0.0f, -30.0f };
+			for( int z = 0; z < 3 && clear; z++ )
+			{
+				TraceResult tr;
+				UTIL_TraceLine( eye, s0 + Vector( 0, 0, zs[z] ), ignore_monsters, reb->edict(), &tr );
+				clear = tr.flFraction >= 1.0f;
+			}
+			for( int q = 1; q <= 8 && clear; q++ )
+			{
+				TraceResult tr;
+				UTIL_TraceLine( s0 + Vector( 0, 0, 20 ), s0 + dir * ( (float)q * 60.0f ) + Vector( 0, 0, 20 ), ignore_monsters, sf->edict(), &tr );
+				clear = tr.flFraction >= 1.0f;
+			}
+			if( !clear )
+				continue;
+			const float yawS = YawFromTo( me, s0 );
+			rb->SetView( yawS );
+			UTIL_SetOrigin( sf, s0 );
+			const float cross = dir.x * ( me.y - s0.y ) - dir.y * ( me.x - s0.x );		// the ambusher is on his left (> 0) or right
+			Face( sf, sb, atan2f( dir.y, dir.x ) * kRad2Deg + ( cross > 0.0f ? -80.0f : 80.0f ));		// he walks along his line looking 80 degrees away from the ambusher (the wall on his other side): it is outside his 50 degree view
+			g_mover.on = true;
+			g_mover.sf = sf->entindex();
+			g_mover.dir = dir;
+			g_mover.until = now + 6.0f;
+			g_mover.placedAt = now;
+			placed = true;
+		}
+		if( !placed )
+		{
+			Line( "ambushmove", false, "no clear walk line passing the ambusher at 4 m from %s m", CMD_ARGV( 4 ));
+			return;
+		}
+		g_s2 = Sneak2();
+		g_s2.chargeBase = g.chargesTotal;
+		g_s2.blockedBase = g.ambushHits;
+		g_t = Track();
+		g_t.on = true;
+		g_t.rebel = reb->entindex();
+		g_t.sf = sf->entindex();
+		g_t.setupAt = now;
+		g_t.sfHealth = sf->pev->health;
+		Line( "ambushmove", true, "passer %d starts %.1f m from the ambusher at spot %d and walks past it at 4 m", sf->entindex(), ( sf->pev->origin - reb->pev->origin ).Length() / kUnitsPerMeter, g.spotNode );
+		return;
+	}
 	if( !strcmp( stage, "away" ) && CMD_ARGC() >= 5 )
 	{
 		// P15cu.6: a dummy of the group goes 90 m away (the group is gone)
@@ -639,6 +741,87 @@ void Cmd_TestGhostRebel_f( void )
 		Line( "shield", box, "dummy carry=%s box=%d tf-carry=%s has=%d", how, box ? 1 : 0, tf_shield::CarryName( cr ), sf->HasNamedPlayerItem( "weapon_ballisticshield" ) ? 1 : 0 );
 		return;
 	}
+	if( !strcmp( stage, "hostage" ) && CMD_ARGC() >= 5 )
+	{
+		const char *how = CMD_ARGV( 4 );
+		CBaseEntity *ents[tf_hostage_server::kMaxRecords];
+		const int n = tf_hostage_server::HostageEntities( ents, tf_hostage_server::kMaxRecords );
+		CNpcHostage *h = n > 0 ? dynamic_cast<CNpcHostage *>( ents[0] ) : nullptr;
+		if( !h || reb->m_tfTeam != tf_teams::Team::Rebel || sf->m_tfTeam != tf_teams::Team::SpecialForce )
+		{
+			Line( "hostage", false, "needs a Rebel bot, a Special Force bot and a hostage (hostages=%d)", n );
+			return;
+		}
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CBasePlayer *o = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( !o || !o->IsPlayer() || !o->IsAlive() || o == reb || o == sf )
+				continue;
+			if( CTfBot *ob = tf_bot_manager::Find( i ))
+				ob->SetPaused( true );
+			o->pev->flags |= FL_NOTARGET | FL_GODMODE;
+		}
+		rb->ClearKnowledge();
+		rb->TestRebelReset();
+		rb->SetPaused( false );
+		rb->SetStand( false );
+		sb->ClearKnowledge();
+		sb->SetPaused( true );
+		sb->SetStand( true );
+		sf->RemoveAllItems( FALSE );
+		if( const tf_weapon_registry::WeaponEntry *kn = tf_weapon_registry::FindByCode( "knife" ))
+		{
+			sf->TF_GiveWeapon( *kn );
+			sf->SelectItem( kn->classname, tf_weapon_switch::How::Instant );
+		}
+		reb->pev->health = 1000.0f;
+		reb->pev->flags &= ~( FL_GODMODE | FL_NOTARGET );
+		sf->pev->health = 1000000.0f;
+		sf->pev->flags &= ~( FL_NOTARGET | FL_GODMODE );
+		Vector org;
+		float yaw = 0.0f;
+		if( !FindSpot( reb, sf, 12.0f * kUnitsPerMeter, org, yaw ))
+		{
+			Line( "hostage", false, "no clear line of 12 m from the Rebel bot's spot" );
+			return;
+		}
+		const Vector dir( cosf( yaw / kRad2Deg ), sinf( yaw / kRad2Deg ), 0.0f );
+		if( !strcmp( how, "last" ))
+			for( int i = 1; i < n; i++ )
+				ents[i]->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 1000.0f, DMG_BULLET );
+		UTIL_SetOrigin( sf, org );
+		sf->pev->velocity = g_vecZero;
+		sf->pev->flags |= FL_FROZEN;
+		sb->SetView( yaw );		// the dummy leads away from the Rebel bot: his back is to it
+		sf->pev->angles = Vector( 0, yaw, 0 );
+		sf->pev->v_angle = sf->pev->angles;
+		sf->pev->fixangle = 1;
+		UTIL_SetOrigin( h, org - dir * ( 3.0f * kUnitsPerMeter ) + Vector( 0, 0, 2.0f ));
+		h->pev->velocity = g_vecZero;
+		h->pev->health = 100.0f;
+		h->DevResetCall();
+		if( strcmp( how, "held" ))
+			h->SetLeader( sf );
+		rb->SetView( yaw );
+		reb->pev->angles = Vector( 0, yaw, 0 );
+		reb->pev->v_angle = reb->pev->angles;
+		reb->pev->fixangle = 1;
+		reb->pev->velocity = g_vecZero;
+		g_t = Track();
+		g_t.on = true;
+		g_t.rebel = reb->entindex();
+		g_t.sf = sf->entindex();
+		g_t.setupAt = now;
+		g_hostTest.ent = h->entindex();
+		g_hostTest.hp0 = h->pev->health;
+		g_hostTest.setupAt = now;
+		g_hostTest.huntBase = g.hostHunts;
+		g_hostTest.ledAtSwingsBad = 0;
+		g_hostTest.huntsMax = g_hostTest.hitsMax = 0;
+		g_hostTest.minHp = h->pev->health;
+		Line( "hostage", true, "%s: rebel=%d sf=%d hostage=%d control=%s dummy-yaw=%.0f hostages=%d", how, reb->entindex(), sf->entindex(), h->entindex(), tf_hostage_control::ControlName( h->ControlNow()), yaw, n );
+		return;
+	}
 	if( !strcmp( stage, "status" ))
 	{
 		ALERT( at_console, "TFGHOSTREBELTEST status dist=%.2fm speed=%.1f max=%.1f cap=%.1f mode=%d why=%s flee=%d node=%d path=%.1fm charges=%d flees=%d resumes=%d still=%d known=%d nearest=%.1f inview=%d safe-atk=%d target=%d health=%.0f sf-health=%.0f task=%s\n",
@@ -662,6 +845,17 @@ void Cmd_TestGhostRebel_f( void )
 			else
 				ok = ok && InSideArc( s, off );
 			Line( "side", ok, "carry=%s first swing at %.0f degrees off his facing (side=%s, charged=%d) dummy-health=%.0f", carry, off, AttackSideName( s ), g_s2.charged ? 1 : 0, sf->pev->health );
+			return;
+		}
+		if( !strcmp( what, "hostage" ) && CMD_ARGC() >= 6 )
+		{
+			CBaseEntity *he = g_hostTest.ent > 0 ? CBaseEntity::Instance( INDEXENT( g_hostTest.ent )) : nullptr;
+			const float hp = he && he->IsAlive() ? he->pev->health : 0.0f;
+			const float low = hp < g_hostTest.minHp ? hp : g_hostTest.minHp;
+			const bool wantHit = !strcmp( CMD_ARGV( 5 ), "hit" );
+			const bool hit = low < g_hostTest.hp0;
+			const bool noHunt = !strcmp( CMD_ARGV( 5 ), "nohunt" );		// escort: the leader is the target, the hostage is never hunted (a swing at the leader may still touch a led hostage in the way)
+			Line( "hostage-check", noHunt ? ( g_hostTest.huntsMax == 0 && sf->pev->health < g_t.sfHealth ) : ( wantHit ? ( hit && g_hostTest.huntsMax > 0 && g_hostTest.hitsMax > 0 ) : !hit ), "%s: hostage-health %.0f->%.0f hunts=%d knife-swings=%d control=%s", CMD_ARGV( 5 ), g_hostTest.hp0, low, g_hostTest.huntsMax, g_hostTest.hitsMax, he ? tf_hostage_control::ControlName( tf_hostage_server::ControlOf( he )) : "gone" );
 			return;
 		}
 		if( !strcmp( what, "ambushhit" ))
@@ -864,6 +1058,28 @@ void TF_GhostRebel_TestFrame( void )
 		if( CTfBot *rb2 = tf_bot_manager::Find( g_g2.reb2 ))
 			if( rb2->RebelNow().groupCharges > g_g2.chargeBase )
 				g_g2.chargeAt = gpGlobals->time;
+	if( g_mover.on )
+	{
+		CBasePlayer *mv = (CBasePlayer *)UTIL_PlayerByIndex( g_mover.sf );
+		if( !mv || !mv->IsAlive() || gpGlobals->time >= g_mover.until )
+			g_mover.on = false;
+		else
+		{
+			const float spd = tf_speed::kBaseMaxSpeed;
+			UTIL_SetOrigin( mv, mv->pev->origin + g_mover.dir * ( spd * gpGlobals->frametime ));
+			mv->pev->velocity = g_mover.dir * spd;
+		}
+	}
+	if( g_hostTest.ent > 0 && g_t.rebel > 0 )
+		if( CTfBot *hb = tf_bot_manager::Find( g_t.rebel ))
+		{
+			const int hunts = hb->RebelNow().hostHunts, hits = hb->RebelNow().hostHits;
+			g_hostTest.huntsMax = hunts > g_hostTest.huntsMax ? hunts : g_hostTest.huntsMax;
+			g_hostTest.hitsMax = hits > g_hostTest.hitsMax ? hits : g_hostTest.hitsMax;
+			if( CBaseEntity *he = CBaseEntity::Instance( INDEXENT( g_hostTest.ent )))
+				if( he->IsAlive() && he->pev->health < g_hostTest.minHp )
+					g_hostTest.minHp = he->pev->health;
+		}
 	if( g_t.on )
 	{
 		// P15cu.6: the samples of the sneak stages
@@ -986,6 +1202,8 @@ void TF_GhostRebel_TestFrame( void )
 
 // tf_dev_ghost_sneak 0: the target and approach code of before P15cu.6 (the baseline of the evidence)
 cvar_t tf_dev_ghost_sneak_cvar = { "tf_dev_ghost_sneak", "1", 0 };
+// tf_dev_ghost_b 0: the hostage hunt, the back arc of a blind or busy target, the ambusher's intercept and the ambush routes to the bomb sites of before P15cu.6b (the baseline of the evidence)
+cvar_t tf_dev_ghost_b_cvar = { "tf_dev_ghost_b", "1", 0 };
 // tf_dev_ghost_nomission 1: the ghost bots treat the map as one with no mission (ambush spots and the lone-target rule), whatever the map has
 cvar_t tf_dev_ghost_nomission_cvar = { "tf_dev_ghost_nomission", "0", 0 };
 
@@ -993,6 +1211,7 @@ void TF_Bot_RegisterGhostRebelTest( void )
 {
 	CVAR_REGISTER( &tf_dev_ghost_sneak_cvar );
 	CVAR_REGISTER( &tf_dev_ghost_nomission_cvar );
+	CVAR_REGISTER( &tf_dev_ghost_b_cvar );
 	g_engfuncs.pfnAddServerCommand( "tf_test_ghostrebel", Cmd_TestGhostRebel_f );
 }
 #endif // TF_DEV_TESTS

@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "tf_ghost_server.h"
+#include "tf_ghost_rules.h"
 #include "tf_zombie_server.h"
 #include "tf_teams.h"
 #include "tf_bomb.h"
@@ -37,6 +38,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_ghost_probe.h"
 #include "bot/tf_bot_perception.h"
 #include "tf_flash_trace.h"
+#include "bot/tf_bot_combat.h"
+#include "weapons/tf_melee.h"
+#include "npc/tf_npc_melee.h"
 #include "weapons/tf_flashbang.h"
 #include "weapons/flashbang.h"
 #include "bot/tf_bot_steer.h"
@@ -46,10 +50,12 @@ using namespace tf_bot;
 
 // P15cu.6 (D6.8): the test-build switch: 0 = the target and approach code of before this task (the evidence's baseline); the real game always sneaks
 #ifdef TF_DEV_TESTS
-extern cvar_t tf_dev_ghost_sneak_cvar, tf_dev_ghost_nomission_cvar;
+extern cvar_t tf_dev_ghost_sneak_cvar, tf_dev_ghost_nomission_cvar, tf_dev_ghost_b_cvar;
 static bool SneakOn( void ) { return tf_dev_ghost_sneak_cvar.value > 0.0f; }
+static bool SneakBOn( void ) { return tf_dev_ghost_b_cvar.value > 0.0f; }		// P15cu.6b: 0 = the code of tf-base-460 (the evidence's baseline)
 #else
 static bool SneakOn( void ) { return true; }
+static bool SneakBOn( void ) { return true; }
 #endif
 
 namespace
@@ -1403,6 +1409,8 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		GhostRebelResume( now, "quiet" );
 	// ---- D10.6 + P15cj.1 (D8): the attack test on the bot's target, and the approach step (stalk, shield front / back, flash, charge) ----
 	g.atkTarget = 0;
+	g.intercepting = false;
+	g.arcRun = false;
 	g.atkSafe = false;
 	g.fightBack = false;
 	g.backHeld = false;
@@ -1464,7 +1472,39 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 	else
 		g.mission = GhostMission::None;
 	GhostSpotUpdate( pl, now, g.sneak && g.flee == 0 );
-	if( g.flee == 0 && !g.guessing && !g.pushing )
+	// ---- P15cu.6b (D7): a hostage Special Force leads, when the HunterPick rule says to hit it (the last one, or one about to be rescued while its leader cannot be reached) ----
+	g.hostWaiting = false;
+	if( g.sneak && SneakBOn() && g.flee == 0 && g.mission == GhostMission::Hostage && !g.guessing && !g.pushing && !hitRecently && ( nearest > 100.0f || g.hostEnt > 0 ))
+	{
+		if( GhostHostagePick( pl, now, sneakEnt, sneakWatchers ) > 0 )
+		{
+			const float up[3] = { g.hostBackPt.x, g.hostBackPt.y, g.hostBackPt.z + 36.0f };
+			g.hostWatchers = ( g.hostPos - chest ).Length() <= kGhostApproachM * kUnitsPerMeter ? WayWatchers( entsK, nk, 0, chest, Vector( up[0], up[1], up[2] )) : 0;
+			if( !HostageHuntMayGo( g.hostWatchers, g.hostZoneU ))
+			{
+				g.hostWaiting = true;
+				if( g.hostWaitSince < 0.0f )
+				{
+					g.hostWaitSince = now;
+					g.approachesBlocked++;
+					ALERT( at_console, "TFBOT ghost-wait slot=%d target=%d watchers=%d hostage=1\n", m_index, g.hostEnt, g.hostWatchers );
+				}
+				else if( now - g.hostWaitSince >= kWaitSwitchS )
+				{
+					g.hostPauseUntil = now + 8.0f;
+					g.hostEnt = 0;
+					g.hostWaiting = false;
+					g.hostWaitSince = -100.0f;
+					ALERT( at_console, "TFBOT ghost-wait slot=%d hostage=1 switch=1\n", m_index );
+				}
+			}
+			else
+				g.hostWaitSince = -100.0f;
+		}
+	}
+	else
+		g.hostEnt = 0;
+	if( g.flee == 0 && !g.guessing && !g.pushing && g.hostEnt == 0 )
 	{
 		bool seenTarget = false;
 		if( m_targetEnt > 0 && m_targetEnt <= gpGlobals->maxClients )
@@ -1563,7 +1603,7 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 			carry = ShieldCarryOf( tp );
 			offBot = OffFacingDeg( tp, chest );
 			g.offBot = offBot;
-			bool preferredWatched = wayW > 0 && carry != ShieldCarry::OnBack;
+			bool preferredWatched = wayW > ( SneakBOn() ? kGroupWatchers - 1 : 0 ) && carry != ShieldCarry::OnBack;		// P15cu.6b: one watcher no longer sends the bot to his side (it approaches the back, the group rule stops two or more)
 			if( carry == ShieldCarry::OnBack )
 			{
 				float frontPt[3];
@@ -1574,6 +1614,21 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 			float sp[3];
 			SidePoint( org, tp->pev->v_angle.y, side, kStandOffU, sp );
 			g.sidePt = Vector( sp[0], sp[1], sp[2] );
+			// P15cu.6b (D7.5): an ambusher in place does not chase a passer (he walks as fast as it runs): it runs to where he will be when it arrives
+			g.intercepting = false;
+			if( SneakBOn() && g.spotKind == 1 && g.spotArrived && !held && carry == ShieldCarry::None )
+			{
+				Vector vel = tp->pev->velocity;
+				vel.z = 0.0f;
+				if( vel.Length() > 40.0f )
+				{
+					Vector pp = tNow;
+					for( int it = 0; it < 3; it++ )
+						pp = tNow + vel * fminf( 2.0f, ( pp - chest ).Length2D() / tf_speed::kBaseMaxSpeed );
+					g.sidePt = Vector( pp.x, pp.y, g.sidePt.z );
+					g.intercepting = true;
+				}
+			}
 			g.sidePtAt = now;
 			g.side = side;
 			g.carry = carry;
@@ -1585,9 +1640,10 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		}
 		if( g.sneakApproach )
 		{
-			const bool arcOk = InSideArc( side, offBot );
+			const bool arcOk = ( SneakBOn() ? InStrikeArc( side, offBot ) : InSideArc( side, offBot )) || ( g.intercepting && !inHis );		// an ambusher strikes a passer who does not see it, from his back or his side
 			shieldFront = carry == ShieldCarry::InHand && fabsf( offBot ) < 45.0f;		// the covered face: the knife never meets it
-			const bool arcGate = ( arcOk || blindOrBusy ) && !shieldFront;
+			const bool arcWanted = blindOrBusy && SneakBOn() && WantsBackArc( 0.0f, planting || ( reloading && dist > 2.5f * kUnitsPerMeter ));		// P15cu.6b (D7.4): a player busy planting or defusing is struck from his back, after the run round to it
+			const bool arcGate = ( arcOk || ( blindOrBusy && !arcWanted )) && !shieldFront;
 			go = ( safe || dist < kMeleeLatchU ) && arcGate && ( blindOrBusy || dist <= kStrikeStartU );		// a player who is not blind or busy is struck from within 3 m: the dash is the last 96 u
 			if( g.fightBack && !shieldFront )
 				go = true;
@@ -1653,8 +1709,23 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		}
 		else if( dist > kGhostApproachM * kUnitsPerMeter )
 			g.inApproach = false;
+		// P15cu.6b (D7.4): a guessed-blind player is struck from his back when the blindness lasts long enough to run round to it (the run to his side point, then the swing)
+		g.arcRun = false;
+		if( g.sneak && SneakBOn() && g.guessing && !g.fightBack && !held && dist <= kGhostApproachM * kUnitsPerMeter && WantsBackArc( g.guessLeft, planting ) && !InStrikeArc( side, offBot ))
+		{
+			g.arcRun = true;
+			go = false;
+			if( now >= g.arcLogAt )
+			{
+				g.arcLogAt = now + 1.5f;
+				g.arcWaits++;
+				ALERT( at_console, "TFBOT ghost-arc slot=%d target=%d left=%.1f dist=%.1f off=%.0f side=%s\n", m_index, tgt, g.guessLeft, dist / kUnitsPerMeter, offBot, AttackSideName( side ));
+			}
+		}
 		const GhostApproachIn ain = { hasFlashEff, g.flashDone, g.chargeWant && now < g.flashWaitUntil, dist, go, inHis, g.guessing };
 		g.step = NextGhostApproach( ain );
+		if( g.arcRun && g.step == GhostApproachStep::Charge && !was )
+			g.step = GhostApproachStep::Stalk;
 		if( was && g.step != GhostApproachStep::Flash && !( g.sneakApproach && shieldFront && !blindOrBusy ))
 			g.step = GhostApproachStep::Charge;		// a charge that began goes on (kAtkLatch)
 		if( g.step == GhostApproachStep::Charge )
@@ -1789,7 +1860,7 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 	if( g.sneak && g.flee == 0 && g.atkTarget > 0 && g.sneakApproach && !g.atkSafe )
 	{
 		const bool nearView = fabsf( g.offBot ) <= kSfViewHalfDeg + kSneakViewNearDeg;
-		const PaceIn pin = { g.atkDist, g.targetBlindBusy, g.atkDist <= kFinalDashU, false, g.rush, nearView, g.watchersWay, safeRun && now >= g.walkUntil };
+		const PaceIn pin = { g.atkDist, g.targetBlindBusy, g.atkDist <= kFinalDashU, false, g.rush || g.intercepting, nearView, g.watchersWay, safeRun && now >= g.walkUntil };
 		g.pace = PaceFor( pin );
 		run = g.pace == SneakPace::Run;
 		why = run ? "approach-run" : "sneak";
@@ -1806,6 +1877,22 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 	{
 		run = false;
 		m_moveCap = tf_speed::kMinMaxSpeed;
+	}
+	if( g.sneak && g.flee == 0 && g.arcRun && g.atkTarget > 0 )
+	{
+		run = true;		// P15cu.6b: round a blind player to his back, at the run (he cannot see it)
+		why = "arc-run";
+		m_moveCap = 0.0f;
+	}
+	if( g.sneak && g.flee == 0 && g.hostEnt > 0 )
+	{
+		// P15cu.6b (D7): to a hostage: the walk, the crouch when a player may see the way, the run for the last 96 u or when its rescue is about to finish
+		const float hd = ( g.hostPos - chest ).Length();
+		const bool urgent = g.hostLast && g.hostZoneU <= 2.0f * kHuntZoneShot;
+		run = urgent || hd <= kFinalDashU || ( hd > kSneakM * kUnitsPerMeter && safeRun && now >= g.walkUntil );
+		why = run ? "hostage-run" : "hostage-sneak";
+		m_moveCap = run ? 0.0f : tf_speed::kMinMaxSpeed;
+		g.paceCrouch = !run && g.hostWatchers > 0 && hd <= kSneakM * kUnitsPerMeter;
 	}
 	g.runNow = run;
 	// ---- the log: on a change only ----
@@ -1884,6 +1971,9 @@ bool CTfBot::GhostRebelMove( CBasePlayer *pl, float dt )
 		g.stillNow = true;
 		return true;
 	}
+	// P15cu.6b (D7): the sneak to a led hostage and the knife at it
+	if( g.sneak && g.hostEnt > 0 && GhostHostageMove( pl, dt ))
+		return true;
 	// P15cu.6: an ambusher or the plant cover walks to its spot and holds it crouched, when nothing is in play
 	if( g.sneak && g.atkTarget <= 0 && g.spotKind != 0 && !m_throw.active )
 	{
@@ -1958,7 +2048,7 @@ bool CTfBot::GhostRebelMove( CBasePlayer *pl, float dt )
 	}
 	if( g.atkSafe )
 		return false;		// the knife fight (MeleeFightStep) at the run
-	if( g.sneakApproach )
+	if( g.sneakApproach || g.arcRun )
 		return GhostSneakMove( pl, tpos, dt );		// P15cu.6 (D6.2 - D6.4): wait, or walk to the side point at the sneaking pace
 	if( g.atkDist > kChargeM * kUnitsPerMeter )
 	{
@@ -2046,6 +2136,200 @@ bool CTfBot::GhostSneakMove( CBasePlayer *pl, const Vector &tpos, float dt )
 	if( g.paceCrouch )
 		m_extraButtons |= tf_bot::kBtnDuck;
 	WalkTo( pl, g.sidePt, dt, false, true );
+	return true;
+}
+
+
+// ---- P15cu.6b (D7): the led hostage ----
+// The 10 Hz pick: a hostage Special Force leads (being rescued) that the bot has seen (a clear line within kHostageHuntSeeM, kept kHostageHuntKeepS after) and the Rebel hunters' own rule (HunterPick)
+// says to hit: the last living hostage with none rescued, or one within kHuntZoneShot of a rescue zone while the leader cannot be reached. Returns its entity index, 0 none.
+int CTfBot::GhostHostagePick( CBasePlayer *pl, float now, int sneakEnt, int sneakWatchers )
+{
+	GhostRebel &g = m_gr;
+	const int hadEnt = g.hostEnt;
+	auto drop = [&]( const char *why ) -> int
+	{
+		if( hadEnt > 0 && now >= g.hostLogAt )
+		{
+			g.hostLogAt = now + 0.5f;
+			ALERT( at_console, "TFBOT ghost-hostage slot=%d hostage=%d dropped why=%s\n", m_index, hadEnt, why );
+		}
+		return g.hostEnt = 0;
+	};
+	if( now < g.hostPauseUntil )
+		return drop( "pause" );
+	CBaseEntity *hs[tf_hostage_server::kMaxRecords];
+	const int nh = tf_hostage_server::HostageEntitiesFrame( hs, tf_hostage_server::kMaxRecords );
+	const Vector eye = pl->EyePosition();
+	CBaseEntity *best = nullptr;
+	float bestD = 1e30f;
+	bool bestSeen = false;
+	for( int i = 0; i < nh; i++ )
+	{
+		if( !MayStrikeHostage( tf_hostage_server::ControlOf( hs[i] )))
+			continue;
+		const Vector c = ( hs[i]->pev->absmin + hs[i]->pev->absmax ) * 0.5f;
+		const float d = ( c - eye ).Length();
+		bool seen = false;
+		if( d <= kHostageHuntSeeM * kUnitsPerMeter )
+		{
+			TraceResult tr;
+			UTIL_TraceLine( eye, c, dont_ignore_monsters, ignore_glass, pl->edict(), &tr );
+			seen = tr.flFraction >= 0.99f || tr.pHit == hs[i]->edict();
+		}
+		// a hostage follows its leader within a few metres: while the bot sees the leader, the hostage's place is known to it as well (its own senses: the leader seen this second)
+		if( !seen )
+		{
+			const int ld = tf_hostage_server::ControlLeaderOf( hs[i]->entindex());
+			const Entry *le = ld > 0 ? m_mem.LastKnown( ld ) : nullptr;
+			CBasePlayer *lp = ld > 0 ? (CBasePlayer *)UTIL_PlayerByIndex( ld ) : nullptr;
+			seen = le && lp && le->src == KnowSource::Seen && now - le->time < 1.0f && ( lp->pev->origin - hs[i]->pev->origin ).Length() < 6.0f * kUnitsPerMeter && d <= kHostageHuntSeeM * kUnitsPerMeter;
+		}
+		const bool kept = hs[i]->entindex() == g.hostEnt && now - g.hostSeenAt <= kHostageHuntKeepS;
+		if( !seen && !kept )
+			continue;
+		if( d < bestD )
+		{
+			bestD = d;
+			best = hs[i];
+			bestSeen = seen;
+		}
+	}
+	if( !best )
+		return drop( "not-seen-or-not-led" );
+	const int hent = best->entindex();
+	const int leader = tf_hostage_server::ControlLeaderOf( hent );
+	const tf_round_rules::HostageCounts cnt = tf_hostage_server::Counts();
+	const Vector bc = ( best->pev->absmin + best->pev->absmax ) * 0.5f;
+	const float zoneU = tf_hostage_server::ZoneDistance( Vector( best->pev->origin.x, best->pev->origin.y, best->pev->origin.z + best->pev->mins.z ));
+	const bool lastHostage = cnt.alive == 1 && cnt.rescued == 0;
+	const bool leaderReachable = leader > 0 && sneakEnt == leader && MayStartApproach( sneakWatchers, false );
+	const bool hunting = g.hostEnt == hent;
+	// once on it, the hunt goes on while the reason lasts (the leader's reachability flickers with the watchers)
+	const bool go = GhostHuntsHostage( leaderReachable && !hunting, true, lastHostage, zoneU ) || ( hunting && ( lastHostage || zoneU <= kHuntZoneShot ));
+	if( !go )
+		return drop( "rule" );
+	if( bestSeen )
+	{
+		g.hostSeenAt = now;
+		g.hostPos = bc;
+	}
+	g.hostYaw = best->pev->angles.y;
+	g.hostZoneU = zoneU;
+	g.hostLast = lastHostage;
+	const float org[3] = { g.hostPos.x, g.hostPos.y, g.hostPos.z };
+	float bp[3];
+	SidePoint( org, g.hostYaw, AttackSide::Back, kStandOffU, bp );
+	g.hostBackPt = Vector( bp[0], bp[1], bp[2] - 36.0f );
+	if( !hunting )
+	{
+		g.hostSince = now;
+		g.hostHunts++;
+		g.hostWaitSince = -100.0f;
+		ALERT( at_console, "TFBOT ghost-target slot=%d target=%d why=hostage-hunt hostage=1 leader=%d last=%d zone=%.1f dist=%.1f\n", m_index, hent, leader, lastHostage ? 1 : 0, zoneU > 1e8f ? -1.0f : zoneU / kUnitsPerMeter, bestD / kUnitsPerMeter );
+	}
+	else if( now - g.hostSince > kHostageHuntGiveUpS )
+	{
+		g.hostPauseUntil = now + kHostageHuntPauseS;
+		ALERT( at_console, "TFBOT ghost-hostage slot=%d hostage=%d gave-up=1\n", m_index, hent );
+		return g.hostEnt = 0;
+	}
+	return g.hostEnt = hent;
+}
+
+// every frame while a hostage is hunted: wait while a group watches the way, walk to the hostage's back (the pace is the step's), then swing the knife at it, only while Special Force leads it
+bool CTfBot::GhostHostageMove( CBasePlayer *pl, float dt )
+{
+	GhostRebel &g = m_gr;
+	const float now = gpGlobals->time;
+	if( g.hostEnt <= 0 )
+		return false;
+	CBaseEntity *h = nullptr;
+	CBaseEntity *hs[tf_hostage_server::kMaxRecords];
+	const int nh = tf_hostage_server::HostageEntitiesFrame( hs, tf_hostage_server::kMaxRecords );
+	float pfeet[tf_hostage_server::kMaxRecords][3], pheight[tf_hostage_server::kMaxRecords];
+	int np = 0;
+	for( int i = 0; i < nh; i++ )
+	{
+		if( hs[i]->entindex() == g.hostEnt )
+			h = hs[i];
+		else if( tf_bot::RebelProtects( tf_hostage_server::ControlOf( hs[i] )) && np < tf_hostage_server::kMaxRecords )
+		{
+			pfeet[np][0] = hs[i]->pev->origin.x;
+			pfeet[np][1] = hs[i]->pev->origin.y;
+			pfeet[np][2] = hs[i]->pev->origin.z + hs[i]->pev->mins.z;
+			pheight[np++] = hs[i]->pev->maxs.z - hs[i]->pev->mins.z;
+		}
+	}
+	if( !h || !MayStrikeHostage( tf_hostage_server::ControlOf( h )) || m_throw.active )
+	{
+		ALERT( at_console, "TFBOT ghost-hostage slot=%d hostage=%d dropped why=%s\n", m_index, g.hostEnt, !h ? "gone" : ( m_throw.active ? "throwing" : "not-led-by-sf" ));
+		g.hostEnt = 0;		// the hostage died, was rescued, or is no longer led by Special Force: nothing is struck
+		return false;
+	}
+	CBasePlayerItem *act = pl->m_pActiveItem;
+	const tf_melee::Def *def = act ? tf_melee::DefFor( act->iWeaponID()) : nullptr;
+	if( !def )
+	{
+		if( now >= g.hostSwingAt )
+		{
+			g.hostSwingAt = now + 1.0f;
+			pl->SelectItem( "weapon_knife" );
+		}
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return true;
+	}
+	const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
+	const Vector eye = pl->EyePosition();
+	const Vector hc = ( h->pev->absmin + h->pev->absmax ) * 0.5f;
+	const float distU = ( hc - pl->pev->origin).Length();
+	if( g.hostWaiting )
+	{
+		Look( pl, g.hostPos, dt, 1.0f );
+		m_triggerDown = false;
+		Send( pl, 0.0f, 0.0f, 0.0f, tf_bot::kBtnDuck, dt );
+		g.stillNow = true;
+		return true;
+	}
+	const float flatBack = ( g.hostBackPt - feet ).Length2D();
+	if( distU > 2.0f * kUnitsPerMeter && flatBack > 40.0f )
+	{
+		if( g.paceCrouch )
+			m_extraButtons |= tf_bot::kBtnDuck;
+		WalkTo( pl, g.hostBackPt, dt, false, true );
+		return true;
+	}
+	// within 2 m: straight at it with the knife (the same reach rule as the knife fight)
+	Look( pl, hc, dt, 1.0f );
+	Vector axis = hc - eye;
+	const float dist = axis.Length();
+	if( dist > 1.0f )
+		axis = axis * ( 1.0f / dist );
+	const float yr = m_viewYaw / kRad2Deg, pr = m_viewPitch / kRad2Deg;
+	const Vector view( cosf( pr ) * cosf( yr ), cosf( pr ) * sinf( yr ), -sinf( pr ));
+	const float maxAng = fmaxf( 4.0f, atanf( 20.0f / fmaxf( dist, 50.0f )) * kRad2Deg * 1.5f );
+	MeleeFireInput in = {};
+	in.canAim = true;
+	in.inCone = acosf( bound( -1.0f, DotProduct( view, axis ), 1.0f )) * kRad2Deg <= maxAng;
+	in.frozen = tf_mode::RoundFrozen();
+	in.reachDist = tf_npc_melee::ReachDistance( tf_nav::MakeVec3( eye.x, eye.y, eye.z ), tf_nav::MakeVec3( h->pev->absmin.x, h->pev->absmin.y, h->pev->absmin.z ), tf_nav::MakeVec3( h->pev->absmax.x, h->pev->absmax.y, h->pev->absmax.z ));
+	in.reach = def->slashReach;
+	const float a[3] = { eye.x, eye.y, eye.z }, b[3] = { hc.x, hc.y, hc.z };
+	// a hostage Special Force does not lead stands in the line: no swing (H58: it is never hurt by a Rebel)
+	in.friendInLine = tf_bot::HostageInLineOfFire( a, b, pfeet, pheight, np, nullptr, 0.0f );
+	const MeleeFireOutput out = DecideMeleeFire( in );
+	m_triggerDown = out.attack;
+	float fwd = 0.0f;
+	if( !in.friendInLine && ( out.approach || ( out.attack && in.reachDist > def->slashReach * 0.8f )))
+		fwd = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed;
+	if( out.attack && now >= g.hostLogAt )
+	{
+		g.hostLogAt = now + 0.5f;
+		g.hostHits++;
+		const float rear = tf_ghost_rules::RearOffDeg( g.hostYaw, h->pev->origin.x, h->pev->origin.y, feet.x, feet.y );
+		ALERT( at_console, "TFBOT ghost-hostage slot=%d hostage=%d action=swing dist=%.1f rear=%.0f behind=%d control=led\n", m_index, g.hostEnt, dist / kUnitsPerMeter, rear, tf_ghost_rules::FromBehind( rear ) ? 1 : 0 );
+	}
+	Send( pl, fwd, 0.0f, 0.0f, ButtonsFor( 0, true, out.attack, false, false, false ), dt );
 	return true;
 }
 
