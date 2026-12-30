@@ -96,6 +96,7 @@ tf_hostage_memory::MapMemory g_memory;	// P15cm.4: for the whole map
 tf_hostage_memory::PlayerKey g_lastKey;	// the key of the last player who killed a hostage this round (latched at the kill, so a killer who left is still known)
 bool g_haveLastKey = false;
 int g_penaltyLines = 0;
+int g_handovers = 0;		// P15ct.7: the hand-overs of this round
 int g_listIdx[kMaxRecords], g_listSerial[kMaxRecords];	// P15cm.6: HostageEntitiesFrame: edict numbers and serials, never entity pointers (a hostage rescued or killed later in the frame is freed at once by the engine)
 float g_listAt = -1.0f;
 int g_listN = 0;
@@ -269,7 +270,8 @@ int ResetRound( void )
 		if( ED_SpawnEdict( h->edict()) && !( h->pev->flags & FL_KILLME ))
 			created++;
 	}
-	ALERT( at_console, "TFHOSTAGE round=%d hostages=%d removed=%d created=%d\n", g_round, g_recordCount, removed, created );
+	ALERT( at_console, "TFHOSTAGE round=%d hostages=%d removed=%d created=%d handovers-last-round=%d\n", g_round, g_recordCount, removed, created, g_handovers );
+	g_handovers = 0;
 	if( g_round <= 1 || g_relaxNoHostage == false )
 		ReviewStranding();		// P15cm.7d (H51)
 	SendCounts( nullptr );	// P15cm.5: the new round's counts (alive = the records, 0 rescued, 0 dead)
@@ -347,6 +349,43 @@ int HostageComponent( int node, float now )
 		at = now;
 	}
 	return node >= 0 && node < (int)comp.size() ? comp[node] : -1;
+}
+
+#ifdef TF_DEV_TESTS
+cvar_t tf_dev_hostage_strict = { "tf_dev_hostage_strict", "1", FCVAR_SERVER };	// P15ct.7: 0 = the follow of before the strict follow (evidence only; the real game has no such setting)
+#endif
+
+bool StrictFollowOn( void )
+{
+#ifdef TF_DEV_TESTS
+	return tf_dev_hostage_strict.value != 0.0f;
+#else
+	return true;
+#endif
+}
+
+void NoteHandover( void ) { g_handovers++; }
+int Handovers( void ) { return g_handovers; }
+
+int FollowersOf( int leaderIndex, CNpcHostage **out, int cap )
+{
+	CBaseEntity *ents[kMaxRecords];
+	const int n = HostageEntitiesFrame( ents, kMaxRecords );
+	int count = 0;
+	for( int i = 0; i < n && count < cap; i++ )
+	{
+		CNpcHostage *h = dynamic_cast<CNpcHostage *>( ents[i] );
+		if( !h || h->Dying() || h->Rescued() || ents[i]->pev->deadflag != DEAD_NO || !h->Following() || h->ControlRecord().leader != leaderIndex )
+			continue;
+		int at = count++;
+		while( at > 0 && out[at - 1]->FollowKey() > h->FollowKey())
+		{
+			out[at] = out[at - 1];
+			at--;
+		}
+		out[at] = h;
+	}
+	return count;
 }
 
 int HostageEntitiesFrame( CBaseEntity **out, int max )

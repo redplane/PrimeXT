@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_hostage_memory.h"
 #include "tf_hostage_control.h"
 #include "tf_hostage_lost.h"
+#include "tf_hostage_follow.h"
 
 class CNpcHostage : public CNpcBase
 {
@@ -56,6 +57,13 @@ public:
 	void RaiseControl( tf_hostage_control::Event e, int leader = 0 );	// applies the event, logs one TFHOSTAGE control line when the state or the leader changed
 	float NoRouteFor( float now ) const { return m_noRouteSince >= 0.0f ? now - m_noRouteSince : 0.0f; }	// P15cm.6b: how long it has had no route to its leader
 	float LeaderDist( void );					// P15cm.6b: its feet to its leader's feet (0 with no leader)
+	// P15ct.7 (H96 to H104): the strict follow. TrailLag = how far behind its place it is along its rescuer's trail (u, 0 when not following or ahead of its place); FileOrderNow = its place in the file (0 = first)
+	float TrailLag( void ) const { return m_bFollowing && m_followLag > 0.0f ? m_followLag : 0.0f; }
+	tf_hostage_follow::Mode FollowMode( void ) const { return m_followMode; }
+	int FileOrderNow( void );
+	double FollowKey( void ) const { return m_followKey; }
+	bool StrictRescuer( void ) const;				// H97, H98: it follows its Special Force rescuer and the strict follow is on
+	bool TryHandover( float now, const char *why );		// H104: the rescuer died, left or changed team: the nearest other living Special Force member within 10 m in sight takes it at once (true = handed over)
 	bool RequestYield( CBaseEntity *from );				// P15cm.6b: a hostage that blocks this one asks it to step aside (the tie-break: tf_hostage_rules::YieldsTo)
 	tf_hostage_control::Control ControlAtDeath( void ) const { return m_deathControl; }	// P15cq.4 (D4.1): the control state and the leader (entity index) at the moment it was killed, taken before any state change
 	int LeaderAtDeath( void ) const { return m_deathLeader; }
@@ -118,7 +126,18 @@ private:
 	void ServiceLeader( float now );				// the leader died, left or changed team: LeaderDied / LeaderLeft (a Special Force leader's hostage is Lost and stays, a Rebel's goes home)
 	void ServiceHome( float now );					// P15cq.3 (H77): a Rebel-led hostage that is back within 3 m of its hold spot is Held again
 	void ServiceGoHome( float now );				// P15cq.3: a going-home hostage walks to its hold spot, Held on arrival
-	void ServiceFight( float now );					// the gunfight window: a coward flees to cover, a following neutral pauses, then resumes after 3 s of quiet
+	void ServiceFight( float now );					// the gunfight window: a coward flees to cover, a following neutral pauses, then resumes after 3 s of quiet (P15ct.7, H98: none while it follows its Special Force rescuer)
+	// P15ct.7: the strict follow
+	bool DoorwayStep( float now, CBaseEntity *l, const Vector &lf, const Vector &me );	// the leader walks into it from within 1 m: it steps 32 u aside (true = a side walk is running)
+	void ServiceStrict( float now, CBaseEntity *l, const Vector &lf, const Vector &me );	// the strict follow of this think: stand, walk straight or along the trail, or the graph fallback
+	void NoteTrail( float now, CBaseEntity *l, const Vector &lf );	// every think while it follows: the rescuer's position into the trail, his speed, the lag statistics
+	bool StraightClear( const Vector &to, bool allowLeap = false );	// a straight walk to `to` the hull takes: nothing in the way, floor under the line (steps up to 18 u); allowLeap: `to` may lie up to 210 u below the edge it walks to (it steps off) or up to 46 u above a step it hops onto
+	bool TrailLeap( const Vector &to );				// the trail goes down a ledge or up a step the walk cannot take: it steps off or hops onto it toward the landing point (the walk of a hostage stops at an edge)
+	void DriveTrail( float now, float dt, float speed, int placeIdx, bool direct );	// walks along the trail (or straight to its place point) toward its place at `speed`
+	void BeginFollowStats( float now );
+	void EndFollowStats( const char *why );
+	void TrailGait( void );						// the walk or run animation follows the pace
+	void GraphMoveStrict( float now, CBaseEntity *l, const Vector &lf, const Vector &me, const Vector &goal, float speed );	// the graph fallback (today's route walk, goal = the rejoin point)
 	void ServiceMove( float now );					// what to do about the leader: FollowStep, the doorway step-aside, the cover run
 	void ServiceCues( float now );					// the voice cues: a rescue zone near, a grenade near
 	void StartFlee( const Vector &fightPos );
@@ -149,9 +168,10 @@ private:
 	bool HopToward( const Vector &lf, float now );			// P15cm.6b: no route to the leader: a straight walk of up to 160 u toward him (nothing in the way, floor under it)
 	bool ServiceBackAway( float now );				// P15cm.4 (H32): a refused Special Force player within 5 m: it walks 3 m away from him along the navigation (not to cover), at most every 2 s, never while it follows
 	void StepCoverPick( float now );				// the cover spot: at most 4 path searches per think, over several thinks
-	void MoveTo( tf_hostage_rules::FollowMove mv, const Vector &goal );	// Stand: stop; Walk / Run: the route schedule to the goal (re-planned when it moved 1 m or every second)
+	void MoveTo( tf_hostage_rules::FollowMove mv, const Vector &goal, bool follow = false );	// Stand: stop; Walk / Run: the route schedule to the goal (re-planned when it moved 5 m or every 10 s; follow: 1 m, and every 0.5 s while the walk ended short of it)
 	bool FightNearNow( Vector &markPos, float window = tf_hostage_rules::kGunfightWindow ) const;
 	void StartFollowing( CBasePlayer *leader, bool takeover );
+	void ResetFollowState( CBaseEntity *leader, float now );		// P15ct.7: the trail, the file key and the statistics of a new follow
 	void FaceTowards( const Vector &p );
 	bool Blinded( void ) const { return gpGlobals->time < m_blindUntil; }
 	bool MovingNow( void ) const;					// a route is being walked
@@ -188,6 +208,23 @@ private:
 	bool m_homeArmed = false;					// a Rebel-led hostage counts as home only after it has been farther than 3 m from its spot
 	float m_nextHomeLog = 0.0f;
 	int m_bFollowing = 0, m_bPaused = 0, m_bCowering = 0, m_bHasCover = 0;
+	// P15ct.7 (not saved): the strict follow
+	tf_hostage_follow::Trail m_trail;
+	double m_followKey = 0.0;					// its place in the file: the order it started following (a hand-over keeps the old order)
+	float m_followStart = 0.0f;
+	int m_trailIdx = 0;
+	tf_hostage_follow::Mode m_followMode = tf_hostage_follow::Mode::Stand;
+	float m_followDt = 0.1f, m_followLag = 0.0f, m_leaderSpeed = 0.0f, m_followSpeed = 0.0f, m_lastFollowThink = 0.0f, m_trailMovedAt = -100.0f;
+	Vector m_leaderPrev, m_progressPos;
+	float m_progressAt = 0.0f, m_graphAheadUntil = 0.0f, m_nextShortcut = 0.0f, m_directVetoUntil = 0.0f, m_graphSince = -1.0f, m_linkHoldUntil = 0.0f, m_progressD = 0.0f, m_leaderMovedAt = -100.0f;
+	int m_catchUp = 0, m_recoverLogged = 0, m_trailDuck = 0, m_trailRun = 0, m_followSettled = 0;
+	Vector m_graphGoalHold;
+	float m_handoverUntil = 0.0f;
+	int m_handoverFrom = 0;
+	// the statistics of one follow (the TFHOSTAGE follow-stats line)
+	tf_hostage_follow::LagStats m_fsLag;
+	float m_fsStart = 0.0f, m_fsStandBehind = 0.0f, m_fsStandRun = 0.0f, m_fsStandRunMax = 0.0f, m_fsMode[4] = {};
+	int m_fsStalls = 0, m_fsRecover[4] = {}, m_fsLeader = 0, m_fsOn = 0;
 	// P15cq.5 (not saved): the Lost plan
 	bool m_lostActive = false, m_lostGoalSet = false, m_lostCoverFound = false, m_lostSpotSet = false;
 	tf_hostage_lost::LostPlan m_lostPlan = tf_hostage_lost::LostPlan::CoverNearDeath;
@@ -310,6 +347,25 @@ public:
 	int DevBlockedCount( void ) const { return m_nBlocked; }				// OnBodyInTheWay calls (a body that is not its leader blocked it)
 	int DevWaitCount( void ) const { return m_nWait; }					// the thinks it waited with no route
 	bool DevBlockWaiting( void ) const { return gpGlobals->time < m_blockWaitUntil; }
+	int DevTrailCount( void ) const { return m_trail.Count(); }	// P15ct.7
+	int DevStallCount( void ) const { return m_fsStalls; }
+	int DevRecoverCount( tf_hostage_follow::Recover r ) const { return m_fsRecover[(int)r]; }
+	float DevModeTime( tf_hostage_follow::Mode m ) const { return m_fsMode[(int)m]; }
+	float DevStandRunMax( void ) const { return m_fsStandRunMax; }	// the longest time it stood still while 1 m or more behind its place (not blinded)
+	const tf_hostage_follow::LagStats &DevLag( void ) const { return m_fsLag; }
+	float DevFollowSpeed( void ) const { return m_followSpeed; }
+	float DevLeaderSpeed( void ) const { return m_leaderSpeed; }
+	bool DevTrailMoving( void ) const { return gpGlobals->time - m_trailMovedAt < 0.25f; }
+	void DevHandoverReset( void ) { m_handoverUntil = 0.0f; }
+	void DevTrailResync( void ) { const Vector me = GetAbsOrigin(); const int k = m_trail.Nearest( &me.x, 0, 400.0f ); if( k >= 0 ) m_trailIdx = k; m_progressAt = gpGlobals->time; m_progressPos = me; m_recoverLogged = 0; }	// a test moved it: the trail point it heads for is the nearest one
+	void DevLagReset( void ) { m_fsLag.Clear(); m_fsStandRun = m_fsStandRunMax = 0.0f; }
+	void DevSettleAgain( void ) { DevLagReset(); m_followSettled = 0; }	// a test moved the rescuer far (the trail restarts): the statistics count again from the next time it is in its place	// the statistics of the next stretch only
+	float DevFightSeenAt( void ) const { return m_lastFightSeen; }
+	int DevTrailIdx( void ) const { return m_trailIdx; }
+	bool DevTrailAt( int i, Vector &out ) const { if( i < 0 || i >= m_trail.Count()) return false; const tf_hostage_follow::TrailPoint &p = m_trail.At( i ); out = Vector( p.pos[0], p.pos[1], p.pos[2] ); return true; }
+	int DevFileOrder( void ) { return FileOrderNow(); }
+	float DevStandBehind( void ) const { return m_fsStandBehind; }
+	bool DevLostPlanRuns( void ) const { return m_lostPlan == tf_hostage_lost::LostPlan::RandomRuns; }
 	void DevForgetAnnounced( void ) { for( int i = 0; i < 33; i++ ) m_lastSeenSay[i] = -100.0f; m_lastVoice = -100.0f; if( m_backUntil > 0.0f ) MoveTo( tf_hostage_rules::FollowMove::Stand, GetAbsOrigin()); m_backTries = 0; m_backSettled = false; m_backLastNear = 0.0f; m_backUntil = m_nextBack = 0.0f; }	// P15cm.9: a staged back-away starts a new episode
 #endif
 };

@@ -721,6 +721,8 @@ CallResult DecideCall( const CallFacts &f )
 		return CallResult::StopFollow;
 	if( f.dist > kCallRange || !f.lineOfSight )
 		return CallResult::OutOfReach;
+	if( f.followsOtherSf )
+		return CallResult::Taken;		// P15ct.7 (H97): no take-over while it follows its rescuer: a head shake, no lock
 	if( f.refusesCaller )
 		return CallResult::Refused;
 	if( f.dist <= kCloseRange )
@@ -748,6 +750,7 @@ const char *CallResultName( CallResult r )
 	case CallResult::RollFailed: return "roll-failed";
 	case CallResult::GunfightRefused: return "gunfight";
 	case CallResult::RebelLead: return "rebel-lead";
+	case CallResult::Taken: return "taken";
 	default: return "";
 	}
 }

@@ -218,6 +218,11 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 		}
 	}
 #ifdef TF_DEV_TESTS
+	if( m_devDriveOn )
+	{
+		DevDriveStep( pl, dt );		// P15ct.7: a stage drives this bot (its leader) by real player movement
+		return;
+	}
 	if( m_devShuttle )
 	{
 		// P15ct.9: tf_dev_bot_shuttle: a steady run (or crouch-walk) forward and back along the view yaw, 1.2 s each way (the hit box evidence needs a bot that moves and ducks on demand)

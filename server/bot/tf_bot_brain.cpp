@@ -1508,3 +1508,43 @@ const char *CTfBot::ShotNewsAction( void ) const
 		|| m_role == Role::Escape || m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Search || m_role == Role::VipEscape || tf_bot::IsHostageRole( m_role );
 	return onMission ? "mission" : "hunt";
 }
+
+#ifdef TF_DEV_TESTS
+// P15ct.7: one frame of the driven leader: straight at the point by real player movement (the run, the walk cap, the crouch button); 0.5 s without progress and a jump (a step or a crate between two waypoints)
+void CTfBot::DevDriveStep( CBasePlayer *pl, float dt )
+{
+	const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
+	Vector d = m_devDrivePt - feet;
+	d.z = 0.0f;
+	const float dist = d.Length();
+	const float now = gpGlobals->time;
+	unsigned short buttons = m_devDriveDuck ? tf_bot::kBtnDuck : 0;
+	m_moveCap = m_devDriveCap;
+	if( dist < 24.0f )
+	{
+		m_devDriveStuckAt = now;
+		m_devDriveLast = feet;
+		Send( pl, 0.0f, 0.0f, 0.0f, buttons, dt );
+		return;
+	}
+	float moveYaw = atan2f( d.y, d.x ) * kRad2Deg;
+	// held for a second (a door frame, a corner the straight line clips): it steers 50 degrees off the line to one side, then the other, every half second, as a player slides round a corner
+	if( m_devDriveStuckAt > 0.0f && now - m_devDriveStuckAt > 1.0f )
+		moveYaw += ( (int)( ( now - m_devDriveStuckAt ) * 2.0f ) % 2 ) ? 50.0f : -50.0f;
+	m_viewYaw = TurnToward( m_viewYaw, moveYaw, 720.0f, dt );
+	m_viewPitch = 0.0f;
+	if(( feet - m_devDriveLast ).Length2D() > 12.0f || m_devDriveStuckAt <= 0.0f )
+	{
+		m_devDriveLast = feet;
+		m_devDriveStuckAt = now;
+	}
+	else if( now - m_devDriveStuckAt > 0.5f && !m_devDriveDuck )
+		buttons |= tf_bot::kBtnJump;
+	else if( now - m_devDriveStuckAt > 1.0f )
+		buttons = tf_bot::kBtnJump;		// held 1 s while crouched (a step the crouch cannot climb): it stands up and jumps, as a player does
+	float fwd, side;
+	const float speed = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed;
+	MoveFromDirection( m_viewYaw, moveYaw, speed, fwd, side );
+	Send( pl, fwd, side, 0.0f, buttons, dt );
+}
+#endif
