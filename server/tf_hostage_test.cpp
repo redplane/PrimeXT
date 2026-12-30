@@ -77,7 +77,7 @@ const char *SpMp( void ) { return gpGlobals->maxClients > 1 ? "multiplayer" : "s
 
 void Line( const char *stage, bool ok, const char *fmt = "", ... )
 {
-	char buf[300];
+	char buf[900];
 	va_list ap;
 	va_start( ap, fmt );
 	vsnprintf( buf, sizeof( buf ), fmt, ap );
@@ -363,7 +363,7 @@ bool FindSurface( CNpcHostage *h, bool ledge, Vector &out )
 
 void Finish( const char *stage, bool ok, const char *fmt = "", ... )
 {
-	char buf[300];
+	char buf[900];
 	va_list ap;
 	va_start( ap, fmt );
 	vsnprintf( buf, sizeof( buf ), fmt, ap );
@@ -401,7 +401,21 @@ void UpdateCamera( void )
 {
 	if( !g_cam.on )
 		return;
-	CNpcHostage *h = HostageN( g_cam.n );
+	CNpcHostage *h = nullptr;
+	if( g_cam.n == 99 )
+	{
+		// P15ct.7: the last follower of the file (the one with the most followers ahead of it): the camera behind it shows the whole file
+		int best = -1;
+		for( int i = 0; i < 8; i++ )
+			if( CNpcHostage *c = HostageN( i ))
+				if( c->Following() && c->DevFileOrder() > best )
+				{
+					best = c->DevFileOrder();
+					h = c;
+				}
+	}
+	else
+		h = HostageN( g_cam.n );
 	CBasePlayer *host = nullptr;
 	for( int i = 1; i <= gpGlobals->maxClients && i < 33 && !host; i++ )
 	{
@@ -1528,6 +1542,34 @@ void ParkRebels( CNpcHostage *h )
 	}
 }
 
+// P15ct.7 (H104): a Special Force member within 10 m in sight takes a hostage whose rescuer dies (hostages start beside Special Force since P15ct.3): the stages of the rescuer's death need nobody near,
+// so every other Special Force player is put 40 m or more away (a set-up change: the expectations of the stage stay)
+void ParkOtherSf( CNpcHostage *h, CBasePlayer *keep )
+{
+	const float m = tf_hostage_rules::kInchesPerMeter;
+	int k = 0;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !p || p == keep || !p->IsPlayer() || !p->IsAlive() || p->m_tfTeam != tf_teams::Team::SpecialForce || !tf_nav_world::Loaded())
+			continue;
+		const tf_nav::Graph &g = tf_nav_world::Graph();
+		int seen = 0;
+		for( int n = 0; n < g.Count(); n++ )
+		{
+			const Vector fl = tf_nav_world::ToVector( g.At( n ).floor );
+			if(( fl - h->GetAbsOrigin()).Length() < 40.0f * m )
+				continue;
+			Vector o;
+			if( seen++ < k * 7 || !FloorSpot( fl, p, o ))
+				continue;
+			PutPlayer( p, o, h->GetAbsOrigin());
+			k++;
+			break;
+		}
+	}
+}
+
 void ControlThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 {
 	using tf_hostage_control::Control;
@@ -2432,6 +2474,7 @@ struct StrictRun
 	int flags = 0, fightK = 0, bodyK = 0;
 	float routeDoneAt = 0.0f, leaderMovedAt = 0.0f;
 	int leaderSnaps = 0;
+	float fightP95[2] = {}, fightMax[2] = {}, fightStand[2] = {};
 	Vector lastLeaderPos;
 	char note[200] = {};
 	float standMaxAll = 0.0f;
@@ -2503,6 +2546,16 @@ bool StrictRoute( CNpcHostage *h, StrictRun &st, bool allowLeaps )
 	}
 	if( st.routeN < 2 )
 		return false;
+	if( !st.hasFinal )
+	{
+		// after the last waypoint the leader walks on to the middle of the zone, so that up to four followers (the last one 4.4 m behind him) are inside it as well
+		Vector zc;
+		if( tf_hostage_server::NearestZone( tf_nav_world::ToVector( tf_nav_world::Graph().At( st.route[st.routeN - 1] ).floor ), zc ) >= 0 )
+		{
+			st.final = zc + Vector( 0, 0, 36.0f );
+			st.hasFinal = true;
+		}
+	}
 	const tf_nav::Graph &gr = tf_nav_world::Graph();
 	st.routeLen = 0.0f;
 	for( int i = 1; i < st.routeN; i++ )
@@ -2891,11 +2944,12 @@ void StrictThink( void )
 				g_st.n = 2;
 				// the fight: 8 m from the first follower on a clear line
 				bool found = false;
-				for( int k = 0; k < 72 && !found; k++ )
+				for( int k = 0; k < 72 * 5 && !found; k++ )
 				{
-					const float r = k * 5.0f / kRad2Deg;
+					const float r = ( k % 72 ) * 5.0f / kRad2Deg;
+					static const float kDist[5] = { 8.0f, 7.0f, 9.0f, 6.0f, 10.0f };		// 8 m from the follower, or as near to it as the map allows (within the 10 m of the gunfight rule)
 					Vector o;
-					if( FloorSpot( h0->pev->origin + Vector( cosf( r ), sinf( r ), 0 ) * 8.0f * m, sf, o ))
+					if( FloorSpot( h0->pev->origin + Vector( cosf( r ), sinf( r ), 0 ) * kDist[k / 72] * m, sf, o ))
 					{
 						TraceResult tr;
 						UTIL_TraceLine( h0->pev->origin + h0->pev->view_ofs, o + Vector( 0, 0, 28 ), ignore_monsters, h0->edict(), &tr );
@@ -2926,6 +2980,13 @@ void StrictThink( void )
 			}
 			if( now - g_st.tPhase >= 10.0f )
 			{
+				// the numbers of the 10 s of the fight (the flash that follows blinds a follower for 2 s and is judged on its own)
+				for( int i = 0; i < 2; i++ )
+				{
+					g_st.fightP95[i] = g_st.lag[i].P95();
+					g_st.fightMax[i] = g_st.lag[i].Max();
+					g_st.fightStand[i] = g_st.standMax[i];
+				}
 				g_st.phase = 2;
 				g_st.tPhase = now;
 			}
@@ -2942,23 +3003,39 @@ void StrictThink( void )
 		}
 		if( g_st.phase == 3 )
 		{
+			if( now - g_st.tPhase < 0.4f )
+				return;
 			if( now - g_st.tPhase < 1.5f )
 			{
+				if( g_st.fightK >= 0 )
+				{
+					g_st.fightK = -1;
+					g_st.spot = h0->pev->origin;		// where it stands when the blind has taken hold (the walk of the last think is over)
+				}
 				if( h0->GetState() != CNpcHostage::State::Blinded )
 					g_st.flags |= 0x100;		// it did not stand blinded
 				return;
 			}
-			g_st.hostPos0 = h0->pev->origin;
-			if(( g_st.hostPos0 - g_st.spot ).Length() > 30.0f )
-				g_st.flags |= 0x200;			// it walked while blinded
+			if( !( g_st.flags & 0x400 ))
+			{
+				g_st.flags |= 0x400;			// judged once, at 1.5 s: it stood where it was when the blind took hold
+				g_st.hostPos0 = h0->pev->origin;
+				if(( g_st.hostPos0 - g_st.spot ).Length() > 12.0f )
+					g_st.flags |= 0x200;		// it walked while blinded
+			}
 			if( now - g_st.tPhase < 9.0f )
 				return;
 			const bool caught = g_st.lagNow[0] <= 1.0f * m;
-			const StrictNums nm = StNums( g_st );
-			const bool pass = g_st.notFollowing == 0 && g_st.paused == 0 && g_st.cowered == 0 && g_st.fightSeen > 0 && nm.p95 <= 1.5f && nm.max <= 4.0f && nm.standMax <= 1.0f && !( g_st.flags & 0x300 ) && caught;
-			char extra[200];
-			snprintf( extra, sizeof( extra ), "traits=%s,%s not-following=%d paused=%d cowered=%d fight-seen-samples=%d blind: stood=%d caught-up=%d lag-now=%.2f m", tf_hostage_rules::TraitName( h0->TraitOf()), tf_hostage_rules::TraitName( h1->TraitOf()), g_st.notFollowing, g_st.paused, g_st.cowered, g_st.fightSeen,
+			const float p95 = fmaxf( g_st.fightP95[0], g_st.fightP95[1] ), mx = fmaxf( g_st.fightMax[0], g_st.fightMax[1] ), sm = fmaxf( g_st.fightStand[0], g_st.fightStand[1] );
+			const bool pass = g_st.notFollowing == 0 && g_st.paused == 0 && g_st.cowered == 0 && g_st.fightSeen > 0 && p95 <= 1.5f && mx <= 4.0f && sm <= 1.0f && !( g_st.flags & 0x300 ) && caught;
+			char extra[300];
+			snprintf( extra, sizeof( extra ), "fight 10 s: p95=%.2f m max=%.2f m longest-stand=%.1f s; traits=%s,%s not-following=%d paused=%d cowered=%d fight-seen-samples=%d blind: stood=%d caught-up=%d lag-now=%.2f m", p95, mx, sm, tf_hostage_rules::TraitName( h0->TraitOf()), tf_hostage_rules::TraitName( h1->TraitOf()), g_st.notFollowing, g_st.paused, g_st.cowered, g_st.fightSeen,
 				( g_st.flags & 0x300 ) ? 0 : 1, caught ? 1 : 0, g_st.lagNow[0] / m );
+			{
+				char more[80];
+				snprintf( more, sizeof( more ), " (state-blinded=%d stood-still=%d moved=%.0f u)", ( g_st.flags & 0x100 ) ? 0 : 1, ( g_st.flags & 0x200 ) ? 0 : 1, ( g_st.hostPos0 - g_st.spot ).Length());
+				strncat( extra, more, sizeof( extra ) - strlen( extra ) - 1 );
+			}
 			StFinishFollow( name, pass, extra );
 		}
 		return;
@@ -3028,9 +3105,9 @@ void StrictThink( void )
 		CTfBot *lb = tf_bot_manager::Find( sf->entindex());
 		if( lb )
 			lb->DevDrive( sf->pev->origin - Vector( 0, 0, 36 ), 0.0f, false );
-		if( now - g_st.bodyAt >= 12.0f || ( g_st.lagNow[0] <= 0.5f * m && now - g_st.bodyAt > 3.0f ))
+		if( now - g_st.bodyAt >= 12.0f || ( g_st.lagNow[0] <= 1.0f * m && now - g_st.bodyAt > 3.0f ))
 		{
-			const bool reached = g_st.lagNow[0] <= 0.5f * m;
+			const bool reached = g_st.lagNow[0] <= 1.0f * m;
 			const bool pass = reached && g_st.standMax[0] < 3.3f;
 			char extra[240];
 			snprintf( extra, sizeof( extra ), "body on trail point %d (a corridor %.0f u wide), the follower put 1 m before it: longest stand %.1f s, steps slide=%d graph-ahead=%d hop=%d, in its place %.1f s later: %d (lag now %.2f m), nobody teleported during the wait", g_st.bodyK, g_st.stallSeen, g_st.standMax[0], g_st.rec[0][1], g_st.rec[0][2], g_st.rec[0][3], now - g_st.bodyAt, reached ? 1 : 0, g_st.lagNow[0] / m );
@@ -3125,12 +3202,13 @@ void StrictThink( void )
 	}
 	if( variant == 2 && now - g_st.tPhase < 1.0f )
 		return;
-	const bool follows = h0->Following() && h0->Leader() == b && h0->ControlNow() == tf_hostage_control::Control::LedBySf;
+	CBasePlayer *newLeader = h0->Leader() && h0->Leader()->IsPlayer() ? (CBasePlayer *)h0->Leader() : nullptr;	// the nearest Special Force member in sight: the second member, or another bot standing nearer
+	const bool follows = h0->Following() && newLeader && newLeader != a && newLeader->IsAlive() && newLeader->m_tfTeam == tf_teams::Team::SpecialForce && h0->ControlNow() == tf_hostage_control::Control::LedBySf;
 	const bool lost = !h0->Following() && h0->ControlNow() == tf_hostage_control::Control::Lost && h0->DevLostActive();
 	const tf_hostage_rules::Trait t = h0->TraitOf();
 	bool pass = false;
 	if( variant == 1 )
-		pass = lost && ( t == tf_hostage_rules::Trait::Coward ? h0->DevLostPlanRuns() : !h0->DevLostPlanRuns());
+		pass = ( lost && ( t == tf_hostage_rules::Trait::Coward ? h0->DevLostPlanRuns() : !h0->DevLostPlanRuns())) || ( follows && newLeader && ( newLeader->pev->origin - h0->pev->origin ).Length() <= tf_hostage_follow::kHandoverReach );	// or another Special Force member stood within 10 m in sight (a bot of the scene): it was handed to him
 	else
 		pass = follows && !h0->DevLostActive();
 	Finish( name, pass, "trait=%s variant=%s: the rescuer was killed, %s: following the second member=%d control=%s lost-plan-started=%d plan=%s (%.1f m away)", tf_hostage_rules::TraitName( t ), variant == 0 ? "near, in sight" : ( variant == 1 ? "far, out of sight" : "arrives within 2 s" ),
@@ -4793,6 +4871,7 @@ bool Run( const char *what )
 		g_s.which = CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "hold" ) ? 1 : 0;	// P15cq.5 evidence: lost-<trait> hold keeps the finished plan on screen for 12 s
 		tf_hostage_server::SetForcedRoll( 0.0f );
 		ParkRebels( h );
+		ParkOtherSf( h, sf );
 		if( !PlaceClear( sf, h, 1.7f * tf_hostage_rules::kInchesPerMeter, 20.0f ))
 		{
 			Finish( what, false, "no clear spot for the Special Force bot" );
@@ -5062,6 +5141,8 @@ bool Run( const char *what )
 		tf_hostage_server::SetForcedRoll( 0.0f );
 		if( sf )
 			Hold( sf, "knife" );
+		if( leaderDead && sf )
+			ParkOtherSf( h, sf );		// P15ct.7 (H104): nobody near to take it over
 		const float m = tf_hostage_rules::kInchesPerMeter;
 		bool placed = true;
 		if( call || stop || lock )

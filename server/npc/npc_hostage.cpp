@@ -1346,6 +1346,7 @@ void CNpcHostage::StartFollowing( CBasePlayer *leader, bool takeover )
 	m_curMove = tf_hostage_rules::FollowMove::Stand;
 	m_calmedAt = gpGlobals->time;
 	m_handoverUntil = 0.0f;
+	m_lostActive = false;		// a Lost plan that was running is over (a call, a take-over or a hand-over within the window)
 	ResetFollowState( leader, gpGlobals->time );
 	ClearSchedule();
 	ALERT( at_console, "TFHOSTAGE follow ent=%d leader=%d trait=%s takeover=%d\n", entindex(), leader ? leader->entindex() : 0, tf_hostage_rules::TraitName( m_trait ), takeover ? 1 : 0 );
@@ -2457,6 +2458,12 @@ bool CNpcHostage::DoorwayStep( float now, CBaseEntity *l, const Vector &lf, cons
 void CNpcHostage::ServiceMove( float now )
 {
 	using namespace tf_hostage_rules;
+	if( m_bFollowing && m_hLeader )
+	{
+		// P15ct.7: his trail is recorded at every think of a follower, whatever else it does (blinded, cowering, stepping aside)
+		CBaseEntity *tl = m_hLeader;
+		NoteTrail( now, tl, Vector( tl->pev->origin.x, tl->pev->origin.y, tl->pev->absmin.z ));
+	}
 	if( Blinded())
 	{
 		MoveTo( FollowMove::Stand, GetAbsOrigin());
@@ -2500,12 +2507,8 @@ void CNpcHostage::ServiceMove( float now )
 	}
 	if( !m_bFollowing && m_control.now == tf_hostage_control::Control::Lost )
 	{
-		if( now < m_handoverUntil )
-		{
-			if( !TryHandover( now, "window" ))	// P15ct.7 (H104): a Special Force member who arrives within 2 s of the death still gets it
-				MoveTo( FollowMove::Stand, GetAbsOrigin());
-			return;
-		}
+		if( now < m_handoverUntil && TryHandover( now, "window" ))
+			return;		// P15ct.7 (H104): a Special Force member who arrives within 2 s of the death still gets it: the Lost plan is cancelled
 		ServiceLost( now );	// P15cq.5: the plan of its trait
 		return;
 	}
@@ -2525,7 +2528,6 @@ void CNpcHostage::ServiceMove( float now )
 		return;
 	const Vector lf( l->pev->origin.x, l->pev->origin.y, l->pev->absmin.z );
 	const Vector me = GetAbsOrigin();
-	NoteTrail( now, l, lf );
 	if( moveStrict )
 	{
 		if( DoorwayStep( now, l, lf, me ) || now < m_sideUntil )
@@ -2828,6 +2830,7 @@ void CNpcHostage::ResetFollowState( CBaseEntity *leader, float now )
 	m_followDt = 0.1f;
 	m_progressAt = now;
 	m_progressPos = GetAbsOrigin();
+	m_progressD = 0.0f;
 	m_graphAheadUntil = m_directVetoUntil = 0.0f;
 	m_recoverLogged = 0;
 	m_trailDuck = 0;
@@ -2896,6 +2899,8 @@ void CNpcHostage::NoteTrail( float now, CBaseEntity *l, const Vector &lf )
 	const float inst = step > kTrailCut ? 0.0f : step / dt;
 	const float a = dt / 0.15f > 1.0f ? 1.0f : dt / 0.15f;
 	m_leaderSpeed += ( inst - m_leaderSpeed ) * a;
+	if( m_leaderSpeed > kMovingSpeed )
+		m_leaderMovedAt = now;
 	if( !tf_hostage_server::StrictFollowOn())
 		m_followMode = Mode::Graph;
 	// the statistics
@@ -2920,7 +2925,7 @@ void CNpcHostage::NoteTrail( float now, CBaseEntity *l, const Vector &lf )
 		m_followSettled = 1;
 	if( m_followSettled && m_leaderSpeed > kMovingSpeed )
 		m_fsLag.Add( exc / kUnitsPerMeter );
-	if( m_followSettled && !Blinded() && exc > kUnitsPerMeter && !moving )
+	if( m_followSettled && !Blinded() && exc > kUnitsPerMeter && !moving && now - m_leaderMovedAt < 3.0f )
 	{
 		m_fsStandBehind += dt;
 		m_fsStandRun += dt;
@@ -3004,6 +3009,24 @@ bool CNpcHostage::TrailLeap( const Vector &to )
 	const bool up = dz >= 18.0f && dz <= tf_hostage_rules::kMaxJumpRise + 2.0f && flat <= tf_hostage_rules::kMaxJumpGap;
 	if(( !down && !up ) || !FBitSet( pev->flags, FL_ONGROUND ))
 		return false;
+	// only at the edge itself: a step off with floor still under the next step (a rail, a crate in the way) goes nowhere, and a hop needs a step of 18 to 46 u right ahead
+	const Vector fdir = flat > 1.0f ? d * ( 1.0f / flat ) : Vector( 1, 0, 0 );
+	if( down )
+	{
+		TraceResult fl;
+		const Vector ahead = me + fdir * 20.0f;
+		UTIL_TraceLine( ahead + Vector( 0, 0, 8 ), ahead - Vector( 0, 0, 48 ), ignore_monsters, ignore_glass, edict(), &fl );
+		if( !fl.fStartSolid && fl.flFraction < 1.0f )
+			return false;	// there is floor within 48 u below the next step: it is not at the edge
+	}
+	else
+	{
+		TraceResult low, high;
+		TRACE_MONSTER_HULL( edict(), me + Vector( 0, 0, 2 ), me + fdir * 24.0f + Vector( 0, 0, 2 ), ignore_monsters, edict(), &low );
+		TRACE_MONSTER_HULL( edict(), me + Vector( 0, 0, dz + 4.0f ), me + fdir * 24.0f + Vector( 0, 0, dz + 4.0f ), ignore_monsters, edict(), &high );
+		if( low.flFraction >= 1.0f || high.flFraction < 1.0f )
+			return false;	// nothing to hop onto right ahead, or the step is higher than a hop
+	}
 	float gravity = CVAR_GET_FLOAT( "sv_gravity" );
 	if( !( gravity > 100.0f ))
 		gravity = 800.0f;
@@ -3117,7 +3140,10 @@ void CNpcHostage::ServiceStrict( float now, CBaseEntity *l, const Vector &lf, co
 	if( placeIdx < 0 )
 		placeIdx = cnt - 1;
 	// the slack of the place point: it is the oldest point within the slot, so its trail distance to him is at most the slot (0 to 16 u less)
-	const float baseSlack = m_trail.LengthFromPoint( placeIdx ) + headGap - slot;
+	// (a trail shorter than its place, a follow that has just begun or a leader moved far: the oldest point is its place, and it is as far from it as it is from the slot)
+	float baseSlack = m_trail.LengthFromPoint( placeIdx ) + headGap - slot;
+	if( baseSlack < -kTrailSpacing )
+		baseSlack = -kTrailSpacing;
 	// a trail that loops back on itself (he turned, he is boxed in): its place is never inside his own body, the nearest point behind him that is 48 u or more from him
 	while( placeIdx > 0 && ( PV( m_trail.At( placeIdx )) - lf ).Length2D() < 48.0f )
 		placeIdx--;
@@ -3178,11 +3204,16 @@ void CNpcHostage::ServiceStrict( float now, CBaseEntity *l, const Vector &lf, co
 		mode = Mode::Graph;		// the recovery ladder: the graph to a point 3 m further on
 	m_followMode = mode;
 	// the stuck ladder (H102)
-	const bool shouldMove = mode != Mode::Stand && ( excess > kSlotTolerance || leaderMoving ) && !Blinded();
-	if( !shouldMove || ( me - m_progressPos ).Length() >= kStallProgress )
+	// the ladder runs while he moves (it must keep up) or while it is more than 1 m short of its place (the followers crowding his standing place never leave it for the graph)
+	const bool shouldMove = mode != Mode::Stand && ( leaderMoving || excess > kUnitsPerMeter ) && !Blinded();
+	// progress: it moved 16 u, and (while he stands) it came 16 u nearer to its place along the trail: a hostage that wiggles in front of a body is not making progress
+	const float trailLeft = ( PV( m_trail.At( m_trailIdx )) - me ).Length() + m_trail.LengthFromPoint( m_trailIdx );
+	const bool movedEnough = ( me - m_progressPos ).Length() >= kStallProgress && ( leaderMoving || trailLeft <= m_progressD - 8.0f || m_progressD <= 0.0f );
+	if( !shouldMove || movedEnough )
 	{
 		m_progressAt = now;
 		m_progressPos = me;
+		m_progressD = trailLeft;
 		m_recoverLogged = 0;
 	}
 	const Recover rec = shouldMove ? RecoverStep( now - m_progressAt ) : Recover::None;
