@@ -36,7 +36,7 @@ bool MapAllowsGhost( const char *map )
 	return PrefixIs( map, "de_" ) || PrefixIs( map, "cs_" ) || PrefixIs( map, "as_" );
 }
 
-bool GhostMayCarry( int weaponClass, bool isFragGrenade, bool shieldAllowed )
+bool GhostMayCarry( int weaponClass, bool isFragGrenade )
 {
 	using WC = tf_weapon_registry::WeaponClass;
 	switch( (WC)weaponClass )
@@ -46,19 +46,12 @@ bool GhostMayCarry( int weaponClass, bool isFragGrenade, bool shieldAllowed )
 		return true;
 	case WC::Grenade:
 		return !isFragGrenade;
-	case WC::Shield:
-		return shieldAllowed;
 	default:
-		return false;	// every gun class and the tools
+		return false;	// the shield (P15cu.3), every gun class and the tools
 	}
 }
 
-bool ShieldAllowedOn( const char *map )
-{
-	return !tf_vip_rules::IsVipMapName( map );
-}
-
-int FilterLoadout( tf_loadout_choice::Loadout &l, bool shieldAllowed )
+int FilterLoadout( tf_loadout_choice::Loadout &l )
 {
 	using tf_loadout_choice::Slot;
 	int cleared = 0;
@@ -68,13 +61,8 @@ int FilterLoadout( tf_loadout_choice::Loadout &l, bool shieldAllowed )
 		if( !c )
 			continue;
 		bool keep = false;
-		if( s == (int)Slot::Melee || s == (int)Slot::Flash )
+		if( s == (int)Slot::Melee || s == (int)Slot::Flash || s == (int)Slot::Armor )
 			keep = true;
-		else if( s == (int)Slot::Primary )
-		{
-			const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindByClassname( c->classname );
-			keep = we && we->weaponClass == tf_weapon_registry::WeaponClass::Shield && shieldAllowed;
-		}
 		if( keep )
 			continue;
 		l.slot[s] = nullptr;
@@ -176,16 +164,6 @@ int MeleeHitDamage( int knifeDamage, bool oneHit )
 bool ConcussionImmune( bool livingGhost, int damageKind )
 {
 	return livingGhost && damageKind == (int)tf_damage_kind::Kind::Concussion;
-}
-
-int GhostShieldCount( int rebelBots, bool shieldAllowed )
-{
-	if( !shieldAllowed || rebelBots <= 0 )
-		return 0;
-	int n = (int)floorf( kGhostShieldShare * (float)rebelBots + 0.5f );
-	if( n > rebelBots )
-		n = rebelBots;
-	return n < 0 ? 0 : n;
 }
 
 int ViewModelAmt( const GhostLook &g )

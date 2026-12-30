@@ -64,13 +64,12 @@ void TestMissions( void )
 void TestGhostMayCarry( void )
 {
 	using WC = tf_weapon_registry::WeaponClass;
-	const bool k = tf_ghost_rules::GhostMayCarry( (int)WC::Melee, false, true ), fl = tf_ghost_rules::GhostMayCarry( (int)WC::Grenade, false, true );
-	Check( k && tf_ghost_rules::GhostMayCarry( (int)WC::Melee, false, false ), "GhostMayCarry: the knife (melee) yes, with or without a shield allowed" );
-	Check( fl && tf_ghost_rules::GhostMayCarry( (int)WC::Grenade, false, false ), "GhostMayCarry: the flashbang (a grenade that is not a frag) yes" );
-	Check( !tf_ghost_rules::GhostMayCarry( (int)WC::Grenade, true, true ), "GhostMayCarry: the M61 (a frag) no" );
-	Check( tf_ghost_rules::GhostMayCarry( (int)WC::Equipment, false, false ), "GhostMayCarry: the C4 (equipment) yes" );
-	Check( tf_ghost_rules::GhostMayCarry( (int)WC::Shield, false, true ) && !tf_ghost_rules::GhostMayCarry( (int)WC::Shield, false, false ), "GhostMayCarry: the shield only when the map allows it" );
-	bool guns = true, sawGun = false, registry = true;
+	Check( tf_ghost_rules::GhostMayCarry( (int)WC::Melee, false ), "GhostMayCarry: the knife (melee) yes" );
+	Check( tf_ghost_rules::GhostMayCarry( (int)WC::Grenade, false ), "GhostMayCarry: the flashbang (a grenade that is not a frag) yes" );
+	Check( !tf_ghost_rules::GhostMayCarry( (int)WC::Grenade, true ), "GhostMayCarry: the M61 (a frag) no" );
+	Check( tf_ghost_rules::GhostMayCarry( (int)WC::Equipment, false ), "GhostMayCarry: the C4 (equipment) yes" );
+	Check( !tf_ghost_rules::GhostMayCarry( (int)WC::Shield, false ) && !tf_ghost_rules::GhostMayCarry( (int)WC::Shield, true ), "GhostMayCarry: a ghost never carries a shield (P15cu.3, Q7)" );
+	bool guns = true, sawGun = false, registry = true, shieldRows = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
@@ -80,11 +79,14 @@ void TestGhostMayCarry( void )
 		if( gun )
 		{
 			sawGun = true;
-			guns = guns && !tf_ghost_rules::GhostMayCarry( (int)e.weaponClass, frag, true );
+			guns = guns && !tf_ghost_rules::GhostMayCarry( (int)e.weaponClass, frag );
 		}
 		if( e.weaponClass == WC::Tool )
-			registry = registry && !tf_ghost_rules::GhostMayCarry( (int)e.weaponClass, frag, true );
+			registry = registry && !tf_ghost_rules::GhostMayCarry( (int)e.weaponClass, frag );
+		if( e.weaponClass == WC::Shield )
+			shieldRows = shieldRows && !tf_ghost_rules::GhostMayCarry( (int)e.weaponClass, frag );
 	}
+	Check( shieldRows, "GhostMayCarry: every shield row of the registry no" );
 	Check( sawGun && guns && registry, "GhostMayCarry: every pistol, shotgun, rifle, marksman, sniper and SMG row of the registry no, and the tools" );
 }
 
@@ -113,22 +115,27 @@ void TestFilterLoadout( void )
 		return l;
 	};
 	Loadout l = full( "weapon_ak47", 3 );
-	const int cleared = tf_ghost_rules::FilterLoadout( l, true );
-	Check( cleared == 4 && !l.slot[(int)Slot::Primary] && !l.slot[(int)Slot::Secondary] && !l.slot[(int)Slot::Explosive] && !l.slot[(int)Slot::Armor], "FilterLoadout: a full profile (AK-47, USP, M61, flashbangs, armour) on de_: gun, pistol, frag and armour cleared (4)" );
+	const int cleared = tf_ghost_rules::FilterLoadout( l );
+	Check( cleared == 3 && !l.slot[(int)Slot::Primary] && !l.slot[(int)Slot::Secondary] && !l.slot[(int)Slot::Explosive], "FilterLoadout: a full profile (AK-47, USP, M61, flashbangs, armour): gun, pistol and frag cleared (3)" );
+	Check( l.slot[(int)Slot::Armor] && ArmorOf( l ) == ArmorKind::KevlarHelmet, "FilterLoadout: the Kevlar + Helmet stays (P15cu.3, Q8)" );
 	Check( l.slot[(int)Slot::Melee] && !strcmp( l.slot[(int)Slot::Melee]->classname, "weapon_knife" ) && l.slot[(int)Slot::Flash] && l.count[(int)Slot::Flash] == 3, "FilterLoadout: the knife and the 3 flashbangs stay" );
 	l = full( "weapon_ballisticshield", 3 );
-	tf_ghost_rules::FilterLoadout( l, true );
-	Check( l.slot[(int)Slot::Primary] && !strcmp( l.slot[(int)Slot::Primary]->classname, "weapon_ballisticshield" ), "FilterLoadout: the shield stays where the map allows it (de_ / cs_)" );
+	tf_ghost_rules::FilterLoadout( l );
+	Check( !l.slot[(int)Slot::Primary] && l.count[(int)Slot::Primary] == 0 && l.slot[(int)Slot::Melee] && l.count[(int)Slot::Flash] == 3, "FilterLoadout: the shield is cleared (the function has no map input: de_, cs_ and as_ alike), the knife and flashbangs stay" );
 	l = full( "weapon_ballisticshield", 3 );
-	tf_ghost_rules::FilterLoadout( l, false );
-	Check( !l.slot[(int)Slot::Primary] && l.slot[(int)Slot::Melee] && l.count[(int)Slot::Flash] == 3, "FilterLoadout: the shield is cleared on an as_ map, the knife and flashbangs stay" );
+	l.slot[(int)Slot::Armor] = Row( "item_kevlar" );
+	l.slot[(int)Slot::Secondary] = nullptr; l.slot[(int)Slot::Explosive] = nullptr;
+	Check( tf_ghost_rules::FilterLoadout( l ) == 1 && !l.slot[(int)Slot::Primary] && ArmorOf( l ) == ArmorKind::Kevlar, "FilterLoadout: only a shield and Kevlar: the shield is cleared (1), the Kevlar stays" );
 	l = full( "weapon_ak47", 0 );
-	tf_ghost_rules::FilterLoadout( l, true );
+	l.slot[(int)Slot::Armor] = nullptr;
+	tf_ghost_rules::FilterLoadout( l );
+	Check( ArmorOf( l ) == ArmorKind::None, "FilterLoadout: a profile with no armour gets none" );
+	l = full( "weapon_ak47", 0 );
+	tf_ghost_rules::FilterLoadout( l );
 	Check( !l.slot[(int)Slot::Flash] && l.count[(int)Slot::Flash] == 0 && !l.slot[(int)Slot::Primary], "FilterLoadout: a loadout without a flashbang gets none (nothing added in its place)" );
 	Loadout e;
 	memset( &e, 0, sizeof( e ));
-	Check( tf_ghost_rules::FilterLoadout( e, true ) == 0 && !e.slot[(int)Slot::Melee] && !e.slot[(int)Slot::Flash], "FilterLoadout: an empty loadout stays empty (the server adds the knife)" );
-	Check( tf_ghost_rules::ShieldAllowedOn( "de_dust2_cz" ) && tf_ghost_rules::ShieldAllowedOn( "CS_Italy" ) && !tf_ghost_rules::ShieldAllowedOn( "as_oilrig" ) && !tf_ghost_rules::ShieldAllowedOn( "AS_Tundra" ), "ShieldAllowedOn: de_ and cs_ yes, as_ no (any case)" );
+	Check( tf_ghost_rules::FilterLoadout( e ) == 0 && !e.slot[(int)Slot::Melee] && !e.slot[(int)Slot::Flash], "FilterLoadout: an empty loadout stays empty (the server adds the knife)" );
 }
 
 // P15cg.4: only the Rebels use a shield in a Ghost match
@@ -181,9 +188,8 @@ void TestShieldPickupPerTeam( void )
 {
 	using WC = tf_weapon_registry::WeaponClass;
 	Check( !tf_ghost_rules::SpecialForceMayCarry( (int)WC::Shield ), "shield pick-up: the Special Force are refused it (the rule has no map input: de_, cs_, as_ alike)" );
-	auto rebel = []( const char *map ) { return tf_ghost_rules::GhostMayCarry( (int)WC::Shield, false, tf_ghost_rules::ShieldAllowedOn( map )); };
-	Check( rebel( "de_dust2" ) && rebel( "cs_office" ) && rebel( "DE_X" ), "shield pick-up: a Rebel takes it on de_ and cs_ (P15cf.6 unchanged)" );
-	Check( !rebel( "as_oilrig" ) && !rebel( "AS_X" ), "shield pick-up: a Rebel is refused it on as_ (P15cf.6 unchanged)" );
+	// P15cu.3 (Q7): a Rebel is refused it on every map (the rule has no map input: de_, cs_ and as_ alike)
+	Check( !tf_ghost_rules::GhostMayCarry( (int)WC::Shield, false ), "shield pick-up: a Rebel is refused it on de_, cs_ and as_ (P15cu.3)" );
 }
 
 void TestVipKitInGhost( void )
@@ -328,29 +334,6 @@ void TestConcussionImmune( void )
 	Check( ConcussionImmune( true, (int)tf_damage_kind::FromBits( m.blast | m.concussion, m )), "TestConcussionImmune: a blast that also carries the concussion bit is concussion (FromBits' precedence)" );
 }
 
-// P15cj.1 (D4): the 70 % of the Rebel bots that carry the shield
-void TestGhostShieldCount( void )
-{
-	using namespace tf_ghost_rules;
-	Check( fabsf( kGhostShieldShare - 0.70f ) < 1e-6f, "TestGhostShieldCount: the share is 70 %" );
-	const int in[] = { 0, 1, 2, 3, 4, 5, 6, 10, 32 };
-	const int want[] = { 0, 1, 1, 2, 3, 4, 4, 7, 22 };
-	bool all = true;
-	for( int i = 0; i < 9; i++ )
-		all = all && GhostShieldCount( in[i], true ) == want[i];
-	Check( all, "TestGhostShieldCount: 0 1 2 3 4 5 6 10 32 Rebel bots -> 0 1 1 2 3 4 4 7 22 carriers (rounded to the nearest)" );
-	bool none = true;
-	for( int i = 0; i < 9; i++ )
-		none = none && GhostShieldCount( in[i], false ) == 0;
-	Check( none, "TestGhostShieldCount: on a map that bans the shield (as_) nobody carries one" );
-	Check( GhostShieldCount( -1, true ) == 0 && GhostShieldCount( -100, true ) == 0, "TestGhostShieldCount: a negative bot count is 0" );
-	bool bound = true;
-	for( int n = 0; n <= 40; n++ )
-		bound = bound && GhostShieldCount( n, true ) >= 0 && GhostShieldCount( n, true ) <= n;
-	Check( bound, "TestGhostShieldCount: never above the number of bots, never negative" );
-	Check( GhostShieldCount( 1, true ) == 1, "TestGhostShieldCount: a lone Rebel bot carries the shield (0.7 rounds to 1)" );
-}
-
 void TestViewOf( void )
 {
 	using namespace tf_ghost_rules;
@@ -490,7 +473,6 @@ void GhostSelfTest_f( void )
 	TestViewOf();
 	TestMeleeOneHit();	// P15cg.7
 	TestConcussionImmune();	// P15cj.1
-	TestGhostShieldCount();	// P15cj.1
 	TestGhostSpeed();
 	TestMaxSpeedCvarRaise();
 	TestViewModelAmt();	// P15cg.3
