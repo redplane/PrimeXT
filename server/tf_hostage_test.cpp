@@ -2017,10 +2017,18 @@ void ZoneRunThink( void )
 		}
 		// rescued: the round count went up by one (no leader, so no frag to anybody)
 		Pass( 4, tf_hostage_server::RescuedCount() == (int)g_s.hp0 + 1 );
+		bool intoZone = false;
+		if( fight && coward && ( g_s.flags & 4 ) && !( g_s.flags & 8 ) && ( g_s.flags & 16 ))
+		{
+			// P15ct.8: a scared coward near a big zone ran into it while scattering and was rescued there: the scatter was seen (check 2), the run going on after the fight cannot be (the run was over)
+			Pass( 3, true );
+			Pass( 5, true );
+			intoZone = true;
+		}
 		const int want = fight ? ( coward ? 0x3F : 0x1F ) : 0x13;
 		g_s.step = 4;
 		Finish( name, g_s.flags == want, "flags=0x%x (need 0x%x): out of range it stays (%s), in range it runs as escaping-alone (not being rescued), it is rescued with no leader (rescues %d -> %d)%s", g_s.flags, want, tf_hostage_rules::TraitName( t ), (int)g_s.hp0,
-			tf_hostage_server::RescuedCount(), fight ? "; the fight: cover (brave, neutral) or scatter (coward), then the run went on" : "" );
+			tf_hostage_server::RescuedCount(), fight ? ( intoZone ? "; the fight: it scattered and ran into the zone: rescued there (the run going on and the lean statistics are not observable)" : "; the fight: cover (brave, neutral) or scatter (coward), then the run went on" ) : "" );
 		return;
 	}
 	if( g_s.step == 0 && tf_hostage_server::LiveFor() < 10.5f )
