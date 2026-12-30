@@ -54,6 +54,8 @@ list(APPEND SVDLL_SOURCES
 	"tf_bullets.cpp"
 	"tf_shield_server.cpp"
 	"tf_hitbox_debug.cpp"
+	"tf_hitbox_pose.cpp"	# P15ct.9
+	"tf_hitbox_test.cpp"	# P15ct.9
 	"tf_shield_test.cpp"
 	"tf_player_pitch_test.cpp"
 	"tf_dropped_items_server.cpp"
@@ -126,6 +128,10 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_zombie_type.cpp"	# P15cr.4
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_survivor_rules.cpp"	# P15cr.4
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_nemesis_rules.cpp"	# P15cs.1
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_drawn_pose.cpp"	# P15ct.9
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_drawn_view.cpp"	# P15ct.9
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_hitbox_lag.cpp"	# P15ct.9
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_hitbox_rules.cpp"	# P15ct.9
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_weather_rules.cpp"	# P15ck.2
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_weather_storm.cpp"	# P15ck.7
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_weather_choice.cpp"

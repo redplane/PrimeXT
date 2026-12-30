@@ -42,6 +42,8 @@ list(APPEND CLDLL_SOURCES
 	"tf_back_fit.cpp"
 	"tf_ground_fit.cpp"
 	"tf_ground_weapon_draw.cpp"
+	"tf_hitbox_drawn.cpp"	# P15ct.9
+	"tf_hitbox_selftest.cpp"	# P15ct.9
 	"tf_weapon_data.cpp"
 	"crosshair_math.cpp"
 	"crosshair_selftest.cpp"
@@ -157,6 +159,10 @@ list(APPEND CLDLL_SOURCES
 # shared source files
 list(APPEND CLDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/bone_setup.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_drawn_pose.cpp"	# P15ct.9
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_drawn_view.cpp"	# P15ct.9
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_hitbox_lag.cpp"	# P15ct.9
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_hitbox_rules.cpp"	# P15ct.9
 	"${CMAKE_SOURCE_DIR}/game_shared/common.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/ikcontext.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/jigglebones.cpp"

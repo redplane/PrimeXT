@@ -28,6 +28,10 @@ int DefendSite( int idx );			// SF: the dealt site, -1 hunt
 int PlanSiteFor( int idx, bool carriesC4 );	// Rebel: the site this bot attacks: the plan site, or the second site for a bot of the split group (never the carrier or the fetcher; after the plant, the planted site)
 int HostageGuardGroup( int idx );		// P15cm.6: hostage round, Rebel bot: the hostage group he holds, -1 hunts as before
 int HostageHunt( int idx );			// P15cq.9: a Rebel hunter: the Special Force leader he chases (a player index), 0 guards
+int HostageHoldZone( int idx );			// P15ct.4 (H87): a Rebel holder: the rescue zone he holds, -1 none
+bool HostageSplitDone( void );			// P15ct.4: the Rebel zone split of this round was made (the bots stand still until it is)
+bool HostageHunter( int idx );			// P15ct.4: a Rebel hunter (ambush on an escort route while no hostage is led, then the chase)
+int HostageHuntRoute( int idx, int &group );	// P15ct.4: the escort route (0 based, -1 none) of a hunter's ambush and the hostage group it belongs to
 int EntranceCount( int group );			// P15cq.9 (D9.2): the entrances of a hostage group (the Special Force routes into its 15 m area)
 bool Entrance( int group, int k, Vector &out );
 void SetRouteEntrances( const Vector &objective, const float ( *entrances )[3], int n );	// P15cq.10: the Special Force plan's route entrances (n <= kMaxEntrances) for the hostage group at `objective`

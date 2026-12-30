@@ -599,6 +599,18 @@ void Cmd_DevPlace_f( void )
 	}
 }
 
+// P15ct.9: tf_dev_bot_shuttle <bot index|name> <0|1|2>: 1 = the bot runs forward and back along its view yaw, 2 = crouch-walks, 0 = off
+void Cmd_DevShuttle_f( void )
+{
+	CTfBot *b = Resolve( CMD_ARGV( 1 ));
+	if( !b )
+	{
+		ALERT( at_console, "usage: tf_dev_bot_shuttle <bot index|name> <0|1|2>\n" );
+		return;
+	}
+	b->SetShuttle( atoi( CMD_ARGV( 2 )));
+}
+
 void Cmd_DevDuck_f( void )
 {
 	CTfBot *b = Resolve( CMD_ARGV( 1 ));
@@ -850,6 +862,9 @@ void TF_Bot_RegisterHostageTest( void );	// P15cm.6
 void TF_Bot_RegisterFlankTest( void );	// P15cm.7
 void TF_BotFlankTestFrame( void );	// P15cm.7
 void TF_Bot_RegisterTacticsTest( void );	// P15cf.4
+void TF_Bot_RegisterReactionTest( void );	// P15ct.1
+void TF_Bot_ReactionTestFrame( float now );
+void TF_Bot_TacticsTestFrame( float now );
 void TF_Bot_RegisterGhostSfTest( void );	// P15cf.9
 void TF_GhostSf_TestFrame( void );	// P15cf.9
 void TF_Bot_RegisterGhostRebelTest( void );	// P15cf.10
@@ -916,6 +931,7 @@ void tf_bot_manager::RegisterCvars( void )
 	TF_Bot_RegisterFlankTest();	// P15cm.7
 	CVAR_REGISTER( &tf_dev_bot_tactics_log_cvar );
 	TF_Bot_RegisterTacticsTest();
+	TF_Bot_RegisterReactionTest();
 	TF_Bot_RegisterGhostSfTest();
 	TF_Bot_RegisterGhostRebelTest();	// P15cf.10
 	TF_Bot_RegisterCrouchTest();
@@ -941,6 +957,7 @@ void tf_bot_manager::RegisterCvars( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_bot_vision", Cmd_TestVision_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_place", Cmd_DevPlace_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_duck", Cmd_DevDuck_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_shuttle", Cmd_DevShuttle_f );	// P15ct.9
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_spots", Cmd_DevSpots_f );
 #endif
 }
@@ -1499,9 +1516,12 @@ void tf_bot_manager::Frame( void )
 	tf_bot_zombie_server::Frame();		// P15ci.5: the groups and camp spots of a Zombie countdown
 	tf_bot_cover::Update( gpGlobals->time );		// P15bb.7: shield cover: a follower for every shield holder
 	tf_bot_chat_server::Frame();		// P15co.5: bot chat: spawn tracking, scheduled greetings, the typing queue
+	tf_bot_perception::StartFrame();		// P15ct.1 (R3): the trace-budget window and its share per living bot
 #ifdef TF_DEV_TESTS
 	TF_Bot_SpacingStatsFrame();
 	TF_Bot_RoamTestFrame( gpGlobals->time );
+	TF_Bot_ReactionTestFrame( gpGlobals->time );	// P15ct.1
+	TF_Bot_TacticsTestFrame( gpGlobals->time );
 	TF_Bot_NavMeshTestFrame( gpGlobals->time );	// P15cb.4
 	TF_BotFlankTestFrame();	// P15cm.7
 	TF_Bot_ZReachFrame( gpGlobals->time );	// P15cj

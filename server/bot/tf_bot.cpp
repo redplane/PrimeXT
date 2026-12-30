@@ -221,6 +221,13 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 		DevDriveStep( pl, dt );		// P15ct.7: a stage drives this bot (its leader) by real player movement
 		return;
 	}
+	if( m_devShuttle )
+	{
+		// P15ct.9: tf_dev_bot_shuttle: a steady run (or crouch-walk) forward and back along the view yaw, 1.2 s each way (the hit box evidence needs a bot that moves and ducks on demand)
+		const float forward = fmodf( gpGlobals->time, 2.4f ) < 1.2f ? 400.0f : -400.0f;
+		Send( pl, forward, 0.0f, 0.0f, m_devShuttle == 2 ? tf_bot::kBtnDuck : 0, dt );
+		return;
+	}
 #endif
 	if( m_paused || tf_mode::RoundFrozen() || tf_intermission_server::IsHeld( pl ))	// P15bi.2 (D4): a bot held during the intermission waits for the map change
 	{
@@ -232,7 +239,11 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 	if( now >= m_nextBrain )
 	{
 		m_nextBrain = now + ( ReactActive() ? tf_bot::kAnswerTick : 0.1f + 0.002f * m_index );		// P15bb.2: 20 Hz while a reaction runs
-		tf_bot_perception::Update( *this, now );
+		tf_bot_perception::UpdateTimed( *this, now );
+		if( m_pc.seenCount > 0 )
+			m_lastEnemySeenAt = now;
+		else
+			ModeUpkeep( pl, now );		// P15ct.1 (R1): between contacts the fire mode is put right
 		BrainDecide( pl, now );
 		GhostRebelStep( pl, now );		// P15cf.10: a Rebel bot of a Ghost match walks, stalks, strikes or flees
 	}

@@ -7,6 +7,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "tf_bot_react.h"
+#include "tf_bot_profile.h"
 
 namespace tf_bot
 {
@@ -137,5 +138,21 @@ const char *ReactPhaseName( ReactPhase p )
 	case ReactPhase::Engage: return "engage";
 	default: return "idle";
 	}
+}
+}
+
+namespace tf_bot
+{
+float FirstSightTurnScale( Difficulty d, float firstAngleDeg, float sinceFirstSeen, bool firedAtIt )
+{
+	if(( d != Difficulty::Hard && d != Difficulty::Expert ) || firedAtIt )
+		return 1.0f;
+	if( !( firstAngleDeg <= kFirstSightConeDeg ) || !( sinceFirstSeen < kFirstSightWindowS ))
+		return 1.0f;
+	const float base = RowFor( d ).turnRate;
+	if( base <= 0.0f )
+		return 1.0f;
+	const float scale = HitRowFor( d ).turnRate / base;
+	return scale > 1.0f ? scale : 1.0f;
 }
 }

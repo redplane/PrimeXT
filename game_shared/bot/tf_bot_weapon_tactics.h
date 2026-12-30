@@ -10,6 +10,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #pragma once
 #include "tf_bot_types.h"
+#include "weapons/tf_trigger_mode.h"
 
 namespace tf_bot
 {
@@ -20,6 +21,7 @@ constexpr float kShotgunUsefulM = 15.0f, kSmgUsefulM = 30.0f;							// D4.7
 constexpr float kCoverHopU = 512.0f, kCoverHopGainU = 96.0f, kCoverHopPause = 0.4f, kApproachStuckSeconds = 3.0f;
 constexpr float kApproachProgressU = 32.0f;									// getting this much nearer counts as progress
 constexpr float kModeSwitchRetry = 0.6f, kModeSwitchGiveUp = 1.5f, kModeSwitchCooldown = 3.0f;			// D4.4
+constexpr float kModeSwitchQuietS = 1.0f;						// P15ct.1 (R1): no enemy Seen for this long before a fire-mode switch may start
 constexpr int kShortBurstMin = 2, kShortBurstMax = 3;
 enum class Band : unsigned char { None = 0, Close, Medium, Long };
 enum class WeaponKind : unsigned char { Other = 0, Pistol, Shotgun, Smg, Rifle, Marksman, Sniper };
@@ -40,5 +42,12 @@ struct CrouchIn { Difficulty d; Band band; WeaponKind kind; Approach approach; b
 bool CrouchToFire( const CrouchIn &in );			// D5.1 / D5.2
 struct OutmatchIn { bool hitByTarget; float targetEyeAboveU; int myPointsSeenByHim; int hisPointsSeenByMe; };
 bool Outmatched( const OutmatchIn &in );			// D5.3: hit && ( above >= kHighGroundU || ( hisSeen <= 1 && mySeen >= 2 ))
+// P15ct.1 (R1): the fire-mode switch as a pure stepper. The bot never holds the trigger for a switch (holdFire is always false): it fires in the mode the weapon has and
+// switches only between contacts (no enemy in sight, none Seen for kModeSwitchQuietS). A target in sight during a switch abandons it.
+struct ModeSwitchState { bool active = false; int weaponId = 0, from = 0, presses = 0; float start = 0.0f, lastPress = -100.0f, cooldownUntil = 0.0f; };
+struct ModeSwitchIn { int weaponId; int current; int wanted; int supportedMask; tf_trigger::SwitchBlock block; float now; bool targetInSight; float sinceSeen; };
+enum class ModeEvent : unsigned char { None = 0, Started, Ok, GaveUp, Abandoned };
+struct ModeSwitchOut { bool press; bool holdFire; ModeEvent event; };
+ModeSwitchOut StepModeSwitch( ModeSwitchState &s, const ModeSwitchIn &in );
 const char *ApproachName( Approach a );				// "hold" "cover" "rush" ("none")
 }

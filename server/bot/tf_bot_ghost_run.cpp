@@ -249,7 +249,7 @@ bool CTfBot::GhostAttackFire( CBasePlayer *pl, float dt, float now )
 		want = WantedMode( kind, m_band, gunCtx->TriggerModeDef().supported, m_shortRoll );
 		in.semi = gunCtx->GetTriggerMode() == tf_trigger::kSemi;
 		in.burst = gunCtx->GetTriggerMode() == tf_trigger::kBurst;
-		modeOk = WantTriggerMode( pl, want.mode, now );
+		modeOk = WantTriggerMode( pl, want.mode, now, in.canAim );
 	}
 	in.zoomWant = (signed char)ZoomWant( kind, m_band );
 	FireOutput out = DecideFire( in );
@@ -427,7 +427,7 @@ fire:
 	const CBasePlayerGun *gunCtx = w->m_pWeaponContext->AsGun();
 	bool modeOk = true;
 	if(( KindOf( wclass ) == WeaponKind::Rifle || KindOf( wclass ) == WeaponKind::Marksman ) && gunCtx && tf_trigger::IsSupported( gunCtx->TriggerModeDef(), tf_trigger::kSemi ))
-		modeOk = WantTriggerMode( pl, tf_trigger::kSemi, now );		// P15cf.4: a weapon with a semi-auto mode checks in it
+		modeOk = WantTriggerMode( pl, tf_trigger::kSemi, now, true );		// P15cf.4: a weapon with a semi-auto mode checks in it
 	bool attack = false;
 	const bool ready = now >= s.nextShotAt && inCone && modeOk && !tf_bot_perception::FriendInLine( pl, view, dist );
 	if( ready && !m_triggerDown && ( !g.pressed || now - g.pressAt >= kPressRetry ))

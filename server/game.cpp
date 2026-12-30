@@ -2826,6 +2826,7 @@ void TF_Loadout_RegisterTest( void );	// server/tf_loadout_test.cpp
 void TF_Melee_RegisterTest( void );	// server/tf_melee_test.cpp (P15as)
 void TF_PlayerPitch_RegisterTest( void );	// server/tf_player_pitch_test.cpp (P15cc.6)
 void TF_Shield_RegisterTest( void );	// server/tf_shield_test.cpp (P15az.6)
+void TF_Hitbox_RegisterTest( void );	// server/tf_hitbox_test.cpp (P15ct.9)
 void TF_DroppedItems_RegisterTest( void );	// server/tf_dropped_items_test.cpp (P15bd.1)
 void TF_Corpse_RegisterTest( void );	// server/tf_corpse_test.cpp (P15bm.1)
 void TF_Gore_RegisterTest( void );	// server/tf_gore_test.cpp (P15bp.1)
@@ -2884,6 +2885,7 @@ void GameDLLInit( void )
 	TF_Knockback_RegisterTest();	// P15cd.3: tf_test_knockback
 	TF_Armour_RegisterTest();	// P15bv.3: tf_test_armour_hit
 	tf_hitbox_debug::Register();	// P15ct.2: tf_dev_hitboxes
+	TF_Hitbox_RegisterTest();	// P15ct.9: tf_test_hitbox
 	tf_kill_mark_server::RegisterTest();	// P15ca.6: tf_test_killmark
 	tf_killcam_server::RegisterDevCommands();	// P15ca.14: tf_test_killcam, tf_dev_killcam_dump
 	TF_DroppedItems_RegisterTest();	// P15bd.1: tf_test_dropclean, tf_dev_edicts

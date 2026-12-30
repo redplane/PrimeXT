@@ -28,6 +28,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_split.h"
 #include "bot/tf_bot_mission.h"
 #include "bot/tf_bot_hostage.h"
+#include "bot/tf_bot_escort_routes.h"
 #include "tf_hostage_server.h"
 #include "tf_ghost_server.h"
 #include "bot/tf_bot_dropped_bomb.h"
@@ -62,6 +63,9 @@ struct Board
 	int guardZone[33];		// VIP round Rebel: the zone he guards, -1 hunts
 	int hostageGroup[33];		// P15cm.6: hostage round Rebel: the hostage group he holds, -1 hunts
 	int huntLeader[33];		// P15cq.9: a Rebel hunter: the Special Force leader he chases, 0 guards
+	int holdZone[33];		// P15ct.4 (H87): a Rebel holder: the rescue zone he holds, -1 none
+	bool hunter[33];		// P15ct.4: a Rebel hunter (ambush on an escort route, then the chase)
+	int huntGroup[33], huntRoute[33];	// P15ct.4: the hostage group and the escort route (0 based) of a hunter's ambush
 	float huntSince[33], huntCool[33];
 	float pendRescues[tf_bot::kMaxSites] = {};	// P15cm.6: the round's rescues per hostage group, added at the round end after the decay
 	int plantedSite = -1;
@@ -107,6 +111,9 @@ void ResetBoard( int round )
 		g.guardZone[i] = -1;
 		g.hostageGroup[i] = -1;
 		g.huntLeader[i] = 0;
+		g.holdZone[i] = -1;
+		g.hunter[i] = false;
+		g.huntGroup[i] = g.huntRoute[i] = -1;
 		g.huntSince[i] = g.huntCool[i] = 0.0f;
 	}
 	g_hostageGroups = 0;
@@ -230,6 +237,14 @@ int tf_bot_team::GuardZone( int idx ) { return idx > 0 && idx < 33 ? g.guardZone
 int tf_bot_team::HostageGuardGroup( int idx ) { return idx > 0 && idx < 33 ? g.hostageGroup[idx] : -1; }
 int tf_bot_team::HostageGroupCount( void ) { return g_hostageGroups; }
 int tf_bot_team::HostageHunt( int idx ) { return idx > 0 && idx < 33 ? g.huntLeader[idx] : 0; }
+int tf_bot_team::HostageHoldZone( int idx ) { return idx > 0 && idx < 33 ? g.holdZone[idx] : -1; }
+bool tf_bot_team::HostageSplitDone( void ) { return g.rebelDecided; }
+bool tf_bot_team::HostageHunter( int idx ) { return idx > 0 && idx < 33 && g.hunter[idx]; }
+int tf_bot_team::HostageHuntRoute( int idx, int &group )
+{
+	group = idx > 0 && idx < 33 ? g.huntGroup[idx] : -1;
+	return idx > 0 && idx < 33 ? g.huntRoute[idx] : -1;
+}
 int tf_bot_team::EntranceCount( int group ) { return group >= 0 && group < tf_bot::kMaxSites ? g_entranceCount[group] : 0; }
 namespace
 {
@@ -339,7 +354,8 @@ void tf_bot_team::Reset( void )
 	g_recent[0] = g_recent[1] = -1;
 	g = Board();
 	for( int i = 0; i < 33; i++ )
-		g.attack[i] = g.guardZone[i] = g.hostageGroup[i] = -1;
+		g.attack[i] = g.guardZone[i] = g.hostageGroup[i] = g.holdZone[i] = g.huntGroup[i] = g.huntRoute[i] = -1;
+	tf_bot_escort_routes::Reset( -2 );
 	g_hostageGroups = 0;
 	g_nHostageOf = 0;
 	g_expOn = false;
@@ -488,7 +504,8 @@ int GroupOfEnt( int ent )
 	return -1;
 }
 
-void HostageUpdate( const tf_bot::MissionFacts &f )
+#ifdef TF_DEV_TESTS
+void HostageUpdateOld( const tf_bot::MissionFacts &f )		// the P15cq.9 guards, kept for tf_dev_rebel_old (the evidence's "before")
 {
 	if( f.round != g.round )
 		ResetBoard( f.round );
@@ -698,6 +715,306 @@ void HostageUpdate( const tf_bot::MissionFacts &f )
 			hunting++;
 			ALERT( at_console, "TFBOTH hunt slot=%d leader=%d start why=rescue hostages=%d dist=%.0f hunters=%d/%d\n", idx, leaders[k], leaderHostages[k], bd, hunting, cap );
 		}
+	}
+}
+#endif
+
+// ---- P15ct.4 (H87, H88): the Rebel bots of a hostage round hold the rescue zones or hunt the escort ----
+bool HasHostageRole( int idx ) { return g.holdZone[idx] >= 0 || g.hunter[idx]; }
+
+// the split, once per round when the escort routes are decided: ceil( n / 2 ) hold the rescue zones (at least one per zone while bots last, the zones with more routes first), the others hunt
+void HostageSplit( CBasePlayer **rebels, int nr, const tf_bot::HostageView *views, int nh )
+{
+	const int groups = tf_bot_escort_routes::Groups();
+	g_hostageGroups = groups < tf_bot::kMaxSites ? groups : tf_bot::kMaxSites;
+	int perGroup[tf_bot::kMaxSites] = {};
+	for( int k = 0; k < g_hostageGroups; k++ )
+		tf_bot_escort_routes::GroupCentre( k, g_hostageCentre[k] );
+	g_nHostageOf = nh;
+	for( int i = 0; i < nh; i++ )
+	{
+		int grp = tf_bot_escort_routes::GroupOf( views[i].ent );
+		if( grp < 0 || grp >= tf_bot::kMaxSites )
+			grp = 0;
+		g_hostageOf[i] = { views[i].ent, grp };
+		perGroup[grp]++;
+	}
+	EnsureExp( g_hostageGroups, tf_bot::TargetKind::Hostages );
+	g.rebelDecided = true;
+	// the places to hold: zone clusters (zones within 15 m of each other are one place), each by its representative zone
+	const int nzAll = tf_hostage_server::ZoneCount() < tf_bot_escort_routes::kMaxZones ? tf_hostage_server::ZoneCount() : tf_bot_escort_routes::kMaxZones;
+	int repOf[tf_bot_escort_routes::kMaxZones], zones = 0;
+	for( int z = 0; z < nzAll; z++ )
+		if( tf_bot_escort_routes::ZoneRep( z ) == z )
+			repOf[zones++] = z;
+	const int holders = zones > 0 ? tf_bot::ZoneHolderCount( nr, zones ) : 0;
+	int routesPerZone[tf_bot_escort_routes::kMaxZones] = {}, count[tf_bot_escort_routes::kMaxZones] = {};
+	for( int k = 0; k < zones; k++ )
+		routesPerZone[k] = tf_bot_escort_routes::ClusterRoutes( repOf[k] );
+	tf_bot::DealZones( routesPerZone, zones, holders, count );
+	bool taken[33] = {};
+	// each zone's holders: the bots nearest to it, the pairs (bot, zone with a free slot) taken by the shortest distance first
+	int given = 0;
+	for( int round = 0; round < holders; round++ )
+	{
+		int bi = -1, bz = -1;
+		float bd = 1e30f;
+		for( int i = 0; i < nr; i++ )
+		{
+			if( taken[i] )
+				continue;
+			for( int z = 0; z < zones; z++ )
+			{
+				if( count[z] <= 0 )
+					continue;
+				Vector zp;
+				if( !tf_hostage_server::ZonePoint( repOf[z], zp ))
+					continue;
+				const float d = ( rebels[i]->pev->origin - zp ).Length();
+				if( d < bd )
+				{
+					bd = d;
+					bi = i;
+					bz = z;
+				}
+			}
+		}
+		if( bi < 0 )
+			break;
+		taken[bi] = true;
+		count[bz]--;
+		g.holdZone[rebels[bi]->entindex()] = repOf[bz];
+		given++;
+	}
+	// the hunters: dealt over the hostage groups (every group one first, then the group with the most hostages per hunter), each takes the next escort route of its group
+	int hunters = 0;
+	for( int i = 0; i < nr; i++ )
+		if( !taken[i] )
+			hunters++;
+	int perHunt[tf_bot::kMaxSites] = {};
+	tf_bot::DealGuards( perGroup, g_hostageGroups, hunters, perHunt );
+	int rank[tf_bot::kMaxSites] = {};
+	for( int round = 0; round < hunters; round++ )
+	{
+		int bi = -1, bk = -1;
+		float bd = 1e30f;
+		for( int i = 0; i < nr; i++ )
+		{
+			if( taken[i] )
+				continue;
+			for( int k = 0; k < g_hostageGroups; k++ )
+			{
+				if( perHunt[k] <= 0 )
+					continue;
+				const float d = ( rebels[i]->pev->origin - Vector( g_hostageCentre[k][0], g_hostageCentre[k][1], g_hostageCentre[k][2] )).Length();
+				if( d < bd )
+				{
+					bd = d;
+					bi = i;
+					bk = k;
+				}
+			}
+		}
+		if( bi < 0 )
+			break;
+		taken[bi] = true;
+		perHunt[bk]--;
+		const int idx = rebels[bi]->entindex();
+		g.hunter[idx] = true;
+		g.huntGroup[idx] = bk;
+		g.huntRoute[idx] = tf_bot::HunterRoute( rank[bk]++, tf_bot_escort_routes::RouteCount( bk ));
+		ALERT( at_console, "TFBOTH hunter slot=%d group=%d route=%d routes=%d\n", idx, bk, g.huntRoute[idx] + 1, tf_bot_escort_routes::RouteCount( bk ));
+	}
+	for( int i = 0; i < nr; i++ )
+		if( g.holdZone[rebels[i]->entindex()] >= 0 )
+			ALERT( at_console, "TFBOTH holder slot=%d zone=%d routes=%d\n", rebels[i]->entindex(), g.holdZone[rebels[i]->entindex()], tf_bot_escort_routes::ClusterRoutes( g.holdZone[rebels[i]->entindex()] ));
+	ALERT( at_console, "TFBOTH zone-split rebels=%d holders=%d hunters=%d zones=%d\n", nr, given, nr - given, zones );
+	char ex[400];
+	ExpText( 0, ex, sizeof( ex ));
+	ALERT( at_console, "TFBOT split map=%s round=%d team=rebel kind=hostages mode=zone-split holders=%d hunters=%d groups=%d hostages=%d exp=%s rounds=%d\n", STRING( gpGlobals->mapname ), g.round,
+		given, nr - given, g_hostageGroups, nh, ex, g_exp.rounds );
+}
+
+void HostageUpdate( const tf_bot::MissionFacts &f )
+{
+	if( f.round != g.round )
+		ResetBoard( f.round );
+	tf_bot_escort_routes::Frame( f );
+#ifdef TF_DEV_TESTS
+	if( tf_dev_rebel_old_cvar.value > 0.0f )
+	{
+		HostageUpdateOld( f );
+		return;
+	}
+#endif
+	if( f.phase != tf_bot::Phase::Live || gpGlobals->time < g.next )
+		return;
+	g.next = gpGlobals->time + 0.5f;
+	tf_bot::HostageView views[tf_hostage_server::kMaxRecords];
+	const int nh = tf_hostage_server::Snapshot( views, tf_hostage_server::kMaxRecords, nullptr );
+	if( nh == 0 && !g.rebelDecided )
+		return;
+	CBasePlayer *rebels[33];
+	int nr = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		if( CBasePlayer *p = BotPlayer( i, tf_teams::Team::Rebel ))
+			if( !tf_ghost_server::IsGhost( p ))
+				rebels[nr++] = p;
+	if( nr == 0 )
+		return;
+	if( !g.rebelDecided )
+	{
+		if( !tf_bot_escort_routes::Ready())
+			return;		// the escort routes are searched first (a few ticks at most)
+		HostageSplit( rebels, nr, views, nh );
+		return;
+	}
+	// a bot that joined after the split takes the role with fewer living bots (holder when equal)
+	int liveHolders = 0, liveHunters = 0;
+	for( int i = 0; i < nr; i++ )
+	{
+		const int idx = rebels[i]->entindex();
+		if( g.holdZone[idx] >= 0 )
+			liveHolders++;
+		else if( g.hunter[idx] )
+			liveHunters++;
+	}
+	const int zones = tf_hostage_server::ZoneCount() < tf_bot_escort_routes::kMaxZones ? tf_hostage_server::ZoneCount() : tf_bot_escort_routes::kMaxZones;
+	for( int i = 0; i < nr; i++ )
+	{
+		const int idx = rebels[i]->entindex();
+		if( HasHostageRole( idx ))
+			continue;
+		if( zones > 0 && liveHolders <= liveHunters )
+		{
+			int bz = 0;
+			float bk = 1e30f;
+			int have[tf_bot_escort_routes::kMaxZones] = {};
+			for( int j = 0; j < nr; j++ )
+				if( g.holdZone[rebels[j]->entindex()] >= 0 && g.holdZone[rebels[j]->entindex()] < zones + tf_bot_escort_routes::kMaxZones )
+					have[g.holdZone[rebels[j]->entindex()] % tf_bot_escort_routes::kMaxZones]++;
+			for( int z = 0; z < zones; z++ )
+			{
+				if( tf_bot_escort_routes::ZoneRep( z ) != z )
+					continue;
+				const int rt = tf_bot_escort_routes::ClusterRoutes( z );
+				const float key = (float)have[z] / (float)( rt > 0 ? rt : 1 );
+				if( key < bk )
+				{
+					bk = key;
+					bz = z;
+				}
+			}
+			g.holdZone[idx] = bz;
+			liveHolders++;
+			ALERT( at_console, "TFBOTH zone-split join slot=%d role=holder zone=%d\n", idx, bz );
+		}
+		else
+		{
+			int bg = 0;
+			float bk = -1.0f;
+			int living[tf_bot::kMaxSites] = {}, have[tf_bot::kMaxSites] = {};
+			for( int j = 0; j < nh; j++ )
+			{
+				const int grp = GroupOfEnt( views[j].ent );
+				if( grp >= 0 && grp < tf_bot::kMaxSites )
+					living[grp]++;
+			}
+			for( int j = 0; j < nr; j++ )
+				if( g.hunter[rebels[j]->entindex()] && g.huntGroup[rebels[j]->entindex()] >= 0 )
+					have[g.huntGroup[rebels[j]->entindex()]]++;
+			for( int k = 0; k < g_hostageGroups; k++ )
+			{
+				const float key = (float)living[k] / (float)( have[k] + 1 );
+				if( key > bk )
+				{
+					bk = key;
+					bg = k;
+				}
+			}
+			g.hunter[idx] = true;
+			g.huntGroup[idx] = bg;
+			g.huntRoute[idx] = tf_bot::HunterRoute( have[bg], tf_bot_escort_routes::RouteCount( bg ));
+			liveHunters++;
+			ALERT( at_console, "TFBOTH zone-split join slot=%d role=hunter group=%d route=%d\n", idx, bg, g.huntRoute[idx] + 1 );
+		}
+	}
+	// ---- every 0.5 s: the Special Force leaders, and the hunters dealt over them (a hunter with no leader to chase ambushes) ----
+	int leaders[8], leaderHostages[8], nl = 0;
+	for( int i = 0; i < nh; i++ )
+	{
+		if( tf_hostage_server::ControlOfIndex( views[i].ent ) != tf_hostage_control::Control::LedBySf )
+			continue;
+		const int ld = tf_hostage_server::ControlLeaderOf( views[i].ent );
+		CBasePlayer *lp = ld > 0 ? (CBasePlayer *)UTIL_PlayerByIndex( ld ) : nullptr;
+		if( !lp || !lp->IsAlive())
+			continue;
+		int k = 0;
+		while( k < nl && leaders[k] != ld )
+			k++;
+		if( k == nl && nl < 8 )
+		{
+			leaders[nl] = ld;
+			leaderHostages[nl++] = 0;
+		}
+		if( k < nl )
+			leaderHostages[k]++;
+	}
+	int hunters[33], nHunters = 0;
+	for( int i = 0; i < nr; i++ )
+		if( g.hunter[rebels[i]->entindex()] )
+			hunters[nHunters++] = i;
+	int want[8] = {};
+	tf_bot::DealGuards( leaderHostages, nl, nHunters, want );
+	int have[8] = {};
+	// a hunter keeps the leader it chases while that leader still leads and has a share left
+	for( int h = 0; h < nHunters; h++ )
+	{
+		const int idx = rebels[hunters[h]]->entindex();
+		if( g.huntLeader[idx] <= 0 )
+			continue;
+		int k = 0;
+		while( k < nl && leaders[k] != g.huntLeader[idx] )
+			k++;
+		if( k < nl && have[k] < want[k] )
+		{
+			have[k]++;
+			continue;
+		}
+		ALERT( at_console, "TFBOTH hunt slot=%d leader=%d end why=%s\n", idx, g.huntLeader[idx], k < nl ? "redeal" : "rescue-over" );
+		g.huntLeader[idx] = 0;
+	}
+	// the others: the hunter nearest to a leader that still needs one
+	for( int round = 0; round < nHunters; round++ )
+	{
+		int bh = -1, bk = -1;
+		float bd = 1e30f;
+		for( int h = 0; h < nHunters; h++ )
+		{
+			const int idx = rebels[hunters[h]]->entindex();
+			if( g.huntLeader[idx] > 0 )
+				continue;
+			for( int k = 0; k < nl; k++ )
+			{
+				if( have[k] >= want[k] )
+					continue;
+				CBasePlayer *lp = (CBasePlayer *)UTIL_PlayerByIndex( leaders[k] );
+				const float d = ( rebels[hunters[h]]->pev->origin - lp->pev->origin ).Length();
+				if( d < bd )
+				{
+					bd = d;
+					bh = h;
+					bk = k;
+				}
+			}
+		}
+		if( bh < 0 )
+			break;
+		const int idx = rebels[hunters[bh]]->entindex();
+		g.huntLeader[idx] = leaders[bk];
+		g.huntSince[idx] = gpGlobals->time;
+		have[bk]++;
+		ALERT( at_console, "TFBOTH hunt slot=%d leader=%d start why=rescue hostages=%d dist=%.0f hunters=%d\n", idx, leaders[bk], leaderHostages[bk], bd, nHunters );
 	}
 }
 }

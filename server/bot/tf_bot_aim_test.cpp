@@ -359,6 +359,13 @@ void Cmd_TestBotAim_f( void )
 			dn, dist, dist / 39.37f, crouched ? 1 : 0, n, share[0], share[2], share[3], 0.70f * share[2], share[2] > 0.0f ? share[3] / share[2] : 0.0f, cone[2], cone[3], share[1] );
 		return;
 	}
+	if( !strcmp( stage, "ident" ))
+	{
+		// ident <0|1>: 1 = ModelAccuracy is the identity (rayacc then measures the real share against the rectangle model accuracy, the table's own axis); 0 = the table
+		g_modelAccuracyIdentity = CMD_ARGC() > 4 && atoi( CMD_ARGV( 4 )) != 0;
+		Line( "ident", true, "model accuracy identity=%d", g_modelAccuracyIdentity ? 1 : 0 );
+		return;
+	}
 	if( !strcmp( stage, "rayacc" ))
 	{
 		// rayacc <n> <p1> <p2> ...: the share of n rays for each accuracy p (percent), on the placed target; one line "TFBOTAIMRAYACC"

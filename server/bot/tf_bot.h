@@ -30,6 +30,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_spacing.h"
 #include "bot/tf_bot_cover.h"
 #include "bot/tf_bot_weapon_tactics.h"
+#include "bot/tf_bot_fire_hold.h"
 #include "bot/tf_bot_ghost.h"
 #include "bot/tf_bot_zombie.h"
 #include "bot/tf_bot_reroute.h"
@@ -51,7 +52,7 @@ public:
 	tf_bot::Difficulty Difficulty( void ) const { return m_difficulty; }
 	tf_bot::Personality Personality( void ) const { return m_personality; }
 	float RouteCostTo( CBasePlayer *pl, const Vector &point ) { return PathCostTo( pl, point ); }	// P15cq.1: the way to a point in u (99999 = no route); the perception measures a weapon's route with it
-	bool HostagePickupRole( void ) const { return m_role == tf_bot::Role::None || m_role == tf_bot::Role::GuardHostages; }	// P15cq.1 (D1.8): the roles that may leave to take a weapon
+	bool HostagePickupRole( void ) const { return m_role == tf_bot::Role::None || m_role == tf_bot::Role::GuardHostages || m_role == tf_bot::Role::HoldZone; }	// P15cq.1 (D1.8): the roles that may leave to take a weapon
 	const char *TaskName( void ) const;
 	int GoalNode( void ) const { return m_goalNode; }
 	int CampArrivedNode( void ) const { return ( m_campNode >= 0 && m_campArrived == m_campNode ) ? m_campNode : -1; }		// P15cb.3: the camp node the bot stands at, or -1
@@ -80,8 +81,9 @@ public:
 		bool meleeOpen = false;
 		float facingYaw = 0.0f, at = -100.0f;
 	};
-	struct Percept { SeenInfo seen[8]; int seenCount; ItemInfo item; bool preAim; Vector preAimPos; ShieldView shield[2]; int shieldCount; };
+	struct Percept { SeenInfo seen[8]; int seenCount; ItemInfo item; bool preAim; Vector preAimPos; ShieldView shield[2]; int shieldCount; int unknownEnt = 0; };		// unknownEnt: the target whose sight trace the shared budget refused this think (P15ct.1)
 	float ViewYaw( void ) const { return m_viewYaw; }
+	int TargetEntNow( void ) const { return m_targetEnt; }		// P15ct.1: perception checks the current target first
 	tf_bot::Memory &Mem( void ) { return m_mem; }
 	Percept &Pc( void ) { return m_pc; }
 	void NoteHit( const Vector &from, float now );
@@ -146,6 +148,11 @@ public:
 	int HostageEnt( void ) const { return m_hostageEnt; }
 	int StrayEnt( void ) const { return m_strayEnt; }					// P15cq.9: the Lost / Escaping-alone hostage this guard fetches or leads home (0 none)
 	tf_bot::HuntPick HuntPickNow( void ) const { return m_huntPick; }		// P15cq.9: a hunter's pick
+	tf_bot::HuntPhase HuntPhaseNow( void ) const { return m_huntPhase; }		// P15ct.4: a hunter's phase (ambush or chase)
+	bool AmbushPoint( Vector &out ) const { out = m_ambushPos; return m_ambushValid; }		// P15ct.4: where a hunter waits (15-30 m out along its escort route)
+	bool AmbushArrived( void ) const { return m_ambushValid && m_ambushArrived; }
+	int HoldZoneNow( void ) const { return m_role == tf_bot::Role::HoldZone ? m_hostageGroup : -1; }		// P15ct.4: the zone a holder holds
+	int AimPickNow( void ) const { return m_aimPick; }		// P15ct.4 (R5): see m_aimPick
 	int HuntLeader( void ) const { return m_huntLeader; }				// P15cq.9: the Special Force leader a hunter chases (0 none)
 	int FlankHopNow( void ) const { return m_flankHop; }		// P15cm.7 (the tests read it)
 	bool FlankControlled( void ) const { return m_flankCtl; }
@@ -218,7 +225,7 @@ public:
 	};
 	const TacticsNow &Tactics( void ) const { return m_tac; }
 #ifdef TF_DEV_TESTS
-	void TestResetTactics( void ) { m_tac = TacticsNow(); m_tacKey = -1; m_stuckEnt = -1; m_closing = false; m_hopNode = -1; m_bestCloseAt = 0.0f; m_modeActive = false; m_modeCooldownUntil = 0.0f; }
+	void TestResetTactics( void ) { m_tac = TacticsNow(); m_tacKey = -1; m_stuckEnt = -1; m_closing = false; m_hopNode = -1; m_bestCloseAt = 0.0f; m_modeSw = tf_bot::ModeSwitchState(); }
 #endif
 	// P15cf.9: Special Force bots hunt ghosts by shooting to check (tf_bot_ghost_run.cpp; the pure rules are in game_shared/bot/tf_bot_ghost.h)
 	struct GhostSense
@@ -429,6 +436,7 @@ public:
 	void TestZombieReset( void ) { m_zBackSteps = 0; }
 	void TestZombieApplyDrift( int serial );		// the round-start drift for the infected rounds counted so far
 #endif
+	void SetShuttle( int m ) { m_devShuttle = m; }	// P15ct.9 test build: 1 = run forward and back along its view yaw, 2 = the same ducked (crouch-walk); 0 = off
 	void SetStand( bool s ) { m_stand = s; }	// test build: it sees, aims and fires but never walks	// test build: stand or crouch while paused
 
 private:
@@ -469,7 +477,8 @@ private:
 	void RunTask( CBasePlayer *pl, float dt );
 	void FightStep( CBasePlayer *pl, float dt );
 	// P15cf.4 (tf_bot_tactics_run.cpp)
-	bool WantTriggerMode( CBasePlayer *pl, int mode, float now );		// D4.4: true when the weapon is in that mode (or the switch was given up): fire allowed
+	bool WantTriggerMode( CBasePlayer *pl, int mode, float now, bool targetInSight );		// P15ct.1 (R1): always true (the bot never holds fire for a switch); the switch runs between contacts (tf_bot::StepModeSwitch)
+	void ModeUpkeep( CBasePlayer *pl, float now );		// P15ct.1 (R1): the 10 Hz tick with no enemy Seen: the fire mode the weapon wants for the last contact's band
 	bool CloseInStep( CBasePlayer *pl, const tf_bot::Entry &te, float dist, float dt, unsigned short buttons );	// D4.6: true when it moved this tick
 	int PickCoverHop( CBasePlayer *pl, const Vector &enemyEye, float distToEnemy );
 	void TacticsLog( CBasePlayer *pl, float now );
@@ -541,11 +550,15 @@ private:
 	CTfBot *CoverLeader( void );					// P15cm.7: the teammate leading followers that this bot covers when it has nothing to rescue
 	void HostageCoverStep( CBasePlayer *pl, float dt );
 	// P15cq.9: the Rebel defence of a hostage round (tf_bot_hostage_run.cpp)
+	void HunterAmbushStep( CBasePlayer *pl, float dt );
+	void ChooseAmbush( CBasePlayer *pl, int group, int route );					// P15ct.4: the hunter's ambush point (tf_bot::AmbushIndex on its escort route)					// P15ct.4: a hunter with no leader to chase walks to its ambush point on the escort route and waits there
+	bool GuardRole( void ) const { return m_role == tf_bot::Role::GuardHostages || m_role == tf_bot::Role::HoldZone; }	// P15ct.4: the roles with a guard area (a post, a leash)
 	void GuardStrayMove( CBasePlayer *pl, float dt );					// a guard fetches a Lost / Escaping-alone hostage (Use at 2 m) and leads it to its hold spot
 	void HostageHunterStep( CBasePlayer *pl, float dt );					// a hunter walks to the Special Force leader of a rescue, or shoots his hostage when the pick says so
 	bool HostageShootStep( CBasePlayer *pl, float dt );					// the hunter aims at the led hostage and fires (true = this tick's move and fire are decided)
 	void HunterDecide( CBasePlayer *pl, float now );					// the 10 Hz hunter pick (pure tf_bot::HunterPick)
-	bool GuardLeashStep( CBasePlayer *pl, const tf_bot::Entry &te, float dt );		// D9.3: a guard that may not chase walks back to its post (true = handled)
+	int GuardLeashStep( CBasePlayer *pl, const tf_bot::Entry &te, float dt );		// D9.3: 0 = the guard may chase / fire from its post, 1 = handled (a knife stands), 2 = it must walk back (GuardLeashMove, after the fire decision)
+	void GuardLeashMove( CBasePlayer *pl, const tf_bot::Entry &te, unsigned short buttons, bool attack, float dist, float dt );		// P15ct.1 (R4): the walk back to the post, the shot fired on the way
 	int PickGuardPost( CBasePlayer *pl, const Vector &centre );				// D9.2: a cover / camp node within 15 m of the group that sees an entrance, not taken by a teammate
 	void RemoveMissionTasks( void );
 	void MoveStep( CBasePlayer *pl, float dt );
@@ -617,6 +630,7 @@ private:
 	float m_devDriveCap = 0.0f, m_devDriveStuckAt = 0.0f;
 	Vector m_devDriveLast;
 	bool m_stand = false;
+	int m_devShuttle = 0;	// P15ct.9 test build
 	bool m_pressLogged = false;
 	float m_respawnAt = 0.0f;
 	float m_pauseUntil = 0.0f;
@@ -757,6 +771,12 @@ private:
 	tf_bot::HuntPick m_huntPick = tf_bot::HuntPick::None;
 	float m_huntTargetAt = 0.0f, m_strayStartAt = 0.0f, m_strayAt = 0.0f, m_strayWaitSince = -1.0f, m_leashLogAt = 0.0f, m_huntMoveAt = -100.0f;
 	bool m_huntTrigger = false, m_guardWatchValid = false;
+	tf_bot::HuntPhase m_huntPhase = tf_bot::HuntPhase::Ambush;	// P15ct.4
+	Vector m_ambushPos = Vector( 0, 0, 0 );
+	bool m_ambushValid = false, m_ambushArrived = false;
+	int m_ambushKey = -1;			// group * 8 + route of the ambush point chosen
+	float m_leashEvalAt = 0.0f;
+	int m_aimPick = -2;			// P15ct.4 (R5): the aim point of the last shot decision in a hostage round (0 first choice, 1 .. 3 another, -1 every point blocked, -2 no hostage rule)
 	Vector m_guardWatch = Vector( 0, 0, 0 );
 	struct HostagePath { int ent; float len; float at; } m_hostagePath[16] = {};
 	tf_nav::AbilityMask m_planMask = tf_nav::kAbilityPlayerLike;	// the ability mask a plan is made with (SetPlanMode)
@@ -808,10 +828,17 @@ private:
 	// P15cf.4
 	TacticsNow m_tac;
 	tf_bot::Band m_band = tf_bot::Band::None;
-	int m_tacKey = -1, m_bandEnt = -1, m_stuckEnt = -1, m_hopNode = -1, m_modeFrom = 0, m_modePresses = 0;
-	bool m_closing = false, m_modeActive = false;
-	float m_modeStart = 0.0f, m_modeLastPress = -100.0f, m_modeCooldownUntil = 0.0f, m_hopPauseUntil = 0.0f, m_bestCloseDist = 99999.0f, m_bestCloseAt = 0.0f, m_shortRoll = 0.3f, m_tacLogAt = 0.0f, m_hopPickAt = 0.0f, m_hopStart = 0.0f;
-	int m_modeWid = 0, m_hopBad[8] = {}, m_nHopBad = 0;
+	int m_tacKey = -1, m_bandEnt = -1, m_stuckEnt = -1, m_hopNode = -1;
+	bool m_closing = false;
+	tf_bot::ModeSwitchState m_modeSw;		// P15ct.1 (R1)
+	tf_bot::ContactLog m_contact, m_contactHist[3];		// P15ct.1: the contact whose first shot is logged
+	int m_contactHistAt = 0;		// the last contacts left (a bot that flips between two enemies keeps one log per sighting)
+	int m_firstSightEnt = -1, m_fbWid = 0;
+	void ContactEnd( float now );		// P15ct.1: the contact ended: a shot-less one is logged
+	void ContactShotLog( CBasePlayer *pl, float now, float firstSeen, float distU, bool moving, tf_bot::WeaponKind kind );
+	float m_lastEnemySeenAt = -100.0f, m_firstSightAng = 180.0f, m_contactHoldAt = 0.0f;
+	float m_hopPauseUntil = 0.0f, m_bestCloseDist = 99999.0f, m_bestCloseAt = 0.0f, m_shortRoll = 0.3f, m_tacLogAt = 0.0f, m_hopPickAt = 0.0f, m_hopStart = 0.0f;
+	int m_hopBad[8] = {}, m_nHopBad = 0;
 	void WalkAtEnemy( CBasePlayer *pl, const Vector &enemy, float dt );
 	char m_retreatEnd[8] = "";
 	// P15cf.5
@@ -854,6 +881,8 @@ public:
 #ifdef TF_DEV_TESTS
 	struct AdvanceWatch { int threat = 0; int samples = 0, up = 0, faced = 0, afterFirst = 0; float startAt = 0.0f; int moveSamples = 0, moveUp = 0, fightSamples = 0, fightLowered = 0; };	// P15bb.6: the last four split the samples by task (moving / holding vs fighting or throwing)
 	AdvanceWatch &Advance( void ) { return m_adv; }
+	const tf_bot::ContactLog &Contact( void ) const { return m_contact; }	// test build: the P15ct.1 reaction stage reads it
+	void TestResetContact( void ) { m_firstSightEnt = -1; m_contact.Begin( -1, 0.0f ); }
 	int TestTargetEnt( void ) const { return m_targetEnt; }		// P15bb.1 test stages
 	int TestDemotes( void ) const { return m_demoteCount; }
 	int TestSidesteps( void ) const { return m_sidestepCount; }
@@ -934,3 +963,12 @@ private:
 	AdvanceWatch m_adv;
 #endif
 };
+
+// P15ct.1: the pre-change fire rules for the before / after evidence, and the perception timing (test build only; both are 0 / false in the real game)
+#ifdef TF_DEV_TESTS
+bool TF_BotFireOld( void );			// tf_dev_botfire_old 1
+bool TF_BotPerceptionTime( void );	// tf_dev_bot_perception_time 1
+#else
+inline bool TF_BotFireOld( void ) { return false; }
+inline bool TF_BotPerceptionTime( void ) { return false; }
+#endif

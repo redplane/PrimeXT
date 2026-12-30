@@ -38,6 +38,9 @@ float BotAimRadius( float accuracyPct, float halfW, float halfH );
 // the model accuracy to ask of the rectangle so that the REAL share of rays on the player equals accuracyPct (a piecewise-linear calibration table, 0..kPerfectFrom): the hit boxes are
 // not a rectangle, an off-centre arm or a seam changes the share
 float ModelAccuracy( float accuracyPct, bool targetCrouched );
+#ifdef TF_DEV_TESTS
+extern bool g_modelAccuracyIdentity;	// P15ct.9: tf_test_botaim ident 1: ModelAccuracy( p ) = p (the calibration measures the real share against the rectangle model accuracy itself)
+#endif
 float BotAimRadiusFor( float accuracyPct, bool targetCrouched );	// u at kAimRefRange: the radius of the disc of the aim error
 float BotAimConeDeg( float accuracyPct, bool targetCrouched );		// atan( radius / kAimRefRange ) in degrees, at most tf_npc_aim::kMaxDeviationDeg
 Vec3 BotAimDirection( const Vec3 &axis, float accuracyPct, bool targetCrouched, float rollA, float rollB );

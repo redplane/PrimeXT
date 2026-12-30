@@ -39,75 +39,87 @@ CBaseWeaponContext *ActiveContext( CBasePlayer *pl )
 	CBasePlayerWeapon *w = pl->m_pActiveItem ? (CBasePlayerWeapon *)pl->m_pActiveItem->GetWeaponPtr() : nullptr;
 	return w ? w->m_pWeaponContext.get() : nullptr;
 }
+int ClassOf( CBasePlayerItem *it )
+{
+	const tf_weapon_registry::WeaponEntry *we = it ? tf_weapon_registry::FindById( it->iWeaponID()) : nullptr;
+	return we ? (int)we->weaponClass : -1;
+}
 const char *ModeLog( int m )
 {
 	return m == tf_trigger::kSemi ? "semi" : m == tf_trigger::kFullAuto ? "auto" : m == tf_trigger::kBurst ? "burst" : "none";
 }
 }
 
-// D4.4: the wanted mode differs from the weapon's: hold fire and press the mode switch for one command, again every kModeSwitchRetry while it differs (the cycle
-// is Semi -> Full-Auto -> Burst, so a mode may be two presses away); after kModeSwitchGiveUp it fires in the mode it has and tries again after kModeSwitchCooldown.
-bool CTfBot::WantTriggerMode( CBasePlayer *pl, int mode, float now )
+// D4.4 / P15ct.1 (R1): the wanted mode differs from the weapon's: the bot never holds the trigger for it (it fires in the mode the weapon has). The switch (Semi -> Full-Auto -> Burst,
+// a mode may be two presses away) runs between contacts only: no enemy in sight and none Seen for kModeSwitchQuietS; a target in sight abandons it. tf_bot::StepModeSwitch is the pure rule.
+bool CTfBot::WantTriggerMode( CBasePlayer *pl, int mode, float now, bool targetInSight )
 {
 	CBaseWeaponContext *ctx = ActiveContext( pl );
 	const int wid = pl->m_pActiveItem ? pl->m_pActiveItem->iWeaponID() : 0;
-	if( m_modeActive && wid != m_modeWid )
-		m_modeActive = false;		// the weapon changed: that switch is over
 	if( !ctx || mode == 0 )
 	{
-		m_modeActive = false;
+		m_modeSw.active = false;
 		return true;
 	}
 	const int cur = (int)ctx->GetTriggerMode();
 	m_tac.curMode = cur;
 	m_tac.wantMode = mode;
-	if( cur == mode )
-	{
-		if( m_modeActive )
-		{
-			m_modeActive = false;
-			m_tac.switches++;
-			ALERT( at_console, "TFBOT firemode slot=%d from=%s to=%s presses=%d result=ok\n", m_index, ModeLog( m_modeFrom ), ModeLog( mode ), m_modePresses );
-		}
-		return true;
-	}
-	if( !tf_trigger::IsSupported( ctx->TriggerModeDef(), mode ))
-		return true;		// never ask for a mode the weapon does not have
-	if( now < m_modeCooldownUntil )
-		return true;
-	if( !m_modeActive )
-	{
-		m_modeActive = true;
-		m_modeWid = wid;
-		m_modeFrom = cur;
-		m_modePresses = 0;
-		m_modeStart = now;
-		m_modeLastPress = -100.0f;
-	}
-	if( now - m_modeStart >= kModeSwitchGiveUp )
-	{
-		m_modeActive = false;
-		m_modeCooldownUntil = now + kModeSwitchCooldown;
-		m_tac.gaveUp++;
-		ALERT( at_console, "TFBOT firemode slot=%d from=%s to=%s presses=%d result=gave-up\n", m_index, ModeLog( m_modeFrom ), ModeLog( mode ), m_modePresses );
-		return true;
-	}
-	// the weapon's own rules: a deploy or a reload keeps the switch out and does not count against the give-up (the weapon cannot answer yet); any other block
-	// (a burst, a shot animation, the trigger still held) only delays the press
-	const tf_trigger::SwitchBlock blk = tf_trigger::IdleBlock( ctx->GetIdleIn());
-	if( blk == tf_trigger::SwitchBlock::Deploy || blk == tf_trigger::SwitchBlock::Reload )
-	{
-		m_modeStart = now;
-		return false;
-	}
-	if( blk == tf_trigger::SwitchBlock::None && now - m_modeLastPress >= kModeSwitchRetry )
+	const bool old = TF_BotFireOld();		// the before of the evidence: a switch starts at once, whatever the target does, and holds the trigger while it runs
+	ModeSwitchIn in;
+	in.weaponId = wid;
+	in.current = cur;
+	in.wanted = mode;
+	in.supportedMask = ctx->TriggerModeDef().supported;
+	in.block = tf_trigger::IdleBlock( ctx->GetIdleIn());
+	in.now = now;
+	in.targetInSight = old ? false : targetInSight;
+	in.sinceSeen = old ? 100.0f : ( targetInSight ? 0.0f : now - m_lastEnemySeenAt );
+	const ModeSwitchOut out = StepModeSwitch( m_modeSw, in );
+	if( out.press )
 	{
 		m_extraButtons |= IN_ALT1;
-		m_modeLastPress = now;
-		m_modePresses++;
 		m_tac.presses++;
 	}
-	return false;
+	switch( out.event )
+	{
+	case ModeEvent::Ok:
+		m_tac.switches++;
+		ALERT( at_console, "TFBOT firemode slot=%d from=%s to=%s presses=%d result=ok\n", m_index, ModeLog( m_modeSw.from ), ModeLog( mode ), m_modeSw.presses );
+		break;
+	case ModeEvent::GaveUp:
+		m_tac.gaveUp++;
+		ALERT( at_console, "TFBOT firemode slot=%d from=%s to=%s presses=%d result=gave-up\n", m_index, ModeLog( m_modeSw.from ), ModeLog( mode ), m_modeSw.presses );
+		break;
+	case ModeEvent::Abandoned:
+		ALERT( at_console, "TFBOT firemode slot=%d from=%s to=%s presses=%d result=abandoned why=target\n", m_index, ModeLog( m_modeSw.from ), ModeLog( mode ), m_modeSw.presses );
+		break;
+	default:
+		break;
+	}
+	return old ? !m_modeSw.active : !out.holdFire;
+}
+
+// P15ct.1 (R1): between contacts (no enemy Seen this think) a rifle or marksman rifle in hand is put in the mode its last contact's band wants (Medium before the first one), so the
+// next contact starts in the right mode. A zombie-match human uses the grouped / alone rule as in the fight. Nothing else in hand does anything.
+void CTfBot::ModeUpkeep( CBasePlayer *pl, float now )
+{
+	CBasePlayerItem *act = pl->m_pActiveItem;
+	CBaseWeaponContext *ctx = ActiveContext( pl );
+	if( !act || !ctx || !ctx->AsGun())
+	{
+		m_modeSw.active = false;
+		return;
+	}
+	const WeaponKind kind = KindOf( ClassOf( act ));
+	const bool zombieKind = ZombieHuman() && ( kind == WeaponKind::Rifle || kind == WeaponKind::Smg );
+	if( kind != WeaponKind::Rifle && kind != WeaponKind::Marksman && !zombieKind )
+	{
+		m_modeSw.active = false;
+		return;
+	}
+	const int mask = ctx->TriggerModeDef().supported;
+	const ModeWant want = zombieKind ? ZombieModeWant( kind, m_zGrouped, mask, m_shortRoll ) : WantedMode( kind, m_band == Band::None ? Band::Medium : m_band, mask, m_shortRoll );
+	WantTriggerMode( pl, want.mode, now, false );
 }
 
 // the next waypoint within kCoverHopU whose floor + 36 u the enemy's eye cannot see and that is at least kCoverHopGainU nearer him than the bot is; the nearest such node first
@@ -386,4 +398,26 @@ bool CTfBot::CheckOutmatched( CBasePlayer *pl, float now )
 	CrouchSet( false, "outmatched" );
 	BeginRetreat( pl, tEye, m_targetEnt, "outmatched" );
 	return true;
+}
+
+// P15ct.1: the contact (one target from its first sighting) ended with no shot: a TFBOTREACT line with first-shot=-1 (test build); the next sighting is a new contact
+void CTfBot::ContactEnd( float now )
+{
+#ifdef TF_DEV_TESTS
+	if( m_firstSightEnt >= 0 && m_contact.firstShot < 0.0f )
+		ALERT( at_console, "TFBOTREACT slot=%d target=%d first-seen=%.2f first-shot=-1 delay=-1 difficulty=%s weapon=- dist=- moving=- why-held=%s\n", m_index, m_firstSightEnt, m_contact.firstSeen, tf_bot::Name( m_difficulty ), tf_bot::HoldWhyName( m_contact.Dominant()));
+#endif
+	(void)now;
+	m_firstSightEnt = -1;
+}
+
+void CTfBot::ContactShotLog( CBasePlayer *pl, float now, float firstSeen, float distU, bool moving, WeaponKind kind )
+{
+#ifdef TF_DEV_TESTS
+	CBasePlayerItem *act = pl->m_pActiveItem;
+	ALERT( at_console, "TFBOTREACT slot=%d target=%d first-seen=%.2f first-shot=%.2f delay=%.2f difficulty=%s weapon=%s kind=%s dist=%.1f moving=%d angle=%.0f turn-held=%.2f why-held=%s\n", m_index, m_targetEnt, firstSeen, now, now - firstSeen, tf_bot::Name( m_difficulty ),
+		act ? STRING( act->pev->classname ) : "-", KindName( kind ), distU / kUnitsPerMeter, moving ? 1 : 0, m_firstSightAng, m_contact.heldFor[(int)tf_bot::HoldWhy::Turn], tf_bot::HoldWhyName( m_contact.Dominant()));
+#else
+	(void)pl; (void)now; (void)firstSeen; (void)distU; (void)moving; (void)kind;
+#endif
 }
