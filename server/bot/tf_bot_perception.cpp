@@ -399,7 +399,7 @@ float tf_bot_perception::AimConeFor( CBasePlayer *shooter, float dist, float tim
 namespace
 {
 // the hostages this shooter must not hit (H63): a Special Force shooter every hostage, a Rebel the ones Special Force does not lead
-int ProtectedHostages( CBasePlayer *shooter, float ( *feet )[3], float *height, int *entOf, int cap, int &living )
+int ProtectedHostages( CBasePlayer *shooter, float ( *feet )[3], float *height, int *entOf, int cap, int &living, bool everyHostage = false )
 {
 	living = 0;
 	if( !shooter || !g_pGameRules || !g_pGameRules->Mode() || !g_pGameRules->Mode()->KeepsHostages())
@@ -407,7 +407,7 @@ int ProtectedHostages( CBasePlayer *shooter, float ( *feet )[3], float *height, 
 	tf_bot::HostageView hv[tf_hostage_server::kMaxRecords];
 	const int nh = tf_hostage_server::Snapshot( hv, tf_hostage_server::kMaxRecords, nullptr );
 	living = nh;
-	const bool rebel = shooter->m_tfTeam == tf_teams::Team::Rebel;
+	const bool rebel = shooter->m_tfTeam == tf_teams::Team::Rebel && !everyHostage;		// P15cu.6b: the knife spares every hostage (a Special Force-led one too: a ghost hits it only under the hunter rule)
 	int nk = 0;
 	for( int i = 0; i < nh && nk < cap; i++ )
 	{
@@ -420,6 +420,20 @@ int ProtectedHostages( CBasePlayer *shooter, float ( *feet )[3], float *height, 
 	}
 	return nk;
 }
+}
+
+// P15cu.6b: the knife reaches only a short way: a hostage (every one: a ghost hits a Special Force-led hostage only under the hunter rule, GhostHostageMove) whose body is within reachU of the eye along the swing holds it
+bool tf_bot_perception::HostageInMeleeLine( CBasePlayer *bot, const Vector &aimDir, float reachU )
+{
+	float feet[tf_hostage_server::kMaxRecords][3], height[tf_hostage_server::kMaxRecords];
+	int entOf[tf_hostage_server::kMaxRecords], nh = 0;
+	const int nk = ProtectedHostages( bot, feet, height, entOf, tf_hostage_server::kMaxRecords, nh, true );
+	if( nk == 0 )
+		return false;
+	const Vector eye = bot->EyePosition();
+	const Vector end = eye + aimDir * reachU;
+	const float m[3] = { eye.x, eye.y, eye.z }, t[3] = { end.x, end.y, end.z };
+	return tf_bot::HostageInLineOfFire( m, t, feet, height, nk, nullptr, 8.0f );
 }
 
 bool tf_bot_perception::HostageInLine( CBasePlayer *shooter, const Vector &aimDir, float dist )

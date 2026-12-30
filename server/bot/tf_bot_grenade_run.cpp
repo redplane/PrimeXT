@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_grenade_weapon.h"
 #include "weapons/m61.h"
 #include "weapons/flashbang.h"
+#include "weapons/tf_flashbang.h"
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_chat_server.h"
 #include "bot/tf_bot_nav.h"
@@ -35,6 +36,13 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_nav_world.h"
 #include "tf_zombie_server.h"
 #include <math.h>
+
+#ifdef TF_DEV_TESTS
+extern cvar_t tf_dev_ghost_b_cvar;
+static bool SneakBHostageOn( void ) { return tf_dev_ghost_b_cvar.value > 0.0f; }		// P15cu.6b: 0 = the flashbang of tf-base-460 (the evidence's baseline)
+#else
+static bool SneakBHostageOn( void ) { return true; }
+#endif
 #include <string.h>
 
 using namespace tf_bot;
@@ -899,6 +907,33 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 	{
 		int nc = 0;
 		in.flashLanding = FlashLandingFor( pl, o.pos, flashLand, nc );
+		// P15cu.6b: a Rebel (a ghost) never hurts a hostage Special Force does not lead with a flashbang either (its concussion hurt a held hostage 3.3 m from the target: 11.7 of 100): no landing within 8 m of one
+		if( in.flashLanding && SneakBHostageOn() && pl->m_tfTeam == tf_teams::Team::Rebel && tf_mode::Active() && tf_mode::Active()->KeepsHostages())
+		{
+			// the real damage rule (tf_flashbang::Damage over the walls the burst crosses) decides: a protected hostage that would lose health holds the throw
+			CBaseEntity *hh[tf_hostage_server::kMaxRecords];
+			const int nall = tf_hostage_server::HostageEntitiesFrame( hh, tf_hostage_server::kMaxRecords );
+			const Vector src = flashLand + Vector( 0, 0, 1 );
+			int nhit = 0;
+			for( int i = 0; i < nall; i++ )
+			{
+				if( !tf_bot::HoldsFireFor( true, tf_hostage_server::ControlOf( hh[i] )))
+					continue;
+				const Vector body = hh[i]->BodyTarget( src );
+				const float dist = ( body - src ).Length();
+				if( dist > DefOfKind( GrenadeKind::Flash ).blastRadius )
+					continue;
+				const FlashPath path = TF_FlashPath( src, body, nullptr, hh[i]->edict());
+				if( tf_flashbang::Damage( DefOfKind( GrenadeKind::Flash ), fmaxf( 0.0f, dist - 3.5f * kUnitsPerMeter ), path.wallU ) > 0.0f )		// the burst lies where the grenade stops rolling: up to 3.5 m from the landing
+					nhit++;
+			}
+			if( nhit > 0 )
+			{
+				in.flashLanding = false;
+				if( now >= m_skipLogAt )
+					ALERT( at_console, "TFBOTH holdflash slot=%d hostages=%d\n", m_index, nhit );
+			}
+		}
 		( in.flashLanding ? m_gs.flashOk : m_gs.flashNo )++;
 		if( !in.flashLanding && now >= m_skipLogAt )
 			ALERT( at_aiconsole, "TFBOT throw-flash slot=%d why=%s candidates=%d note=no-landing\n", m_index, OpportunityName( o.kind ), nc );
