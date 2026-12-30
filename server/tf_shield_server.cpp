@@ -13,6 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "monsters.h"
 #include "weapons.h"
 #include "player.h"
+#include "gamerules.h"
 #include "studio.h"
 #include "matrix.h"
 #include "mathlib.h"
@@ -544,11 +545,51 @@ void Log( CBasePlayer *holder, tf_shield::Carry carry, tf_shield::Kind kind, CBa
 #endif
 }
 
+namespace
+{
+int g_meleeFiltered = 0;	// open MeleeFiltered scopes
+}
+
+MeleeFiltered::MeleeFiltered() { g_meleeFiltered++; }
+MeleeFiltered::~MeleeFiltered() { if( g_meleeFiltered > 0 ) g_meleeFiltered--; }
+
+bool MeleeOnShield( CBaseEntity *victim, CBasePlayer *attacker, float damage, MeleeStop &out )
+{
+	out.crossed = false;
+	out.point = g_vecZero;
+	out.carry = tf_shield::Carry::None;
+	out.reduction = 0;
+	out.before = damage;
+	out.after = damage;
+	if( !victim || !victim->pev || !victim->IsPlayer() || !attacker || !attacker->pev || attacker == victim || damage <= 0.0f )
+		return false;
+	CBasePlayer *holder = static_cast<CBasePlayer *>( victim );
+	if( g_pGameRules && !g_pGameRules->FPlayerCanTakeDamage( holder, attacker ))
+		return false;	// friendly fire off: nothing is hit, so nothing is heard
+	tf_shield::Box box;
+	if( !BoxFor( holder, box, out.reduction, out.carry ))
+		return false;
+	const Vector src = attacker->pev->origin + attacker->pev->view_ofs;
+	const Vector dst = holder->pev->origin;
+	const float s[3] = { src.x, src.y, src.z }, e[3] = { dst.x, dst.y, dst.z };
+	float f = 0.0f;
+	if( !tf_shield::SegmentHitsBox( box, s, e, f ))
+		return false;
+	out.crossed = true;
+	out.point = src + ( dst - src ) * f;
+	out.after = damage <= (float)out.reduction ? 0.0f : damage - (float)out.reduction;
+	HitEffects( holder, out.point, ( dst - src ).Normalize());
+	Log( holder, out.carry, tf_shield::Kind::Melee, attacker, ( out.point - src ).Length(), (int)damage, out.reduction, (int)out.after );
+	return true;
+}
+
 float FilterDamage( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attacker, float damage, int bitsDamageType )
 {
 	if( damage <= 0.0f || !victim || !victim->pev )
 		return damage;
 	tf_shield::Kind kind = tf_shield::HookKind( bitsDamageType, DMG_BLAST | DMG_CONCUSSION );
+	if( g_meleeFiltered > 0 && kind == tf_shield::Kind::Melee )
+		return damage;	// P15cu.5: the knife's shield was applied in tf_player_melee
 	Vector src;
 	if( kind == tf_shield::Kind::Blast )
 	{

@@ -5,6 +5,7 @@ tf_ghost_test.cpp - Tactical Force P15cf.6: tf_test_ghost (test build only)
   tf_test_ghost viewmodel         (P15cg.3) the view model code of a ghost (still 1, walk 14, run 27, strike 27) and a Special Force player (0)
   tf_test_ghost speed             (P15cf.8) maxspeed and the tfgh key of every player against the ghost speed rule
   tf_test_ghost bombround <a|b|real> [defuse|explode|sfdead]  (P15cl.1) a planted bomb decides the round with every ghost dead
+  tf_test_ghost backstab <ghost#> <Special Force#> <front|behind|arc>  (P15cu.5) the ghost knife (slash and full stab) from the front, from behind and at 30 / 44 / 46 / 90 degrees off behind
   tf_test_ghost armour [n]        (P15cu.3) n spawns of a ghost bot: the ordinary bot armour rule (hard / expert always, easy / normal 50-90 %), never a shield
   tf_test_ghost equip [client#] [none|kevlar|kevlar-helmet]  (P15cu.3) the optional armour is the one the loadout of that Rebel must give
   tf_test_ghost pickup <client#>  a Rebel touches a dropped AK-47, a weaponbox, an armoury AWP, an M61, a flashbang, a shield and the C4 (each pick-up is the real touch path)
@@ -42,6 +43,10 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_radar.h"
 #include "weapons/tf_speed.h"
 #include "tf_viewmodel_opacity.h"
+#include "tf_player_melee.h"
+#include "weapons/tf_melee.h"
+#include "weapons/knife.h"
+#include "tf_loadout_choice.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1007,6 +1012,93 @@ void TF_GhostBombRound_Frame( void )
 	}
 }
 
+// ---- P15cu.5 (AC1 - AC3): the ghost knife from behind. tf_test_ghost backstab <attacker#> <victim#> <front|behind|arc>: the attacker (a living ghost, a human or a bot) knifes the Special Force
+// player <victim#> (100 HP... set to 1000 for the measure, Kevlar 100, or none) from the front, from straight behind, or at 30, 44, 46 and 90 degrees off straight behind, a slash and a full stab
+// each (the real tf_player_melee code, the real shield / armour / TakeDamage path). The victim's pitch is also tilted (looking up): the flat angle decides. One line per case.
+namespace
+{
+bool BackstabCase( CBasePlayer *att, CBasePlayer *vic, const char *label, float offDeg, int side, bool stab, bool armour, bool lookUp )
+{
+	const tf_melee::Def *d = tf_melee::DefFor( WEAPON_KNIFE );
+	if( !d )
+		return false;
+	vic->pev->health = 1000.0f;
+	vic->pev->armorvalue = armour ? 100.0f : 0.0f;
+	vic->m_iTfArmorKind = armour ? (int)tf_loadout_choice::ArmorKind::Kevlar : (int)tf_loadout_choice::ArmorKind::None;
+	vic->pev->velocity = g_vecZero;
+	vic->pev->angles.x = lookUp ? -70.0f : 0.0f;
+	vic->pev->v_angle.x = lookUp ? -70.0f : 0.0f;
+	const float pi = 3.14159265358979f;
+	const float ang = ( vic->pev->angles.y + 180.0f + side * offDeg ) * pi / 180.0f;
+	const Vector dir( cosf( ang ), sinf( ang ), 0.0f );
+	att->pev->origin = vic->pev->origin + dir * 40.0f;
+	UTIL_SetOrigin( att, att->pev->origin );
+	att->pev->velocity = g_vecZero;
+	const Vector eyeToChest = vic->pev->origin - ( att->pev->origin + att->pev->view_ofs );
+	const float horiz = sqrtf( eyeToChest.x * eyeToChest.x + eyeToChest.y * eyeToChest.y );
+	att->pev->v_angle = Vector( atan2f( -eyeToChest.z, horiz ) * 180.0f / pi, UTIL_VecToYaw( eyeToChest ), 0.0f );
+	att->pev->angles = att->pev->v_angle;
+	att->pev->fixangle = 1;
+	const bool attBot = ( att->pev->flags & FL_FAKECLIENT ) != 0, vicBot = ( vic->pev->flags & FL_FAKECLIENT ) != 0;
+	const int raw = stab ? tf_melee::StabDamage( *d, d->stabReach, 1.0f ) : tf_melee::SlashDamage( *d );
+	const float base = (float)tf_melee::BotBonusDamage( raw, attBot, !vicBot );
+	const float mult = offDeg <= 45.0f ? 1.5f : 1.0f;
+	const float want = base * mult * ( armour ? 0.9f : 1.0f );
+	const float h0 = vic->pev->health;
+	bool touched = true;
+	if( stab )
+	{
+		TraceResult tr;
+		tf_player_melee::Hit h;
+		touched = tf_player_melee::TraceMelee( att, d->stabReach, tr, h ) && h.target == vic;
+		if( touched )
+			tf_player_melee::ApplyMeleeDamage( att, *d, h, raw, d->stabSound );
+	}
+	else
+		touched = tf_player_melee::Slash( att, *d, "knife" ) == tf_melee::SlashResult::Flesh;
+	const float lost = h0 - vic->pev->health;
+	const bool ok = touched && fabsf( lost - want ) <= 1.01f && ( want < 100.0f || lost >= 100.0f );
+	Check( ok, "backstab %s: %s %s, %s, %s: lost %.0f HP, expected %.2f (base %.0f x %.1f%s), the full stab %s a 100 HP man", label, attBot ? "bot ghost" : "human ghost", stab ? "stab" : "slash",
+		armour ? "Kevlar" : "no armour", lookUp ? "victim looking up" : "victim level", lost, want, base, mult, armour ? " x 0.9" : "", lost >= 100.0f ? "kills" : "does not kill" );
+	vic->pev->health = 1000.0f;
+	return ok;
+}
+
+void CmdBackstab( void )
+{
+	CBasePlayer *att = PlayerAt( CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 0 ), *vic = PlayerAt( CMD_ARGC() > 3 ? atoi( CMD_ARGV( 3 )) : 0 );
+	const char *mode = CMD_ARGC() > 4 ? CMD_ARGV( 4 ) : "behind";
+	if( !att || !vic || att == vic || !tf_ghost_server::IsGhost( att ) || vic->m_tfTeam != tf_teams::Team::SpecialForce || !vic->IsAlive())
+	{
+		Check( false, "backstab: usage tf_test_ghost backstab <ghost client#> <living Special Force client#> <front|behind|arc>" );
+		return;
+	}
+	if( !strcmp( mode, "front" ))
+	{
+		for( int stab = 0; stab < 2; stab++ )
+			BackstabCase( att, vic, "front", 180.0f, 1, stab != 0, true, false );
+	}
+	else if( !strcmp( mode, "behind" ))
+	{
+		for( int stab = 0; stab < 2; stab++ )
+			for( int armour = 1; armour >= 0; armour-- )
+				BackstabCase( att, vic, "behind", 0.0f, 1, stab != 0, armour != 0, false );
+	}
+	else
+	{
+		const float offs[4] = { 30.0f, 44.0f, 46.0f, 90.0f };
+		for( int k = 0; k < 4; k++ )
+			for( int side = -1; side <= 1; side += 2 )
+				for( int up = 0; up < 2; up++ )
+				{
+					char label[48];
+					snprintf( label, sizeof( label ), "arc %.0f deg (side %d)", offs[k], side );
+					BackstabCase( att, vic, label, offs[k], side, false, true, up != 0 );
+				}
+	}
+}
+}
+
 namespace
 {
 void Cmd_TestGhost_f( void )
@@ -1039,13 +1131,15 @@ void Cmd_TestGhost_f( void )
 		CmdImmune();
 	else if( !strcmp( what, "botshield" ))
 		CmdBotShield();
+	else if( !strcmp( what, "backstab" ))
+		CmdBackstab();
 	else if( !strcmp( what, "armour" ))
 		CmdArmour();
 	else if( !strcmp( what, "damage" ))
 		CmdDamage();
 	else
 	{
-		ALERT( at_console, "TFGHOSTTEST FAIL unknown stage %s (equip, pickup, vipkit, view, speed, viewmodel, immune, botshield, armour, damage, bombround)\n", what );
+		ALERT( at_console, "TFGHOSTTEST FAIL unknown stage %s (equip, pickup, vipkit, view, speed, viewmodel, immune, botshield, armour, damage, backstab, bombround)\n", what );
 		return;
 	}
 	ALERT( at_console, "tf_test_ghost %s: %d passed, %d failed\n", what, g_passed, g_failed );
