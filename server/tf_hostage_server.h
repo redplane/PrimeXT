@@ -48,7 +48,7 @@ int RecordOrigins( float ( *out )[3], int cap );		// P15ct.3: the map's hostage 
 // P15cq.6 (H73, D6.2): the nearest rescue zone within `range` (a straight line to its box) that a hostage's eye sees: a clear line to the zone's rescue point or to the middle of its box. zone, point (the floor under the middle) and dist are set
 bool ZoneSeenFrom( const Vector &eye, float range, int &zone, Vector &point, float &dist );
 // P15cq.6 (D6.3): the waypoint a hostage runs to for the zone: a node just inside it in the hostage graph of fromNode, else an approach node of that zone (the walk goes on to the zone's middle); false = none
-bool ZoneGoalNode( int zone, int fromNode, float now, int &node, bool &inside );
+bool ZoneGoalNode( int zone, int fromNode, float now, int &node, bool &inside, const int *skip = nullptr, int nSkip = 0 );	// P15ct.8: skip = nodes not to pick (a goal whose last stretch was walked in vain)
 bool ZoneCentre( int i, Vector &out );		// the middle of zone i (tests)
 struct RadarHostage { int ent; Vector origin; int radarTeam; };	// P15cq.7 (H75): radarTeam 0 nobody, 1 Rebels, 2 Special Force (tf_hostage_control::RadarTeamFor)
 int RadarList( RadarHostage *out, int cap );			// P15cq.7: every living, not rescued hostage with its entity index, origin and controlling team (once per radar think)
@@ -57,10 +57,24 @@ int HostageEntities( CBaseEntity **out, int max );	// the living hostage_entity 
 bool StrictFollowOn( void );
 #ifdef TF_DEV_TESTS
 extern cvar_t tf_dev_hostage_strict;
+extern cvar_t tf_dev_hostage_zonerun;
+extern cvar_t tf_dev_hostage_walkblock;
 #endif
 int FollowersOf( int leaderIndex, CNpcHostage **out, int cap );	// the living hostages that follow that player, by their place in his file (the order they started following)
 void NoteHandover( void );					// H104: one hostage was handed over to another Special Force member (counted per round, logged with the next round start)
-int Handovers( void );						// the hand-overs of the round so far
+int Handovers( void );
+// P15ct.8 (H105 to H109): the zone run of a hostage that nobody leads
+bool ZoneRunOn( void );					// always true in the real game; the test-build cvar tf_dev_hostage_zonerun 0 stops every zone run start (a test aid)
+void OnRoundLive( void );					// the mode's OnRoundLive: the round went Live (the clock of LiveFor starts)
+float LiveFor( void );						// seconds since the round went Live; 0 before it did
+bool TakeRunSearch( void );					// AC9: at most 2 zone-run route searches per server frame for all hostages (true = this one may search)
+float SinceFight( const Vector &at, float radius );		// seconds since the newest shot, impact or blast mark within radius of `at` (1e9 = none kept)
+enum class RunEvent : unsigned char { Started = 0, RescuedAlone, EndedUnsafe, Hid };
+void NoteRun( RunEvent e );					// counted per round (the round summary line of ResetRound)
+void RunCounts( int &started, int &rescued, int &unsafe, int &hid );
+#ifdef TF_DEV_TESTS
+void NoteRunCost( float us );				// AC9 evidence: one call of the zone-run code took us microseconds (summed per frame; the round summary prints the worst frame)
+#endif						// the hand-overs of the round so far
 // P15cm.3b (H42, H44): the link view of a hostage's route search (no link into a kNodeNoHostage node, none through a breakable, only the links a person takes: tf_hostage_rules::HostageMayTake);
 // the one object CNpcHostage::PathLinkCost returns and a Special Force bot that leads hostages plans with (P15cm.6)
 const tf_nav::ILinkCost *HostageLinkCost( void );
@@ -95,7 +109,7 @@ float ZoneHalfWidth( int i );						// half of the shorter horizontal side of zon
 void NoteShot( const Vector &gunPos );		// tf_bullets: once per trigger pull, at the gun position
 void NoteImpact( const Vector &hitPos );	// tf_bullets: the end of a bullet's trace when it hit something
 void NoteExplosion( const Vector &pos );	// the frag, the flashbang and the C4 blast
-int FightNear( const Vector &at, Vector &markPos, float window = -1.0f );	// the nearest mark within 10 m and 3 s of `at` (its index), -1 for none; markPos is its position
+int FightNear( const Vector &at, Vector &markPos, float window = -1.0f, float radius = -1.0f );	// the nearest mark within 10 m and 3 s of `at` (its index), -1 for none; markPos is its position
 float ZoneDistance( const Vector &p );		// how far p is from the nearest rescue zone box (0 inside); 1e9 with no zone
 bool CallFromCrosshair( CBasePlayer *pl );	// CBasePlayer::PlayerUse, Use pressed: a living hostage under the crosshair within 15 m is called (true = handled, the normal Use search is skipped)
 // P15cm.4: what the hostages remember for the map (H28, H30 to H34); cleared at the map start (Clear)
