@@ -58,6 +58,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_player_grenade.h"
 #include "tf_bullets.h"
 #include "tf_occlusion.h"
+#include "weapons/tf_speed.h"
+#include "tf_hostage_follow.h"
 #include "nav/tf_nav_world.h"
 #include "nav/tf_navmesh_world.h"
 #include <string.h>
@@ -75,7 +77,7 @@ const char *SpMp( void ) { return gpGlobals->maxClients > 1 ? "multiplayer" : "s
 
 void Line( const char *stage, bool ok, const char *fmt = "", ... )
 {
-	char buf[300];
+	char buf[900];
 	va_list ap;
 	va_start( ap, fmt );
 	vsnprintf( buf, sizeof( buf ), fmt, ap );
@@ -361,7 +363,7 @@ bool FindSurface( CNpcHostage *h, bool ledge, Vector &out )
 
 void Finish( const char *stage, bool ok, const char *fmt = "", ... )
 {
-	char buf[300];
+	char buf[900];
 	va_list ap;
 	va_start( ap, fmt );
 	vsnprintf( buf, sizeof( buf ), fmt, ap );
@@ -399,7 +401,21 @@ void UpdateCamera( void )
 {
 	if( !g_cam.on )
 		return;
-	CNpcHostage *h = HostageN( g_cam.n );
+	CNpcHostage *h = nullptr;
+	if( g_cam.n == 99 )
+	{
+		// P15ct.7: the last follower of the file (the one with the most followers ahead of it): the camera behind it shows the whole file
+		int best = -1;
+		for( int i = 0; i < 8; i++ )
+			if( CNpcHostage *c = HostageN( i ))
+				if( c->Following() && c->DevFileOrder() > best )
+				{
+					best = c->DevFileOrder();
+					h = c;
+				}
+	}
+	else
+		h = HostageN( g_cam.n );
 	CBasePlayer *host = nullptr;
 	for( int i = 1; i <= gpGlobals->maxClients && i < 33 && !host; i++ )
 	{
@@ -1526,6 +1542,34 @@ void ParkRebels( CNpcHostage *h )
 	}
 }
 
+// P15ct.7 (H104): a Special Force member within 10 m in sight takes a hostage whose rescuer dies (hostages start beside Special Force since P15ct.3): the stages of the rescuer's death need nobody near,
+// so every other Special Force player is put 40 m or more away (a set-up change: the expectations of the stage stay)
+void ParkOtherSf( CNpcHostage *h, CBasePlayer *keep )
+{
+	const float m = tf_hostage_rules::kInchesPerMeter;
+	int k = 0;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !p || p == keep || !p->IsPlayer() || !p->IsAlive() || p->m_tfTeam != tf_teams::Team::SpecialForce || !tf_nav_world::Loaded())
+			continue;
+		const tf_nav::Graph &g = tf_nav_world::Graph();
+		int seen = 0;
+		for( int n = 0; n < g.Count(); n++ )
+		{
+			const Vector fl = tf_nav_world::ToVector( g.At( n ).floor );
+			if(( fl - h->GetAbsOrigin()).Length() < 40.0f * m )
+				continue;
+			Vector o;
+			if( seen++ < k * 7 || !FloorSpot( fl, p, o ))
+				continue;
+			PutPlayer( p, o, h->GetAbsOrigin());
+			k++;
+			break;
+		}
+	}
+}
+
 void ControlThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 {
 	using tf_hostage_control::Control;
@@ -2397,6 +2441,980 @@ void BotPickupThink( void )
 }
 }
 
+namespace
+{
+// ---- P15ct.7: the strict follow stages (strict-follow, strict-fight, strict-takeover, strict-handover, strict-stuck, strict-jump) ----
+constexpr int kStMax = 4;
+struct StrictRun
+{
+	int kind = 0;				// 0 follow, 1 fight, 2 takeover, 3 handover, 4 stuck, 5 jump
+	int pace = 0;				// 0 walk, 1 run, 2 crouch, 3 mixed
+	int n = 1, phase = 0;
+	EHANDLE hs[kStMax];
+	EHANDLE a, b, body;
+	int route[1024] = {};
+	int routeN = 0, idx = 0;
+	bool hasFinal = false;
+	Vector final;
+	float routeLen = 0.0f, travelled = 0.0f;
+	float t0 = 0.0f, tPhase = 0.0f, stopUntil = 0.0f, nextStopAt[2] = {};
+	int stopsDone = 0;
+	bool stopped[2] = {};
+	float stopTime[2] = {};
+	bool stopChecked[2] = {};
+	bool stopOk[2] = {};
+	// the snapshot of each follower (it is removed when rescued)
+	tf_hostage_follow::LagStats lag[kStMax];
+	float standMax[kStMax] = {}, modeT[kStMax][4] = {}, lagNow[kStMax] = {};
+	int stalls[kStMax] = {}, rec[kStMax][4] = {};
+	bool gone[kStMax] = {};
+	int orderViol = 0, crouched = 0, notFollowing = 0, paused = 0, cowered = 0, fightSeen = 0, graphThenTrail = 0;
+	float bodyAt = 0.0f, stallSeen = 0.0f;
+	Vector fightEye, spot, hostPos0;
+	int flags = 0, fightK = 0, bodyK = 0;
+	float routeDoneAt = 0.0f, leaderMovedAt = 0.0f, nextPush = 0.0f;
+	int pushes = 0;
+	int leaderSnaps = 0;
+	float fightP95[2] = {}, fightMax[2] = {}, fightStand[2] = {};
+	Vector lastLeaderPos;
+	char note[200] = {};
+	float standMaxAll = 0.0f;
+	bool mapDoorsOpened = false;
+} g_st;
+
+const char *StrictPaceName( int p ) { return p == 0 ? "walk" : ( p == 1 ? "run" : ( p == 2 ? "crouch" : "mixed" )); }
+
+CNpcHostage *StHostage( int i )
+{
+	CNpcHostage *h = i >= 0 && i < kStMax && g_st.hs[i] ? dynamic_cast<CNpcHostage *>( (CBaseEntity *)g_st.hs[i] ) : nullptr;
+	return h && h->pev->deadflag == DEAD_NO && !( h->pev->flags & FL_KILLME ) && !h->Rescued() ? h : nullptr;
+}
+
+void OpenDoorsForLeader( CBasePlayer *sf )
+{
+	// as the lead stage: a door that opens when a player walks into it is opened and kept open (the leader of a real round has opened it for the hostages behind him)
+	for( const char *cls : { "func_door", "func_door_rotating" } )
+		for( CBaseEntity *d = nullptr; ( d = UTIL_FindEntityByClassname( d, cls )) != nullptr; )
+			if( tf_navmesh_world::WalkThroughDoor( d->edict()))
+			{
+				d->pev->spawnflags |= 32;		// SF_DOOR_NO_AUTO_RETURN
+				d->Use( sf, sf, USE_ON, 1.0f );
+			}
+}
+
+// the route of the hostage's own search from h to a rescue spot (the stages deep, inside, approach, inside-any, as the bot and the lead stage do): st.route, st.routeN, st.final
+bool StrictRoute( CNpcHostage *h, StrictRun &st, bool allowLeaps )
+{
+	st.routeN = 0;
+	st.hasFinal = false;
+	if( !tf_nav_world::Loaded())
+		return false;
+	const int from = tf_nav_world::NearestReachableNode( h->FeetPos(), tf_hostage_rules::kAbilityHostage, h->edict());
+	static unsigned char goalFlags[tf_nav::kMaxNodes];
+	static int goalZone[tf_nav::kMaxNodes];
+	for( int stage = 0; stage < tf_hostage_server::kStageCount && from >= 0 && st.routeN == 0; stage++ )
+	{
+		if( tf_hostage_server::MarkZoneGoals( goalFlags, goalZone, tf_nav::kMaxNodes, stage < tf_hostage_server::kStageInsideAny ? from : -1, stage, gpGlobals->time ) <= 0 )
+			continue;
+		tf_nav::Path *p = new tf_nav::Path();
+		tf_nav_world::ResetSearchBudget();
+		// the plain walking route first (a person leads along stairs and corridors, not off every ledge): jumps and drops only when the map has no other way, or for strict-jump
+		bool found = false;
+		if( !allowLeaps )
+			found = tf_nav_world::FindPathToAny( from, goalFlags, tf_hostage_rules::kAbilityHostage & ~( tf_nav::kAbilityDrop | tf_nav::kAbilityJump ), nullptr, gpGlobals->time, *p, h->DevLinkCost()) == tf_nav::SearchResult::Found && p->count > 1;
+		if( !found )
+			found = tf_nav_world::FindPathToAny( from, goalFlags, tf_hostage_rules::kAbilityHostage, nullptr, gpGlobals->time, *p, h->DevLinkCost()) == tf_nav::SearchResult::Found && p->count > 1;
+		if( found )
+		{
+			for( int i = 0; i < p->count && i < 1024; i++ )
+				st.route[st.routeN++] = p->nodes[i];
+			const int node = p->nodes[p->count - 1];
+			if( stage == tf_hostage_server::kStageApproach && goalZone[node] >= 0 )
+			{
+				Vector zp;
+				if( tf_hostage_server::ZonePoint( goalZone[node], zp ))
+				{
+					const Vector fl = tf_nav_world::ToVector( tf_nav_world::Graph().At( node ).floor );
+					const float mid[3] = { zp.x, zp.y, zp.z }, toward[2] = { fl.x - zp.x, fl.y - zp.y };
+					float spot[3];
+					tf_hostage_rules::ApproachSpot( mid, toward, tf_hostage_server::ZoneHalfWidth( goalZone[node] ), spot );
+					st.final = Vector( spot[0], spot[1], spot[2] + 36.0f );
+					st.hasFinal = true;
+				}
+			}
+		}
+		delete p;
+	}
+	if( st.routeN < 2 )
+		return false;
+	if( !st.hasFinal )
+	{
+		// after the last waypoint the leader walks on to the middle of the zone, so that up to four followers (the last one 4.4 m behind him) are inside it as well
+		Vector zc;
+		if( tf_hostage_server::NearestZone( tf_nav_world::ToVector( tf_nav_world::Graph().At( st.route[st.routeN - 1] ).floor ), zc ) >= 0 )
+		{
+			st.final = zc + Vector( 0, 0, 36.0f );
+			st.hasFinal = true;
+		}
+	}
+	const tf_nav::Graph &gr = tf_nav_world::Graph();
+	st.routeLen = 0.0f;
+	for( int i = 1; i < st.routeN; i++ )
+		st.routeLen += ( tf_nav_world::ToVector( gr.At( st.route[i] ).floor ) - tf_nav_world::ToVector( gr.At( st.route[i - 1] ).floor )).Length();
+	return true;
+}
+
+Vector StRoutePoint( StrictRun &st, int i )
+{
+	return tf_nav_world::ToVector( tf_nav_world::Graph().At( st.route[i] ).floor ) + Vector( 0, 0, 36.0f );
+}
+
+// one frame of the leader: the pace of the stage, the stops of the mixed pace, the next waypoint of the route by real player movement (a bot driven straight at it), then the last stretch off the graph.
+// false = the route is done
+bool StDriveLeader( StrictRun &st, CBasePlayer *sf, float now )
+{
+	CTfBot *b = tf_bot_manager::Find( sf->entindex());
+	if( !b )
+		return false;
+	const Vector feet = sf->pev->origin - Vector( 0, 0, 36.0f );
+	const int last = st.kind == 1 ? st.routeN - 3 : st.routeN - 1;
+	Vector tgt;
+	bool finalLeg = false;
+	if( st.idx <= last )
+		tgt = StRoutePoint( st, st.idx ) - Vector( 0, 0, 36.0f );
+	else if( st.hasFinal && st.kind != 1 )
+	{
+		tgt = st.final - Vector( 0, 0, 36.0f );
+		finalLeg = true;
+	}
+	else
+	{
+		b->DevDrive( feet, 0.0f, false );
+		st.idx = st.routeN;
+		return false;
+	}
+	// a leader that a crate, a corner or a ledge holds for 2 s (the straight walk between two waypoints is not always one a person walks) is put on the next waypoint: a test aid for the leader only, logged;
+	// the hostages are never moved by the stage
+	if(( feet - st.lastLeaderPos ).Length2D() > 24.0f || now < st.stopUntil )
+	{
+		st.lastLeaderPos = feet;
+		st.leaderMovedAt = now;
+	}
+	else if( now - st.leaderMovedAt > 2.0f )
+	{
+		const Vector at = finalLeg ? st.final : StRoutePoint( st, st.idx );
+		Vector look = at;
+		const Vector heldAt = sf->pev->origin;
+		PutPlayer( sf, at + Vector( 0, 0, 1.0f ), look );
+		st.leaderSnaps++;
+		for( int i = 0; i < st.n; i++ )
+			if( CNpcHostage *fh = StHostage( i ))
+				fh->DevSettleAgain();
+		st.leaderMovedAt = now;
+		st.lastLeaderPos = at - Vector( 0, 0, 36.0f );
+		const char *linkStyle = "-";
+		if( !finalLeg && st.idx > 0 && st.idx < st.routeN )
+		{
+			const tf_nav::Graph &gr = tf_nav_world::Graph();
+			for( int s = 0; s < gr.At( st.route[st.idx - 1] ).linkCount; s++ )
+				if( gr.At( st.route[st.idx - 1] ).links[s].to == st.route[st.idx] )
+					linkStyle = StyleText( tf_nav::StyleFor( gr, st.route[st.idx - 1], s, tf_hostage_rules::kAbilityHostage ));
+		}
+		TraceResult ahead;
+		const Vector dirTo = Vector( at.x - heldAt.x, at.y - heldAt.y, 0 ).Length() > 1.0f ? Vector( at.x - heldAt.x, at.y - heldAt.y, 0 ).Normalize() : Vector( 1, 0, 0 );
+		UTIL_TraceHull( heldAt, heldAt + dirTo * 40.0f, ignore_monsters, human_hull, sf->edict(), &ahead );
+		ALERT( at_console, "TFHOSTAGETEST strict-leader-snap #%d to waypoint %d at (%.0f %.0f %.0f): the leader was held for 2 s at (%.0f %.0f %.0f), link style %s, ahead %s at %.0f u\n", st.leaderSnaps, st.idx, at.x, at.y, at.z, heldAt.x, heldAt.y, heldAt.z, linkStyle, ahead.pHit ? STRING( ahead.pHit->v.classname ) : "free", ahead.flFraction * 40.0f );
+		return true;
+	}
+	const Vector dd = tgt - feet;
+	if( sqrtf( dd.x * dd.x + dd.y * dd.y ) < ( finalLeg ? 30.0f : 40.0f ) && fabsf( dd.z ) < 70.0f )
+	{
+		if( finalLeg )
+			st.hasFinal = false;
+		else
+			st.idx++;
+		return true;
+	}
+	const float frac = st.routeN > 1 ? (float)st.idx / (float)st.routeN : 1.0f;
+	float cap = 0.0f;
+	bool duck = false;
+	switch( st.pace )
+	{
+	case 0: cap = tf_speed::kMinMaxSpeed; break;
+	case 1: break;
+	case 2: duck = true; break;
+	default:
+		if( frac < 0.30f ) {}
+		else if( frac < 0.50f ) cap = tf_speed::kMinMaxSpeed;
+		else if( frac < 0.60f ) duck = true;
+		break;
+	}
+	if( st.pace == 3 )
+	{
+		for( int s = 0; s < 2; s++ )
+		{
+			const float at = s == 0 ? 0.40f : 0.75f;
+			if( !st.stopped[s] && frac >= at )
+			{
+				st.stopped[s] = true;
+				st.stopUntil = now + 3.0f;
+				st.stopTime[s] = now;
+			}
+		}
+		if( now < st.stopUntil )
+		{
+			b->DevDrive( feet, 0.0f, false );		// stands where it is
+			return true;
+		}
+	}
+	b->DevDrive( tgt, cap, duck, true );
+	return true;
+}
+
+void StSnapshot( StrictRun &st )
+{
+	for( int i = 0; i < st.n; i++ )
+	{
+		CNpcHostage *h = StHostage( i );
+		if( !h )
+		{
+			st.gone[i] = true;
+			continue;
+		}
+		st.lag[i] = h->DevLag();
+		st.standMax[i] = h->DevStandRunMax();
+		st.stalls[i] = h->DevStallCount();
+		st.lagNow[i] = h->TrailLag();
+		for( int r = 0; r < 4; r++ )
+		{
+			st.rec[i][r] = h->DevRecoverCount( (tf_hostage_follow::Recover)r );
+			st.modeT[i][r] = h->DevModeTime( (tf_hostage_follow::Mode)r );
+		}
+		if( h->Ducked())
+			st.crouched++;
+		if( !h->Following())
+			st.notFollowing++;
+		if( h->PausedByFight())
+			st.paused++;
+		if( h->Cowering())
+			st.cowered++;
+		if( h->DevFightSeenAt() > 0.0f && gpGlobals->time - h->DevFightSeenAt() < 0.5f )
+			st.fightSeen++;
+		const tf_hostage_follow::Mode m = h->FollowMode();
+		if( m == tf_hostage_follow::Mode::Graph )
+			st.flags |= 1;
+		else if(( st.flags & 1 ) && ( m == tf_hostage_follow::Mode::Trail || m == tf_hostage_follow::Mode::Direct ))
+			st.flags |= 2;		// it left the trail for the graph and is on the trail again
+	}
+}
+
+// the worst follower of the stage: the numbers of the line and of the table
+struct StrictNums { float p95 = 0.0f, max = 0.0f, standMax = 0.0f; int stalls = 0; float modeT[4] = {}; int samples = 0; };
+StrictNums StNums( StrictRun &st )
+{
+	StrictNums n;
+	for( int i = 0; i < st.n; i++ )
+	{
+		if( st.lag[i].P95() > n.p95 ) n.p95 = st.lag[i].P95();
+		if( st.lag[i].Max() > n.max ) n.max = st.lag[i].Max();
+		if( st.standMax[i] > n.standMax ) n.standMax = st.standMax[i];
+		n.stalls += st.stalls[i];
+		for( int m = 0; m < 4; m++ )
+			n.modeT[m] += st.modeT[i][m];
+		n.samples += st.lag[i].Count();
+	}
+	return n;
+}
+
+bool StSetup( const char *what, int kind, int pace, int n, bool needSecond )
+{
+	CNpcHostage *first = HostageN( 0 );
+	CBasePlayer *sf = BotOfTeam( tf_teams::Team::SpecialForce ), *sf2 = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && p->IsAlive() && p->m_tfTeam == tf_teams::Team::SpecialForce && ( p->pev->flags & FL_FAKECLIENT ) && p != sf && !sf2 )
+			sf2 = p;
+	}
+	if( !first || !sf || ( needSecond && !sf2 ))
+	{
+		Line( what, false, "needs a living hostage, a Special Force bot%s", needSecond ? " and a second one" : "" );
+		return false;
+	}
+	CNpcHostage *h0 = kind == 3 || kind == 2 ? first : LeadCandidate( first );
+	Prepare();
+	g_st = StrictRun();
+	g_st.kind = kind;
+	g_st.pace = pace;
+	g_st.n = n < 1 ? 1 : ( n > kStMax ? kStMax : n );
+	g_st.a = sf;
+	g_st.b = sf2;
+	// the followers: the hostages nearest to the first one
+	CBaseEntity *all[tf_hostage_server::kMaxRecords];
+	const int total = tf_hostage_server::HostageEntities( all, tf_hostage_server::kMaxRecords );
+	int count = 0;
+	g_st.hs[count++] = h0;
+	for( int pass = 1; pass < g_st.n; pass++ )
+	{
+		CBaseEntity *best = nullptr;
+		float bestD = 1e9f;
+		for( int i = 0; i < total; i++ )
+		{
+			bool used = false;
+			for( int k = 0; k < count; k++ )
+				used = used || (CBaseEntity *)g_st.hs[k] == all[i];
+			const float d = ( all[i]->pev->origin - h0->pev->origin ).Length();
+			if( !used && d < bestD )
+			{
+				bestD = d;
+				best = all[i];
+			}
+		}
+		if( !best )
+			break;
+		g_st.hs[count++] = best;
+	}
+	g_st.n = count;
+	for( int i = 0; i < count; i++ )
+	{
+		CNpcHostage *h = StHostage( i );
+		h->DevForgetAnnounced();
+		h->pev->health = h->pev->max_health;
+		h->DevResetCall();
+	}
+	Hold( sf, "knife" );
+	if( sf2 )
+		Hold( sf2, "knife" );
+	tf_hostage_server::SetForcedRoll( 0.0f );
+	Begin( what, 0.5f );
+	g_s.hostage = h0;
+	g_s.sf = sf;
+	g_s.sf2 = sf2;
+	g_st.t0 = gpGlobals->time;
+	return true;
+}
+
+// the leader takes the first hostages as followers (a stage sets the leader; the call rules have their own stages) and the route is built
+bool StLead( const char *what )
+{
+	CNpcHostage *h0 = StHostage( 0 );
+	CBasePlayer *sf = (CBasePlayer *)(CBaseEntity *)g_st.a;
+	if( !h0 || !sf )
+		return false;
+	if( !Place( sf, h0, 2.0f * tf_hostage_rules::kInchesPerMeter, 20.0f ))
+	{
+		Finish( what, false, "no clear spot for the leader" );
+		return false;
+	}
+	if( !StrictRoute( h0, g_st, g_st.kind == 5 ))
+	{
+		Finish( what, false, "no hostage route to a rescue zone on this map from the first hostage (a map with no rescue zone or no waypoints)" );
+		return false;
+	}
+	OpenDoorsForLeader( sf );
+	// a follower is a hostage the leader could call: one more than 9 m from the first (another room, the map's far end) is put beside it, as the call range of a real round puts it (a test aid, logged)
+	for( int i = 1; i < g_st.n; i++ )
+	{
+		CNpcHostage *h = StHostage( i );
+		if( !h )
+			continue;
+		TraceResult seen;
+		UTIL_TraceLine( h0->pev->origin + h0->pev->view_ofs, h->pev->origin + h->pev->view_ofs, ignore_monsters, h0->edict(), &seen );
+		if(( h->pev->origin - h0->pev->origin ).Length() <= 9.0f * tf_hostage_rules::kInchesPerMeter && fabsf( h->pev->origin.z - h0->pev->origin.z ) < 40.0f && seen.flFraction >= 1.0f )
+			continue;
+		bool put = false;
+		for( int ring = 0; ring < 4 && !put; ring++ )
+			for( int k = 0; k < 24 && !put; k++ )
+			{
+				const float r = ( 70.0f + 30.0f * ring ), a = ( k * 15.0f + i * 40.0f ) / kRad2Deg;
+				const Vector at = h0->pev->origin + Vector( cosf( a ) * r, sinf( a ) * r, 0 );
+				const float z = FloorZ( at + Vector( 0, 0, 40 ));
+				if( z < -90000.0f || fabsf( z - h0->pev->origin.z ) > 40.0f )
+					continue;
+				TraceResult tr;
+				UTIL_TraceLine( h0->pev->origin, Vector( at.x, at.y, h0->pev->origin.z ), ignore_monsters, h0->edict(), &tr );
+				if( tr.flFraction < 1.0f )
+					continue;
+				bool closeBy = false;
+				for( int j = 0; j < i; j++ )
+					if( CNpcHostage *o = StHostage( j ))
+						closeBy = closeBy || ( o->pev->origin - Vector( at.x, at.y, o->pev->origin.z )).Length() < 56.0f;
+				if( closeBy || !PutHostage( h, Vector( at.x, at.y, z )))
+					continue;
+				put = true;
+			}
+		ALERT( at_console, "TFHOSTAGETEST strict-follower-put ent=%d beside the first hostage (%s)\n", h->entindex(), put ? "ok" : "no spot" );
+	}
+	for( int i = 0; i < g_st.n; i++ )
+		StHostage( i )->SetLeader( sf );
+	g_st.idx = 1;
+	return true;
+}
+
+void StFinishFollow( const char *name, bool pass, const char *extra )
+{
+	const StrictNums nm = StNums( g_st );
+	char per[300] = "";
+	for( int i = 0; i < g_st.n; i++ )
+		snprintf( per + strlen( per ), sizeof( per ) - strlen( per ), " f%d(p95=%.2f max=%.2f standmax=%.1f stalls=%d)", i, g_st.lag[i].P95(), g_st.lag[i].Max(), g_st.standMax[i], g_st.stalls[i] );
+	ALERT( at_console, "TFHOSTAGETEST STRICTSUM map=%s strict=%d stage=%s pace=%s n=%d p95=%.2f max=%.2f standmax=%.1f stalls=%d graph=%.1f trail=%.1f direct=%.1f samples=%d ok=%d\n", STRING( gpGlobals->mapname ), tf_hostage_server::StrictFollowOn() ? 1 : 0, name, StrictPaceName( g_st.pace ), g_st.n,
+		nm.p95, nm.max, nm.standMax, nm.stalls, nm.modeT[3], nm.modeT[2], nm.modeT[1], nm.samples, pass ? 1 : 0 );
+	Finish( name, pass, "strict=%d pace=%s n=%d rescued=%d: worst p95=%.2f m max=%.2f m longest-stand-behind=%.1f s stalls=%d |%s | %s", tf_hostage_server::StrictFollowOn() ? 1 : 0, StrictPaceName( g_st.pace ), g_st.n, tf_hostage_server::Counts().rescued, nm.p95, nm.max, nm.standMax, nm.stalls, per, extra );
+	CTfBot *b = g_st.a ? tf_bot_manager::Find( ( (CBaseEntity *)g_st.a )->entindex()) : nullptr;
+	if( b )
+		b->DevDriveStop();
+}
+
+// the file order: nobody passes another (the straight distance to the leader grows with the place in the file, 1.5 m of room), checked twice a second while he moves
+void StCheckOrder( CBasePlayer *sf, float now )
+{
+	static float next = 0.0f;
+	if( now < next )
+		return;
+	next = now + 0.5f;
+	CNpcHostage *byOrder[kStMax] = {};
+	for( int i = 0; i < g_st.n; i++ )
+		if( CNpcHostage *h = StHostage( i ))
+		{
+			const int o = h->DevFileOrder();
+			if( o >= 0 && o < kStMax )
+				byOrder[o] = h;
+		}
+	for( int o = 0; o + 1 < kStMax; o++ )
+		// along the trail (a hairpin makes the straight distances of a file cross): nobody is nearer to the leader along his path than the follower in front of it, with 1.5 m of room
+		if( byOrder[o] && byOrder[o + 1] && byOrder[o]->TrailLag() < 59.0f && byOrder[o + 1]->TrailLag() < 59.0f
+			&& byOrder[o]->TrailLag() + tf_hostage_follow::SlotDistance( o ) > byOrder[o + 1]->TrailLag() + tf_hostage_follow::SlotDistance( o + 1 ) + 59.0f )
+			g_st.orderViol++;
+}
+
+void StrictThink( void )
+{
+	const float now = gpGlobals->time;
+	const char *name = g_s.name;
+	CBasePlayer *sf = g_st.a ? (CBasePlayer *)(CBaseEntity *)g_st.a : nullptr, *sf2 = g_st.b ? (CBasePlayer *)(CBaseEntity *)g_st.b : nullptr;
+	g_s.at = now;
+	if( !sf || !sf->IsAlive())
+	{
+		if( g_st.kind != 3 )
+		{
+			StFinishFollow( name, false, "the leader died or is gone" );
+			return;
+		}
+	}
+	CNpcHostage *h0 = StHostage( 0 );
+	const float m = tf_hostage_rules::kInchesPerMeter;
+	if( g_st.kind == 0 || g_st.kind == 1 || g_st.kind == 4 || g_st.kind == 5 )
+	{
+		static float nextProgress = 0.0f;
+		if( now >= nextProgress )
+		{
+			nextProgress = now + 5.0f;
+			ALERT( at_console, "TFHOSTAGETEST strict-progress t=%.0f leader=(%.0f %.0f %.0f) idx=%d/%d final=%d speed=%.0f lag=%.2f m\n", now - g_st.t0, sf->pev->origin.x, sf->pev->origin.y, sf->pev->origin.z, g_st.idx, g_st.routeN, g_st.hasFinal ? 1 : 0, sf->pev->velocity.Length2D(), g_st.lagNow[0] / m );
+		}
+		StSnapshot( g_st );
+		if( g_st.kind == 1 && g_st.idx >= g_st.routeN - 3 )
+		{
+			if( CTfBot *lb = tf_bot_manager::Find( sf->entindex()))
+				lb->DevDrive( sf->pev->origin - Vector( 0, 0, 36 ), 0.0f, false );		// strict-fight: the leader stops before the zone
+		}
+		else if(( g_st.kind == 0 || g_st.kind == 5 ) && !( g_st.flags & 0x800 ))
+		{
+			// the leader stands until every follower is at its place (at most 12 s): the escort sets out from a settled file, as the first steps of a real one do (a test aid, logged)
+			bool settled = now - g_st.t0 > 2.5f;
+			for( int i = 0; i < g_st.n; i++ )
+				if( StHostage( i ) && g_st.lagNow[i] > 0.8f * m )
+					settled = false;
+			if( settled || now - g_st.t0 > 12.0f )
+			{
+				g_st.flags |= 0x800;
+				ALERT( at_console, "TFHOSTAGETEST strict-start after %.1f s: the file is %s\n", now - g_st.t0, settled ? "in its places" : "not settled (12 s)" );
+			}
+			if( CTfBot *lb = tf_bot_manager::Find( sf->entindex()))
+				lb->DevDrive( sf->pev->origin - Vector( 0, 0, 36 ), 0.0f, false );
+		}
+		else if( g_st.kind != 4 || g_st.phase < 2 )
+			StDriveLeader( g_st, sf, now );
+		if( g_st.kind == 0 || g_st.kind == 5 )
+			StCheckOrder( sf, now );
+	}
+	switch( g_st.kind )
+	{
+	case 0:
+	case 5:
+	{
+		// mixed: after each stop of the leader it is within its place + 0.5 m within 2 s
+		for( int s = 0; s < 2; s++ )
+			if( g_st.stopped[s] && !g_st.stopChecked[s] && now - g_st.stopTime[s] >= 2.0f )
+			{
+				g_st.stopChecked[s] = true;
+				bool ok = true;
+				for( int i = 0; i < g_st.n; i++ )
+					if( StHostage( i ) && g_st.lagNow[i] > 0.5f * m )
+						ok = false;
+				g_st.stopOk[s] = ok;
+			}
+		const int rescued = tf_hostage_server::Counts().rescued;
+		const bool routeDone = g_st.idx >= g_st.routeN && !g_st.hasFinal;
+		if( routeDone && g_st.routeDoneAt == 0.0f )
+		{
+			g_st.routeDoneAt = now;
+			g_st.nextPush = now + 4.0f;
+		}
+		// a rescue zone can be smaller than the file (the last follower stands 3.7 m behind him): the leader walks on into it, 2.4 m at a time along his last leg, until they are in (a test aid, logged)
+		if( routeDone && rescued < g_st.n && now >= g_st.nextPush && g_st.pushes < 4 )
+		{
+			Vector dir = g_st.final - StRoutePoint( g_st, g_st.routeN - 1 );
+			dir.z = 0.0f;
+			dir = dir.Length() > 1.0f ? dir.Normalize() : Vector( 1, 0, 0 );
+			const Vector from = sf->pev->origin;
+			TraceResult tr;
+			UTIL_TraceHull( from, from + dir * 96.0f, ignore_monsters, human_hull, sf->edict(), &tr );
+			g_st.final = tr.vecEndPos;
+			g_st.hasFinal = true;
+			g_st.leaderMovedAt = now;
+			g_st.lastLeaderPos = from - Vector( 0, 0, 36.0f );
+			g_st.pushes++;
+			g_st.nextPush = now + 4.0f;
+			ALERT( at_console, "TFHOSTAGETEST strict-leader-push #%d: the leader walks on into the zone (%d of %d rescued)\n", g_st.pushes, rescued, g_st.n );
+		}
+		if( rescued >= g_st.n || now - g_st.t0 > 190.0f || ( routeDone && now - g_st.routeDoneAt > 25.0f ))
+		{
+			const StrictNums nm = StNums( g_st );
+			bool pass = rescued >= g_st.n && nm.p95 <= 1.5f && nm.max <= 4.0f && nm.standMax <= 1.0f && g_st.orderViol == 0;
+			const bool wantStops = g_st.pace == 3;
+			bool stopsOk = true;
+			for( int s = 0; wantStops && s < 2; s++ )
+				stopsOk = stopsOk && g_st.stopChecked[s] && g_st.stopOk[s];
+			const bool wantCrouch = g_st.pace == 2 || g_st.pace == 3;
+			pass = pass && stopsOk && ( !wantCrouch || g_st.crouched > 0 );
+			char extra[220];
+			snprintf( extra, sizeof( extra ), "leader-snaps=%d stops-ok=%d/%d order-violations=%d crouched-samples=%d rescued=%d/%d secs=%.0f%s", g_st.leaderSnaps, ( g_st.stopOk[0] ? 1 : 0 ) + ( g_st.stopOk[1] ? 1 : 0 ), wantStops ? 2 : 0, g_st.orderViol, g_st.crouched, rescued, g_st.n, now - g_st.t0, g_st.kind == 5 ? ( ( g_st.flags & 2 ) ? " graph-then-trail=1" : " graph-then-trail=0" ) : "" );
+			if( g_st.kind == 5 )
+			{
+				const bool left = ( g_st.flags & 1 ) != 0, back = ( g_st.flags & 2 ) != 0;
+				if( !left )
+				{
+					Line( name, true, "-- (skipped: on this route no stretch of the leader's trail was one a hostage cannot walk, the follower never left the trail for the graph; %s)", extra );
+					g_s.active = false;
+					tf_hostage_server::SetForcedRoll( -1.0f );
+					if( CTfBot *lb = tf_bot_manager::Find( sf->entindex())) lb->DevDriveStop();
+					return;
+				}
+				pass = rescued >= g_st.n && back && nm.standMax <= 3.0f;
+			}
+			StFinishFollow( name, pass, extra );
+		}
+		return;
+	}
+	case 1:
+	{
+		// strict-fight: a neutral and a coward follow a walking Special Force leader; five shots and impacts 8 m away
+		CNpcHostage *h1 = StHostage( 1 );
+		if( !h0 || !h1 )
+		{
+			StFinishFollow( name, false, "a follower is gone before the fight" );
+			return;
+		}
+		if( g_st.phase == 0 )
+		{
+			const bool settled = g_st.lagNow[0] <= 1.0f * m && g_st.lagNow[1] <= 1.0f * m;
+			if(( settled && now - g_st.t0 > 8.0f ) || now - g_st.t0 > 40.0f )
+			{
+				h0->DevLagReset();
+				h1->DevLagReset();
+				g_st.phase = 1;
+				g_st.tPhase = now;
+				g_st.n = 2;
+				// the fight: 8 m from the first follower on a clear line
+				bool found = false;
+				for( int k = 0; k < 72 * 5 && !found; k++ )
+				{
+					const float r = ( k % 72 ) * 5.0f / kRad2Deg;
+					static const float kDist[5] = { 8.0f, 7.0f, 9.0f, 6.0f, 10.0f };		// 8 m from the follower, or as near to it as the map allows (within the 10 m of the gunfight rule)
+					Vector o;
+					if( FloorSpot( h0->pev->origin + Vector( cosf( r ), sinf( r ), 0 ) * kDist[k / 72] * m, sf, o ))
+					{
+						TraceResult tr;
+						UTIL_TraceLine( h0->pev->origin + h0->pev->view_ofs, o + Vector( 0, 0, 28 ), ignore_monsters, h0->edict(), &tr );
+						if( tr.flFraction >= 1.0f )
+						{
+							g_st.fightEye = o + sf->pev->view_ofs;
+							found = true;
+						}
+					}
+				}
+				if( !found )
+				{
+					StFinishFollow( name, false, "no clear spot for the fight" );
+					return;
+				}
+				g_st.stallSeen = now + 5.0f;	// reused: the 5th mark is at now + 1.5 s
+			}
+			return;
+		}
+		if( g_st.phase == 1 )
+		{
+			const int k = (int)( ( now - g_st.tPhase ) / 0.3f );
+			if( k > g_st.fightK && k <= 5 )
+			{
+				g_st.fightK = k;
+				tf_hostage_server::NoteShot( g_st.fightEye );
+				tf_hostage_server::NoteImpact( h0->pev->origin + Vector( 0, 0, 30 ) + ( g_st.fightEye - h0->pev->origin ).Normalize() * -96.0f );
+			}
+			if( now - g_st.tPhase >= 10.0f )
+			{
+				// the numbers of the 10 s of the fight (the flash that follows blinds a follower for 2 s and is judged on its own)
+				for( int i = 0; i < 2; i++ )
+				{
+					g_st.fightP95[i] = g_st.lag[i].P95();
+					g_st.fightMax[i] = g_st.lag[i].Max();
+					g_st.fightStand[i] = g_st.standMax[i];
+				}
+				g_st.phase = 2;
+				g_st.tPhase = now;
+			}
+			return;
+		}
+		if( g_st.phase == 2 )
+		{
+			// the flash: the first follower stands blinded for its time, then catches up
+			g_st.phase = 3;
+			g_st.tPhase = now;
+			g_st.spot = h0->pev->origin;
+			h0->DevBlind( 2.0f );
+			return;
+		}
+		if( g_st.phase == 3 )
+		{
+			if( now - g_st.tPhase < 0.4f )
+				return;
+			if( now - g_st.tPhase < 1.5f )
+			{
+				if( g_st.fightK >= 0 )
+				{
+					g_st.fightK = -1;
+					g_st.spot = h0->pev->origin;		// where it stands when the blind has taken hold (the walk of the last think is over)
+				}
+				if( h0->GetState() != CNpcHostage::State::Blinded )
+					g_st.flags |= 0x100;		// it did not stand blinded
+				return;
+			}
+			if( !( g_st.flags & 0x400 ))
+			{
+				g_st.flags |= 0x400;			// judged once, at 1.5 s: it stood where it was when the blind took hold
+				g_st.hostPos0 = h0->pev->origin;
+				if(( g_st.hostPos0 - g_st.spot ).Length() > 12.0f )
+					g_st.flags |= 0x200;		// it walked while blinded
+			}
+			if( now - g_st.tPhase < 9.0f )
+				return;
+			const bool caught = g_st.lagNow[0] <= 1.0f * m;
+			const float p95 = fmaxf( g_st.fightP95[0], g_st.fightP95[1] ), mx = fmaxf( g_st.fightMax[0], g_st.fightMax[1] ), sm = fmaxf( g_st.fightStand[0], g_st.fightStand[1] );
+			const bool pass = g_st.notFollowing == 0 && g_st.paused == 0 && g_st.cowered == 0 && g_st.fightSeen > 0 && p95 <= 1.5f && mx <= 4.0f && sm <= 1.0f && !( g_st.flags & 0x300 ) && caught;
+			char extra[300];
+			snprintf( extra, sizeof( extra ), "fight 10 s: p95=%.2f m max=%.2f m longest-stand=%.1f s; traits=%s,%s not-following=%d paused=%d cowered=%d fight-seen-samples=%d blind: stood=%d caught-up=%d lag-now=%.2f m", p95, mx, sm, tf_hostage_rules::TraitName( h0->TraitOf()), tf_hostage_rules::TraitName( h1->TraitOf()), g_st.notFollowing, g_st.paused, g_st.cowered, g_st.fightSeen,
+				( g_st.flags & 0x300 ) ? 0 : 1, caught ? 1 : 0, g_st.lagNow[0] / m );
+			{
+				char more[80];
+				snprintf( more, sizeof( more ), " (state-blinded=%d stood-still=%d moved=%.0f u)", ( g_st.flags & 0x100 ) ? 0 : 1, ( g_st.flags & 0x200 ) ? 0 : 1, ( g_st.hostPos0 - g_st.spot ).Length());
+				strncat( extra, more, sizeof( extra ) - strlen( extra ) - 1 );
+			}
+			StFinishFollow( name, pass, extra );
+		}
+		return;
+	}
+	case 4:
+	{
+		// strict-stuck: the follower is put on the trail 1 m before a standing body that stands in the narrowest spot (a corridor 80 u or wider) of the leader's trail that he has passed, he waits 6 m past it
+		if( !h0 )
+		{
+			StFinishFollow( name, false, "the follower is gone" );
+			return;
+		}
+		CBasePlayer *body = sf2;
+		if( g_st.phase == 0 )
+		{
+			// wait until it has followed for 10 s and has trail behind it
+			if( now - g_st.t0 < 10.0f || g_st.lagNow[0] > 1.0f * m || h0->DevTrailIdx() < 14 )
+				return;
+			// the spot: the narrowest trail point (at least 80 u wide) of the 6 to 13 points behind its place
+			float bestW = 1e9f;
+			int bestK = -1;
+			const int idx = h0->DevTrailIdx();
+			for( int k = idx - 13; k <= idx - 6; k++ )
+			{
+				Vector a, b2, f;
+				if( !h0->DevTrailAt( k - 1, a ) || !h0->DevTrailAt( k + 1, b2 ) || !h0->DevTrailAt( k, f ))
+					continue;
+				Vector dir = b2 - a;
+				dir.z = 0.0f;
+				if( dir.Length() < 8.0f )
+					continue;
+				const float w = WidthAt( f, dir.Normalize());
+				if( w >= 80.0f && w < bestW )
+				{
+					bestW = w;
+					bestK = k;
+				}
+			}
+			if( bestK < 0 || !body )
+			{
+				StFinishFollow( name, false, "no trail point at least 80 u wide just behind the follower (or no second bot)" );
+				return;
+			}
+			Vector x, behind;
+			h0->DevTrailAt( bestK, x );
+			h0->DevTrailAt( bestK - 6 < 0 ? 0 : bestK - 6, behind );
+			// the leader stops 6 m on; the body stands at the spot; the follower stands 1 m before it, on the trail
+			CTfBot *lb = tf_bot_manager::Find( sf->entindex());
+			if( lb )
+				lb->DevDrive( sf->pev->origin - Vector( 0, 0, 36 ), 0.0f, false );
+			g_st.phase = 1;
+			g_st.hostPos0 = x;
+			g_st.spot = behind;
+			g_st.stallSeen = bestW;
+			g_st.bodyK = bestK;
+			Vector o;
+			if( !FloorSpot( x + Vector( 0, 0, 4 ), body, o ))
+				o = x + Vector( 0, 0, 37.0f );
+			PutPlayer( body, o, sf->pev->origin );
+			PutHostage( h0, behind );
+			h0->DevTrailResync();
+			h0->DevLagReset();
+			g_st.bodyAt = now;
+			g_st.phase = 2;
+		}
+		// phase 2: the body stands there, the leader waits
+		CTfBot *lb = tf_bot_manager::Find( sf->entindex());
+		if( lb )
+			lb->DevDrive( sf->pev->origin - Vector( 0, 0, 36 ), 0.0f, false );
+		if( now - g_st.bodyAt >= 12.0f || ( g_st.lagNow[0] <= 1.0f * m && now - g_st.bodyAt > 3.0f ))
+		{
+			const bool reached = g_st.lagNow[0] <= 1.0f * m;
+			const bool pass = reached && g_st.standMax[0] < 3.3f;
+			char extra[240];
+			snprintf( extra, sizeof( extra ), "body on trail point %d (a corridor %.0f u wide), the follower put 1 m before it: longest stand %.1f s, steps slide=%d graph-ahead=%d hop=%d, in its place %.1f s later: %d (lag now %.2f m), nobody teleported during the wait", g_st.bodyK, g_st.stallSeen, g_st.standMax[0], g_st.rec[0][1], g_st.rec[0][2], g_st.rec[0][3], now - g_st.bodyAt, reached ? 1 : 0, g_st.lagNow[0] / m );
+			StFinishFollow( name, pass, extra );
+		}
+		return;
+	}
+	case 2:
+	{
+		// strict-takeover
+		if( !h0 || !sf2 )
+		{
+			Finish( name, false, "the hostage or the second member is gone" );
+			return;
+		}
+		if( g_st.phase == 0 )
+		{
+			h0->Call( sf, true );
+			g_st.flags = h0->Following() && h0->Leader() == sf ? 1 : 0;
+			g_st.phase = 1;
+			g_s.at = now + 0.5f;
+			return;
+		}
+		if( g_st.phase == 1 )
+		{
+			if( !PlaceClear( sf2, h0, 1.7f * m, 140.0f ))
+			{
+				Finish( name, false, "no spot for the second member" );
+				return;
+			}
+			h0->Call( sf2, true );
+			strncpy( g_s.res[0], h0->DevLastCall(), 15 );
+			g_st.flags |= ( !strcmp( g_s.res[0], "taken" ) && h0->Following() && h0->Leader() == sf && h0->DevLockLeft( sf2->entindex()) == 0.0f ) ? 2 : 0;
+			g_st.phase = 2;
+			g_s.at = now + 0.5f;
+			return;
+		}
+		if( g_st.phase == 2 )
+		{
+			h0->Call( sf, true );		// the rescuer's second Use: it stops
+			strncpy( g_s.res[1], h0->DevLastCall(), 15 );
+			g_st.flags |= ( !strcmp( g_s.res[1], "stop" ) && !h0->Following()) ? 4 : 0;
+			g_st.phase = 3;
+			g_s.at = now + 0.5f;
+			return;
+		}
+		if( !PlaceClear( sf2, h0, 1.7f * m, 140.0f ))
+		{
+			Finish( name, false, "no spot for the second member (second call)" );
+			return;
+		}
+		h0->Call( sf2, true );
+		strncpy( g_s.res[2], h0->DevLastCall(), 15 );
+		g_st.flags |= ( !strcmp( g_s.res[2], "follow" ) && h0->Following() && h0->Leader() == sf2 ) ? 8 : 0;
+		tf_hostage_server::SetForcedRoll( -1.0f );
+		Finish( name, g_st.flags == 15, "first call: followed=%d | second member's call while it follows the first: %s (still the first's: %d) | the first's second Use: %s | the second member's call after the stop: %s (follows him: %d)", g_st.flags & 1, g_s.res[0], ( g_st.flags >> 1 ) & 1, g_s.res[1], g_s.res[2], ( g_st.flags >> 3 ) & 1 );
+		return;
+	}
+	default:
+		break;
+	}
+	// case 3: strict-handover
+	if( !h0 && g_st.phase < 3 )
+	{
+		Finish( name, false, "the hostage is gone" );
+		return;
+	}
+	CBasePlayer *a = sf, *b = sf2;
+	if( g_st.phase == 0 )
+	{
+		if( now - g_st.tPhase < 1.0f )
+			return;
+		a->pev->flags &= ~FL_GODMODE;
+		a->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 1000.0f, DMG_BULLET );
+		g_st.tPhase = now;
+		g_st.phase = 1;
+		return;
+	}
+	const int variant = g_st.pace;		// 0 near, 1 far, 2 late
+	if( g_st.phase == 1 )
+	{
+		if( variant == 2 && now - g_st.tPhase >= 1.0f )
+		{
+			Place( b, h0, 5.0f * m, 20.0f );		// a member arrives within 2 s of the death
+			g_st.phase = 2;
+			g_st.tPhase = now;
+		}
+		else if( variant != 2 && now - g_st.tPhase >= ( variant == 0 ? 0.5f : 3.2f ))
+			g_st.phase = 2;
+		if( g_st.phase != 2 )
+			return;
+	}
+	if( variant == 2 && now - g_st.tPhase < 1.0f )
+		return;
+	CBasePlayer *newLeader = h0->Leader() && h0->Leader()->IsPlayer() ? (CBasePlayer *)h0->Leader() : nullptr;	// the nearest Special Force member in sight: the second member, or another bot standing nearer
+	const bool follows = h0->Following() && newLeader && newLeader != a && newLeader->IsAlive() && newLeader->m_tfTeam == tf_teams::Team::SpecialForce && h0->ControlNow() == tf_hostage_control::Control::LedBySf;
+	const bool lost = !h0->Following() && h0->ControlNow() == tf_hostage_control::Control::Lost && h0->DevLostActive();
+	const tf_hostage_rules::Trait t = h0->TraitOf();
+	bool pass = false;
+	if( variant == 1 )
+		pass = ( lost && ( t == tf_hostage_rules::Trait::Coward ? h0->DevLostPlanRuns() : !h0->DevLostPlanRuns())) || ( follows && newLeader && ( newLeader->pev->origin - h0->pev->origin ).Length() <= tf_hostage_follow::kHandoverReach );	// or another Special Force member stood within 10 m in sight (a bot of the scene): it was handed to him
+	else
+		pass = follows && !h0->DevLostActive();
+	Finish( name, pass, "trait=%s variant=%s: the rescuer was killed, %s: following the second member=%d control=%s lost-plan-started=%d plan=%s (%.1f m away)", tf_hostage_rules::TraitName( t ), variant == 0 ? "near, in sight" : ( variant == 1 ? "far, out of sight" : "arrives within 2 s" ),
+		variant == 1 ? "the second member 12 m or more away out of sight" : "the second member within 10 m in sight", follows ? 1 : 0, tf_hostage_control::ControlName( h0->ControlNow()), h0->DevLostActive() ? 1 : 0, h0->DevLostPlanRuns() ? "runs" : "cover", ( b->pev->origin - h0->pev->origin ).Length() / m );
+}
+
+// a floor spot 12 to 30 m from the hostage that the hostage cannot see (no line from its eyes to the spot's head, chest, feet)
+bool HiddenSpot( CNpcHostage *h, CBasePlayer *who, Vector &out )
+{
+	const float m = tf_hostage_rules::kInchesPerMeter;
+	for( int r = 0; r < 19; r++ )
+		for( int k = 0; k < 72; k++ )
+		{
+			const float dist = ( 12.0f + r ) * m, a = k * 5.0f / kRad2Deg;
+			Vector o;
+			if( !FloorSpot( h->pev->origin + Vector( cosf( a ), sinf( a ), 0 ) * dist, who, o ))
+				continue;
+			bool hidden = true;
+			for( int ts = 0; ts < 3 && hidden; ts++ )
+			{
+				TraceResult tr;
+				UTIL_TraceLine( h->pev->origin + h->pev->view_ofs, o + Vector( 0, 0, ts == 0 ? -30.0f : ( ts == 1 ? 0.0f : 28.0f )), ignore_monsters, ignore_glass, nullptr, &tr );
+				hidden = tr.flFraction < 1.0f;
+			}
+			if( hidden )
+			{
+				out = o;
+				return true;
+			}
+		}
+	return false;
+}
+
+// tf_test_hostage strict-<stage> ...
+bool RunStrict( const char *what )
+{
+	const int argc = CMD_ARGC();
+	if( !strcmp( what, "strict-follow" ) || !strcmp( what, "strict-jump" ))
+	{
+		const bool jump = !strcmp( what, "strict-jump" );
+		int pace = jump ? 1 : 0;
+		int n = 1;
+		for( int i = 2; i < argc; i++ )
+		{
+			const char *a = CMD_ARGV( i );
+			if( !strcmp( a, "walk" )) pace = 0;
+			else if( !strcmp( a, "run" )) pace = 1;
+			else if( !strcmp( a, "crouch" )) pace = 2;
+			else if( !strcmp( a, "mixed" )) pace = 3;
+			else if( atoi( a ) >= 1 && atoi( a ) <= kStMax ) n = atoi( a );
+		}
+		if( !StSetup( what, jump ? 5 : 0, pace, n, false ) || !StLead( what ))
+			return true;
+		g_s.hp1 = 0.0f;
+		ALERT( at_console, "TFHOSTAGETEST %s %s: leader walks the hostage route (%d nodes, %.0f m) at the %s pace with %d follower(s), strict=%d\n", SpMp(), what, g_st.routeN, g_st.routeLen / tf_hostage_rules::kInchesPerMeter, StrictPaceName( pace ), g_st.n, tf_hostage_server::StrictFollowOn() ? 1 : 0 );
+		return true;
+	}
+	if( !strcmp( what, "strict-fight" ))
+	{
+		if( !StSetup( what, 1, 0, 2, false ) || !StLead( what ))
+			return true;
+		StHostage( 0 )->DevSetTrait( tf_hostage_rules::Trait::Neutral );
+		if( StHostage( 1 ))
+			StHostage( 1 )->DevSetTrait( tf_hostage_rules::Trait::Coward );
+		return true;
+	}
+	if( !strcmp( what, "strict-stuck" ))
+	{
+		if( !StSetup( what, 4, 0, 1, true ) || !StLead( what ))
+			return true;
+		return true;
+	}
+	if( !strcmp( what, "strict-takeover" ))
+	{
+		if( !StSetup( what, 2, 0, 1, true ))
+			return true;
+		CNpcHostage *h = StHostage( 0 );
+		CBasePlayer *sf = (CBasePlayer *)(CBaseEntity *)g_st.a;
+		h->DevSetTrait( tf_hostage_rules::Trait::Brave );
+		if( !PlaceClear( sf, h, 1.7f * tf_hostage_rules::kInchesPerMeter, 20.0f ))
+			Finish( what, false, "no clear spot for the first member" );
+		return true;
+	}
+	if( !strcmp( what, "strict-handover" ))
+	{
+		tf_hostage_rules::Trait t = tf_hostage_rules::Trait::Coward;
+		if( argc > 2 )
+			tf_hostage_rules::TraitFromName( CMD_ARGV( 2 ), t );
+		const char *v = argc > 3 ? CMD_ARGV( 3 ) : "near";
+		const int variant = !strcmp( v, "far" ) ? 1 : ( !strcmp( v, "late" ) ? 2 : 0 );
+		if( !StSetup( what, 3, variant, 1, true ))
+			return true;
+		CNpcHostage *h = StHostage( 0 );
+		CBasePlayer *a = (CBasePlayer *)(CBaseEntity *)g_st.a, *b = (CBasePlayer *)(CBaseEntity *)g_st.b;
+		h->DevSetTrait( t );
+		if( !Place( a, h, 1.7f * tf_hostage_rules::kInchesPerMeter, 20.0f ))
+		{
+			Finish( what, false, "no spot for the rescuer" );
+			return true;
+		}
+		h->SetLeader( a );
+		Vector spot;
+		bool ok;
+		if( variant == 0 )
+			ok = Place( b, h, 5.0f * tf_hostage_rules::kInchesPerMeter, 200.0f );
+		else
+		{
+			ok = HiddenSpot( h, b, spot );
+			if( ok )
+				PutPlayer( b, spot, h->pev->origin );
+		}
+		if( !ok )
+		{
+			Finish( what, false, "no spot for the second member (%s)", v );
+			return true;
+		}
+		g_st.tPhase = gpGlobals->time;
+		return true;
+	}
+	return false;
+}
+}
+
 namespace tf_hostage_test
 {
 void Think( void )
@@ -2408,6 +3426,11 @@ void Think( void )
 	if( !strcmp( name, "botpickup" ))
 	{
 		BotPickupThink();
+		return;
+	}
+	if( !strncmp( name, "strict-", 7 ))
+	{
+		StrictThink();		// P15ct.7
 		return;
 	}
 	CNpcHostage *h = Live();
@@ -2695,6 +3718,8 @@ void Think( void )
 			Finish( name, false, "the second member is gone" );
 			return;
 		}
+		// P15ct.7 (H97, approved by the human 2026-12-29): a hostage that follows its Special Force rescuer is not taken over: the second member's call is `taken`, it still follows the first;
+		// after the first member's stop (second Use) the second member's call takes it as before
 		if( g_s.step == 0 )
 		{
 			h->Call( sf, true );
@@ -2703,15 +3728,34 @@ void Think( void )
 			g_s.at = gpGlobals->time + 0.3f;
 			return;
 		}
-		if( !PlaceClear( sf2, h, 1.7f * tf_hostage_rules::kInchesPerMeter, 140.0f ))	// the hostage walks to its leader: the second member steps up to it and calls in the same frame
+		if( g_s.step == 1 )
 		{
-			Finish( name, false, "no spot for the second member" );
+			if( !PlaceClear( sf2, h, 1.7f * tf_hostage_rules::kInchesPerMeter, 140.0f ))	// the hostage walks to its leader: the second member steps up to it and calls in the same frame
+			{
+				Finish( name, false, "no spot for the second member" );
+				return;
+			}
+			tf_hostage_server::SetForcedRoll( 0.99f );
+			h->Call( sf2, true );
+			tf_hostage_server::SetForcedRoll( -1.0f );
+			strncpy( g_s.res[0], h->DevLastCall(), 15 );
+			g_s.flags = !strcmp( g_s.res[0], "taken" ) && h->Following() && h->Leader() == sf && h->DevLockLeft( sf2->entindex()) == 0.0f ? 1 : 0;
+			h->Call( sf, true );	// the first member's second Use: it stops
+			strncpy( g_s.res[1], h->DevLastCall(), 15 );
+			g_s.flags |= !strcmp( g_s.res[1], "stop" ) && !h->Following() ? 2 : 0;
+			g_s.step = 2;
+			g_s.at = gpGlobals->time + 0.3f;
+			return;
+		}
+		if( !PlaceClear( sf2, h, 1.7f * tf_hostage_rules::kInchesPerMeter, 140.0f ))
+		{
+			Finish( name, false, "no spot for the second member (after the stop)" );
 			return;
 		}
 		tf_hostage_server::SetForcedRoll( 0.99f );
 		h->Call( sf2, true );
 		tf_hostage_server::SetForcedRoll( -1.0f );
-		Finish( name, g_s.which == 1 && !strcmp( h->DevLastCall(), "follow" ) && h->Leader() == sf2, "first leader=%d, second member (1.7 m): %s, leader now %d (the second member is %d)", g_s.which, h->DevLastCall(), h->Leader() ? h->Leader()->entindex() : 0, sf2->entindex());
+		Finish( name, g_s.which == 1 && g_s.flags == 3 && !strcmp( h->DevLastCall(), "follow" ) && h->Leader() == sf2, "first leader=%d, second member (1.7 m) while it follows the first: %s (still the first's, no lock: %d), the first's second Use: %s, then the second member: %s, leader now %d (the second member is %d)", g_s.which, g_s.res[0], g_s.flags & 1, g_s.res[1], h->DevLastCall(), h->Leader() ? h->Leader()->entindex() : 0, sf2->entindex());
 		return;
 	}
 	if( !strcmp( name, "rebel-use" ))
@@ -3716,6 +4760,8 @@ bool RunSpawns( const char *what )
 
 bool Run( const char *what )
 {
+	if( !strncmp( what, "strict-", 7 ))
+		return RunStrict( what );		// P15ct.7
 	if( !strncmp( what, "spawns", 6 ))
 		return RunSpawns( what );
 	if( !strcmp( what, "spawngen" ))
@@ -3908,6 +4954,7 @@ bool Run( const char *what )
 		g_s.which = CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "hold" ) ? 1 : 0;	// P15cq.5 evidence: lost-<trait> hold keeps the finished plan on screen for 12 s
 		tf_hostage_server::SetForcedRoll( 0.0f );
 		ParkRebels( h );
+		ParkOtherSf( h, sf );
 		if( !PlaceClear( sf, h, 1.7f * tf_hostage_rules::kInchesPerMeter, 20.0f ))
 		{
 			Finish( what, false, "no clear spot for the Special Force bot" );
@@ -4149,7 +5196,7 @@ bool Run( const char *what )
 			if( p && p->IsPlayer() && p->IsAlive() && p->m_tfTeam == tf_teams::Team::SpecialForce && ( p->pev->flags & FL_FAKECLIENT ) && p != sf && !sf2 )
 				sf2 = p;
 		}
-		if(( !sf && !rebelUse ) || ( rebelUse && !rb ) || ( takeover && !sf2 ) || ( cull && !host ))
+		if(( !sf && !rebelUse && !fightN ) || (( rebelUse || fightN ) && !rb ) || ( takeover && !sf2 ) || ( cull && !host ))
 		{
 			Line( what, false, "needs a living %s%s%s", rebelUse ? "Rebel bot" : "Special Force bot", takeover ? " and a second one" : "", cull ? " and a human host" : "" );
 			return true;
@@ -4170,13 +5217,15 @@ bool Run( const char *what )
 		// the other hostages stay out of it (they do not follow, they hear nothing of the stage)
 		Begin( what, 0.5f );
 		g_s.hostage = h;
-		g_s.sf = rebelUse ? rb : sf;
+		g_s.sf = ( rebelUse || fightN ) ? rb : sf;	// P15ct.7: the gunfight-neutral leader is a Rebel bot
 		g_s.rebel = rb;
 		g_s.sf2 = sf2;
 		g_s.host = host;
 		tf_hostage_server::SetForcedRoll( 0.0f );
 		if( sf )
 			Hold( sf, "knife" );
+		if( leaderDead && sf )
+			ParkOtherSf( h, sf );		// P15ct.7 (H104): nobody near to take it over
 		const float m = tf_hostage_rules::kInchesPerMeter;
 		bool placed = true;
 		if( call || stop || lock )
@@ -4198,7 +5247,7 @@ bool Run( const char *what )
 			placed = Place( shooter, h, 8.0f * m, 200.0f );
 			g_s.spot = shooter->pev->origin + shooter->pev->view_ofs;
 			if( fightN && placed )
-				placed = Place( sf, h, 1.7f * m, 20.0f );
+				placed = Place( rb, h, 1.7f * m, 20.0f );		// P15ct.7 (H98): the neutral's leader is a Rebel bot (RebelLead, within 2 m): it keeps pinning H21 for a hostage that is not a strict rescue
 			if( fightC && placed )
 				g_s.spot = sf->pev->origin + sf->pev->view_ofs;
 		}
@@ -4687,6 +5736,7 @@ static void Cmd_MemoryClear_f( void ) { tf_hostage_server::ClearMemory(); ALERT(
 
 void RegisterCommands( void )
 {
+	CVAR_REGISTER( &tf_hostage_server::tf_dev_hostage_strict );	// P15ct.7
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_memroll", Cmd_MemRoll_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_memory", Cmd_Memory_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_memory_clear", Cmd_MemoryClear_f );

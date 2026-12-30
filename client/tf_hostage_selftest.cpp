@@ -19,6 +19,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_hostage_rules.h"
 #include "tf_hostage_control.h"
 #include "tf_hostage_lost.h"
+#include "tf_hostage_follow.h"
+#include "weapons/tf_speed.h"
 #include "tf_hostage_ban.h"
 #include "weapons/tf_weapon_registry.h"
 #include "tf_hostage_memory.h"
@@ -1480,6 +1482,234 @@ void TestHostageLayout( void )
 		Check( same && ordered && centred && aboveClock, name );
 	}
 }
+// ---- P15ct.7 (H96 to H104): the strict follow ----
+void TestFollowTrail( void )
+{
+	using namespace tf_hostage_follow;
+	const auto Near = []( float a, float b ) { return fabsf( a - b ) < 0.05f; };
+	Trail t;
+	const float o[3] = { 0, 0, 0 }, a[3] = { 10, 0, 0 }, b[3] = { 15.9f, 0, 0 }, c[3] = { 16, 0, 0 };
+	Check( t.Count() == 0 && t.At( 0 ).time == 0.0f && t.LengthFrom( 0, o ) == 0.0f && t.Nearest( o, 0, 100.0f ) == -1 && t.PointBehindHead( 10.0f ) == -1, "P15ct.7 Trail: an empty trail has no points, no length, no nearest point and no place" );
+	Check( t.Sample( o, 0.0f, 0 ) == 1 && t.Count() == 1, "P15ct.7 Trail.Sample: the first sample is added" );
+	Check( t.Sample( a, 0.1f, 0 ) == 0 && t.Sample( b, 0.2f, 0 ) == 0 && t.Count() == 1, "P15ct.7 Trail.Sample: 10 u and 15.9 u from the newest point are not added" );
+	Check( t.Sample( c, 0.3f, 0 ) == 1 && t.Count() == 2, "P15ct.7 Trail.Sample: 16.0 u from the newest point is added (kTrailSpacing)" );
+	Check( t.Sample( c, 0.4f, kTrailDucked ) == 1 && t.Count() == 3 && ( t.At( 2 ).flags & kTrailDucked ), "P15ct.7 Trail.Sample: a change of the state bits adds a point at once, with the bits" );
+	Check( t.Sample( c, 0.5f, kTrailDucked ) == 0, "P15ct.7 Trail.Sample: the same place with the same bits is not added again" );
+	const float far96[3] = { 16 + 96, 0, 0 }, far97[3] = { 16 + 96.1f, 0, 0 };
+	Check( t.Sample( far96, 0.6f, kTrailDucked ) == 1 && t.Count() == 4, "P15ct.7 Trail.Sample: exactly kTrailCut (96 u) away is a walk, not a cut" );
+	const float cut[3] = { 16 + 96 + 96.1f, 0, 0 };
+	Check( far97[0] > 0 && t.Sample( cut, 0.7f, 0 ) == 2 && t.Count() == 1 && Near( t.At( 0 ).pos[0], cut[0] ), "P15ct.7 Trail.Sample: farther than 96 u from the newest point restarts the trail at the new point (returns 2)" );
+	// the ring
+	Trail r;
+	for( int i = 0; i < 600; i++ )
+	{
+		const float p[3] = { 16.0f * i, 0, 0 };
+		r.Sample( p, 0.1f * i, 0 );
+	}
+	Check( r.Count() == kTrailPoints && r.Dropped() == 600 - kTrailPoints && Near( r.At( 0 ).pos[0], 16.0f * ( 600 - kTrailPoints )) && Near( r.At( kTrailPoints - 1 ).pos[0], 16.0f * 599 ), "P15ct.7 Trail: the ring keeps the newest 512 points in order (the oldest are dropped and counted)" );
+	Check( Near( r.At( -3 ).pos[0], r.At( 0 ).pos[0] ) && Near( r.At( 9999 ).pos[0], r.At( kTrailPoints - 1 ).pos[0] ), "P15ct.7 Trail.At: an index out of range gives the nearest end" );
+	// lengths, nearest, place
+	Trail s;
+	for( int i = 0; i < 4; i++ )
+	{
+		const float p[3] = { 16.0f * i, 0, 0 };
+		s.Sample( p, 0.1f * i, 0 );
+	}
+	const float behind[3] = { -10, 0, 0 }, at2[3] = { 32, 0, 0 };
+	Check( Near( s.LengthFrom( 0, o ), 48.0f ) && Near( s.LengthFrom( 0, behind ), 58.0f ) && Near( s.LengthFrom( 2, at2 ), 16.0f ) && Near( s.LengthFromPoint( 1 ), 32.0f ) && Near( s.LengthFromPoint( 3 ), 0.0f ), "P15ct.7 Trail.LengthFrom: along a straight trail (48 u; 58 u from 10 u behind it; 16 u from point 2)" );
+	Check( Near( s.LengthFrom( 99, at2 ), 16.0f ) && Near( s.LengthFrom( -4, o ), 48.0f ), "P15ct.7 Trail.LengthFrom: an index out of range counts the nearest end" );
+	Trail bent;
+	const float b0[3] = { 0, 0, 0 }, b1[3] = { 16, 0, 0 }, b2[3] = { 16, 16, 0 }, b3[3] = { 16, 16, 20 };
+	bent.Sample( b0, 0, 0 );
+	bent.Sample( b1, 0, 0 );
+	bent.Sample( b2, 0, 0 );
+	bent.Sample( b3, 0, 0 );
+	Check( Near( bent.LengthFrom( 0, b0 ), 52.0f ), "P15ct.7 Trail.LengthFrom: along a bent trail with a rise (16 + 16 + 20 = 52 u)" );
+	const float near2[3] = { 33, 0, 0 }, none[3] = { 100, 0, 0 };
+	Check( s.Nearest( near2, 0, 100.0f ) == 2 && s.Nearest( near2, 3, 20.0f ) == 3 && s.Nearest( near2, 3, 5.0f ) == 2 && s.Nearest( none, 0, 0.5f ) == -1, "P15ct.7 Trail.Nearest: the nearest point; from a hint it looks forward first, then at the points before it; none within reach: -1" );
+	Check( s.PointBehindHead( 0.0f ) == 3 && s.PointBehindHead( 15.9f ) == 3 && s.PointBehindHead( 16.0f ) == 2 && s.PointBehindHead( 32.0f ) == 1 && s.PointBehindHead( 1000.0f ) == 0, "P15ct.7 Trail.PointBehindHead: 0 u -> the newest point, 15.9 u -> still it, 16.0 u -> the one before (edge inside), 32 u -> two before, farther than the trail -> the oldest" );
+	s.DropBefore( 2 );
+	Check( s.Count() == 2 && Near( s.At( 0 ).pos[0], 32.0f ) && s.Dropped() == 2, "P15ct.7 Trail.DropBefore: forgets the points before index 2" );
+	s.DropBefore( 0 );
+	s.DropBefore( 99 );
+	Check( s.Count() == 0, "P15ct.7 Trail.DropBefore: 0 forgets nothing, beyond the end forgets all" );
+	Trail f;
+	const float f0[3] = { 0, 0, 0 }, f1[3] = { 16, 0, 0 }, f2[3] = { 32, 0, 0 }, f3[3] = { 48, 0, 0 };
+	f.Sample( f0, 0, 0 );
+	f.Sample( f1, 0, 0 );
+	f.Sample( f2, 0, kTrailLadder );
+	f.Sample( f3, 0, 0 );
+	Check( !f.SegmentFlagged( 0, 1, kTrailLadder ) && f.SegmentFlagged( 1, 2, kTrailLadder ) && f.SegmentFlagged( 2, 2, kTrailLadder ) && !f.SegmentFlagged( 3, 3, kTrailLadder ) && !f.SegmentFlagged( 0, 3, kTrailAir ) && f.SegmentFlagged( -5, 99, kTrailLadder ) && !Trail().SegmentFlagged( 0, 3, kTrailLadder ),
+		"P15ct.7 Trail.SegmentFlagged: a flagged point inside the range (ends included), outside it, another flag, out-of-range ends clamp, an empty trail" );
+}
+
+void TestFollowSlots( void )
+{
+	using namespace tf_hostage_follow;
+	const auto Near = []( float a, float b ) { return fabsf( a - b ) < 0.05f; };
+	Check( Near( SlotDistance( 0 ), 1.5f * 39.37f ) && Near( SlotDistance( 1 ), 1.5f * 39.37f + 1.1f * 39.37f ) && Near( SlotDistance( 7 ), 1.5f * 39.37f + 7 * 1.1f * 39.37f ), "P15ct.7 SlotDistance: the first follower 1.5 m behind him, each next one 1.1 m further back (H100)" );
+	Check( Near( SlotDistance( 8 ), SlotDistance( 7 ) + kSlotGap ) && Near( SlotDistance( 20 ), kSlotFirst + 20 * kSlotGap ) && Near( SlotDistance( -1 ), SlotDistance( 0 )), "P15ct.7 SlotDistance: more than 8 followers: one more gap per extra (no cap, H20); a negative order counts 0" );
+	const float t3[3] = { 5.0f, 3.0f, 9.0f }, tie[3] = { 2.0f, 2.0f, 2.0f }, one[1] = { 4.0f };
+	Check( FileOrder( t3, 3, 0 ) == 1 && FileOrder( t3, 3, 1 ) == 0 && FileOrder( t3, 3, 2 ) == 2, "P15ct.7 FileOrder: by the time each started following (the earliest first)" );
+	Check( FileOrder( tie, 3, 0 ) == 0 && FileOrder( tie, 3, 1 ) == 1 && FileOrder( tie, 3, 2 ) == 2, "P15ct.7 FileOrder: a tie goes to the lower index" );
+	Check( FileOrder( one, 1, 0 ) == 0 && FileOrder( t3, 3, 7 ) == 0 && FileOrder( t3, 3, -1 ) == 0 && FileOrder( nullptr, 3, 1 ) == 0, "P15ct.7 FileOrder: a single follower, a bad index and a null list are the first" );
+}
+
+void TestFollowMode( void )
+{
+	using namespace tf_hostage_follow;
+	ModeIn in = { 0.0f, false, false, false, true, false };
+	Check( DecideMode( in ) == Mode::Stand, "P15ct.7 DecideMode: at its place and he stands: Stand" );
+	in.excess = kSlotTolerance;
+	in.directClear = true;
+	Check( DecideMode( in ) == Mode::Stand, "P15ct.7 DecideMode: exactly the tolerance (0.3 m) behind and he stands: still Stand (edge inside), whatever the walk is" );
+	in.excess = kSlotTolerance + 0.01f;
+	Check( DecideMode( in ) == Mode::Direct, "P15ct.7 DecideMode: just over the tolerance and a clear straight walk: Direct" );
+	in = { 0.0f, true, true, false, true, false };
+	Check( DecideMode( in ) == Mode::Direct, "P15ct.7 DecideMode: at its place but he moves: not Stand (Direct)" );
+	in = { 100.0f, true, false, true, true, false };
+	Check( DecideMode( in ) == Mode::Trail, "P15ct.7 DecideMode: no straight walk, a trail point near with a clear walk, the stretch walkable: Trail" );
+	in.directClear = true;
+	Check( DecideMode( in ) == Mode::Direct, "P15ct.7 DecideMode: Direct beats Trail" );
+	in = { 100.0f, true, false, true, false, false };
+	Check( DecideMode( in ) == Mode::Graph, "P15ct.7 DecideMode: the stretch cannot be walked (a ladder, water): Graph" );
+	in = { 100.0f, true, false, true, true, true };
+	Check( DecideMode( in ) == Mode::Graph, "P15ct.7 DecideMode: the trail restarted (a teleport): Graph" );
+	in = { 100.0f, true, false, false, true, false };
+	Check( DecideMode( in ) == Mode::Graph, "P15ct.7 DecideMode: no trail point near with a clear walk: Graph" );
+	Check( !strcmp( ModeName( Mode::Stand ), "stand" ) && !strcmp( ModeName( Mode::Direct ), "direct" ) && !strcmp( ModeName( Mode::Trail ), "trail" ) && !strcmp( ModeName( Mode::Graph ), "graph" ) && !strcmp( ModeName( Mode::Count ), "" ), "P15ct.7 ModeName: the four modes and the out of range one" );
+}
+
+void TestFollowSpeed( void )
+{
+	using namespace tf_hostage_follow;
+	const auto Near = []( float a, float b ) { return fabsf( a - b ) < 0.05f; };
+	const float run = tf_speed::kBaseMaxSpeed, walk = tf_speed::kMinMaxSpeed, crouch = tf_speed::kMinCrouchSpeed;
+	Check( Near( FollowSpeed( 0.0f, 0.0f, false ), 0.0f ), "P15ct.7 FollowSpeed: he stands and it is at its place: 0" );
+	Check( Near( FollowSpeed( run, 0.0f, false ), run ), "P15ct.7 FollowSpeed: he runs and it is at its place: it runs at his speed" );
+	Check( Near( FollowSpeed( run, 39.37f, false ), run * 1.15f ) && Near( run * 1.15f, 169.6f ), "P15ct.7 FollowSpeed: 1 m behind a runner: capped at 1.15 x a man's run = 169.6 u/s (4.31 m/s)" );
+	Check( Near( FollowSpeed( walk, 19.685f, false ), walk + 1.5f * 19.685f ), "P15ct.7 FollowSpeed: a walker with 0.5 m excess: his speed + 1.5 x the excess" );
+	Check( Near( FollowSpeed( crouch, 100.0f, true ), crouch * 1.15f ) && Near( crouch * 1.15f, 56.5f ), "P15ct.7 FollowSpeed: crouched: capped at 1.15 x the crouch speed = 56.5 u/s" );
+	Check( Near( FollowSpeed( 100.0f, -kSlotTolerance - 1.0f, false ), 80.0f ), "P15ct.7 FollowSpeed: ahead of its place (he turned back): 0.8 x his speed, it lets the gap open" );
+	Check( Near( FollowSpeed( 100.0f, -kSlotTolerance, false ), 100.0f ), "P15ct.7 FollowSpeed: exactly the tolerance ahead of its place: not slowed (edge inside)" );
+	Check( Near( FollowSpeed( 0.0f, 20.0f, false ), walk ) && Near( FollowSpeed( 0.0f, 20.0f, true ), crouch ) && Near( FollowSpeed( 0.0f, kSlotTolerance, false ), 1.5f * kSlotTolerance ), "P15ct.7 FollowSpeed: he stands and it is behind its place: at least the walk (crouched: the crouch speed); within the tolerance: only the gain (DecideMode stands it)" );
+	Check( !RunGait( tf_speed::kRunThreshold ) && RunGait( tf_speed::kRunThreshold + 0.1f ) && !RunGait( 0.0f ), "P15ct.7 RunGait: 75.0 u/s walks, 75.1 u/s runs" );
+}
+
+void TestFollowRecover( void )
+{
+	using namespace tf_hostage_follow;
+	Check( RecoverStep( 0.99f ) == Recover::None && RecoverStep( 0.0f ) == Recover::None, "P15ct.7 RecoverStep: under 1 s of stall: nothing" );
+	Check( RecoverStep( 1.0f ) == Recover::Slide && RecoverStep( 1.99f ) == Recover::Slide, "P15ct.7 RecoverStep: 1.0 s to 1.99 s: the slide" );
+	Check( RecoverStep( 2.0f ) == Recover::GraphAhead && RecoverStep( 2.99f ) == Recover::GraphAhead, "P15ct.7 RecoverStep: 2.0 s to 2.99 s: the graph to a point 3 m further on" );
+	Check( RecoverStep( 3.0f ) == Recover::Hop && RecoverStep( 30.0f ) == Recover::Hop, "P15ct.7 RecoverStep: 3.0 s and more: the hop" );
+	Check( !strcmp( RecoverName( Recover::None ), "none" ) && !strcmp( RecoverName( Recover::Slide ), "slide" ) && !strcmp( RecoverName( Recover::GraphAhead ), "graph-ahead" ) && !strcmp( RecoverName( Recover::Hop ), "hop" ) && !strcmp( RecoverName( Recover::Count ), "" ), "P15ct.7 RecoverName: the four steps and the out of range one" );
+	Check( StrictRescue( true, true ) && !StrictRescue( true, false ) && !StrictRescue( false, true ) && !StrictRescue( false, false ), "P15ct.7 StrictRescue: only a following hostage led by Special Force (H97, H98)" );
+}
+
+void TestHandover( void )
+{
+	using namespace tf_hostage_follow;
+	const HandoverCand good = { 100.0f, true, true, true, false, false };
+	HandoverCand c[4] = { good, good, good, good };
+	c[0].dist = 200.0f;
+	c[1].dist = 100.0f;
+	Check( PickHandover( c, 2 ) == 1, "P15ct.7 PickHandover: the nearest qualifying member wins" );
+	c[0] = good;
+	c[0].dist = kHandoverReach;
+	Check( PickHandover( c, 1 ) == 0, "P15ct.7 PickHandover: 10.0 m qualifies (edge inside)" );
+	c[0].dist = kHandoverReach + 0.01f;
+	Check( PickHandover( c, 1 ) == -1, "P15ct.7 PickHandover: 10.01 m does not" );
+	const char *names[5] = { "no line of sight", "dead", "a Rebel", "refused by the hostage", "the old leader" };
+	for( int k = 0; k < 5; k++ )
+	{
+		c[0] = good;
+		c[0].dist = 50.0f;
+		c[1] = good;
+		c[1].dist = 300.0f;
+		HandoverCand &bad = c[0];
+		if( k == 0 ) bad.lineOfSight = false;
+		if( k == 1 ) bad.alive = false;
+		if( k == 2 ) bad.specialForce = false;
+		if( k == 3 ) bad.refusedByHostage = true;
+		if( k == 4 ) bad.isOldLeader = true;
+		char msg[128];
+		snprintf( msg, sizeof( msg ), "P15ct.7 PickHandover: a member with %s is skipped, the next one gets it", names[k] );
+		Check( PickHandover( c, 2 ) == 1 && PickHandover( c, 1 ) == -1, msg );
+	}
+	Check( PickHandover( c, 0 ) == -1 && PickHandover( nullptr, 3 ) == -1, "P15ct.7 PickHandover: an empty list or a null list: nobody" );
+	c[0] = good;
+	c[1] = good;
+	c[2] = good;
+	Check( PickHandover( c, 3 ) == 0, "P15ct.7 PickHandover: a tie goes to the first" );
+	Check( kHandoverReach > 393.6f && kHandoverReach < 393.8f && kHandoverWindow == 2.0f, "P15ct.7: the hand-over reach is 10 m and the window 2 s" );
+}
+
+void TestLagStats( void )
+{
+	using namespace tf_hostage_follow;
+	const auto Near = []( float a, float b ) { return fabsf( a - b ) < 0.001f; };
+	LagStats s;
+	Check( s.Count() == 0 && s.Avg() == 0.0f && s.Max() == 0.0f && s.P95() == 0.0f, "P15ct.7 LagStats: empty is all zero" );
+	for( int i = 0; i < 95; i++ )
+		s.Add( 0.1f );
+	for( int i = 0; i < 5; i++ )
+		s.Add( 2.0f );
+	Check( s.Count() == 100 && Near( s.Max(), 2.0f ) && Near( s.P95(), 0.25f ) && Near( s.Avg(), ( 95 * 0.1f + 5 * 2.0f ) / 100.0f ), "P15ct.7 LagStats: 95 of 100 samples at 0.1 m: the 95th percentile is in the first 0.25 m bucket" );
+	LagStats t;
+	for( int i = 0; i < 94; i++ )
+		t.Add( 0.1f );
+	for( int i = 0; i < 6; i++ )
+		t.Add( 2.0f );
+	Check( Near( t.P95(), 2.0f ), "P15ct.7 LagStats: 94 of 100 under 0.25 m: the 95th percentile is the high bucket, never above the maximum" );
+	LagStats u;
+	u.Add( -3.0f );
+	u.Add( 100.0f );
+	Check( u.Count() == 2 && Near( u.Max(), 100.0f ) && Near( u.Avg(), 50.0f ) && Near( u.P95(), 16.0f ), "P15ct.7 LagStats: a negative sample counts 0; a huge one lands in the last bucket" );
+	u.Clear();
+	Check( u.Count() == 0 && u.Max() == 0.0f, "P15ct.7 LagStats.Clear" );
+}
+
+void TestDecideCallTaken( void )
+{
+	CallFacts f;
+	f.callerSf = true;
+	f.dist = 59.0f;
+	f.lineOfSight = true;
+	f.followsOtherSf = true;
+	f.controlLedBySf = true;
+	f.trait = Trait::Brave;
+	f.obeyChance = 80.0f;
+	Check( DecideCall( f ) == CallResult::Taken, "P15ct.7 DecideCall: a Special Force caller at 1.5 m on a hostage that follows another member -> Taken (H97)" );
+	f.dist = 10.0f * 39.37f;
+	Check( DecideCall( f ) == CallResult::Taken, "P15ct.7 DecideCall: the same from 10 m -> Taken" );
+	f.dist = kCallRange + 1.0f;
+	Check( DecideCall( f ) == CallResult::OutOfReach, "P15ct.7 DecideCall: out of reach comes before Taken" );
+	f.dist = 59.0f;
+	f.lineOfSight = false;
+	Check( DecideCall( f ) == CallResult::OutOfReach, "P15ct.7 DecideCall: no line of sight comes before Taken" );
+	f.lineOfSight = true;
+	f.callerIsLeader = true;
+	Check( DecideCall( f ) == CallResult::StopFollow, "P15ct.7 DecideCall: the rescuer himself -> StopFollow (the leader row is first)" );
+	f.callerIsLeader = false;
+	f.refusesCaller = true;
+	f.lockedForCaller = true;
+	f.cowering = true;
+	f.gunfightNear = true;
+	Check( DecideCall( f ) == CallResult::Taken, "P15ct.7 DecideCall: Taken comes before the refusal, the lock, the cower and the gunfight rows (no lock is set)" );
+	f.callerSf = false;
+	Check( DecideCall( f ) == CallResult::ScaredOnly, "P15ct.7 DecideCall: a Rebel on a hostage a Special Force member leads -> ScaredOnly (unchanged)" );
+	CallFacts g;
+	g.callerSf = true;
+	g.dist = 39.37f;
+	g.lineOfSight = true;
+	g.controlLedBySf = true;
+	g.trait = Trait::Coward;
+	Check( DecideCall( g ) == CallResult::Follow, "P15ct.7 DecideCall: a hostage its rescuer stopped (control Led by Special Force, not following): the old rows, Follow within 2 m" );
+	g.dist = 5.0f * 39.37f;
+	Check( DecideCall( g ) == CallResult::Yield, "P15ct.7 DecideCall: ... and the coward beyond 2 m still yields" );
+	Check( !strcmp( CallResultName( CallResult::Taken ), "taken" ) && (int)CallResult::Count == (int)CallResult::Taken + 1 && !strcmp( CallResultName( CallResult::Count ), "" ), "P15ct.7 CallResultName: taken, appended before Count" );
+}
 }
 
 static void HostageSelfTest_f( void )
@@ -1530,6 +1760,14 @@ static void HostageSelfTest_f( void )
 	TestSpectateTextTop();
 	TestHostageBan();
 	TestExplosiveGrenade();
+	TestFollowTrail();
+	TestFollowSlots();
+	TestFollowMode();
+	TestFollowSpeed();
+	TestFollowRecover();
+	TestHandover();
+	TestLagStats();
+	TestDecideCallTaken();
 	gEngfuncs.Con_Printf( "tf_hostage_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );
 }
 

@@ -198,6 +198,7 @@ list(APPEND CLDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_ban.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_memory.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_control.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_follow.cpp"	# P15ct.7
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_lost.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_create_server.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_map_capacity.cpp"
