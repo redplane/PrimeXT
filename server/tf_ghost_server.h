@@ -11,6 +11,7 @@ class CBasePlayer;
 
 namespace tf_ghost_server
 {
+void OnDisconnect( int index );	// P15cu.4 (D4.4): the slot's sniper-ban note flag is cleared (BeginMap clears every flag at the map start)
 void BeginMap( const tf_game_mode::Resolution &res );	// InstallGameRules, once per map: remembers the resolution and logs TFGHOST
 bool MatchOn( void );	// a Ghost match is running (multiplayer, tf_mode ghost, a de_ / cs_ / as_ map): the one question every Ghost rule asks
 bool IsGhostTeam( const CBasePlayer *pl );	// MatchOn and the player is a Rebel
@@ -26,8 +27,8 @@ void SyncPhysKey( CBasePlayer *pl );
 // P15cf.6 (D6.2), P15cu.3: Equip: a Rebel of a Ghost match gets the filtered loadout (tf_ghost_rules::FilterLoadout: melee, flashbangs and the armour; never a shield);
 // logs "TFGHOST equip player=<n> kept=<classes> removed=<classes> armour=<none|kevlar|kevlar-helmet>". False (loadout untouched, no log) for anybody else.
 bool ApplyLoadout( CBasePlayer *pl, tf_loadout_choice::Loadout &l );
-// P15cf.6 (D6.3): the gate of every pick-up and give: true = this Rebel may not carry this weapon (a gun, an explosive grenade, a shield). False for a Special Force
-// player and outside a Ghost match; inside a DevGrantScope (test build) every ban but the shield stands down (P15cu.3). A pure answer, no log.
+// P15cf.6 (D6.3), P15cu.4: the gate of every pick-up and give: true = this Rebel may not carry this weapon (a gun, an explosive grenade, a shield), or this Special Force player a sniper or
+// marksman rifle (tf_ghost_rules::SpecialForceMayCarry; the shield is allowed). False for any other Special Force weapon and outside a Ghost match; inside a DevGrantScope (test build) every ban but the shield stands down (P15cu.3). A pure answer, no log.
 bool WeaponBanned( const CBasePlayer *pl, int weaponId );
 // the pick-up guard's log: "TFGHOST pickup refused player=<n> weapon=<classname>" at most once a second
 void LogPickupRefused( const CBasePlayer *pl, const char *classname );
@@ -56,6 +57,7 @@ bool IsRunning( const CBasePlayer *pl );		// P15cl.3 (D1): a living ghost whose 
 #ifdef TF_DEV_TESTS
 // D6.6 (test build only): the give and tf_test_give commands open this so evidence runs can still give a Rebel anything; the real game has no bypass
 struct DevGrantScope { DevGrantScope(); ~DevGrantScope(); };
+bool SniperNoteShown( int index );	// P15cu.4: the sniper-ban chat note was shown to this slot on this map
 bool DevGrantActive( void );	// P15ci.2: a DevGrantScope is open (the Zombie weapon ban stands down too)
 // P15cf.7 (tf_test_ghost view): force the still flag and the last strike time of a ghost (the next Frame recomputes the flag from his real movement)
 void DevSetState( CBasePlayer *pl, bool still, float lastStrike );

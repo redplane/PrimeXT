@@ -10,6 +10,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include <math.h>
 #include "tf_game_mode.h"
 #include "tf_ghost_rules.h"
+#include "weapons/tf_weapon_registry.h"
+#include "tf_loadout_choice.h"
 #include <stdio.h>
 
 namespace tf_zombie_rules
@@ -48,7 +50,15 @@ tf_round_rules::Decision DecideZombie( const ZombieCounts &c, bool clockExpired 
 
 int FilterHumanLoadout( tf_loadout_choice::Loadout &l )
 {
-	return tf_ghost_rules::FilterSpecialForceLoadout( l );	// the same rule: a shield Primary goes, every other slot stays (P15cg.4)
+	// a shield Primary goes, every other slot stays (P15cg.4); its own body since P15cu.4, when the Ghost rule stopped banning the shield
+	const int p = (int)tf_loadout_choice::Slot::Primary;
+	const tf_loadout_choice::Choice *c = l.slot[p];
+	const tf_weapon_registry::WeaponEntry *we = c ? tf_weapon_registry::FindByClassname( c->classname ) : nullptr;
+	if( !we || we->weaponClass != tf_weapon_registry::WeaponClass::Shield )
+		return 0;
+	l.slot[p] = nullptr;
+	l.count[p] = 0;
+	return 1;
 }
 
 int ClampHealth( int h )

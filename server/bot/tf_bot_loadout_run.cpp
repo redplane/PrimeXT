@@ -76,7 +76,8 @@ void CTfBot::GiveRolledPrimary( CBasePlayer *pl, const char *why )
 		if( mf.round != s_lastRound )
 		{
 			s_lastRound = mf.round;
-			ALERT( at_console, "TFBOT loadout pool vip-ban removed=%d\n", banned );
+			const bool hostage = g_pGameRules->Mode()->Kind() == tf_game_mode::Mode::HostageRescue;
+			ALERT( at_console, "TFBOT loadout pool banned removed=%d why=%s\n", banned, tf_ghost_server::MatchOn() ? "ghost" : ( hostage ? "hostage" : "vip" ));	// P15cu.4 (D4.6): was "vip-ban"
 		}
 	}
 	bool preferred = false;
