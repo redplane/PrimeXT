@@ -57,22 +57,67 @@ bool GoesHome( Trait t, const RebelNear &r )
 {
 	return GoHomeWhy( t, r ) != nullptr;
 }
-float ZoneSeeRange( Trait t )
+float RunReach( Trait t )
 {
-	return t == Trait::Coward ? kZoneSeeCoward : kZoneSeeBraveNeutral;
+	switch( t )
+	{
+	case Trait::Brave: return kRunReachBrave;
+	case Trait::Coward: return kRunReachCoward;
+	default: return kRunReachNeutral;
+	}
 }
 
-bool SeesZoneFor( Trait t, tf_hostage_control::Control c, bool cowering, float dist, bool lineOfSight, bool hasRoute )
+float QuietWindow( Trait t )
+{
+	switch( t )
+	{
+	case Trait::Brave: return kQuietBrave;
+	case Trait::Coward: return kQuietCoward;
+	default: return kQuietNeutral;
+	}
+}
+
+const char *UnsafeWhy( Trait t, const SafetyIn &s )
+{
+	const float w = QuietWindow( t );
+	if( s.sinceFight < w )
+		return "fight";
+	if( s.sinceRebelSeen < w )
+		return "rebel-seen";
+	if( s.nearestRebel <= kRebelHeard )
+		return "rebel-near";
+	if( s.routeWatched )
+		return "route";
+	if( s.zoneHeld )
+		return "zone";
+	return nullptr;
+}
+
+bool Safe( Trait t, const SafetyIn &s )
+{
+	return UnsafeWhy( t, s ) == nullptr;
+}
+
+bool MayRun( const RunIn &in )
 {
 	using tf_hostage_control::Control;
-	if( c != Control::Held && c != Control::Lost )
+	if( in.control != Control::Held && in.control != Control::Lost )
 		return false;
-	return !cowering && lineOfSight && hasRoute && dist <= ZoneSeeRange( t );
+	if( in.following || in.blinded || in.sfSeenNear || in.liveFor < kRoundStartHold )
+		return false;
+	return in.routeLen >= 0.0f && in.routeLen <= RunReach( in.trait ) && in.safe;
 }
 
 ZoneRunReaction ZoneRunReactionFor( Trait t, bool fightNearSelf, bool fightNearZone )
 {
 	if( !fightNearSelf && !fightNearZone )
+		return ZoneRunReaction::Continue;
+	return t == Trait::Coward ? ZoneRunReaction::CowardScatter : ZoneRunReaction::TakeCover;
+}
+
+ZoneRunReaction RunReaction( Trait t, bool fightNearSelf, bool fightNearZone, bool rebelSeenNear, bool routeOrZoneHeld )
+{
+	if( !fightNearSelf && !fightNearZone && !rebelSeenNear && !routeOrZoneHeld )
 		return ZoneRunReaction::Continue;
 	return t == Trait::Coward ? ZoneRunReaction::CowardScatter : ZoneRunReaction::TakeCover;
 }

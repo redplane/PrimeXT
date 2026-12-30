@@ -76,6 +76,8 @@ public:
 	bool BackingAway( void ) const { return gpGlobals->time < m_backUntil; }
 	bool PausedByFight( void ) const { return m_bPaused != 0; }
 	bool Cowering( void ) const { return m_bCowering != 0; }
+	static constexpr int kRouteSamples = 64;
+	struct ZonePlan { int zone = -1, node = -1, n = 0; bool inside = true, anyNear = false, busy = false, ok = false; float len = -1.0f; Vector goal, point, pts[kRouteSamples]; };	// a hostage route to a zone: the zone, its goal node, the route as floor points every 2 m
 	bool LockedFor( int callerIndex ) const { return callerIndex > 0 && callerIndex < 33 && gpGlobals->time < m_lockUntil[callerIndex]; }	// P15cm.6: the 5 s lock of a failed far call is running for this caller (a player sees the hostage ignore him)
 	bool CoverPending( void ) const { return m_coverPhase == 1; }
 	tf_hostage_rules::FollowMove CurrentMove( void ) const { return m_curMove; }
@@ -153,7 +155,17 @@ private:
 	enum class ZrPhase : unsigned char { Off = 0, Run, CoverPick, CoverGo, CoverHold, Scatter };
 	bool ZoneRunning( void ) const { return m_zrPhase != ZrPhase::Off && m_control.now == tf_hostage_control::Control::EscapingAlone; }
 	bool ServiceZoneRun( float now );				// true = the zone run handled the movement of this think
-	bool TryStartZoneRun( float now );				// eligible (Held or Lost, not following, not cowering), a zone seen within its range, a hostage route: starts (ZoneRunStart)
+	bool TryStartZoneRun( float now );				// P15ct.8 (H105 to H109): eligible (Held or Lost, cowering too, not following, not blinded), safe, a hostage route to a zone within its reach: starts (ZoneRunStart)
+	bool PlanZoneRoute( const Vector &feet, float now, float maxStraight, ZonePlan &out );	// the shortest hostage route from feet to the goal of a zone within maxStraight (a straight line to its box); true = found (out.ok, out.len in u)
+	bool RebelsWatch( const Vector *pts, int n, float radius, int maxTraces ) const;	// H107 (c), (d): a living Rebel (ghosts too) within radius of one of the points with a line of sight to it (more than maxTraces to make: true)
+	float NearestRebelDist( Vector &pos ) const;			// H107 (b): the nearest living Rebel (ghosts too), feet to feet; 1e9 and pos unchanged with none
+	void BuildRoute( const tf_nav::Path &p, const Vector &feet, ZonePlan &out );	// the hostage route as points every 2 m; out.len = its length
+	bool RouteHeld( float now );					// H107 (c), (d) over the rest of the route and the zone goal (cached 0.5 s)
+	void ZoneHold( const char *why, float len, float now );
+	void DriveDirect( float now, const Vector &tgt );		// P15ct.8: the last stretch of a run to an approach node: a straight walk
+	float m_zrDriveAt = 0.0f, m_zrDriveLog = -100.0f, m_zrWalkAt = 0.0f, m_zrWalkBest = 0.0f;
+	bool m_zrWalkIn = false;						// the run reached its goal waypoint and walks on to the zone directly
+	int m_zrBad[6] = {}, m_zrBadN = 0;				// goal nodes whose last stretch it walked in vain this round (not picked again)		// logs "zone-run ... hold why=" at most once per 10 s
 	void EndZoneRun( const char *why, float retryIn );		// ZoneRunEnd: back to Held or Lost; no new run for retryIn seconds
 	bool GatherScatter( float now );				// a coward: a few reachable nodes 5 to 10 m of path away (at most 8 tries per think); true = it has enough
 	bool ZoneSneaking( void ) const { return ZoneRunning() && m_zrPhase == ZrPhase::CoverGo; }
@@ -236,6 +248,15 @@ private:
 	int m_zrZone = -1, m_zrCandN = 0, m_zrLastN = 0, m_zrCand[6] = {}, m_zrDeepNode = -1;
 	Vector m_zrGoal, m_zrPoint, m_zrFight, m_zrScatterGoal, m_zrShooter, m_zrLast[6];
 	bool m_zrInside = true, m_zrScatterSet = false, m_zrToward = false;
+	// P15ct.8 (not saved): what it saw, and the route of the run
+	float m_lastRebelSeen = -1000.0f, m_lastRebelSeenNear = -1000.0f, m_lastSfNear = -1000.0f, m_zrNextSearch = 0.0f, m_zrHoldLog = -1000.0f, m_zrWatchAt = -1000.0f, m_zrHoldStart = 0.0f;
+	bool m_zrWatched = false;
+	mutable int m_zrWatcher = 0;
+	mutable float m_zrWatcherDist = 0.0f;			// the Rebel RebelsWatch found last (player index, his distance to the point), for the hold log
+	ZonePlan m_zrPlan;							// the route found by the last search (cached 2 s while the hostage stays), and the route of the run
+	Vector m_zrPlanFeet;
+	int m_zrRouteAt = 0;
+	const char *m_zrHoldWhy = "";					// the last reason it did not run (test aid and the log)
 	float m_zrNextCheck = 0.0f, m_zrNoRoute = -1.0f, m_zrBestDist = 1e9f, m_zrBestAt = 0.0f, m_zrScatterStart = 0.0f, m_zrScatterRunStart = 0.0f, m_zrStart = 0.0f;
 	float m_lockUntil[33] = {};					// per caller: the 5 s lock after a failed roll (H16)
 	float m_nextTrack = 0.0f, m_lastPathFail = -100.0f, m_lastFightSeen = -100.0f, m_nextReplan = 0.0f, m_nextSideStep = 0.0f, m_sideUntil = 0.0f, m_moveSince = 0.0f, m_nextGrenadeCheck = 0.0f, m_noPathLogged = -100.0f;
@@ -317,8 +338,13 @@ public:
 	int DevSeqVariantCount( tf_hostage_rules::Seq r ) const { return m_seqVarN[(int)r]; }
 	int DevZonePhase( void ) const { return (int)m_zrPhase; }		// P15cq.6: 0 off, 1 run, 2 cover pick, 3 cover go, 4 cover hold, 5 scatter
 	bool DevZoneRunning( void ) const { return ZoneRunning(); }
+	const char *DevHoldWhy( void ) const { return m_zrHoldWhy; }	// P15ct.8: the last "hold why=" reason ("" none)
+	void DevHoldClear( void ) { m_zrHoldWhy = ""; m_zrPlan.ok = false; m_zrNextSearch = 0.0f; m_zrHoldLog = -1000.0f; m_lastRebelSeen = m_lastRebelSeenNear = m_lastSfNear = -1000.0f; }	// a test put it somewhere else: nothing it saw before counts
+	bool DevPlanRoute( const Vector &feet, ZonePlan &out ) { return PlanZoneRoute( feet, gpGlobals->time, 1e9f, out ); }
+	bool DevRouteHeld( void ) { m_zrWatchAt = -1000.0f; return RouteHeld( gpGlobals->time ); }
+	float DevLastRebelSeenAgo( void ) const { return gpGlobals->time - m_lastRebelSeen; }
 	Vector DevZoneGoal( void ) const { return m_zrGoal; }
-	void DevZoneReset( void ) { m_zrPhase = ZrPhase::Off; m_zrNextCheck = 0.0f; }
+	void DevZoneReset( void ) { m_zrPhase = ZrPhase::Off; m_zrNextCheck = 0.0f; DevHoldClear(); }
 	// the scatter pick rule over the candidates of the last pick: picks rolls (the engine's random), how many leaned toward the shooter, how many chose the candidate nearest to his direction
 	void DevScatterStats( int picks, int &leaned, int &nearest, int &cands );
 	int DevLostRuns( void ) const { return m_lostRuns; }

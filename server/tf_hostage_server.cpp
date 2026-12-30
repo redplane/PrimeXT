@@ -97,6 +97,14 @@ tf_hostage_memory::PlayerKey g_lastKey;	// the key of the last player who killed
 bool g_haveLastKey = false;
 int g_penaltyLines = 0;
 int g_handovers = 0;		// P15ct.7: the hand-overs of this round
+float g_liveAt = -1.0f;		// P15ct.8 (H109): the time the round went Live (-1 = not yet)
+int g_runsStarted = 0, g_runsRescued = 0, g_runsUnsafe = 0, g_runsHid = 0;	// P15ct.8: the zone runs of this round
+float g_searchTime = -1.0f;	// P15ct.8 (AC9): the zone-run route searches of this server frame
+int g_searchUsed = 0;
+#ifdef TF_DEV_TESTS
+float g_costTime = -1.0f, g_costFrame = 0.0f, g_costFrameMax = 0.0f, g_costTotal = 0.0f, g_costCallMax = 0.0f;	// P15ct.8 (AC9): the time the zone-run code takes (microseconds), per frame and per call
+int g_costCalls = 0;
+#endif
 int g_listIdx[kMaxRecords], g_listSerial[kMaxRecords];	// P15cm.6: HostageEntitiesFrame: edict numbers and serials, never entity pointers (a hostage rescued or killed later in the frame is freed at once by the engine)
 float g_listAt = -1.0f;
 int g_listN = 0;
@@ -270,8 +278,16 @@ int ResetRound( void )
 		if( ED_SpawnEdict( h->edict()) && !( h->pev->flags & FL_KILLME ))
 			created++;
 	}
-	ALERT( at_console, "TFHOSTAGE round=%d hostages=%d removed=%d created=%d handovers-last-round=%d\n", g_round, g_recordCount, removed, created, g_handovers );
+	ALERT( at_console, "TFHOSTAGE round=%d hostages=%d removed=%d created=%d handovers-last-round=%d zone-runs-last-round=%d alone=%d unsafe=%d hid=%d\n", g_round, g_recordCount, removed, created, g_handovers,
+		g_runsStarted, g_runsRescued, g_runsUnsafe, g_runsHid );
 	g_handovers = 0;
+#ifdef TF_DEV_TESTS
+	ALERT( at_console, "TFHOSTAGE zone-run-cost round=%d frame-max=%.0fus call-max=%.0fus avg-call=%.1fus calls=%d\n", g_round, g_costFrameMax, g_costCallMax, g_costCalls ? g_costTotal / g_costCalls : 0.0f, g_costCalls );
+	g_costFrameMax = g_costCallMax = g_costTotal = 0.0f;
+	g_costCalls = 0;
+#endif
+	g_runsStarted = g_runsRescued = g_runsUnsafe = g_runsHid = 0;
+	g_liveAt = -1.0f;
 	if( g_round <= 1 || g_relaxNoHostage == false )
 		ReviewStranding();		// P15cm.7d (H51)
 	SendCounts( nullptr );	// P15cm.5: the new round's counts (alive = the records, 0 rescued, 0 dead)
@@ -352,8 +368,19 @@ int HostageComponent( int node, float now )
 }
 
 #ifdef TF_DEV_TESTS
+cvar_t tf_dev_hostage_walkblock = { "tf_dev_hostage_walkblock", "0", FCVAR_SERVER };	// P15ct.8: 1 = the last stretch of a zone run (the walk-in) never moves (a test of the other-goal fallback)
+cvar_t tf_dev_hostage_zonerun = { "tf_dev_hostage_zonerun", "1", FCVAR_SERVER };	// P15ct.8: 0 = no hostage starts a zone run (a test aid: the stages that pin other hostage behaviour set it, the zone-run stages set it back)
 cvar_t tf_dev_hostage_strict = { "tf_dev_hostage_strict", "1", FCVAR_SERVER };	// P15ct.7: 0 = the follow of before the strict follow (evidence only; the real game has no such setting)
 #endif
+
+bool ZoneRunOn( void )
+{
+#ifdef TF_DEV_TESTS
+	return tf_dev_hostage_zonerun.value != 0.0f;
+#else
+	return true;
+#endif
+}
 
 bool StrictFollowOn( void )
 {
@@ -365,6 +392,63 @@ bool StrictFollowOn( void )
 }
 
 void NoteHandover( void ) { g_handovers++; }
+void OnRoundLive( void ) { g_liveAt = gpGlobals->time; }
+float LiveFor( void ) { return g_liveAt < 0.0f ? 0.0f : gpGlobals->time - g_liveAt; }
+bool TakeRunSearch( void )
+{
+	if( gpGlobals->time != g_searchTime )
+	{
+		g_searchTime = gpGlobals->time;
+		g_searchUsed = 0;
+	}
+	if( g_searchUsed >= 2 )
+		return false;
+	g_searchUsed++;
+	return true;
+}
+void NoteRun( RunEvent e )
+{
+	switch( e )
+	{
+	case RunEvent::Started: g_runsStarted++; break;
+	case RunEvent::RescuedAlone: g_runsRescued++; break;
+	case RunEvent::EndedUnsafe: g_runsUnsafe++; break;
+	case RunEvent::Hid: g_runsHid++; break;
+	}
+}
+#ifdef TF_DEV_TESTS
+void NoteRunCost( float us )
+{
+	if( gpGlobals->time != g_costTime )
+	{
+		g_costTime = gpGlobals->time;
+		g_costFrame = 0.0f;
+	}
+	g_costFrame += us;
+	g_costTotal += us;
+	g_costCalls++;
+	if( g_costFrame > g_costFrameMax )
+		g_costFrameMax = g_costFrame;
+	if( us > g_costCallMax )
+		g_costCallMax = us;
+}
+#endif
+void RunCounts( int &started, int &rescued, int &unsafe, int &hid ) { started = g_runsStarted; rescued = g_runsRescued; unsafe = g_runsUnsafe; hid = g_runsHid; }
+float SinceFight( const Vector &at, float radius )
+{
+	float best = 1e9f;
+	for( int i = 0; i < g_fight.count; i++ )
+	{
+		const tf_hostage_rules::FightMark &m = g_fight.marks[i];
+		const float age = gpGlobals->time - m.time;
+		if( age < 0.0f || age >= best )
+			continue;
+		const float dx = m.pos[0] - at.x, dy = m.pos[1] - at.y, dz = m.pos[2] - at.z;
+		if( sqrtf( dx * dx + dy * dy + dz * dz ) <= radius )
+			best = age;
+	}
+	return best;
+}
 int Handovers( void ) { return g_handovers; }
 
 int FollowersOf( int leaderIndex, CNpcHostage **out, int cap )
@@ -722,7 +806,7 @@ bool ZoneSeenFrom( const Vector &eye, float range, int &zone, Vector &point, flo
 	return true;
 }
 
-bool ZoneGoalNode( int zone, int fromNode, float now, int &node, bool &inside )
+bool ZoneGoalNode( int zone, int fromNode, float now, int &node, bool &inside, const int *skip, int nSkip )
 {
 	static unsigned char goal[tf_nav::kMaxNodes];
 	static int zoneOf[tf_nav::kMaxNodes];
@@ -740,6 +824,11 @@ bool ZoneGoalNode( int zone, int fromNode, float now, int &node, bool &inside )
 		for( int i = 0; i < g.Count() && i < tf_nav::kMaxNodes; i++ )
 		{
 			if( !goal[i] || zoneOf[i] != zone )
+				continue;
+			bool skipped = false;
+			for( int k = 0; k < nSkip && skip; k++ )
+				skipped = skipped || skip[k] == i;
+			if( skipped )
 				continue;
 			const float d = ( tf_nav_world::ToVector( g.At( i ).floor ) - from ).Length();
 			if( d < bestD )
@@ -818,6 +907,8 @@ void OnKilled( CBaseEntity *hostage, CBaseEntity *attacker )
 	// P15cq.4: the facts taken at the kill (CNpcHostage::Killed, before any state change) decide who is punished next round and how the last hostage's death decides the round
 	tf_hostage_memory::DeathFacts facts = { team, killer != nullptr, killer ? killer->entindex() : 0, h ? h->ControlAtDeath() : tf_hostage_control::Control::Held, h ? h->LeaderAtDeath() : 0 };
 	g_lastKilledLed = facts.control == tf_hostage_control::Control::LedBySf;
+	if( facts.control == tf_hostage_control::Control::EscapingAlone )
+		g_runsUnsafe++;		// P15ct.8: killed on its way to a zone
 	int who[2];
 	tf_hostage_memory::Reason why[2];
 	const int nPun = tf_hostage_memory::PunishmentsFor( facts, who, why );
@@ -885,10 +976,10 @@ void NoteShot( const Vector &gunPos ) { Note( gunPos, tf_hostage_rules::FightEve
 void NoteImpact( const Vector &hitPos ) { Note( hitPos, tf_hostage_rules::FightEvent::Impact ); }
 void NoteExplosion( const Vector &pos ) { Note( pos, tf_hostage_rules::FightEvent::Explosion ); }
 
-int FightNear( const Vector &at, Vector &markPos, float window )
+int FightNear( const Vector &at, Vector &markPos, float window, float radius )
 {
 	const float a[3] = { at.x, at.y, at.z };
-	const int i = tf_hostage_rules::GunfightNear( g_fight, a, gpGlobals->time, tf_hostage_rules::kGunfightRadius, window < 0.0f ? tf_hostage_rules::kGunfightWindow : window );
+	const int i = tf_hostage_rules::GunfightNear( g_fight, a, gpGlobals->time, radius < 0.0f ? tf_hostage_rules::kGunfightRadius : radius, window < 0.0f ? tf_hostage_rules::kGunfightWindow : window );
 	if( i >= 0 )
 		markPos = Vector( g_fight.marks[i].pos[0], g_fight.marks[i].pos[1], g_fight.marks[i].pos[2] );
 	return i;
