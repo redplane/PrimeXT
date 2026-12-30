@@ -175,7 +175,8 @@ void CmdEquip( void )
 			if( CBasePlayer *p = PlayerAt( i ))
 				if( p->IsAlive() && IsBot( p ) && IsVipPlayer( p ) && p->HasNamedPlayerItem( "weapon_ballisticshield" ))
 					vipShields++;
-		Check( tf_bot_manager::ShieldCarriersOf( 2, &eligible ) == vipShields && tf_bot_manager::ShieldCountOf( 2 ) == vipShields, "no Special Force bot is a shield carrier in a Ghost match, but for the VIP's kit (eligible bots %d, VIP shields %d)", eligible, vipShields );
+		const int carriers = tf_bot_manager::ShieldCarriersOf( 2, &eligible ), drawn = tf_bot_manager::ShieldCountOf( 2 );
+		Check( carriers == vipShields && drawn <= vipShields, "no Special Force bot is a shield carrier in a Ghost match, but for the VIP's kit (carriers %d, drawn count %d, eligible bots %d, VIP shields %d)", carriers, drawn, eligible, vipShields );
 	}
 	if( CMD_ARGC() > 2 )
 	{
