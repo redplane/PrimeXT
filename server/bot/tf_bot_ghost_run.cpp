@@ -47,8 +47,6 @@ constexpr float kRad2Deg = 180.0f / 3.14159265f;
 constexpr float kNoticeFresh = 0.35f;		// s: a notice is "now" for this long (perception runs at 10 Hz)
 constexpr float kCheckGiveUp = 4.0f;		// s: a check that cannot fire (no ammo, a teammate in the line, a weapon that never answers) ends
 constexpr float kPressRetry = 0.6f;		// s: a press that fired no round is repeated
-constexpr float kBackLatch = 1.5f;		// s: the back-shield approach keeps its back toward him this long after he last was aware of it (the path curves; no dithering)
-constexpr float kBackHold = 4.0f;		// s: P15cj.1: the back-shield approach keeps its target this long after the last sight (its back is turned: it cannot see him)
 
 bool IsSf( CBasePlayer *pl )
 {
@@ -1211,7 +1209,6 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 	g.atkSafe = false;
 	g.fightBack = false;
 	g.backHeld = false;
-	g.style = GhostShieldStyleFor( ShieldCarrier(), m_personality );
 	g.step = GhostApproachStep::Stalk;
 	const bool hasFlash = GrenadeCount( pl, GrenadeKind::Flash ) > 0 && pl->HasNamedPlayerItem( "weapon_flashbang" );
 	g.hasFlashNow = hasFlash;
@@ -1269,17 +1266,6 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 			if( te0 && te0->src == KnowSource::Seen && now - te0->time < 0.6f )
 				tgt = m_targetEnt;
 		}
-		if( tgt > 0 && g.style == GhostShieldStyle::Back )
-		{
-			g.backTarget = tgt;
-			g.backUntil = now + kBackHold;
-		}
-		else if( tgt == 0 && g.style == GhostShieldStyle::Back && g.backTarget > 0 && now < g.backUntil && SfAlive( (CBasePlayer *)UTIL_PlayerByIndex( g.backTarget )))
-		{
-			// the back-shield approach has its back to him and cannot see him: it keeps him for kBackHold after the last sight
-			tgt = g.backTarget;
-			held = true;
-		}
 	}
 	if( tgt > 0 )
 	{
@@ -1321,12 +1307,8 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		g.fightBack = hitRecently && dist <= kChargeM * kUnitsPerMeter && now - m_hitAt < 1.5f;
 		const bool go = safe || g.fightBack || dist < kMeleeLatchU;
 		const bool was = now < g.atkLatchUntil;
-		const GhostApproachIn ain = { g.style, hasFlash && !g.fightBack, g.flashDone, g.chargeWant && now < g.flashWaitUntil, dist, go, inHis, g.guessing };
+		const GhostApproachIn ain = { hasFlash && !g.fightBack, g.flashDone, g.chargeWant && now < g.flashWaitUntil, dist, go, inHis, g.guessing };
 		g.step = NextGhostApproach( ain );
-		if( g.style == GhostShieldStyle::Back && g.step == GhostApproachStep::Stalk && now < g.backLatchUntil && dist <= kGhostApproachM * kUnitsPerMeter )
-			g.step = GhostApproachStep::ShieldBack;		// the back stays toward him for kBackLatch after he last was aware of it
-		if( g.step == GhostApproachStep::ShieldBack )
-			g.backLatchUntil = inHis ? now + kBackLatch : g.backLatchUntil;
 		if( was && g.step != GhostApproachStep::Flash )
 			g.step = GhostApproachStep::Charge;		// a charge that began goes on (kAtkLatch)
 		if( g.step == GhostApproachStep::Charge )
@@ -1340,19 +1322,19 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 				{
 					g.flashChargesTotal++;
 					g.groupCharges++;
-					ALERT( at_console, "TFBOT ghost-attack slot=%d target=%d why=group-flash group=%d size=%d dist=%.1f left=%.1f watchers=%d style=%s flash=%d\n", m_index, tgt, tf_ghost_bot::GroupOf( me ), groupSize, dist / kUnitsPerMeter, g.guessLeft, watchers, GhostShieldStyleName( g.style ), hasFlash ? 1 : 0 );
+					ALERT( at_console, "TFBOT ghost-attack slot=%d target=%d why=group-flash group=%d size=%d dist=%.1f left=%.1f watchers=%d flash=%d\n", m_index, tgt, tf_ghost_bot::GroupOf( me ), groupSize, dist / kUnitsPerMeter, g.guessLeft, watchers, hasFlash ? 1 : 0 );
 				}
 				else if( g.pushing )
 				{
-					ALERT( at_console, "TFBOT ghost-attack slot=%d target=%d why=low-health-push dist=%.1f teammates=%d enemies=%d style=%s flash=%d\n", m_index, tgt, dist / kUnitsPerMeter, g.pushTeam, g.pushEnemies, GhostShieldStyleName( g.style ), hasFlash ? 1 : 0 );
+					ALERT( at_console, "TFBOT ghost-attack slot=%d target=%d why=low-health-push dist=%.1f teammates=%d enemies=%d flash=%d\n", m_index, tgt, dist / kUnitsPerMeter, g.pushTeam, g.pushEnemies, hasFlash ? 1 : 0 );
 				}
 				else if( g.guessing )
 				{
 					g.flashChargesTotal++;
-					ALERT( at_console, "TFBOT ghost-attack slot=%d target=%d why=flash-guess dist=%.1f left=%.1f known=%d near=%d style=%s flash=%d\n", m_index, tgt, dist / kUnitsPerMeter, g.guessLeft, nk, nearTarget ? 1 : 0, GhostShieldStyleName( g.style ), hasFlash ? 1 : 0 );
+					ALERT( at_console, "TFBOT ghost-attack slot=%d target=%d why=flash-guess dist=%.1f left=%.1f known=%d near=%d flash=%d\n", m_index, tgt, dist / kUnitsPerMeter, g.guessLeft, nk, nearTarget ? 1 : 0, hasFlash ? 1 : 0 );
 				}
 				else
-					ALERT( at_console, "TFBOT ghost-attack slot=%d target=%d why=%s dist=%.1f known=%d near=%d style=%s flash=%d\n", m_index, tgt, w, dist / kUnitsPerMeter, nk, nearTarget ? 1 : 0, GhostShieldStyleName( g.style ), hasFlash ? 1 : 0 );
+					ALERT( at_console, "TFBOT ghost-attack slot=%d target=%d why=%s dist=%.1f known=%d near=%d flash=%d\n", m_index, tgt, w, dist / kUnitsPerMeter, nk, nearTarget ? 1 : 0, hasFlash ? 1 : 0 );
 				g.chargeStartAt = now;
 			}
 			g.atkLatchUntil = now + kAtkLatch;
@@ -1389,7 +1371,7 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		g.flashWaitUntil = now + kGhostFlashSearchS;
 		g.thrownBase = ThrownTotal();
 		g.flashTarget = g.atkTarget;
-		ALERT( at_console, "TFBOT ghost-flash slot=%d target=%d ask dist=%.1f style=%s group=%d\n", m_index, g.atkTarget, g.atkDist / kUnitsPerMeter, GhostShieldStyleName( g.style ), tf_ghost_bot::GroupOf( me ));
+		ALERT( at_console, "TFBOT ghost-flash slot=%d target=%d ask dist=%.1f group=%d\n", m_index, g.atkTarget, g.atkDist / kUnitsPerMeter, tf_ghost_bot::GroupOf( me ));
 	}
 	if( g.chargeWant && g.flashAsk && m_throw.active )
 		g.flashWaitUntil = fmaxf( g.flashWaitUntil, now + 0.5f );		// the throw in progress keeps the charge waiting
@@ -1418,24 +1400,6 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		g.chargeWant = false;
 		g.flashAsk = false;
 	}
-	if( g.step != GhostApproachStep::ShieldFront && g.step != GhostApproachStep::ShieldBack )
-	{
-		g.approachBestU = 1e9f;		// the headway of the shield approach is counted afresh each time it starts
-		g.approachPathUntil = 0.0f;
-	}
-	GhostWeaponStep( pl, now );
-	// ---- the face: the shield toward him (front) or the back toward him (back) while the path drives the walk ----
-	if( g.atkTarget > 0 && ( g.step == GhostApproachStep::ShieldFront || g.step == GhostApproachStep::ShieldBack ))
-	{
-		CBasePlayer *fp = (CBasePlayer *)UTIL_PlayerByIndex( g.atkTarget );
-		SetFace( true, g.atkTarget, fp->pev->origin, g.step == GhostApproachStep::ShieldBack );
-		g.faceSet = true;
-	}
-	else if( g.faceSet )
-	{
-		SetFace( false, 0, Vector( 0, 0, 0 ));
-		g.faceSet = false;
-	}
 	if( g.step != g.loggedStep || g.atkTarget != g.loggedTarget )
 	{
 		g.loggedStep = g.step;
@@ -1443,12 +1407,11 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		if( g.atkTarget > 0 && now >= g.stepLogAt )
 		{
 			g.stepLogAt = now + 0.5f;
-			ALERT( at_console, "TFBOT ghost-approach slot=%d target=%d step=%s style=%s dist=%.1f\n", m_index, g.atkTarget, GhostApproachStepName( g.step ), GhostShieldStyleName( g.style ), g.atkDist / kUnitsPerMeter );
+			ALERT( at_console, "TFBOT ghost-approach slot=%d target=%d step=%s dist=%.1f\n", m_index, g.atkTarget, GhostApproachStepName( g.step ), g.atkDist / kUnitsPerMeter );
 		}
 	}
 	// ---- the speed of this step (P15cf.11 D30: Flee > Attack > Rush > Safe > Walk; a fleeing bot is never walk-capped) ----
-	const bool approachRun = g.step == GhostApproachStep::ShieldFront || g.step == GhostApproachStep::ShieldBack;		// P15cj.1: the approach behind the shield runs (the shield is the cover)
-	const GhostStepIn stepIn = { g.flee == 1, safeRun, now >= g.walkUntil, g.rush, ( g.atkSafe && !g.chargeWant ) || approachRun };
+	const GhostStepIn stepIn = { g.flee == 1, safeRun, now >= g.walkUntil, g.rush, g.atkSafe && !g.chargeWant };	// P15cu.3: no shield approach run any more
 	const GhostRunWhy runWhy = GhostStepRuns( stepIn );
 	const bool run = Runs( runWhy );
 	const char *why = run ? GhostRunWhyName( runWhy ) : walkWhy;
@@ -1463,42 +1426,6 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		strncpy( g.why, lw, sizeof( g.why ) - 1 );
 		g.why[sizeof( g.why ) - 1] = 0;
 		ALERT( at_console, "TFBOT ghost-move slot=%d mode=%s why=%s nearest=%.1f\n", m_index, mode == 2 ? "still" : ( mode == 1 ? "run" : "walk" ), g.why, nearest > 1e8f ? -1.0f : nearest / kUnitsPerMeter );
-	}
-}
-
-// P15cj.1 (D8): the weapon of a ghost bot that carries the shield: the shield in hand while it closes in behind it (ShieldFront), the knife otherwise (the shield rides on the back); the
-// flashbang throw, the C4 and a hand that holds an empty grenade are left to their own tasks
-void CTfBot::GhostWeaponStep( CBasePlayer *pl, float now )
-{
-	GhostRebel &g = m_gr;
-	if( !ShieldCarrier())
-	{
-		m_shieldUp = false;
-		return;
-	}
-	CBasePlayerItem *shield = nullptr, *knife = nullptr;
-	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
-		for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
-		{
-			const int c = ClassOf( it );
-			if( c == kClassShield && !shield )
-				shield = it;
-			else if( c == kClassMelee && !knife && it->CanDeploy())
-				knife = it;
-		}
-	CBasePlayerItem *act = pl->m_pActiveItem;
-	const int ac = ClassOf( act );
-	const bool hasFlash = GrenadeCount( pl, GrenadeKind::Flash ) > 0;
-	bool wantShield = g.step == GhostApproachStep::ShieldFront;
-	CBasePlayerItem *want = wantShield ? shield : knife;
-	if( m_throw.active || m_wantC4 || ac == kClassEquipment || ( ac == kClassGrenade && hasFlash ) || ( g.step == GhostApproachStep::Flash && hasFlash && g.chargeWant ))
-		want = nullptr;		// a throw, the C4, a flashbang in hand, the wait for the throw: not touched
-	m_shieldUp = wantShield && act == shield;
-	if( want && act != want && now - m_shSwitchAt > 0.8f )
-	{
-		m_shSwitchAt = now;
-		pl->SelectItem( STRING( want->pev->classname ));
-		ALERT( at_console, "TFBOT ghost-weapon slot=%d select=%s step=%s\n", m_index, want == shield ? "shield" : "knife", GhostApproachStepName( g.step ));
 	}
 }
 
@@ -1588,28 +1515,6 @@ bool CTfBot::GhostRebelMove( CBasePlayer *pl, float dt )
 		m_triggerDown = false;
 		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
 		g.stillNow = true;
-		return true;
-	}
-	if( g.step == GhostApproachStep::ShieldFront || g.step == GhostApproachStep::ShieldBack )
-	{
-		// P15cj.1 (D8): the shield toward him (front: the face is on him) or the back toward him (back: the face is away); the path drives the walk, the run is the attack run
-		// a clear way for the body to him: straight at him (the graph path may lead away from him first, and the shield must stay toward him); else along the graph. A straight approach that
-		// makes no headway for 1.5 s (a rail or a crate the line passes over) goes along the graph for 3 s.
-		TraceResult tr;
-		UTIL_TraceHull( pl->pev->origin, Vector( tpos.x, tpos.y, pl->pev->origin.z ), dont_ignore_monsters, human_hull, pl->edict(), &tr );
-		const bool clear = tr.flFraction >= 1.0f || tr.pHit == tp->edict();
-		if( g.atkDist < g.approachBestU - 40.0f || g.approachBestU > 1e8f )
-		{
-			g.approachBestU = g.atkDist;
-			g.approachBestAt = now;
-		}
-		else if( now - g.approachBestAt > 1.5f )
-		{
-			g.approachPathUntil = now + 3.0f;
-			g.approachBestU = g.atkDist;
-			g.approachBestAt = now;
-		}
-		WalkTo( pl, tpos, dt, clear && now >= g.approachPathUntil && g.atkDist < kGhostApproachM * kUnitsPerMeter, true );
 		return true;
 	}
 	if( g.atkSafe && ( g.guessing || g.pushing ) && g.backHeld )

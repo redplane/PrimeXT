@@ -5,6 +5,8 @@ tf_ghost_test.cpp - Tactical Force P15cf.6: tf_test_ghost (test build only)
   tf_test_ghost viewmodel         (P15cg.3) the view model code of a ghost (still 1, walk 14, run 27, strike 27) and a Special Force player (0)
   tf_test_ghost speed             (P15cf.8) maxspeed and the tfgh key of every player against the ghost speed rule
   tf_test_ghost bombround <a|b|real> [defuse|explode|sfdead]  (P15cl.1) a planted bomb decides the round with every ghost dead
+  tf_test_ghost armour [n]        (P15cu.3) n spawns of a ghost bot: the ordinary bot armour rule (hard / expert always, easy / normal 50-90 %), never a shield
+  tf_test_ghost equip [client#] [none|kevlar|kevlar-helmet]  (P15cu.3) the optional armour is the one the loadout of that Rebel must give
   tf_test_ghost pickup <client#>  a Rebel touches a dropped AK-47, a weaponbox, an armoury AWP, an M61, a flashbang, a shield and the C4 (each pick-up is the real touch path)
 P15cf.7 and P15cf.8 add sub-commands. Lines: TFGHOSTTEST ok|FAIL <what>, and "tf_test_ghost: n passed, m failed".
 
@@ -108,11 +110,17 @@ int FlashCount( CBasePlayer *pl )
 
 bool IsBot( CBasePlayer *pl ) { return ( pl->pev->flags & FL_FAKECLIENT ) != 0; }
 
-void EquipOne( CBasePlayer *pl )
+const char *ArmourName( CBasePlayer *pl )
+{
+	if( pl->pev->armorvalue <= 0.0f )
+		return "none";
+	return tf_loadout_choice::ArmorKindName( (tf_loadout_choice::ArmorKind)pl->m_iTfArmorKind );
+}
+
+void EquipOne( CBasePlayer *pl, const char *wantArmour = nullptr )
 {
 	const bool ghostTeam = tf_ghost_server::IsGhostTeam( pl );
 	const bool bot = IsBot( pl );
-	const bool shieldOk = tf_ghost_rules::ShieldAllowedOn( STRING( gpGlobals->mapname ));
 	const Carry c = Inventory( pl );
 	const int n = pl->entindex();
 	const char *kind = ghostTeam ? ( bot ? "rebel-bot" : "rebel-human" ) : ( bot ? "special-force-bot" : "special-force-human" );
@@ -124,11 +132,16 @@ void EquipOne( CBasePlayer *pl )
 	{
 		Check( c.guns == 0 && c.frags == 0 && c.others == 0, "%s %d carries no gun, no explosive grenade, no tool", kind, n );
 		Check( c.knife >= 1, "%s %d carries the knife", kind, n );
-		Check( (int)pl->pev->armorvalue == 0, "%s %d has no armour (%d)", kind, n, (int)pl->pev->armorvalue );
-		if( bot )	// P15cj.1: a drawn carrier (70 % of the Rebel bots of a round) has the shield on its back, never on an as_ map; a bot with none carries the knife and its flashbang only
-			Check(( c.shield == 0 || ( shieldOk && c.shield == 1 )) && FlashCount( pl ) == tf_ghost_rules::kGhostBotFlashbangs && c.flash == 1, "%s %d carries exactly %d flashbang and a shield only as a drawn carrier, never on as_ (flash=%d shield=%d allowed=%d)", kind, n, tf_ghost_rules::kGhostBotFlashbangs, FlashCount( pl ), c.shield, shieldOk ? 1 : 0 );
-		else
-			Check( c.shield == 0 || shieldOk, "%s %d: a shield only where the map allows it (shield=%d, allowed=%d)", kind, n, c.shield, shieldOk ? 1 : 0 );
+		Check( c.shield == 0, "%s %d carries no shield, on any map (P15cu.3, shield=%d)", kind, n, c.shield );	// P15cu.3 (Q7)
+		ALERT( at_console, "TFGHOSTTEST equip-armour player=%d kind=%s armour=%s value=%d\n", n, kind, ArmourName( pl ), (int)pl->pev->armorvalue );
+		Check(( (int)pl->pev->armorvalue > 0 ) == ( pl->m_iTfArmorKind != (int)tf_loadout_choice::ArmorKind::None ), "%s %d: the armour value and the armour kind agree (%d, kind %d)", kind, n, (int)pl->pev->armorvalue, pl->m_iTfArmorKind );
+		if( wantArmour )
+			Check( !strcmp( ArmourName( pl ), wantArmour ), "%s %d wears the armour of his loadout: %s (wanted %s)", kind, n, ArmourName( pl ), wantArmour );
+		const bool hostageRound = g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->Kind() == tf_game_mode::Mode::HostageRescue;	// P15cq.1: the flashbang is cleared from a Rebel's kit in a hostage round (cs_ maps)
+		if( bot && hostageRound )
+			Check( c.guns == 0 && c.shield == 0, "%s %d (hostage round on this map): no gun and no shield, the flashbang is banned by the hostage rule (flash=%d)", kind, n, FlashCount( pl ));
+		else if( bot )	// P15cj.1: a bot carries the knife and its flashbang only; P15cu.3: its armour is the ordinary bot rule
+			Check( FlashCount( pl ) == tf_ghost_rules::kGhostBotFlashbangs && c.flash == 1, "%s %d carries exactly %d flashbang (flash=%d)", kind, n, tf_ghost_rules::kGhostBotFlashbangs, FlashCount( pl ));
 	}
 	else
 	{
@@ -153,7 +166,7 @@ void CmdEquip( void )
 	{
 		CBasePlayer *p = PlayerAt( atoi( CMD_ARGV( 2 )));
 		if( !p ) { Check( false, "no such client" ); return; }
-		EquipOne( p );
+		EquipOne( p, CMD_ARGC() > 3 ? CMD_ARGV( 3 ) : nullptr );
 		return;
 	}
 	for( int i = 1; i <= gpGlobals->maxClients; i++ )
@@ -191,6 +204,30 @@ void RemoveClass( CBasePlayer *pl, const char *classname )
 		}
 }
 
+// a weaponbox holding a shield that `giver` (never a ghost) dropped; nullptr when there is no giver. The shield is given inside the test grants (a bot refuses one outside a grant).
+CWeaponBox *ShieldBoxFrom( CBasePlayer *giver )
+{
+	if( !giver )
+		return nullptr;
+	{
+		tf_ghost_server::DevGrantScope grant;
+		tf_vip_server::GrantScope botGrant;
+		RemoveClass( giver, "weapon_ballisticshield" );
+		giver->GiveNamedItem( "weapon_ballisticshield" );
+	}
+	CBasePlayerItem *it = nullptr;
+	for( int t = 0; t < MAX_ITEM_TYPES && !it; t++ )
+		for( CBasePlayerItem *i2 = giver->m_rgpPlayerItems[t]; i2 && !it; i2 = i2->m_pNext )
+			if( !strcmp( STRING( i2->pev->classname ), "weapon_ballisticshield" ))
+				it = i2;
+	CWeaponBox *box = nullptr;
+	if( it && giver->TF_DropItem( it, false ))
+		for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, "weaponbox" )) != nullptr; )
+			if( e->pev->owner == giver->edict())
+				box = (CWeaponBox *)e;
+	return box;
+}
+
 void CmdPickup( void )
 {
 	CBasePlayer *pl = PlayerAt( CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 1 );
@@ -200,9 +237,8 @@ void CmdPickup( void )
 		return;
 	}
 	const bool ghostTeam = tf_ghost_server::IsGhostTeam( pl );
-	const bool shieldOk = tf_ghost_rules::ShieldAllowedOn( STRING( gpGlobals->mapname ));
 	const int n = pl->entindex();
-	ALERT( at_console, "TFGHOSTTEST pickup player=%d ghostTeam=%d shieldAllowed=%d\n", n, ghostTeam ? 1 : 0, shieldOk ? 1 : 0 );
+	ALERT( at_console, "TFGHOSTTEST pickup player=%d ghostTeam=%d\n", n, ghostTeam ? 1 : 0 );
 	if( !ghostTeam )
 	{
 		RemoveClass( pl, "weapon_ak47" );
@@ -233,28 +269,10 @@ void CmdPickup( void )
 			for( int i = 1; i <= gpGlobals->maxClients && !giver; i++ )
 			{
 				CBasePlayer *o = PlayerAt( i );
-				if( o && o != pl && o->IsAlive() && tf_ghost_server::IsGhostTeam( o ))
+				if( o && o != pl && o->IsAlive() && !tf_ghost_server::IsGhostTeam( o ))	// P15cu.3: a ghost can no longer hold a shield: another player (not a Rebel) drops it
 					giver = o;
 			}
-			CWeaponBox *box = nullptr;
-			if( giver )
-			{
-				{
-					tf_ghost_server::DevGrantScope grant;
-					tf_vip_server::GrantScope botGrant;	// a bot refuses a shield outside a grant (CanHavePlayerItemDefault)
-					RemoveClass( giver, "weapon_ballisticshield" );
-					giver->GiveNamedItem( "weapon_ballisticshield" );
-				}
-				CBasePlayerItem *it = nullptr;
-				for( int t = 0; t < MAX_ITEM_TYPES && !it; t++ )
-					for( CBasePlayerItem *i2 = giver->m_rgpPlayerItems[t]; i2 && !it; i2 = i2->m_pNext )
-						if( !strcmp( STRING( i2->pev->classname ), "weapon_ballisticshield" ))
-							it = i2;
-				if( it && giver->TF_DropItem( it, false ))
-					for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, "weaponbox" )) != nullptr; )
-						if( e->pev->owner == giver->edict())
-							box = (CWeaponBox *)e;
-			}
+			CWeaponBox *box = ShieldBoxFrom( giver );
 			if( box )
 			{
 				box->SetAbsOrigin( pl->GetAbsOrigin());
@@ -266,7 +284,7 @@ void CmdPickup( void )
 				UTIL_Remove( box );
 			}
 			else
-				ALERT( at_console, "TFGHOSTTEST skip shield weaponbox (no living rebel to drop one)\n" );
+				ALERT( at_console, "TFGHOSTTEST skip shield weaponbox (no living non-Rebel to drop one)\n" );
 		}
 		return;
 	}
@@ -341,11 +359,61 @@ void CmdPickup( void )
 		RemoveClass( pl, "weapon_flashbang" );
 		Check( Touch( pl, "weapon_flashbang" ), "rebel %d picks up a flashbang", n );
 	}
-	// the shield: taken on de_ / cs_, refused on as_
+	// the shield (P15cu.3, Q7): refused on every map and by every path: a dropped shield, an armoury shield (item 19), a weaponbox, the give command, tf_test_give (DevGrantScope)
 	{
 		RemoveClass( pl, "weapon_ballisticshield" );
-		const bool got = Touch( pl, "weapon_ballisticshield" );
-		Check( got == shieldOk, "rebel %d %s a shield (map allows=%d)", n, got ? "picks up" : "refuses", shieldOk ? 1 : 0 );
+		Check( !Touch( pl, "weapon_ballisticshield" ), "rebel %d touching a dropped shield keeps nothing (any map)", n );
+		bool kept = true;
+		CBaseEntity *ar = CreateEntityByName( "armoury_entity" );
+		edict_t *ed = ar ? ar->edict() : nullptr;
+		if( !FNullEnt( ed ))
+		{
+			char cn[] = "armoury_entity", k[] = "item", v[] = "19";
+			KeyValueData kv = { cn, k, v, 0 };
+			DispatchKeyValue( ed, &kv );
+			ar->SetAbsOrigin( pl->GetAbsOrigin());
+			DispatchSpawn( ed );
+			CBaseEntity::Instance( ed )->Touch( pl );
+			kept = pl->HasNamedPlayerItem( "weapon_ballisticshield" ) ? true : false;
+			UTIL_Remove( CBaseEntity::Instance( ed ));
+		}
+		Check( !FNullEnt( ed ) && !kept, "rebel %d touching an armoury shield keeps nothing", n );
+		CBasePlayer *giver = nullptr;
+		for( int i = 1; i <= gpGlobals->maxClients && !giver; i++ )
+		{
+			CBasePlayer *o = PlayerAt( i );
+			if( o && o != pl && o->IsAlive() && !tf_ghost_server::IsGhostTeam( o ))
+				giver = o;
+		}
+		if( CWeaponBox *box = ShieldBoxFrom( giver ))
+		{
+			box->SetAbsOrigin( pl->GetAbsOrigin());
+			box->SetAbsVelocity( g_vecZero );
+			box->m_flDropperNoTakeUntil = 0.0f;
+			box->pev->flags |= FL_ONGROUND;
+			DispatchTouch( box->edict(), pl->edict());
+			Check( !pl->HasNamedPlayerItem( "weapon_ballisticshield" ), "rebel %d touching a weaponbox with a shield keeps nothing", n );
+			UTIL_Remove( box );
+		}
+		else
+			ALERT( at_console, "TFGHOSTTEST skip rebel shield weaponbox (no living non-Rebel to drop one)\n" );
+		{
+			tf_ghost_server::DevGrantScope grant;	// what give and tf_test_give open: every other ghost ban stands down, the shield ban does not
+			RemoveClass( pl, "weapon_ballisticshield" );
+			pl->GiveNamedItem( "weapon_ballisticshield" );
+		}
+		Check( !pl->HasNamedPlayerItem( "weapon_ballisticshield" ), "rebel %d: give / tf_test_give of a shield inside a DevGrantScope gives nothing", n );
+		for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, "weapon_ballisticshield" )) != nullptr; )
+			if( !e->pev->owner )
+				UTIL_Remove( e );
+		{
+			tf_ghost_server::DevGrantScope grant;
+			RemoveClass( pl, "weapon_m61" );
+			pl->GiveNamedItem( "weapon_m61" );
+		}
+		if( !tf_vip_rules::IsVipMapName( STRING( gpGlobals->mapname )))	// on an as_ map the VIP ban of explosive grenades (P15ba.4) has no test bypass
+			Check( pl->HasNamedPlayerItem( "weapon_m61" ) ? true : false, "rebel %d: the test give still hands a ghost the M61 (the other bans keep the bypass)", n );
+		RemoveClass( pl, "weapon_m61" );
 	}
 	// the C4
 	{
@@ -627,34 +695,130 @@ void CmdImmune( void )
 	Check( true, "immune: a flashbang thrown 80 u ahead of ghost %d (fuse 0.1 s): read the result a second later", gh->entindex());
 }
 
-// P15cj.1 (D5, D6): tf_test_ghost botshield, right after a Ghost round start: the Rebel bots that carry the shield are the drawn 70 % (none on an as_ map), each with the knife in hand, no Special Force bot has one
+// P15cj.1 (D5, D6), P15cu.3 (Q7): tf_test_ghost botshield, right after a Ghost round start (and again after a mid-round bot add): no Rebel bot carries a shield, whatever the map; no Special Force
+// bot has one either (task 51 changes the Special Force half); the armour of a ghost bot is the ordinary bot rule (the TFBOT armor line shows ghost=1)
 void CmdBotShield( void )
 {
-	int eligible = 0;
-	const int carriers = tf_bot_manager::GhostShieldCarriers( &eligible );
-	const bool allowed = tf_ghost_server::ShieldAllowed();
-	const int want = tf_ghost_rules::GhostShieldCount( eligible, allowed );
-	ALERT( at_console, "TFGHOSTTEST botshield map=%s rebel-bots=%d carriers=%d want=%d allowed=%d\n", STRING( gpGlobals->mapname ), eligible, carriers, want, allowed ? 1 : 0 );
-	Check( eligible > 0, "botshield: there are living Rebel bots (%d)", eligible );
-	Check( carriers == want, "botshield: %d of %d Rebel bots carry the shield (70 %% rounded = %d, allowed=%d)", carriers, eligible, want, allowed ? 1 : 0 );
-	if( !allowed )
-		Check( carriers == 0, "botshield: no ghost bot carries a shield on this map (as_)" );
+	int rebelBots = 0, carriers = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = PlayerAt( i );
+		if( !p || !p->IsAlive() || !IsBot( p ) || !tf_ghost_server::IsGhostTeam( p ))
+			continue;
+		rebelBots++;
+		if( p->HasNamedPlayerItem( "weapon_ballisticshield" ))
+			carriers++;
+	}
+	ALERT( at_console, "TFGHOSTTEST botshield map=%s rebel-bots=%d carriers=%d\n", STRING( gpGlobals->mapname ), rebelBots, carriers );
+	Check( rebelBots > 0, "botshield: there are living Rebel bots (%d)", rebelBots );
+	Check( carriers == 0, "botshield: no Rebel bot carries a shield (carriers %d of %d)", carriers, rebelBots );
 	for( int i = 1; i <= gpGlobals->maxClients; i++ )
 	{
 		CBasePlayer *p = PlayerAt( i );
 		if( !p || !p->IsAlive() || !IsBot( p ))
 			continue;
 		const bool shield = p->HasNamedPlayerItem( "weapon_ballisticshield" ) ? true : false;
-		if( tf_ghost_server::IsGhostTeam( p ) && shield )
-		{
-			const char *act = p->m_pActiveItem ? STRING( p->m_pActiveItem->pev->classname ) : "";
-			CTfBot *b = tf_bot_manager::Find( i );
-			Check( !strcmp( act, "weapon_knife" ) || ( b && b->RebelNow().step == tf_bot::GhostApproachStep::ShieldFront ), "botshield: carrier %d has the knife in hand, the shield on its back (active %s)", i, act );
-			Check( p->TF_CountItemsInSlot( 0, nullptr, 0 ) == 1, "botshield: carrier %d holds the shield in its Primary slot", i );
-		}
-		else if( !tf_ghost_server::IsGhostTeam( p ))
+		if( !tf_ghost_server::IsGhostTeam( p ))
 			Check( !shield, "botshield: Special Force bot %d carries no shield", i );
 	}
+}
+
+// P15cu.3 (AC6): tf_test_ghost damage [client#]: an armoured ghost takes bullet, knife, blast and concussion damage by the ordinary armour model (health share: bullet less than the unarmoured hit, melee 90 %,
+// blast 98 %, concussion none: a ghost is immune); the same hits on the same ghost with the armour taken off are the reference. The ghost's health and armour are restored.
+void CmdDamage( void )
+{
+	CBasePlayer *gh = nullptr;
+	if( CMD_ARGC() > 2 )
+		gh = PlayerAt( atoi( CMD_ARGV( 2 )));
+	for( int i = 1; i <= gpGlobals->maxClients && !gh; i++ )
+		if( CBasePlayer *p = PlayerAt( i ))
+			if( tf_ghost_server::IsGhost( p ) && !IsBot( p ))
+				gh = p;
+	if( !gh || !tf_ghost_server::IsGhost( gh ))
+	{
+		Check( false, "damage: no living ghost (give a client number)" );
+		return;
+	}
+	CBasePlayer *att = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients && !att; i++ )
+		if( CBasePlayer *p = PlayerAt( i ))
+			if( p->IsAlive() && !tf_ghost_server::IsGhostTeam( p ))
+				att = p;
+	entvars_t *by = att ? att->pev : gh->pev;
+	const float h0 = gh->pev->health, a0 = gh->pev->armorvalue;
+	const int kind0 = gh->m_iTfArmorKind;
+	Check( a0 > 0.0f, "damage: ghost %d wears armour (%.0f, kind %d)", gh->entindex(), a0, kind0 );
+	struct Hit { const char *name; int bits; float dmg; float lo, hi; };
+	const Hit hits[] = {
+		{ "bullet", DMG_BULLET | DMG_NEVERGIB, 20.0f, 0.0f, 0.0f },
+		{ "knife", DMG_SLASH | DMG_NEVERGIB, 50.0f, 0.90f, 0.90f },
+		{ "blast", DMG_BLAST | DMG_NEVERGIB, 50.0f, 0.98f, 0.98f },
+		{ "concussion", DMG_CONCUSSION | DMG_NEVERGIB, 15.0f, 0.0f, 0.0f },
+	};
+	float unarmoured[4] = {};
+	for( int pass = 0; pass < 2; pass++ )	// pass 0: the reference (armour off), pass 1: as he stands
+		for( int k = 0; k < 4; k++ )
+		{
+			gh->pev->health = 100.0f;
+			gh->pev->armorvalue = pass == 0 ? 0.0f : a0;
+			gh->m_iTfArmorKind = pass == 0 ? (int)tf_loadout_choice::ArmorKind::None : kind0;
+			gh->TakeDamage( by, by, hits[k].dmg, hits[k].bits );
+			const float lost = 100.0f - gh->pev->health;
+			ALERT( at_console, "TFGHOSTTEST damage player=%d %s armoured=%d dmg=%.0f health-lost=%.1f armour-left=%.1f\n", gh->entindex(), hits[k].name, pass, hits[k].dmg, lost, gh->pev->armorvalue );
+			if( pass == 0 )
+				unarmoured[k] = lost;
+			else if( k == 0 )
+				Check( lost > 0.0f && lost < unarmoured[0], "damage: a bullet of %.0f hurts the armoured ghost %.1f (the same hit unarmoured: %.1f)", hits[k].dmg, lost, unarmoured[0] );
+			else if( k == 3 )
+				Check( lost == 0.0f && gh->pev->armorvalue == a0, "damage: concussion hurts him not at all and wears no armour (lost %.1f, armour %.1f)", lost, gh->pev->armorvalue );
+			else
+				Check( fabsf( lost - hits[k].dmg * hits[k].lo ) <= 1.5f, "damage: %s %.0f: %.0f %% reaches his health (lost %.1f, wanted about %.1f)", hits[k].name, hits[k].dmg, hits[k].lo * 100.0f, lost, hits[k].dmg * hits[k].lo );
+		}
+	gh->pev->health = h0;
+	gh->pev->armorvalue = a0;
+	gh->m_iTfArmorKind = kind0;
+}
+
+// P15cu.3 (Q9, AC5): tf_test_ghost armour [n]: n (default 40) spawns of the first living ghost bot through the real bot spawn rule (tf_bot_manager::OnBotSpawn); a hard or expert bot is always armoured,
+// an easy or normal one in 50 to 90 % of the spawns (the rule gives 70 %); a ghost bot never has a shield
+void CmdArmour( void )
+{
+	const int n = CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 40;
+	CBasePlayer *bp = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients && !bp; i++ )
+	{
+		CBasePlayer *p = PlayerAt( i );
+		if( p && p->IsAlive() && IsBot( p ) && tf_ghost_server::IsGhostTeam( p ))
+			bp = p;
+	}
+	CTfBot *b = bp ? tf_bot_manager::Find( bp->entindex()) : nullptr;
+	if( !bp || !b || n <= 0 )
+	{
+		Check( false, "armour needs a living ghost bot and n > 0" );
+		return;
+	}
+	int armoured = 0, kevlar = 0, helmet = 0, shields = 0;
+	for( int k = 0; k < n; k++ )
+	{
+		tf_bot_manager::OnBotSpawn( bp );
+		const tf_loadout_choice::ArmorKind kind = (tf_loadout_choice::ArmorKind)bp->m_iTfArmorKind;
+		if( bp->pev->armorvalue > 0.0f )
+		{
+			armoured++;
+			kevlar += kind == tf_loadout_choice::ArmorKind::Kevlar ? 1 : 0;
+			helmet += kind == tf_loadout_choice::ArmorKind::KevlarHelmet ? 1 : 0;
+		}
+		shields += bp->HasNamedPlayerItem( "weapon_ballisticshield" ) ? 1 : 0;
+	}
+	const bool always = b->Difficulty() == tf_bot::Difficulty::Hard || b->Difficulty() == tf_bot::Difficulty::Expert;
+	const float share = (float)armoured / (float)n;
+	ALERT( at_console, "TFGHOSTTEST armour bot=%d difficulty=%s spawns=%d armoured=%d (kevlar %d, helmet %d) share=%.2f shields=%d\n", bp->entindex(), tf_bot::Name( b->Difficulty()), n, armoured, kevlar, helmet, share, shields );
+	if( always )
+		Check( armoured == n, "armour: a %s ghost bot is armoured in every spawn (%d of %d)", tf_bot::Name( b->Difficulty()), armoured, n );
+	else
+		Check( share >= 0.50f && share <= 0.90f, "armour: a %s ghost bot is armoured in 50-90 %% of the spawns (%d of %d = %.0f %%)", tf_bot::Name( b->Difficulty()), armoured, n, share * 100.0f );
+	Check( kevlar + helmet == armoured && ( n < 20 || ( kevlar > 0 && helmet > 0 )), "armour: both kinds are rolled (Kevlar %d, Kevlar + Helmet %d)", kevlar, helmet );
+	Check( shields == 0, "armour: a ghost bot never has a shield (%d)", shields );
 }
 
 // P15cl.1: tf_test_ghost bombround <a|b|real> [defuse|explode|sfdead]: a planted bomb decides the round even when every ghost is dead.
@@ -875,9 +1039,13 @@ void Cmd_TestGhost_f( void )
 		CmdImmune();
 	else if( !strcmp( what, "botshield" ))
 		CmdBotShield();
+	else if( !strcmp( what, "armour" ))
+		CmdArmour();
+	else if( !strcmp( what, "damage" ))
+		CmdDamage();
 	else
 	{
-		ALERT( at_console, "TFGHOSTTEST FAIL unknown stage %s (equip, pickup, vipkit, view, speed, viewmodel, immune, botshield, bombround)\n", what );
+		ALERT( at_console, "TFGHOSTTEST FAIL unknown stage %s (equip, pickup, vipkit, view, speed, viewmodel, immune, botshield, armour, damage, bombround)\n", what );
 		return;
 	}
 	ALERT( at_console, "tf_test_ghost %s: %d passed, %d failed\n", what, g_passed, g_failed );

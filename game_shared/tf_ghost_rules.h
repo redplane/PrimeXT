@@ -16,15 +16,15 @@ namespace tf_ghost_rules
 // Ghost plays only the missions of de_, cs_ and as_ maps (the same single map rule as Team Deathmatch and Free For All, P15cd.1): the map-name prefix, letter case ignored; nullptr and "" false
 bool MapAllowsGhost( const char *map );
 
-// P15cf.6 (decision 17): the ghost equipment. A Rebel of a Ghost match carries only his melee weapon, his flashbangs, the C4 and, where the map allows it, a shield.
-constexpr int kGhostBotFlashbangs = 1;	// a Rebel bot: the knife and this many flashbangs, no shield, no gun, no armour
-// D6.1: may a Rebel carry a weapon of this class (tf_weapon_registry::WeaponClass as an int)? Melee, a grenade that is not a frag (the flashbang) and the C4 (Equipment) yes; the shield
-// only when shieldAllowed; every gun class, the frag and the tools no.
-bool GhostMayCarry( int weaponClass, bool isFragGrenade, bool shieldAllowed );
-bool ShieldAllowedOn( const char *map );	// the shield is allowed on every map but an as_ map (the VIP ban, P15ba.4): !tf_vip_rules::IsVipMapName( map )
-// D6.2: the loadout a Rebel spawns with: keeps the Melee slot, the Flash slot (its count) and a Primary that is the shield when shieldAllowed; clears Secondary, Explosive, any other
-// Primary and the Armor slot (the fy_ melee-only rule gives no armour either). Returns how many filled slots it cleared. Nothing is added in the place of a cleared slot.
-int FilterLoadout( tf_loadout_choice::Loadout &l, bool shieldAllowed );
+// P15cf.6 (decision 17), changed by P15cu.3 (human 2026-12-30: no shield for ghosts, Kevlar or Kevlar + Helmet allowed): the ghost equipment. A Rebel of a Ghost match carries only his melee
+// weapon, his flashbangs, the C4 and his armour; never a shield (any map).
+constexpr int kGhostBotFlashbangs = 1;	// a Rebel bot: the knife and this many flashbangs, no shield, no gun; his armour comes from the ordinary bot rule (P15cu.3)
+// D3.2: may a Rebel carry a weapon of this class (tf_weapon_registry::WeaponClass as an int)? Melee, a grenade that is not a frag (the flashbang) and the C4 (Equipment) yes; the shield,
+// every gun class, the frag and the tools no.
+bool GhostMayCarry( int weaponClass, bool isFragGrenade );
+// D3.1: the loadout a Rebel spawns with: keeps the Melee slot, the Flash slot (its count) and the Armor slot; clears Primary (a shield too, on every map), Secondary and Explosive.
+// Returns how many filled slots it cleared. Nothing is added in the place of a cleared slot (no refund, no message).
+int FilterLoadout( tf_loadout_choice::Loadout &l );
 
 // ---- P15cg.4 (D4.1, D4.3, D4.6): in a Ghost match only the Rebels may use a shield; every other player (the Special Force, bots, the VIP) never carries one ----
 bool SpecialForceMayCarry( int weaponClass );	// D4.1: false only for WeaponClass::Shield
@@ -64,10 +64,6 @@ Send SendFor( View v, const GhostLook &g, bool hostWatchesThisGhost, int &render
 // ---- P15cj.1 (human 2026-12-24): a living ghost is immune to concussion (the flashbang's damage kind): no damage, no blinding ----
 // D1: true only for a living ghost and the Concussion kind (damageKind = (int)tf_damage_kind::Kind, as tf_damage_kind::FromBits gives it: a blast that also carries DMG_CONCUSSION stays an Explosion)
 bool ConcussionImmune( bool livingGhost, int damageKind );
-// D4 (human 2026-12-24: "70% ghost will carry shield"): the share of the Rebel bots of a Ghost round that carry the ballistic shield
-constexpr float kGhostShieldShare = 0.70f;
-// D4: how many of rebelBots carry it: round( 0.70 x rebelBots ) (1 -> 1, 2 -> 1, 3 -> 2, 4 -> 3, 5 -> 4, 10 -> 7); 0 when the map bans the shield (an as_ map); never negative, never above rebelBots
-int GhostShieldCount( int rebelBots, bool shieldAllowed );
 
 // ---- P15cg.7 (human 2026-12-24: "I want ghost to 1 hit one kill because game is unbalance"): a living ghost's melee hit kills the Special Force player it hits ----
 constexpr int kOneHitDamage = 1000;	// far above health (100) divided by the melee health share of any armour (0.90: Kevlar and Kevlar + Helmet alike): the hit kills through the armour
