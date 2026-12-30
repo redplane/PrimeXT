@@ -1751,6 +1751,13 @@ void RescueFirstThink( void )
 			return;
 		}
 		CBaseEntity *he = CBaseEntity::Instance( INDEXENT( g_rfHostage ));
+		if( he )
+		{
+			// the hostage has no real run (no zone-run state): its own think puts it back to Held or Lost, so the stage keeps it on its run
+			const tf_hostage_control::Control c = tf_hostage_server::ControlOf( he );
+			if(( c == tf_hostage_control::Control::Held || c == tf_hostage_control::Control::Lost ) && Hostage( he ))
+				Hostage( he )->DevRaise( tf_hostage_control::Event::ZoneRunStart );
+		}
 		for( int i = 1; i <= gpGlobals->maxClients; i++ )
 		{
 			CBasePlayer *p = SfBotAlive( i );

@@ -56,6 +56,25 @@ float DistToPolyline( const float ( *pts )[3], int n, const float p[3] )
 	return sqrtf( best );
 }
 
+constexpr float kZoneKeepOutU = 3.0f * 39.37f;		// an escort or a flanker never stands inside a rescue zone or within this of its box: the hostages need the room (cs_italy has a 128 u box)
+
+// the point of the polyline at path distance d from its start, moved back along it until it is at least kZoneKeepOutU from every rescue zone (not before `minD`)
+bool PointOutsideZone( const float ( *pts )[3], int n, float d, float minD, float out[3] )
+{
+	if( !tf_bot_escort::PointAlongPolyline( pts, n, d, out ))
+		return false;
+	for( int guard = 0; guard < 64 && d > minD; guard++ )
+	{
+		if( tf_hostage_server::ZoneDistance( Vector( out[0], out[1], out[2] )) >= kZoneKeepOutU )
+			break;
+		d -= 40.0f;
+		if( d < minD )
+			d = minD;
+		tf_bot_escort::PointAlongPolyline( pts, n, d, out );
+	}
+	return true;
+}
+
 CNpcHostage *LivingHostage( int ent )
 {
 	if( ent <= 0 )
@@ -226,6 +245,7 @@ void CTfBot::EscortFlankerStep( CBasePlayer *pl, float dt, int group, int route 
 	}
 	// the point to walk to: Push = the end of the route (at the zone); Advance = a node of the route about 10 m ahead of me
 	float target[3] = { pts[n - 1][0], pts[n - 1][1], pts[n - 1][2] };
+	PointOutsideZone( pts, n, len, 0.0f, target );		// the end of its route outside the zone box
 	if( mv == FlankMove::Advance )
 	{
 		float run = 0.0f;
@@ -238,12 +258,14 @@ void CTfBot::EscortFlankerStep( CBasePlayer *pl, float dt, int group, int route 
 				target[0] = pts[i + 1][0];
 				target[1] = pts[i + 1][1];
 				target[2] = pts[i + 1][2];
+				if( tf_hostage_server::ZoneDistance( Vector( target[0], target[1], target[2] )) < kZoneKeepOutU )
+					PointOutsideZone( pts, n, len, 0.0f, target );
 				break;
 			}
 		}
 	}
 	const Vector tv( target[0], target[1], target[2] );
-	if(( tv - feet ).Length2D() < 80.0f && fabsf( tv.z - feet.z ) < 80.0f && myAlong > len - 3.0f * tf_bot_escort::kUnitsPerMeter )
+	if(( tv - feet ).Length2D() < 80.0f && fabsf( tv.z - feet.z ) < 80.0f && ( myAlong > len - 3.0f * tf_bot_escort::kUnitsPerMeter || mv == FlankMove::Push ))
 	{
 		if( haveZone )
 			Look( pl, zone + Vector( 0, 0, 40.0f ), dt, 1.0f );
@@ -380,7 +402,7 @@ void CTfBot::HostageEscortStep( CBasePlayer *pl, float dt )
 		ALERT( at_console, "TFBOTH escort slot=%d leader=%d ahead=%.1f move=%s\n", m_index, L, along / tf_bot_escort::kUnitsPerMeter, EscortMoveName( mv ));
 	}
 	float aim[3];
-	PointAlongPolyline( poly, pn, leaderAlong + kAheadAimU, aim );
+	PointOutsideZone( poly, pn, leaderAlong + kAheadAimU, leaderAlong, aim );		// never inside the zone: the hostages come in there
 	const Vector av( aim[0], aim[1], aim[2] );
 	if( mv == EscortMove::Hold || ( av - feet ).Length2D() < 60.0f )
 	{
