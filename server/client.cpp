@@ -159,6 +159,7 @@ GLOBALS ASSUMED SET:  g_fGameOver
 void ClientDisconnect( edict_t *pEdict )
 {
 	{ CBaseEntity *pCh = CBaseEntity::Instance( pEdict ); if( pCh && pCh->IsPlayer()) tf_chat_server::OnDisconnect( (CBasePlayer *)pCh ); }	// P15co.3, P15co.4: the chat roster and the "left the game" note; before the bot's controller goes (tf_bot_manager::Kicking)
+	tf_ghost_server::OnDisconnect( ENTINDEX( pEdict ));	// P15cu.4: his sniper-ban note flag goes
 	tf_bot_manager::OnDisconnect( pEdict );	// P15o: the controller of a bot goes first
 	tf_spectate::OnDisconnect( dynamic_cast<CBasePlayer *>( CBaseEntity::Instance( pEdict )));	// P15ca.15
 	TFRadar_OnPlayerDisconnect( pEdict );	// P15by.1: the reveal records of this player (as hearer and as shooter)
