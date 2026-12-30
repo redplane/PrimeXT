@@ -1533,6 +1533,8 @@ void CTfBot::DevDriveStep( CBasePlayer *pl, float dt )
 	}
 	else if( now - m_devDriveStuckAt > 0.5f && !m_devDriveDuck )
 		buttons |= tf_bot::kBtnJump;
+	else if( now - m_devDriveStuckAt > 1.0f )
+		buttons = tf_bot::kBtnJump;		// held 1 s while crouched (a step the crouch cannot climb): it stands up and jumps, as a player does
 	float fwd, side;
 	const float speed = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed;
 	MoveFromDirection( m_viewYaw, moveYaw, speed, fwd, side );

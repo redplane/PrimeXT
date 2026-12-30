@@ -2938,6 +2938,11 @@ void CNpcHostage::NoteTrail( float now, CBaseEntity *l, const Vector &lf )
 
 // a straight walk to `to` the hull takes: every 24 u a floor within 30 u below and no wall in the hull's way (a step of up to 18 u is walked up)
 static int g_scWhy = 0;
+static char g_scHit[96] = "";
+static void NoteHit( const TraceResult &tr, const Vector &from, const Vector &to )
+{
+	snprintf( g_scHit, sizeof( g_scHit ), "%s from=(%.0f %.0f %.0f) to=(%.0f %.0f %.0f) f=%.2f solid=%d/%d", tr.pHit ? STRING( tr.pHit->v.classname ) : "-", from.x, from.y, from.z, to.x, to.y, to.z, tr.flFraction, tr.fStartSolid ? 1 : 0, tr.fAllSolid ? 1 : 0 );
+}
 bool CNpcHostage::StraightClear( const Vector &to, bool allowLeap )
 {
 	g_scWhy = 0;
@@ -2977,7 +2982,8 @@ bool CNpcHostage::StraightClear( const Vector &to, bool allowLeap )
 		if( nxt.z > cur.z + 18.0f )
 			{ g_scWhy = 4; return false; }		// a rise of more than a step: the engine's walk cannot climb it
 		TraceResult tr;
-		if( nxt.z < cur.z - 2.0f )
+		const bool stepDown = nxt.z < cur.z - 2.0f;
+		if( stepDown )
 		{
 			// a step down: the hull moves along at its own height, then falls onto the lower floor (a slanting trace would clip the lip)
 			TRACE_MONSTER_HULL( edict(), cur + Vector( 0, 0, 2 ), Vector( p.x, p.y, cur.z + 2.0f ), ignore_monsters, edict(), &tr );
@@ -2990,9 +2996,10 @@ bool CNpcHostage::StraightClear( const Vector &to, bool allowLeap )
 			const float raise = nxt.z - cur.z > 2.0f ? 18.0f : 2.0f;
 			TRACE_MONSTER_HULL( edict(), cur + Vector( 0, 0, raise ), nxt + Vector( 0, 0, raise ), ignore_monsters, edict(), &tr );
 		}
-		if( tr.fStartSolid || tr.fAllSolid || tr.flFraction < 1.0f )
-			{ g_scWhy = 6; return false; }
-		cur = nxt;
+		// the fall of a step down comes to rest on the slope wherever the hull's corner meets it (a stair, a ramp: the floor under the hull's middle is lower than under its uphill corner); a wall brushing the hull's side within 2.4 u is a corner the walk slides past
+		if( tr.fStartSolid || tr.fAllSolid || ( !stepDown && tr.flFraction < 0.9f ))
+			{ g_scWhy = 6; NoteHit( tr, cur, nxt ); return false; }
+		cur = stepDown && tr.flFraction < 1.0f ? Vector( nxt.x, nxt.y, tr.vecEndPos.z - 1.0f ) : nxt;
 	}
 	return true;
 }
@@ -3124,7 +3131,8 @@ void CNpcHostage::ServiceStrict( float now, CBaseEntity *l, const Vector &lf, co
 	using namespace tf_hostage_follow;
 	const float dt = m_followDt;
 	const int cnt = m_trail.Count();
-	const float slot = SlotDistance( FileOrderNow());
+	// while he moves it keeps 0.3 m closer than the place it stands at (the catch-up runs behind a pace only 15 % above his: this is the margin that keeps the file at its place at a start and a corner)
+	const float slot = SlotDistance( FileOrderNow()) - ( m_leaderSpeed > kMovingSpeed ? kSlotTolerance : 0.0f );
 	if( cnt < 1 )
 	{
 		m_followMode = Mode::Graph;
@@ -3205,10 +3213,14 @@ void CNpcHostage::ServiceStrict( float now, CBaseEntity *l, const Vector &lf, co
 	m_followMode = mode;
 	// the stuck ladder (H102)
 	// the ladder runs while he moves (it must keep up) or while it is more than 1 m short of its place (the followers crowding his standing place never leave it for the graph)
-	const bool shouldMove = mode != Mode::Stand && ( leaderMoving || excess > kUnitsPerMeter ) && !Blinded();
+	// (the graph found no route to it: a link a hostage may not take lies between, it waits there and the no-route rules of the route walk apply: the recovery ladder never hops it across)
+	const bool noRoute = mode == Mode::Graph && now - m_lastPathFail <= kPathFailMemory;
+	const bool shouldMove = mode != Mode::Stand && ( leaderMoving || excess > kUnitsPerMeter ) && !Blinded() && !noRoute;
 	// progress: it moved 16 u, and (while he stands) it came 16 u nearer to its place along the trail: a hostage that wiggles in front of a body is not making progress
 	const float trailLeft = ( PV( m_trail.At( m_trailIdx )) - me ).Length() + m_trail.LengthFromPoint( m_trailIdx );
-	const bool movedEnough = ( me - m_progressPos ).Length() >= kStallProgress && ( leaderMoving || trailLeft <= m_progressD - 8.0f || m_progressD <= 0.0f );
+	// behind its place while he moves it must get somewhere (2.5 x the stall progress in a second: a hostage that wiggles in a pocket, a ramp, a rail, never counts)
+	const float needMoved = leaderMoving && excess > kSlotTolerance ? 2.5f * kStallProgress : kStallProgress;
+	const bool movedEnough = ( me - m_progressPos ).Length() >= needMoved && ( leaderMoving || trailLeft <= m_progressD - 8.0f || m_progressD <= 0.0f );
 	if( !shouldMove || movedEnough )
 	{
 		m_progressAt = now;
@@ -3227,7 +3239,26 @@ void CNpcHostage::ServiceStrict( float now, CBaseEntity *l, const Vector &lf, co
 				m_directVetoUntil = now + 4.0f;		// the straight walk looked clear and was not: the trail or the graph until it is past
 		}
 		m_fsRecover[(int)rec]++;
-		ALERT( at_console, "TFHOSTAGE stuck ent=%d leader=%d mode=%s step=%s for=%.1fs excess=%.1fm at=(%.0f %.0f %.0f)\n", entindex(), l->entindex(), ModeName( mode ), RecoverName( rec ), now - m_progressAt, excess / kUnitsPerMeter, me.x, me.y, me.z );
+		// what stands in front of it (toward the leader): the class of the thing, how far, how high its top is above the feet
+		char ahead[120] = "free";
+		{
+			Vector toL = lf - me;
+			toL.z = 0.0f;
+			if( toL.Length() > 1.0f )
+			{
+				toL = toL.Normalize();
+				TraceResult tr;
+				TRACE_MONSTER_HULL( edict(), me + Vector( 0, 0, 2 ), me + Vector( 0, 0, 2 ) + toL * 40.0f, ignore_monsters, edict(), &tr );
+				if( tr.flFraction < 1.0f )
+				{
+					TraceResult top;
+					const Vector hp = tr.vecEndPos + toL * 20.0f;
+					UTIL_TraceLine( hp + Vector( 0, 0, 120 ), hp - Vector( 0, 0, 40 ), ignore_monsters, ignore_glass, edict(), &top );
+					snprintf( ahead, sizeof( ahead ), "%s at %.0f u, top %+.0f u", tr.pHit ? STRING( tr.pHit->v.classname ) : "-", tr.flFraction * 40.0f, top.flFraction < 1.0f ? top.vecEndPos.z - ( me.z - 36.0f ) : 99.0f );
+				}
+			}
+		}
+		ALERT( at_console, "TFHOSTAGE stuck ent=%d leader=%d mode=%s step=%s for=%.1fs excess=%.1fm at=(%.0f %.0f %.0f) ahead=[%s]\n", entindex(), l->entindex(), ModeName( mode ), RecoverName( rec ), now - m_progressAt, excess / kUnitsPerMeter, me.x, me.y, me.z, ahead );
 		if( rec == Recover::GraphAhead )
 		{
 			m_graphAheadUntil = now + 2.5f;
@@ -3249,8 +3280,8 @@ void CNpcHostage::ServiceStrict( float now, CBaseEntity *l, const Vector &lf, co
 	if( tf_npc_spawner::DebugLevel() >= 2 && now >= m_nextTrack )
 	{
 		m_nextTrack = now + 1.0f;
-		ALERT( at_console, "TFHOSTAGE trail ent=%d mode=%s excess=%.1fm speed=%.0f leader-speed=%.0f order=%d idx=%d/%d place=%d me=(%.0f %.0f %.0f) idxpt=(%.0f %.0f %.0f) placept=(%.0f %.0f %.0f) leader=(%.0f %.0f %.0f) clearplace=%d why=%d ontrail=%d walkable=%d cut=%d veto=%d ahead=%d\n", entindex(), ModeName( mode ), excess / kUnitsPerMeter, m_followSpeed, m_leaderSpeed, FileOrderNow(), m_trailIdx, cnt, placeIdx,
-			me.x, me.y, me.z, m_trail.At( m_trailIdx ).pos[0], m_trail.At( m_trailIdx ).pos[1], m_trail.At( m_trailIdx ).pos[2], place.x, place.y, place.z, lf.x, lf.y, lf.z, in.directClear ? 1 : 0, g_scWhy, in.onTrail ? 1 : 0, in.nextSegmentWalkable ? 1 : 0, in.trailCut ? 1 : 0, now < m_directVetoUntil ? 1 : 0, now < m_graphAheadUntil ? 1 : 0 );
+		ALERT( at_console, "TFHOSTAGE trail ent=%d mode=%s excess=%.1fm speed=%.0f leader-speed=%.0f order=%d idx=%d/%d place=%d me=(%.0f %.0f %.0f) idxpt=(%.0f %.0f %.0f) placept=(%.0f %.0f %.0f) leader=(%.0f %.0f %.0f) clearplace=%d why=%d hit=[%s] ontrail=%d walkable=%d cut=%d veto=%d ahead=%d\n", entindex(), ModeName( mode ), excess / kUnitsPerMeter, m_followSpeed, m_leaderSpeed, FileOrderNow(), m_trailIdx, cnt, placeIdx,
+			me.x, me.y, me.z, m_trail.At( m_trailIdx ).pos[0], m_trail.At( m_trailIdx ).pos[1], m_trail.At( m_trailIdx ).pos[2], place.x, place.y, place.z, lf.x, lf.y, lf.z, in.directClear ? 1 : 0, g_scWhy, g_scHit, in.onTrail ? 1 : 0, in.nextSegmentWalkable ? 1 : 0, in.trailCut ? 1 : 0, now < m_directVetoUntil ? 1 : 0, now < m_graphAheadUntil ? 1 : 0 );
 	}
 	if( mode == Mode::Stand )
 	{

@@ -2472,7 +2472,8 @@ struct StrictRun
 	float bodyAt = 0.0f, stallSeen = 0.0f;
 	Vector fightEye, spot, hostPos0;
 	int flags = 0, fightK = 0, bodyK = 0;
-	float routeDoneAt = 0.0f, leaderMovedAt = 0.0f;
+	float routeDoneAt = 0.0f, leaderMovedAt = 0.0f, nextPush = 0.0f;
+	int pushes = 0;
 	int leaderSnaps = 0;
 	float fightP95[2] = {}, fightMax[2] = {}, fightStand[2] = {};
 	Vector lastLeaderPos;
@@ -2799,6 +2800,39 @@ bool StLead( const char *what )
 		return false;
 	}
 	OpenDoorsForLeader( sf );
+	// a follower is a hostage the leader could call: one more than 9 m from the first (another room, the map's far end) is put beside it, as the call range of a real round puts it (a test aid, logged)
+	for( int i = 1; i < g_st.n; i++ )
+	{
+		CNpcHostage *h = StHostage( i );
+		if( !h )
+			continue;
+		TraceResult seen;
+		UTIL_TraceLine( h0->pev->origin + h0->pev->view_ofs, h->pev->origin + h->pev->view_ofs, ignore_monsters, h0->edict(), &seen );
+		if(( h->pev->origin - h0->pev->origin ).Length() <= 9.0f * tf_hostage_rules::kInchesPerMeter && fabsf( h->pev->origin.z - h0->pev->origin.z ) < 40.0f && seen.flFraction >= 1.0f )
+			continue;
+		bool put = false;
+		for( int ring = 0; ring < 4 && !put; ring++ )
+			for( int k = 0; k < 24 && !put; k++ )
+			{
+				const float r = ( 70.0f + 30.0f * ring ), a = ( k * 15.0f + i * 40.0f ) / kRad2Deg;
+				const Vector at = h0->pev->origin + Vector( cosf( a ) * r, sinf( a ) * r, 0 );
+				const float z = FloorZ( at + Vector( 0, 0, 40 ));
+				if( z < -90000.0f || fabsf( z - h0->pev->origin.z ) > 40.0f )
+					continue;
+				TraceResult tr;
+				UTIL_TraceLine( h0->pev->origin, Vector( at.x, at.y, h0->pev->origin.z ), ignore_monsters, h0->edict(), &tr );
+				if( tr.flFraction < 1.0f )
+					continue;
+				bool closeBy = false;
+				for( int j = 0; j < i; j++ )
+					if( CNpcHostage *o = StHostage( j ))
+						closeBy = closeBy || ( o->pev->origin - Vector( at.x, at.y, o->pev->origin.z )).Length() < 56.0f;
+				if( closeBy || !PutHostage( h, Vector( at.x, at.y, z )))
+					continue;
+				put = true;
+			}
+		ALERT( at_console, "TFHOSTAGETEST strict-follower-put ent=%d beside the first hostage (%s)\n", h->entindex(), put ? "ok" : "no spot" );
+	}
 	for( int i = 0; i < g_st.n; i++ )
 		StHostage( i )->SetLeader( sf );
 	g_st.idx = 1;
@@ -2869,6 +2903,21 @@ void StrictThink( void )
 			if( CTfBot *lb = tf_bot_manager::Find( sf->entindex()))
 				lb->DevDrive( sf->pev->origin - Vector( 0, 0, 36 ), 0.0f, false );		// strict-fight: the leader stops before the zone
 		}
+		else if(( g_st.kind == 0 || g_st.kind == 5 ) && !( g_st.flags & 0x800 ))
+		{
+			// the leader stands until every follower is at its place (at most 12 s): the escort sets out from a settled file, as the first steps of a real one do (a test aid, logged)
+			bool settled = now - g_st.t0 > 2.5f;
+			for( int i = 0; i < g_st.n; i++ )
+				if( StHostage( i ) && g_st.lagNow[i] > 0.8f * m )
+					settled = false;
+			if( settled || now - g_st.t0 > 12.0f )
+			{
+				g_st.flags |= 0x800;
+				ALERT( at_console, "TFHOSTAGETEST strict-start after %.1f s: the file is %s\n", now - g_st.t0, settled ? "in its places" : "not settled (12 s)" );
+			}
+			if( CTfBot *lb = tf_bot_manager::Find( sf->entindex()))
+				lb->DevDrive( sf->pev->origin - Vector( 0, 0, 36 ), 0.0f, false );
+		}
 		else if( g_st.kind != 4 || g_st.phase < 2 )
 			StDriveLeader( g_st, sf, now );
 		if( g_st.kind == 0 || g_st.kind == 5 )
@@ -2893,7 +2942,25 @@ void StrictThink( void )
 		const int rescued = tf_hostage_server::Counts().rescued;
 		const bool routeDone = g_st.idx >= g_st.routeN && !g_st.hasFinal;
 		if( routeDone && g_st.routeDoneAt == 0.0f )
+		{
 			g_st.routeDoneAt = now;
+			g_st.nextPush = now + 4.0f;
+		}
+		// a rescue zone can be smaller than the file (the last follower stands 3.7 m behind him): the leader walks on into it, 2.4 m at a time along his last leg, until they are in (a test aid, logged)
+		if( routeDone && rescued < g_st.n && now >= g_st.nextPush && g_st.pushes < 4 )
+		{
+			Vector dir = g_st.final - StRoutePoint( g_st, g_st.routeN - 1 );
+			dir.z = 0.0f;
+			dir = dir.Length() > 1.0f ? dir.Normalize() : Vector( 1, 0, 0 );
+			const Vector from = sf->pev->origin;
+			TraceResult tr;
+			UTIL_TraceHull( from, from + dir * 96.0f, ignore_monsters, human_hull, sf->edict(), &tr );
+			g_st.final = tr.vecEndPos;
+			g_st.hasFinal = true;
+			g_st.pushes++;
+			g_st.nextPush = now + 4.0f;
+			ALERT( at_console, "TFHOSTAGETEST strict-leader-push #%d: the leader walks on into the zone (%d of %d rescued)\n", g_st.pushes, rescued, g_st.n );
+		}
 		if( rescued >= g_st.n || now - g_st.t0 > 190.0f || ( routeDone && now - g_st.routeDoneAt > 25.0f ))
 		{
 			const StrictNums nm = StNums( g_st );
