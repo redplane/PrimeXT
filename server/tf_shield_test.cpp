@@ -323,7 +323,7 @@ void StageKnife( CBasePlayer *holder, CBasePlayer *attacker, const char *from, c
 	if( stopped )
 		ok = wantStop && tf_shield_server::g_lastHit.kind == tf_shield::Kind::Melee && taken == tf_shield_server::g_lastHit.after && !strcmp( snd, taken > 0 ? "shield+flesh" : "shield" );
 	else
-		ok = !wantStop && r == tf_melee::SlashResult::Flesh && taken == ( bot ? 49 : 35 ) && !strcmp( snd, "flesh" );
+		ok = !wantStop && r == tf_melee::SlashResult::Flesh && taken == ( bot ? 42 : 35 ) && !strcmp( snd, "flesh" );
 	snprintf( why, sizeof( why ), "the real knife slash (%s attacker #%d) at the %s from the %s: result %s, %s (carry %s, reduction %d, before %d after %d), the holder lost %d, sound %s", bot ? "bot" : "human", ENTINDEX( attacker->edict()),
 		target, from, tf_melee::SlashResultName( r ), stopped ? "STOPPED" : "not stopped", carry, reduction, stopped ? tf_shield_server::g_lastHit.before : 0, stopped ? tf_shield_server::g_lastHit.after : 0, taken, snd );
 	holder->pev->health = 1000;

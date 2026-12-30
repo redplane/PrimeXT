@@ -32,6 +32,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_trace_budget.h"
 #include "bot/tf_bot_fire_hold.h"
 #include "bot/tf_bot_ghost.h"
+#include "bot/tf_bot_ghost_sneak.h"
 #include "bot/tf_bot_ghost_probe.h"
 #include "bot/tf_bot_zombie.h"
 #include "bot/tf_bot_reroute.h"
@@ -4484,6 +4485,178 @@ void TestShouldFlee( void )
 	Check( !ShouldFlee( std::numeric_limits<float>::quiet_NaN(), 3, 0, 100.0f ), "flee: a NaN health -> no" );
 }
 
+// ---- P15cu.6: ghost bots sneak and play the mission ----
+void TestGhostTargetPick( void )
+{
+	const float M = tf_bot::kUnitsPerMeter;
+	GhostTargetWhy why;
+	// as_: the known VIP wins over a nearer lone player
+	{
+		GhostTargetCand c[2] = { { 3, true, false, false, false, 0, 5.0f * M }, { 7, true, true, false, false, 1, 30.0f * M } };
+		const GhostTargetIn in = { GhostMission::Vip, false, false, false };
+		const int p = PickGhostTarget( in, c, 2, why );
+		Check( p == 1 && why == GhostTargetWhy::Vip, "target as_: the known VIP wins over a nearer lone player" );
+		c[1].known = false;
+		const int q = PickGhostTarget( in, c, 2, why );
+		Check( q == 0 && ( why == GhostTargetWhy::Lone || why == GhostTargetWhy::Nearest ), "target as_: an unknown VIP -> the others by lone then nearest" );
+	}
+	// de_: the carrier plants (no target), the cover bot takes a player near the site, a defuser first after the plant
+	{
+		GhostTargetCand c[2] = { { 3, true, false, false, false, 0, 20.0f * M }, { 4, true, false, true, false, 1, 40.0f * M } };
+		GhostTargetIn in = { GhostMission::Bomb, true, false, false };
+		Check( PickGhostTarget( in, c, 2, why ) == -1 && why == GhostTargetWhy::Plant, "target de_: the carrier gets plant and no target" );
+		in = { GhostMission::Bomb, false, true, false };
+		Check( PickGhostTarget( in, c, 2, why ) == -1 && why == GhostTargetWhy::PlantCover, "target de_: the cover bot holds when nobody is within 10 m" );
+		c[0].pathU = 6.0f * M;
+		Check( PickGhostTarget( in, c, 2, why ) == 0 && why == GhostTargetWhy::PlantCover, "target de_: the cover bot takes a player within 10 m" );
+		in = { GhostMission::Bomb, false, false, true };
+		Check( PickGhostTarget( in, c, 2, why ) == 1 && why == GhostTargetWhy::Defuser, "target de_: after the plant the defuser comes first" );
+		in = { GhostMission::Bomb, true, false, true };
+		Check( PickGhostTarget( in, c, 2, why ) == 1 && why == GhostTargetWhy::Defuser, "target de_: a carrier after the plant is no planter any more" );
+	}
+	// cs_: the escort leader first, then lone, ties by path
+	{
+		GhostTargetCand c[3] = { { 3, true, false, false, false, 0, 5.0f * M }, { 4, true, false, false, true, 1, 30.0f * M }, { 5, true, false, false, false, 0, 9.0f * M } };
+		const GhostTargetIn in = { GhostMission::Hostage, false, false, false };
+		Check( PickGhostTarget( in, c, 3, why ) == 1 && why == GhostTargetWhy::Escort, "target cs_: the escort leader first" );
+		c[1].leadsHostages = false;
+		Check( PickGhostTarget( in, c, 3, why ) == 0 && why == GhostTargetWhy::Lone, "target cs_: no leader: the lone player, ties by the shorter path" );
+		c[0].watchersOfWay = 2;
+		Check( PickGhostTarget( in, c, 3, why ) == 2 && why == GhostTargetWhy::Lone, "target cs_: the one with fewer watchers wins over a nearer one" );
+	}
+	// no mission: no target -> ambush; an unknown player is no candidate; a single player is nearest
+	{
+		const GhostTargetIn in = { GhostMission::None, false, false, false };
+		Check( PickGhostTarget( in, nullptr, 0, why ) == -1 && why == GhostTargetWhy::Ambush, "target none: nobody -> the ambush reason" );
+		GhostTargetCand c[1] = { { 3, false, false, false, false, 0, 5.0f * M } };
+		Check( PickGhostTarget( in, c, 1, why ) == -1 && why == GhostTargetWhy::Ambush, "target none: an unknown player is no candidate" );
+		c[0].known = true;
+		Check( PickGhostTarget( in, c, 1, why ) == 0 && why == GhostTargetWhy::Nearest, "target none: a single known player is the nearest" );
+		const GhostTargetIn cs = { GhostMission::Hostage, false, false, false };
+		Check( PickGhostTarget( cs, nullptr, 0, why ) == -1 && why == GhostTargetWhy::None, "target cs_: nobody -> no reason" );
+		const GhostTargetIn carrier = { GhostMission::Bomb, true, false, false };
+		Check( PickGhostTarget( carrier, nullptr, 0, why ) == -1 && why == GhostTargetWhy::Plant, "target de_: the carrier with nobody known still plants" );
+	}
+	Check( strcmp( GhostTargetWhyName( GhostTargetWhy::PlantCover ), "plant-cover" ) == 0 && strcmp( GhostTargetWhyName( GhostTargetWhy::None ), "none" ) == 0, "target why names" );
+}
+
+void TestGhostAttackSide( void )
+{
+	Check( AttackSideFor( ShieldCarry::None, false, true ) == AttackSide::Back, "side: no shield -> back" );
+	Check( AttackSideFor( ShieldCarry::None, true, true ) == AttackSide::Back, "side: no shield -> back even when watched" );
+	Check( AttackSideFor( ShieldCarry::InHand, false, true ) == AttackSide::Back, "side: shield in hand -> back" );
+	Check( AttackSideFor( ShieldCarry::InHand, true, true ) == AttackSide::Left, "side: in hand, back watched, left nearer -> left" );
+	Check( AttackSideFor( ShieldCarry::InHand, true, false ) == AttackSide::Right, "side: in hand, back watched, right nearer -> right" );
+	Check( AttackSideFor( ShieldCarry::OnBack, false, true ) == AttackSide::Front, "side: shield on the back -> front" );
+	Check( AttackSideFor( ShieldCarry::OnBack, true, false ) == AttackSide::Right, "side: on the back, front watched -> the nearer side" );
+	Check( AttackSideFor( ShieldCarry::OnBack, true, true ) != AttackSide::Back && AttackSideFor( ShieldCarry::OnBack, false, false ) != AttackSide::Back, "side: shield on the back is never attacked from behind" );
+	Check( InSideArc( AttackSide::Left, 45.0f ) && InSideArc( AttackSide::Left, 135.0f ) && !InSideArc( AttackSide::Left, 44.9f ) && !InSideArc( AttackSide::Left, 135.1f ), "arc: left 45..135 inclusive" );
+	Check( InSideArc( AttackSide::Right, -45.0f ) && InSideArc( AttackSide::Right, -135.0f ) && !InSideArc( AttackSide::Right, 90.0f ), "arc: right -135..-45 inclusive" );
+	Check( InSideArc( AttackSide::Front, 45.0f ) && InSideArc( AttackSide::Front, -45.0f ) && !InSideArc( AttackSide::Front, 45.1f ), "arc: front within 45" );
+	Check( InSideArc( AttackSide::Back, 180.0f ) && InSideArc( AttackSide::Back, -135.0f ) && !InSideArc( AttackSide::Back, 134.9f ), "arc: back 135..180" );
+	Check( !InSideArc( AttackSide::Back, std::numeric_limits<float>::quiet_NaN()), "arc: NaN -> false" );
+	float t[3] = { 100.0f, 200.0f, 30.0f }, o[3];
+	SidePoint( t, 0.0f, AttackSide::Back, 64.0f, o );
+	Check( fabsf( o[0] - 36.0f ) < 0.01f && fabsf( o[1] - 200.0f ) < 0.01f && o[2] == 30.0f, "side point: yaw 0 back is 64 u behind (-x)" );
+	SidePoint( t, 90.0f, AttackSide::Back, 64.0f, o );
+	Check( fabsf( o[0] - 100.0f ) < 0.01f && fabsf( o[1] - 136.0f ) < 0.01f, "side point: yaw 90 back is -y" );
+	SidePoint( t, 0.0f, AttackSide::Left, 64.0f, o );
+	Check( fabsf( o[0] - 100.0f ) < 0.01f && fabsf( o[1] - 264.0f ) < 0.01f, "side point: yaw 0 left is +y" );
+	SidePoint( t, 90.0f, AttackSide::Front, 64.0f, o );
+	Check( fabsf( o[0] - 100.0f ) < 0.01f && fabsf( o[1] - 264.0f ) < 0.01f, "side point: yaw 90 front is +y" );
+	Check( strcmp( AttackSideName( AttackSide::Right ), "right" ) == 0 && strcmp( ShieldCarryName( ShieldCarry::OnBack ), "back" ) == 0, "side names" );
+}
+
+void TestGhostMayStartApproach( void )
+{
+	Check( MayStartApproach( 0, false ) && MayStartApproach( 1, false ), "approach: 0 and 1 watchers -> may start" );
+	Check( !MayStartApproach( 2, false ) && !MayStartApproach( 5, false ), "approach: 2 and 5 watchers -> may not" );
+	Check( MayStartApproach( 2, true ) && MayStartApproach( 5, true ), "approach: a blind or busy target -> may start (the P15cl.4 charge)" );
+}
+
+void TestGhostPace( void )
+{
+	const float M = tf_bot::kUnitsPerMeter;
+	PaceIn in = { 5.0f * M, false, false, false, false, false, 0, false };
+	Check( PaceFor( in ) == SneakPace::Walk, "pace: within 10 m, nobody sees -> walk" );
+	in.inHisViewNear = true;
+	Check( PaceFor( in ) == SneakPace::Crouch, "pace: his view cone near the path -> crouch" );
+	in.inHisViewNear = false;
+	in.otherSeers = 1;
+	Check( PaceFor( in ) == SneakPace::Crouch, "pace: another Special Force player sees it -> crouch" );
+	in.otherSeers = 0;
+	in.distU = 10.0f * M;
+	Check( PaceFor( in ) == SneakPace::Walk, "pace: exactly 10 m is still the sneak" );
+	in.distU = 10.1f * M;
+	Check( PaceFor( in ) == SneakPace::Walk, "pace: beyond 10 m and not safe -> walk" );
+	in.farSafeRun = true;
+	Check( PaceFor( in ) == SneakPace::Run, "pace: beyond 10 m and safe -> run" );
+	in.distU = 5.0f * M;
+	Check( PaceFor( in ) == SneakPace::Walk, "pace: within 10 m a safe far run does not count" );
+	in.targetBlindOrBusy = true;
+	Check( PaceFor( in ) == SneakPace::Run, "pace: blind or busy target -> run" );
+	in.targetBlindOrBusy = false;
+	in.finalDash = true;
+	Check( PaceFor( in ) == SneakPace::Run, "pace: the final dash -> run" );
+	in.finalDash = false;
+	in.fleeing = true;
+	Check( PaceFor( in ) == SneakPace::Run, "pace: fleeing -> run" );
+	in.fleeing = false;
+	in.rush = true;
+	Check( PaceFor( in ) == SneakPace::Run, "pace: the carrier's rush -> run" );
+	in.rush = false;
+	in.distU = std::numeric_limits<float>::quiet_NaN();
+	Check( PaceFor( in ) == SneakPace::Walk, "pace: NaN distance -> walk" );
+	Check( strcmp( SneakPaceName( SneakPace::Crouch ), "crouch" ) == 0, "pace names" );
+}
+
+void TestGhostHeldAndFlank( void )
+{
+	Check( IsHeld( 0.9f * 39.37f, 3.0f, false ), "held: 0.9 m over 3 s -> held" );
+	Check( !IsHeld( 1.1f * 39.37f, 3.0f, false ), "held: 1.1 m -> not held" );
+	Check( !IsHeld( 10.0f, 2.9f, false ), "held: 2.9 s -> not yet" );
+	Check( !IsHeld( 10.0f, 5.0f, true ), "held: busy -> not held" );
+	Check( !IsHeld( std::numeric_limits<float>::quiet_NaN(), 5.0f, false ), "held: NaN -> false" );
+	Check( !FlankEntryOk( 59.0f ) && FlankEntryOk( 60.0f ) && FlankEntryOk( -60.0f ) && FlankEntryOk( 180.0f ), "flank entry: 59 no, 60 / -60 / 180 yes" );
+	Check( !FlankEntryOk( std::numeric_limits<float>::quiet_NaN()), "flank entry: NaN -> no" );
+}
+
+void TestGhostAmbushScore( void )
+{
+	const float M = tf_bot::kUnitsPerMeter;
+	AmbushCand c = { 6.0f * M, false, false, 20.0f * M };
+	Check( AmbushScore( c ) > 0.0f, "ambush: 6 m off the route, unseen, no mate -> accepted" );
+	AmbushCand a = c;
+	a.distToRouteU = 2.9f * M;
+	Check( AmbushScore( a ) < 0.0f, "ambush: 2.9 m off the route -> refused" );
+	a.distToRouteU = 10.1f * M;
+	Check( AmbushScore( a ) < 0.0f, "ambush: 10.1 m off the route -> refused" );
+	a = c;
+	a.seenFromRoute = true;
+	Check( AmbushScore( a ) < 0.0f, "ambush: seen from the route -> refused" );
+	a = c;
+	a.nearestMateU = 7.9f * M;
+	Check( AmbushScore( a ) < 0.0f, "ambush: a mate within 8 m -> refused" );
+	a = c;
+	a.corner = true;
+	Check( AmbushScore( a ) > AmbushScore( c ), "ambush: a corner beats a non-corner at the same distance" );
+	a = c;
+	a.distToRouteU = 4.0f * M;
+	Check( AmbushScore( a ) > AmbushScore( c ), "ambush: nearer the route inside the band scores higher" );
+	a.distToRouteU = std::numeric_limits<float>::quiet_NaN();
+	Check( AmbushScore( a ) < 0.0f, "ambush: NaN -> refused" );
+}
+
+void TestGhostFrozen( void )
+{
+	const float M = tf_bot::kUnitsPerMeter;
+	Check( FrozenInFront( 3.0f * M, true, 2.0f ), "freeze: 3 m facing 2 s -> frozen" );
+	Check( !FrozenInFront( 3.01f * M, true, 2.0f ), "freeze: 3.01 m -> no" );
+	Check( !FrozenInFront( 2.0f * M, false, 5.0f ), "freeze: not facing -> no" );
+	Check( !FrozenInFront( 2.0f * M, true, 1.9f ), "freeze: 1.9 s -> no" );
+	Check( !FrozenInFront( std::numeric_limits<float>::quiet_NaN(), true, 5.0f ), "freeze: NaN -> no" );
+}
+
 // P15cl.6 (L6.1 - L6.3): a wounded ghost weighs his teammates (without himself) against the Special Force near him
 void TestChooseLowHealth( void )
 {
@@ -6610,6 +6783,13 @@ void BotSelfTest_f( void )
 	TestFlankFitsBomb();
 	TestFlankHops();
 	TestFlankArrivesInTime();
+	TestGhostTargetPick();		// P15cu.6
+	TestGhostAttackSide();
+	TestGhostMayStartApproach();
+	TestGhostPace();
+	TestGhostHeldAndFlank();
+	TestGhostAmbushScore();
+	TestGhostFrozen();
 	{
 		int cp = 0, cf = 0;
 		TF_Climb_SelfTest( cp, cf );		// P15ci.5d: the learning store and the high-ground decisions (client/tf_climb_selftest.cpp)

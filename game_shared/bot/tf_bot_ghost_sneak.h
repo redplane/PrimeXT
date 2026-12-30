@@ -1,0 +1,67 @@
+/*
+tf_bot_ghost_sneak.h - Tactical Force P15cu.6: ghost bots sneak and play the mission (engine-free, both DLLs)
+The pure rules of the ghost bot's target (the mission first, then the lone player), the side it attacks a player from (his back, or the side the shield does not cover), the "never charge
+a group" test, the sneaking pace, the held position a flashbang flank needs, the ambush spot score and the freeze guard. Server side: server/bot/tf_bot_ghost_run.cpp and
+tf_bot_ghost_ambush.cpp. See TACTICAL_FORCE.md "Ghost bots sneak and play the mission (P15cu.6)".
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+#include "tf_bot_types.h"
+#include "tf_bot_weapon_tactics.h"
+#include "tf_bot_shield.h"
+
+namespace tf_bot
+{
+constexpr float kSneakM = 10.0f, kStandOffU = 64.0f, kFinalDashU = 96.0f, kHeldS = 3.0f, kHeldMoveU = 39.37f, kFreezeS = 2.0f, kFreezeM = 3.0f, kWaitSwitchS = 4.0f;
+constexpr int kGroupWatchers = 2;
+constexpr float kFlankEntryMinDeg = 60.0f, kAmbushMinM = 3.0f, kAmbushMaxM = 10.0f, kAmbushSpreadM = 8.0f, kAmbushRepickS = 45.0f, kPlantCoverM = 15.0f;
+constexpr float kSneakViewNearDeg = 15.0f;
+
+// ---- D6.1: the target ----
+enum class GhostMission : unsigned char { None = 0, Vip, Bomb, Hostage };
+enum class GhostTargetWhy : unsigned char { None = 0, Vip, Plant, PlantCover, Defuser, Escort, HostageHunt, Ambush, Lone, Nearest };
+struct GhostTargetCand { int ent; bool known, isVip, defusing, leadsHostages; int watchersOfWay; float pathU; };
+struct GhostTargetIn { GhostMission mission; bool iCarryC4, iAmPlantCover, bombPlanted; };
+// index into c (-1 none) and the reason. Only known candidates count. Order: the mission reason (as_: the VIP; de_: the carrier plants and has no target, the cover bot takes a player within
+// kAmbushMaxM of its path, a planted bomb: the defusers first; cs_ with hostages: the escort leader), then the lone player (fewest other Special Force who see the way in), then the shortest path.
+// No candidate: -1 and the reason Ambush when the map has no mission, else None.
+int PickGhostTarget( const GhostTargetIn &in, const GhostTargetCand *c, int n, GhostTargetWhy &why );
+const char *GhostTargetWhyName( GhostTargetWhy w );
+
+// ---- D6.2: the side to attack from ----
+enum class AttackSide : unsigned char { Back = 0, Left, Right, Front };
+// no shield: Back. In hand: Back, or the nearer side (Left / Right) when the back is watched. On the back: Front, or the nearer side when the front is watched; never Back.
+AttackSide AttackSideFor( ShieldCarry carry, bool backWatched, bool leftNearer );
+// offFacingDeg: signed -180..180, 0 = in front of him, + = his left. Back: |off| >= 135 (the rear 90 degrees); Left: 45..135 inclusive; Right: -135..-45; Front: |off| <= 45. NaN -> false.
+bool InSideArc( AttackSide s, float offFacingDeg );
+// the point kStandOff away from the target on that side (yaw 0 = +x; Left = +90 degrees); out has 3 floats (z copied)
+void SidePoint( const float target[3], float targetYawDeg, AttackSide s, float standOffU, float out[3] );
+const char *AttackSideName( AttackSide s );
+const char *ShieldCarryName( ShieldCarry c );
+
+// ---- D6.3: never charge a group ----
+bool MayStartApproach( int watchersOfWay, bool targetBlindOrBusy );
+
+// ---- D6.4: the sneaky pace ----
+enum class SneakPace : unsigned char { Run = 0, Walk, Crouch };
+struct PaceIn { float distU; bool targetBlindOrBusy, finalDash, fleeing, rush, inHisViewNear; int otherSeers; bool farSafeRun; };
+// fleeing / rush / finalDash / blind-or-busy -> Run; a NaN distance -> Walk; beyond kSneakM (exclusive) Run when farSafeRun else Walk; within it Crouch when inHisViewNear or otherSeers > 0, else Walk
+SneakPace PaceFor( const PaceIn &in );
+const char *SneakPaceName( SneakPace p );
+
+// ---- D6.5: the flashbang flank ----
+bool IsHeld( float movedU, float sinceS, bool busy );		// moved less than kHeldMoveU over at least kHeldS and not busy
+bool FlankEntryOk( float offFacingDeg );			// |off| >= kFlankEntryMinDeg (inclusive); NaN -> false
+
+// ---- D6.6: the ambush spot ----
+struct AmbushCand { float distToRouteU; bool seenFromRoute; bool corner; float nearestMateU; };
+// < 0 refused (outside kAmbushMinM..kAmbushMaxM from the route, seen from the route, a mate's spot within kAmbushSpreadM, NaN); else 1 + (corner ? 1 : 0) + the nearness to the route inside the band (0..1)
+float AmbushScore( const AmbushCand &c );
+
+// ---- D6.7: still a fight ----
+bool FrozenInFront( float distU, bool targetFacing, float heldS );	// within kFreezeM (inclusive), he faces the bot, for at least kFreezeS
+}
