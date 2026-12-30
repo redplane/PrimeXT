@@ -9,11 +9,14 @@ the Free Software Foundation, either version 3 of the License, or
 
 #include "tf_loadout_choice.h"
 #include "weapons/tf_magazines.h"
+#include "weapons/tf_ammo_packs.h"
 #include <string.h>
 #include <stdio.h>
 
 namespace tf_loadout_choice
 {
+static_assert( kPackTypes == tf_ammo_packs::kTypes, "the loadout holds one pack count per ammo pack type" );
+
 namespace
 {
 const Choice kChoices[] = {
@@ -153,6 +156,7 @@ const char *MalformedName( Malformed m )
 	case Malformed::TooLong: return "too-long";
 	case Malformed::Fields: return "fields";
 	case Malformed::Version: return "version";
+	case Malformed::Packs: return "packs";
 	default: return "none";
 	}
 }
@@ -204,7 +208,13 @@ Parsed ParseWire( const char *wire, bool ( *isKnownWeapon )( const char *classna
 	}
 
 	const int version = start[0][0] - '0';
-	const int slotFields = version >= 3 ? 6 : nf - 1;	// the slot fields; a v3 / v4 wire then has the two grenade counts (v4 also the two extra-magazine counts)
+	if( version == 5 && !tf_ammo_packs::DecodeToken( start[9], flen[9], p.loadout.packs ))	// P15cu.7: the pack field is exactly 12 characters, 0-9 or a
+	{
+		memset( &p.loadout, 0, sizeof( p.loadout ));
+		p.malformed = Malformed::Packs;
+		return p;
+	}
+	const int slotFields = version >= 3 ? 6 : nf - 1;	// the slot fields; a v3 / v4 / v5 wire then has the two grenade counts (v4 also the two extra-magazine counts, v5 the packs)
 	for( int i = 0; i < slotFields; i++ )
 	{
 		const Slot slot = (Slot)i;
@@ -287,10 +297,11 @@ Parsed ParseWire( const char *wire, bool ( *isKnownWeapon )( const char *classna
 		}
 	}
 	// P15cr.3: a v4 wire ends with the Primary and Secondary extra-magazine counts: a whole number 0..kMaxExtraMags (no sign, no leading zero), 0 for an empty slot or for a
-	// slot whose gun has no magazine price. Anything else is a BadCount reject of that slot (the slot is emptied, like a bad grenade count).
+	// slot whose gun has no magazine row. Anything else is a BadCount reject of that slot (the slot is emptied, like a bad grenade count). P15cu.7: a good count is converted
+	// to packs of the gun's ammo type (tf_ammo_packs::ConvertExtraMags), so an old client keeps what it bought.
 	if( version == 4 )
 	{
-		for( int m = 0; m < kMagSlots; m++ )
+		for( int m = 0; m < 2; m++ )
 		{
 			const Slot slot = m == 0 ? Slot::Primary : Slot::Secondary;
 			const int si = (int)slot;
@@ -311,25 +322,22 @@ Parsed ParseWire( const char *wire, bool ( *isKnownWeapon )( const char *classna
 					n = n * 10 + ( cs[k] - '0' );
 			}
 			ok = ok && n <= kMaxExtraMags;
-			if( ok && n > 0 && ( !p.loadout.slot[si] || tf_magazines::ExtraCostFor( p.loadout.slot[si]->classname ) <= 0 ))
+			if( ok && n > 0 && ( !p.loadout.slot[si] || !tf_magazines::Find( p.loadout.slot[si]->classname )))
 				ok = false;
 			if( ok )
-				p.loadout.extraMags[m] = n;
+			{
+				if( n > 0 )
+					tf_ammo_packs::ConvertExtraMags( p.loadout.slot[si]->classname, n, p.loadout.packs );
+			}
 			else
 			{
 				AddReject( p, slot, Reject::BadCount, cs, cl );
 				p.loadout.slot[si] = nullptr;
 				p.loadout.count[si] = 0;
-				p.loadout.extraMags[m] = 0;
 			}
 		}
 	}
 	return p;
-}
-
-int MagSlotIndex( Slot s )
-{
-	return s == Slot::Primary ? 0 : s == Slot::Secondary ? 1 : -1;
 }
 
 bool IsGrenadeSlot( Slot s )
@@ -359,7 +367,7 @@ const char *ReplacementFor( const char *classname )
 
 int WireFieldCount( int version )
 {
-	return version == 1 ? 6 : version == 2 ? 7 : version == 3 ? 9 : version == 4 ? 11 : 0;
+	return version == 1 ? 6 : version == 2 ? 7 : version == 3 ? 9 : version == 4 ? 11 : version == 5 ? 10 : 0;
 }
 
 ArmorKind ArmorKindOfClassname( const char *classname )
@@ -402,11 +410,12 @@ int SlotCost( const Loadout &l, Slot s )
 	if( !c )
 		return 0;
 	const int n = IsGrenadeSlot( s ) ? ( l.count[(int)s] > 0 ? l.count[(int)s] : kDefaultGrenadeCount ) : 1;
-	int cost = c->cost * n;
-	const int mi = MagSlotIndex( s );	// P15cr.3: the extra magazines of the Primary and Secondary gun
-	if( mi >= 0 && l.extraMags[mi] > 0 )
-		cost += l.extraMags[mi] * tf_magazines::ExtraCostFor( c->classname );
-	return cost;
+	return c->cost * n;
+}
+
+int PacksCost( const Loadout &l )
+{
+	return tf_ammo_packs::PacksCost( l.packs );
 }
 
 int LoadoutCost( const Loadout &l )
@@ -414,7 +423,7 @@ int LoadoutCost( const Loadout &l )
 	int total = 0;
 	for( int i = 0; i < kSlotCount; i++ )
 		total += SlotCost( l, (Slot)i );
-	return total;
+	return total + PacksCost( l );
 }
 
 Validity Validate( const Parsed &p )
@@ -473,8 +482,8 @@ int ValidityText( const Validity &v, char *out, int size )
 		case Reject::WrongSlot: n = snprintf( out, size, "%s does not belong in the %s slot", v.token, SlotName( v.slot )); break;
 		case Reject::NotChoosable: n = snprintf( out, size, "%s cannot be chosen", v.token ); break;
 		case Reject::BadCount:
-			if( MagSlotIndex( v.slot ) >= 0 )
-				n = snprintf( out, size, "Extra magazines must be 0 to %d for a gun with a magazine price (%s slot)", kMaxExtraMags, SlotName( v.slot ));
+			if( v.slot == Slot::Primary || v.slot == Slot::Secondary )
+				n = snprintf( out, size, "Extra magazines must be 0 to %d for a gun with a magazine (%s slot)", kMaxExtraMags, SlotName( v.slot ));
 			else
 				n = snprintf( out, size, "Grenade count must be 1 to %d (%s slot)", kMaxGrenadeCount, SlotName( v.slot ));
 			break;
@@ -538,8 +547,13 @@ int BuildWire( const Loadout &loadout, char *out, int size )
 	if( !out || size <= 0 )
 		return -1;
 	char buf[128];
-	const bool hasMags = loadout.extraMags[0] != 0 || loadout.extraMags[1] != 0;	// P15cr.3: version 4 only when a count is set, else the v3 text of before
-	int n = snprintf( buf, sizeof( buf ), "%d", hasMags ? kWireVersion : kBaseWireVersion );
+	bool hasPacks = false;	// P15cu.7: version 5 only when a pack is bought, else the v3 text of before
+	for( int i = 0; i < kPackTypes; i++ )
+		hasPacks = hasPacks || loadout.packs[i] != 0;
+	char packTok[tf_ammo_packs::kTypes + 1] = "";
+	if( hasPacks && tf_ammo_packs::EncodeToken( loadout.packs, packTok, sizeof( packTok )) < 0 )
+		return -1;	// a count outside 0..10 has no wire form
+	int n = snprintf( buf, sizeof( buf ), "%d", hasPacks ? kWireVersion : kBaseWireVersion );
 	for( int i = 0; i < kSlotCount; i++ )
 		n += snprintf( buf + n, sizeof( buf ) - n, ",%s", loadout.slot[i] ? loadout.slot[i]->token : "" );
 	for( int g = 0; g < 2; g++ )	// P15bv.4: the explosive and flash counts (empty for an empty slot; a filled slot with a count out of range is written as it is: the server refuses it)
@@ -550,8 +564,8 @@ int BuildWire( const Loadout &loadout, char *out, int size )
 		else
 			n += snprintf( buf + n, sizeof( buf ) - n, "," );
 	}
-	if( hasMags )
-		n += snprintf( buf + n, sizeof( buf ) - n, ",%d,%d", loadout.extraMags[0], loadout.extraMags[1] );
+	if( hasPacks )
+		n += snprintf( buf + n, sizeof( buf ) - n, ",%s", packTok );
 	if( n + 1 > size )
 		return -1;
 	memcpy( out, buf, n + 1 );

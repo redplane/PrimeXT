@@ -32,11 +32,13 @@ extern void TF_Gore_RegisterSelfTest( void );	// P15bp.1
 extern void TF_Npc_RegisterSelfTest( void );	// P14c
 extern void TF_Loadout_RegisterSelfTest( void );	// P15aq.1
 extern void TF_Armour_RegisterSelfTest( void );	// P15bv.3
+extern void TF_Hitbox_RegisterSelfTest( void );	// P15ct.9
 extern void TF_DamageKind_RegisterSelfTest( void );	// P15cd.2 / P15cd.3
 extern void TF_Melee_RegisterSelfTest( void );	// P15as
 extern void TF_Shield_RegisterSelfTest( void );	// P15az.5
 #endif
 #include "tf_flash_effect.h"	// P15ag
+#include "tf_hitbox_drawn.h"	// P15ct.9
 #include "tf_name_tags_client.h"	// P15ca.20
 #include "tf_sprint_fx_client.h"	// P15cr.1
 
@@ -128,6 +130,8 @@ void CHud :: Init( void )
 	TF_Npc_RegisterSelfTest();	// P14c
 	TF_Loadout_RegisterSelfTest();	// P15aq.1
 	TF_Armour_RegisterSelfTest();	// P15bv.3
+	TF_Hitbox_RegisterSelfTest();	// P15ct.9
+	tf_hitbox_drawn::Register();	// P15ct.9: tf_dev_hitbox_shotlog, tf_dev_hitbox_drawncheck
 	TF_DamageKind_RegisterSelfTest();	// P15cd.2 / P15cd.3
 	TF_Melee_RegisterSelfTest();	// P15as
 	TF_Shield_RegisterSelfTest();	// P15az.5

@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #include "tf_loadout_profile.h"
 #include "weapons/tf_magazines.h"
+#include "weapons/tf_ammo_packs.h"
 #include <rapidjson/document.h>
 #include <rapidjson/prettywriter.h>
 #include <rapidjson/stringbuffer.h>
@@ -17,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <string.h>
 #include <ctype.h>
 #include <time.h>
+#include <array>
 #ifdef _WIN32
 #include <direct.h>
 #include <io.h>
@@ -151,6 +153,7 @@ LoadReport ParseJson( const char *text, Store &out )
 		rep.detail = "format " + std::to_string( doc["format"].GetInt());
 		return rep;
 	}
+	std::vector<std::array<int, kLoadouts * 2>> legacy;	// P15cu.7: the old extra-magazine counts of each profile (loadout * 2 + 0 Primary / 1 Secondary), in the order of out.profiles
 	std::string selected;
 	if( doc.HasMember( "selectedProfile" ) && doc["selectedProfile"].IsString())
 		selected = doc["selectedProfile"].GetString();
@@ -175,6 +178,8 @@ LoadReport ParseJson( const char *text, Store &out )
 				continue;
 			}
 			Profile p;
+			legacy.push_back( std::array<int, kLoadouts * 2>());
+			legacy.back().fill( 0 );
 			p.name = pv["name"].GetString();
 			int sel = 1;
 			if( pv.HasMember( "selectedLoadout" ) && pv["selectedLoadout"].IsInt())
@@ -201,14 +206,26 @@ LoadReport ParseJson( const char *text, Store &out )
 								n = lv[key].GetInt();
 							p.loadouts[li].count[s] = n < 1 ? 1 : ( n > 99 ? 99 : n );
 						}
-						// P15cr.3: the extra magazines ("primaryMags", "secondaryMags"): missing -> 0; a stored number is kept (0..99), a hand-edited one is refused by the server
-						for( int m = 0; m < tf_loadout_choice::kMagSlots; m++ )
+						// P15cu.7: the ammunition packs ("ammoPacks": { "556nato": 3 }): an entry with an unknown type or a value that is not an integer 0..kMaxPacksPerType is dropped
+						// (counted), the rest loads. The old P15cr.3 keys ("primaryMags", "secondaryMags") are kept aside and converted to packs once the slots are final (below).
+						if( lv.IsObject() && lv.HasMember( "ammoPacks" ) && lv["ammoPacks"].IsObject())
+							for( auto it = lv["ammoPacks"].MemberBegin(); it != lv["ammoPacks"].MemberEnd(); ++it )
+							{
+								const int type = tf_ammo_packs::IndexOf( it->name.GetString());
+								if( type < 0 || !it->value.IsInt() || it->value.GetInt() < 0 || it->value.GetInt() > tf_ammo_packs::kMaxPacksPerType )
+								{
+									rep.rejectedPacks++;
+									continue;
+								}
+								p.loadouts[li].packs[type] = it->value.GetInt();
+							}
+						for( int m = 0; m < 2; m++ )
 						{
 							const char *key = m == 0 ? "primaryMags" : "secondaryMags";
 							int n = 0;
 							if( lv.IsObject() && lv.HasMember( key ) && lv[key].IsInt())
 								n = lv[key].GetInt();
-							p.loadouts[li].mags[m] = n < 0 ? 0 : ( n > 99 ? 99 : n );
+							legacy.back()[li * 2 + m] = n < 0 ? 0 : ( n > 99 ? 99 : n );
 						}
 					li++;
 				}
@@ -219,6 +236,17 @@ LoadReport ParseJson( const char *text, Store &out )
 	rep.renamedSlots = RenameRetiredAll( out );		// P15bw.1: before the relocation
 	rep.movedSlots = RelocateMisplacedAll( out );		// P15bn.1: before the knife fill
 	rep.filledMelee = EnsureMeleeAll( out );
+	// P15cu.7: the old extra magazines become packs of the type of the gun now stored in the Primary / Secondary slot (at least the same rounds, rounded up)
+	for( int pi = 0; pi < (int)out.profiles.size() && pi < (int)legacy.size(); pi++ )
+		for( int l = 0; l < kLoadouts; l++ )
+			for( int m = 0; m < 2; m++ )
+			{
+				const int n = legacy[pi][l * 2 + m];
+				if( n <= 0 )
+					continue;
+				rep.convertedMags++;
+				tf_ammo_packs::ConvertExtraMags( out.profiles[pi].loadouts[l].slot[m == 0 ? (int)Slot::Primary : (int)Slot::Secondary].c_str(), n, out.profiles[pi].loadouts[l].packs );
+			}
 	out.selectedProfile = out.profiles.empty() ? -1 : 0;
 	for( int i = 0; i < (int)out.profiles.size(); i++ )
 		if( out.profiles[i].name == selected )
@@ -251,10 +279,14 @@ std::string ToJson( const Store &store )
 				lv.AddMember( "explosiveCount", p.loadouts[l].count[(int)Slot::Explosive] > 0 ? p.loadouts[l].count[(int)Slot::Explosive] : tf_loadout_choice::kDefaultGrenadeCount, al );
 			if( !p.loadouts[l].slot[(int)Slot::Flash].empty())
 				lv.AddMember( "flashCount", p.loadouts[l].count[(int)Slot::Flash] > 0 ? p.loadouts[l].count[(int)Slot::Flash] : tf_loadout_choice::kDefaultGrenadeCount, al );
-			if( p.loadouts[l].mags[0] != 0 )	// P15cr.3: written only when not 0 (an older file stays free of the new keys)
-				lv.AddMember( "primaryMags", p.loadouts[l].mags[0], al );
-			if( p.loadouts[l].mags[1] != 0 )
-				lv.AddMember( "secondaryMags", p.loadouts[l].mags[1], al );
+			{	// P15cu.7: the ammunition packs, only the types with a pack (a file with none stays free of the key); the old primaryMags / secondaryMags are never written again
+				rapidjson::Value pk( rapidjson::kObjectType );
+				for( int t = 0; t < tf_ammo_packs::kTypes; t++ )
+					if( p.loadouts[l].packs[t] > 0 )
+						pk.AddMember( rapidjson::Value( tf_ammo_packs::At( t ).ammo, al ), p.loadouts[l].packs[t], al );
+				if( pk.MemberCount() > 0 )
+					lv.AddMember( "ammoPacks", pk, al );
+			}
 			lds.PushBack( lv, al );
 		}
 		pv.AddMember( "loadouts", lds, al );
@@ -429,9 +461,6 @@ PlaceResult PlaceWeapon( Store &s, int loadout, const char *classname, Slot *pla
 	const tf_loadout_choice::Choice *c = tf_loadout_choice::FindByClassname( classname );
 	if( !c )
 		return PlaceResult::NotChoosable;
-	const int mi = tf_loadout_choice::MagSlotIndex( c->slot );	// P15cr.3: a different gun in the slot starts again at +0
-	if( mi >= 0 && p->loadouts[loadout].slot[(int)c->slot] != c->classname )
-		p->loadouts[loadout].mags[mi] = 0;
 	// P15bv.4: a grenade placed into an empty slot or over another type counts 1; over the same type the count stays
 	const bool sameGrenade = tf_loadout_choice::IsGrenadeSlot( c->slot ) && p->loadouts[loadout].slot[(int)c->slot] == c->classname;
 	p->loadouts[loadout].slot[(int)c->slot] = c->classname;
@@ -451,9 +480,6 @@ bool ClearSlot( Store &s, int loadout, Slot slot )
 		return false;
 	p->loadouts[loadout].slot[(int)slot].clear();
 	p->loadouts[loadout].count[(int)slot] = 0;
-	const int mi = tf_loadout_choice::MagSlotIndex( slot );	// P15cr.3
-	if( mi >= 0 )
-		p->loadouts[loadout].mags[mi] = 0;
 	return true;
 }
 
@@ -492,28 +518,25 @@ CountResult StepGrenadeCount( Store &s, int loadout, Slot slot, int delta )
 	return SetGrenadeCount( s, loadout, slot, cur + delta );
 }
 
-CountResult StepExtraMags( Store &s, int loadout, Slot slot, int delta )
+CountResult StepPacks( Store &s, int loadout, int type, int delta )
 {
 	Profile *p = Selected( s );
 	if( !p || loadout < 0 || loadout >= kLoadouts )
 		return CountResult::NoProfile;
-	const int mi = tf_loadout_choice::MagSlotIndex( slot );
-	if( mi < 0 )
-		return CountResult::NotMagSlot;
+	if( type < 0 || type >= tf_ammo_packs::kTypes )
+		return CountResult::NotPackType;
 	Loadout &l = p->loadouts[loadout];
-	if( l.slot[(int)slot].empty() || tf_magazines::ExtraCostFor( l.slot[(int)slot].c_str()) <= 0 )
-		return CountResult::Empty;
-	const int next = l.mags[mi] + delta;
-	if( next < 0 || next > tf_loadout_choice::kMaxExtraMags )
+	const int next = l.packs[type] + delta;
+	if( next < 0 || next > tf_ammo_packs::kMaxPacksPerType )
 		return CountResult::OutOfRange;
 	if( delta > 0 )	// "+" never takes the loadout over the budget
 	{
 		Loadout trial = l;
-		trial.mags[mi] = next;
+		trial.packs[type] = next;
 		if( LoadoutCost( trial ) > tf_loadout_choice::kBudget )
 			return CountResult::OverBudget;
 	}
-	l.mags[mi] = next;
+	l.packs[type] = next;
 	return CountResult::Set;
 }
 
@@ -550,8 +573,8 @@ static tf_loadout_choice::Loadout ToChoice( const Loadout &l )
 			out.count[i] = tf_loadout_choice::IsGrenadeSlot( c->slot ) ? ( l.count[i] > 0 ? l.count[i] : tf_loadout_choice::kDefaultGrenadeCount ) : 1;
 		}
 	}
-	for( int m = 0; m < tf_loadout_choice::kMagSlots; m++ )
-		out.extraMags[m] = l.mags[m];
+	for( int t = 0; t < tf_loadout_choice::kPackTypes; t++ )
+		out.packs[t] = l.packs[t];
 	return out;
 }
 
@@ -580,8 +603,8 @@ std::string WireForLoadout( const Profile &p, int loadout )
 			out.count[i] = tf_loadout_choice::IsGrenadeSlot( c->slot ) ? ( l.count[i] > 0 ? l.count[i] : tf_loadout_choice::kDefaultGrenadeCount ) : 1;
 		}
 	}
-	for( int m = 0; m < tf_loadout_choice::kMagSlots; m++ )
-		out.extraMags[m] = l.mags[m];
+	for( int t = 0; t < tf_loadout_choice::kPackTypes; t++ )
+		out.packs[t] = l.packs[t];
 	char buf[128];
 	if( tf_loadout_choice::BuildWire( out, buf, sizeof( buf )) < 0 )
 		return "";
@@ -617,9 +640,6 @@ PlaceResult TryPlace( Store &s, int loadout, const char *classname, Slot *placed
 		return PlaceResult::NotChoosable;
 	Loadout trial = p->loadouts[loadout];
 	const bool sameGrenade = tf_loadout_choice::IsGrenadeSlot( c->slot ) && trial.slot[(int)c->slot] == c->classname;
-	const int mi = tf_loadout_choice::MagSlotIndex( c->slot );
-	if( mi >= 0 && trial.slot[(int)c->slot] != c->classname )
-		trial.mags[mi] = 0;
 	trial.slot[(int)c->slot] = c->classname;
 	if( tf_loadout_choice::IsGrenadeSlot( c->slot ) && !sameGrenade )
 		trial.count[(int)c->slot] = tf_loadout_choice::kDefaultGrenadeCount;

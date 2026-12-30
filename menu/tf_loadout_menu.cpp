@@ -53,11 +53,6 @@ void CbCount( CMenuBaseItem *s, void *ex )	// P15bv.4: ex = grenade * 2 + ( plus
 	const int v = (int)(intptr_t)ex;
 	Me( s )->OnGrenadeCount( ( v >> 1 ) == 0 ? Slot::Explosive : Slot::Flash, ( v & 1 ) ? 1 : -1 );
 }
-void CbMags( CMenuBaseItem *s, void *ex )	// P15cr.3: ex = magazine slot * 2 + ( plus ? 1 : 0 )
-{
-	const int v = (int)(intptr_t)ex;
-	Me( s )->OnExtraMags( ( v >> 1 ) == 0 ? Slot::Primary : Slot::Secondary, ( v & 1 ) ? 1 : -1 );
-}
 void CbTab( CMenuBaseItem *s, void *ex ) { Me( s )->OnTab( (int)(intptr_t)ex ); }
 void CbFilter( CMenuBaseItem *s, void *ex ) { Me( s )->OnFilter( (Filter)(int)(intptr_t)ex ); }
 void CbProfileStep( CMenuBaseItem *s, void *ex )
@@ -200,22 +195,6 @@ void CTFLoadoutMenu::_Init()
 		}
 	}
 
-	{
-		// P15cr.3: the two magazine cards follow the armour cards of the Equipment filter (see Refresh); their "-" and "+" lie over the card's lower right corner
-		int armourCards = 0;
-		for( int i = 0; i < Count(); i++ )
-			if( MatchesFilter( At( i ), Filter::Equipment ))
-				armourCards++;
-		for( int m = 0; m < kMagSlots; m++ )
-		{
-			const int k = armourCards + m;
-			const int x = kCardX + ( k % st::kCardCols ) * ( kCardW + kCardGapX ), y = kCardY0 + ( k / st::kCardCols ) * kCardStepY;
-			Mk( m_magPlus[m], "+", x + kCardW - 8 - kCountBtn, y + kCardH - 22 - 2, kCountBtn, 22, Button(), ButtonFocus() );
-			Mk( m_magMinus[m], "-", x + kCardW - 8 - 2 * kCountBtn - 4, y + kCardH - 22 - 2, kCountBtn, 22, Button(), ButtonFocus() );
-			m_magPlus[m].onReleased = CEventCallback( CbMags, (void *)(intptr_t)( m * 2 + 1 ));
-			m_magMinus[m].onReleased = CEventCallback( CbMags, (void *)(intptr_t)( m * 2 ));
-		}
-	}
 	for( int f = 0; f < kFilterCount; f++ )
 	{
 		Mk( m_filterBtn[f], FilterLabel( (Filter)f ), kFilterX + f * ( kFilterW + kFilterGap ), kFilterY, kFilterW, kFilterH, Button(), ButtonFocus() );
@@ -283,7 +262,6 @@ void CTFLoadoutMenu::_Init()
 	for( int s = 0; s < kSlotCount; s++ ) AddItem( m_rowCost[s] );
 	AddItem( m_barTrack ); AddItem( m_barFill ); AddItem( m_barText );
 	for( int i = 0; i < kVisibleCards; i++ ) { AddItem( m_card[i] ); AddItem( m_cardKind[i] ); AddItem( m_cardCost[i] ); AddItem( m_cardMark[i] ); }
-	for( int m = 0; m < kMagSlots; m++ ) { AddItem( m_magMinus[m] ); AddItem( m_magPlus[m] ); }
 	AddItem( m_scrollTrack ); AddItem( m_scrollThumb );
 	AddItem( m_emptyNote ); AddItem( m_readOnlyNote );
 	AddItem( m_editLabel ); AddItem( m_editField ); AddItem( m_editOk ); AddItem( m_editCancel ); AddItem( m_editMsg );
@@ -365,6 +343,11 @@ void CTFLoadoutMenu::ReloadFile( void )
 			char b[96];
 			snprintf( b, sizeof( b ), "%d saved profile(s) could not be used and were left out", rep.droppedProfiles );
 			SetStatus( b, true );
+		}
+		if( rep.convertedMags > 0 )	// P15cu.7: the old extra magazines became ammo packs: save the file in the new form at once
+		{
+			const SaveResult sr = SaveFile( m_dir, m_store, false, nullptr );
+			Con_DPrintf( "TFLOADOUT profile converted mags=%d saved=%d\n", rep.convertedMags, sr == SaveResult::Ok ? 1 : 0 );
 		}
 		break;
 	case LoadResult::Missing:
@@ -720,13 +703,6 @@ void CTFLoadoutMenu::Refresh( void )
 			snprintf( b, sizeof( b ), "%s x%d", c->displayName, cnt );
 			FitText( b, 12, m_rowText[s], sizeof( m_rowText[s] ));
 		}
-		else if( c && MagSlotIndex( (Slot)s ) >= 0 && tf_magazines::Find( c->classname ))	// P15cr.3: "AK-47 - 2 + 1 spare magazines"
-		{
-			const tf_magazines::Row *mr = tf_magazines::Find( c->classname );
-			char b[96];
-			tf_magazines::SpareText( c->displayName, tf_magazines::SpareAtSpawn( mr->kind ), p->loadouts[p->selectedLoadout].mags[MagSlotIndex( (Slot)s )], b, sizeof( b ));
-			FitText( b, maxc, m_rowText[s], sizeof( m_rowText[s] ));
-		}
 		else if( c )
 			FitText( c->displayName, maxc, m_rowText[s], sizeof( m_rowText[s] ));
 		else
@@ -810,49 +786,13 @@ void CTFLoadoutMenu::Refresh( void )
 	for( int i = 0; i < Count() && pre; i++ )
 		if( MatchesFilter( At( i ), m_filter ))
 			m_filtered.push_back( i );
-	if( pre && m_filter == Filter::Equipment )	// P15cr.3: after the armour cards, the Primary magazines (-1) and Secondary magazines (-2) cards
-		for( int m = 0; m < kMagSlots; m++ )
-			m_filtered.push_back( -( m + 1 ));
 	m_scrollRow = ClampScrollRow( m_scrollRow, (int)m_filtered.size(), st::kCardCols, st::kVisibleCardRows );
 	m_cardCount = 0;
-	for( int m = 0; m < kMagSlots; m++ )
-		m_magCardK[m] = -1;
 	for( int k = 0; k < st::kVisibleCards; k++ )
 	{
 		const int idx = m_scrollRow * st::kCardCols + k;
 		if( idx >= (int)m_filtered.size())
 			break;
-		if( m_filtered[idx] < 0 )	// P15cr.3: a magazine card
-		{
-			const int m = -m_filtered[idx] - 1;
-			const Slot ms = m == 0 ? Slot::Primary : Slot::Secondary;
-			const std::string &stored = p ? p->loadouts[p->selectedLoadout].slot[(int)ms] : std::string();
-			const Choice *g = stored.empty() ? nullptr : FindByClassname( stored.c_str());
-			const int each = g ? tf_magazines::ExtraCostFor( g->classname ) : 0;
-			const bool usable = p && g && each > 0;
-			m_cardCount++;
-			m_magCardK[m] = k;
-			m_cardClass[k] = nullptr;
-			m_card[k].font = m_rowFont;	// the smaller font keeps "Secondary magazines" on one line
-			m_card[k].charSize = st::kRowCharHeight;
-			snprintf( m_cardText[k], sizeof( m_cardText[k] ), "%s magazines", m == 0 ? "Primary" : "Secondary" );
-			if( usable )
-			{
-				snprintf( m_kindText[k], sizeof( m_kindText[k] ), each == 1 ? "%d point each" : "%d points each", each );	// the weapon is named on its slot row
-				snprintf( m_markText[k], sizeof( m_markText[k] ), "Extra: +%d", p->loadouts[p->selectedLoadout].mags[m] );
-			}
-			else
-			{
-				snprintf( m_kindText[k], sizeof( m_kindText[k] ), "%s", p && g ? "No magazine price" : "No weapon in the slot" );
-				snprintf( m_markText[k], sizeof( m_markText[k] ), "Extra: +0" );
-			}
-			m_cardCostText[k][0] = 0;
-			m_cardBanned[k] = false;
-			m_card[k].colorBase = usable ? st::Text() : st::Dim();
-			m_cardMark[k].colorBase = usable ? st::Amber() : st::Dim();
-			m_card[k].SetBackground( Look( st::Cell()), Look( st::Cell()));
-			continue;
-		}
 		m_card[k].colorBase = st::Text();
 		m_card[k].SetCharSize( QM_SMALLFONT );
 		const Choice &c = At( m_filtered[idx] );
@@ -891,17 +831,6 @@ void CTFLoadoutMenu::Refresh( void )
 		m_cardKind[i].SetVisibility( on );
 		m_cardCost[i].SetVisibility( on );
 		m_cardMark[i].SetVisibility( on );
-	}
-	for( int m = 0; m < kMagSlots; m++ )	// P15cr.3: "-" and "+" over the magazine card, only where it shows and its slot has a gun with a price; greyed at the ends
-	{
-		const Slot ms = m == 0 ? Slot::Primary : Slot::Secondary;
-		const std::string &stored = p ? p->loadouts[p->selectedLoadout].slot[(int)ms] : std::string();
-		const bool usable = m_magCardK[m] >= 0 && p && tf_magazines::ExtraCostFor( stored.c_str()) > 0;
-		const int n = usable ? p->loadouts[p->selectedLoadout].mags[m] : 0;
-		m_magMinus[m].SetVisibility( usable );
-		m_magPlus[m].SetVisibility( usable );
-		m_magMinus[m].colorBase = n > 0 ? st::Text() : st::Dim();
-		m_magPlus[m].colorBase = n < kMaxExtraMags ? st::Text() : st::Dim();
 	}
 	RefreshThumb();
 	m_emptyNote.szName = "Nothing to show.";
@@ -1030,10 +959,7 @@ void CTFLoadoutMenu::OnCardIndex( int index )
 {
 	if( index >= 0 && index < m_cardCount )
 	{
-		if( !m_cardClass[index] )	// P15cr.3: a magazine card: its buttons buy and sell
-			SetStatus( "Use + and - to buy extra magazines for the weapon in that slot" );
-		else
-			OnCard( m_cardClass[index] );
+		OnCard( m_cardClass[index] );
 	}	// bound by Refresh to the item the widget shows
 }
 
@@ -1092,46 +1018,6 @@ bool CTFLoadoutMenu::OnGrenadeCount( Slot slot, int delta )
 		return false;
 	default:
 		SetStatus( "Not a grenade slot", true );
-		return false;
-	}
-	Save();
-	Refresh();
-	return true;
-}
-
-bool CTFLoadoutMenu::OnExtraMags( Slot slot, int delta )
-{
-	const Profile *p = Selected();
-	if( m_mode != Mode::PreJoin )
-	{
-		SetStatus( "Read-only in a game: change your weapons in Multiplayer > Loadouts", true );
-		return false;
-	}
-	if( !p )
-	{
-		SetStatus( "Create a profile first", true );
-		return false;
-	}
-	switch( StepExtraMags( m_store, p->selectedLoadout, slot, delta ))
-	{
-	case CountResult::Set:
-		break;
-	case CountResult::OverBudget:
-		{
-			const Choice *g = FindByClassname( p->loadouts[p->selectedLoadout].slot[(int)slot].c_str());
-			char b[120];
-			snprintf( b, sizeof( b ), "Not enough points: one more %s magazine costs %d, %d left", g ? g->displayName : "extra", g ? tf_magazines::ExtraCostFor( g->classname ) : 0, kBudget - LoadoutCost( p->loadouts[p->selectedLoadout] ));
-			SetStatus( b, true );
-		}
-		return false;
-	case CountResult::OutOfRange:
-		SetStatus( delta > 0 ? "No more extra magazines can be bought" : "No extra magazines to give back", true );
-		return false;
-	case CountResult::Empty:
-		SetStatus( "Choose a weapon with magazines in that slot first", true );
-		return false;
-	default:
-		SetStatus( "Only the Primary and Secondary slots have magazines", true );
 		return false;
 	}
 	Save();
@@ -1351,9 +1237,6 @@ std::string CTFLoadoutMenu::StateLine( void ) const
 			s += " row-" + std::string( SlotName( (Slot)i )) + "[banned]";
 	s += " filter=" + std::string( FilterLabel( m_filter )) + " cards=" + std::to_string( m_filtered.size()) + " visible=" + std::to_string( m_cardCount )
 		+ " scroll=" + std::to_string( m_scrollRow ) + "/" + std::to_string( ScrollMax()) + " bar=" + ( m_scrollThumb.IsVisible() ? "1" : "0" );
-	if( p )	// P15cr.3: the bought magazines of the selected loadout, and the magazine cards of the Equipment filter
-		s += " mags=" + std::to_string( p->loadouts[p->selectedLoadout].mags[0] ) + "/" + std::to_string( p->loadouts[p->selectedLoadout].mags[1] )
-			+ " magButtons=" + ( m_magPlus[0].IsVisible() ? "1" : "0" ) + ( m_magPlus[1].IsVisible() ? "1" : "0" );
 	for( int idx : m_filtered )	// every filtered item, whatever the scroll position (P15bv.1)
 	{
 		if( idx < 0 )
@@ -1492,31 +1375,6 @@ static void TFDevLoadoutMenu_f( void )
 			const int n = atoi( how );
 			for( int k = 0; k < ( n < 0 ? -n : n ) && ok; k++ )
 				ok = m->OnGrenadeCount( sl, n < 0 ? -1 : 1 );
-		}
-	}
-	else if( !strcmp( a, "mags" ))	// P15cr.3: mags <primary|secondary> <+n|-n|=n>
-	{
-		const char *how = EngFuncs::CmdArgc() > 3 ? EngFuncs::CmdArgv( 3 ) : "";
-		const Slot sl = !stricmp( arg, "secondary" ) ? Slot::Secondary : Slot::Primary;
-		const Store &st = m->Store();
-		ok = st.selectedProfile >= 0 && how[0];
-		if( ok && how[0] == '=' )
-		{
-			const int target = atoi( how + 1 );
-			for( int guard = 0; ok && guard < 14; guard++ )
-			{
-				const Profile &p = st.profiles[st.selectedProfile];
-				const int cur = p.loadouts[p.selectedLoadout].mags[MagSlotIndex( sl )];
-				if( cur == target )
-					break;
-				ok = m->OnExtraMags( sl, target > cur ? 1 : -1 );
-			}
-		}
-		else if( ok )
-		{
-			const int n = atoi( how );
-			for( int k = 0; k < ( n < 0 ? -n : n ) && ok; k++ )
-				ok = m->OnExtraMags( sl, n < 0 ? -1 : 1 );
 		}
 	}
 	else if( !strcmp( a, "points" ))	// P15bv.5: the bar and the costs are in the state line below

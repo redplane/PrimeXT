@@ -432,6 +432,7 @@ public:
 	void TestZombieReset( void ) { m_zBackSteps = 0; }
 	void TestZombieApplyDrift( int serial );		// the round-start drift for the infected rounds counted so far
 #endif
+	void SetShuttle( int m ) { m_devShuttle = m; }	// P15ct.9 test build: 1 = run forward and back along its view yaw, 2 = the same ducked (crouch-walk); 0 = off
 	void SetStand( bool s ) { m_stand = s; }	// test build: it sees, aims and fires but never walks	// test build: stand or crouch while paused
 
 private:
@@ -621,6 +622,7 @@ private:
 	bool m_kicking = false;
 	bool m_forceDuck = false;
 	bool m_stand = false;
+	int m_devShuttle = 0;	// P15ct.9 test build
 	bool m_pressLogged = false;
 	float m_respawnAt = 0.0f;
 	float m_pauseUntil = 0.0f;

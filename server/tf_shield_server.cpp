@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "mathlib.h"
 #include "bs_defs.h"
 #include "tf_gait_mask.h"
+#include "tf_hitbox_pose.h"
 #include "tf_shield_server.h"
 #include "weapons/tf_shield_weapon.h"
 #include "weapons/tf_weapon_registry.h"
@@ -189,74 +190,6 @@ ShieldModel *ModelFor( int weaponId )
 	return m.ok ? &m : nullptr;
 }
 
-// The player's pose as the client draws it (CStudioModelRenderer::StudioSetupBones): the upper sequence at its networked frame, the gait sequence on the gait bones (tf_gait::BuildGaitWeights),
-// the pose parameters from the blending bytes (a model without pose parameters) or vuser1..4, the entity matrix as the root. The engine's own pfnGetBonePosition poses the single sequence
-// only (no gait layer: the pelvis, so the arm that holds the shield, sits 10 u off the drawn one). IK is not run (terror.mdl and sas.mdl have none).
-bool PosePlayer( CBasePlayer *pl, const studiohdr_t *hdr, matrix3x4 *world )
-{
-	if( !hdr || hdr->numbones <= 0 || hdr->numbones > MAXSTUDIOBONES || hdr->numseq <= 0 )
-		return false;
-	studiohdr_t *h = (studiohdr_t *)hdr;
-	const int seq = pl->pev->sequence;
-	if( seq < 0 || seq >= hdr->numseq )
-		return false;
-	const mstudioseqdesc_t *sd = (const mstudioseqdesc_t *)( (const byte *)hdr + hdr->seqindex );
-	if( sd[seq].seqgroup != 0 )
-		return false;
-	static CStudioBoneSetup bs;	// the matrix arrays are too large for the stack
-	static Vector pos[MAXSTUDIOBONES];
-	static Vector4D q[MAXSTUDIOBONES];
-	static float poseparams[MAXSTUDIOPOSEPARAM];
-	static float gaitWeights[MAXSTUDIOBONES];
-	bs.SetStudioPointers( h, poseparams );
-	bs.CalcDefaultPoseParameters( poseparams );
-	if( !bs.CountPoseParameters())
-	{
-		poseparams[0] = pl->pev->blending[0] / 255.0f;
-		poseparams[1] = pl->pev->blending[1] / 255.0f;
-	}
-	else
-	{
-		const float *v[4] = { pl->pev->vuser1, pl->pev->vuser2, pl->pev->vuser3, pl->pev->vuser4 };
-		for( int g = 0; g < 4; g++ )
-			for( int k = 0; k < 3; k++ )
-				poseparams[g * 3 + k] = v[g][k];
-	}
-	bs.SetBoneControllers( NULL );
-	bs.SetBoneWeights( NULL );
-	bs.SetBoneMask( 0 );
-	bs.InitPose( pos, q );
-	float cycle = pl->pev->frame / 256.0f;
-	if( cycle < 0.0f ) cycle = 0.0f;
-	if( cycle > 1.0f ) cycle = 1.0f;
-	bs.AccumulatePose( NULL, pos, q, seq, cycle, 1.0f );
-	const int gait = pl->pev->gaitsequence;
-	if( gait > 0 && gait < hdr->numseq && sd[gait].seqgroup == 0 )
-	{
-		const mstudiobone_t *bones = (const mstudiobone_t *)( (const byte *)hdr + hdr->boneindex );
-		tf_gait::BuildGaitWeights( bones, hdr->numbones, gaitWeights, 1.0f );
-		const float maxf = (float)bs.LocalMaxFrame( gait );
-		float gc = maxf > 0.0f ? pl->pev->fuser1 / maxf : 0.0f;
-		if( gc < 0.0f ) gc = 0.0f;
-		if( gc > 1.0f ) gc = 1.0f;
-		bs.SetBoneWeights( gaitWeights );
-		bs.AccumulatePose( NULL, pos, q, gait, gc, 1.0f );
-		bs.SetBoneWeights( NULL );
-	}
-	byte ctrl[MAXSTUDIOCONTROLLERS];
-	for( int i = 0; i < MAXSTUDIOCONTROLLERS; i++ )
-		ctrl[i] = i < 4 ? pl->pev->controller[i] : 127;
-	bs.CalcBoneAdj( pos, q, ctrl, 0 );
-	const matrix3x4 root( pl->pev->origin, pl->pev->angles, 1.0f );
-	const mstudiobone_t *bn = (const mstudiobone_t *)( (const byte *)hdr + hdr->boneindex );
-	for( int i = 0; i < hdr->numbones; i++ )
-	{
-		const matrix3x4 local( pos[i], q[i] );
-		world[i] = bn[i].parent < 0 ? root.ConcatTransforms( local ) : world[bn[i].parent].ConcatTransforms( local );
-	}
-	return true;
-}
-
 // terror.mdl's Bomb bone relative to its Bip01 Spine2 (the client's TF_BackWeapon_TerrorBombLocal): for a model with no Bomb of its own (sas.mdl)
 bool TerrorBombLocal( float out[4][3] )
 {
@@ -358,9 +291,7 @@ struct Cached
 {
 	bool valid = false;
 	float time = -1.0f;
-	Vector origin, angles;
-	int sequence = 0;
-	float frame = 0.0f;
+	unsigned long long poseKey = 0;	// P15ct.9: tf_hitbox_pose::Key (the state and context the pose came from)
 	CBasePlayerWeapon *shield = nullptr;
 	tf_shield::Carry carry = tf_shield::Carry::None;
 	bool ok = false;
@@ -397,7 +328,7 @@ bool Compute( CBasePlayer *pl, CBasePlayerWeapon *sh, tf_shield::Carry carry, tf
 		return false;
 	}
 	static matrix3x4 pose[MAXSTUDIOBONES];
-	const bool posed = PosePlayer( pl, hdr, pose );
+	const bool posed = tf_hitbox_pose::PoseFor( pl, pose, MAXSTUDIOBONES ) == hdr->numbones;	// P15ct.9: the drawn pose of the shot's context (rewound with the body)
 	auto bone = [&]( int index, float out[4][3] ) { if( posed ) memcpy( out, &pose[index].mat[0][0], sizeof( float ) * 12 ); else BoneMatrix( pl->edict(), index, out ); };
 	// the anchor of the back weapon (Bomb / Bip01 Spine2 / Bip01 Spine, the virtual Bomb of a model with no Bomb, then the model's correction); false when the model has none
 	auto anchorOf = [&]( float anchor[4][3] ) -> bool
@@ -488,8 +419,7 @@ bool BoxFor( CBasePlayer *pl, tf_shield::Box &out, int &reduction, tf_shield::Ca
 		return false;
 	const int index = ENTINDEX( pl->edict());
 	Cached *c = ( index >= 1 && index <= 32 ) ? &g_cache[index] : nullptr;
-	if( c && c->valid && c->time == gpGlobals->time && c->shield == sh && c->carry == carry && c->origin == pl->pev->origin && c->angles == pl->pev->angles
-		&& c->sequence == pl->pev->sequence && c->frame == pl->pev->frame )
+	if( c && c->valid && c->time == gpGlobals->time && c->shield == sh && c->carry == carry && c->poseKey == tf_hitbox_pose::Key( pl ))
 	{
 		if( c->ok ) { out = c->box; reduction = c->reduction; }
 		return c->ok;
@@ -501,10 +431,7 @@ bool BoxFor( CBasePlayer *pl, tf_shield::Box &out, int &reduction, tf_shield::Ca
 		c->time = gpGlobals->time;
 		c->shield = sh;
 		c->carry = carry;
-		c->origin = pl->pev->origin;
-		c->angles = pl->pev->angles;
-		c->sequence = pl->pev->sequence;
-		c->frame = pl->pev->frame;
+		c->poseKey = tf_hitbox_pose::Key( pl );
 		c->ok = ok;
 		if( ok ) { c->box = out; c->reduction = reduction; }
 	}
@@ -520,7 +447,7 @@ int DrawnPose( CBasePlayer *pl, float ( *out )[4][3], int max )
 	if( !hdr || hdr->ident != IDSTUDIOHEADER || hdr->numbones > max )
 		return 0;
 	static matrix3x4 pose[MAXSTUDIOBONES];
-	if( !PosePlayer( pl, hdr, pose ))
+	if( tf_hitbox_pose::PoseNow( pl, pose, MAXSTUDIOBONES ) != hdr->numbones )
 		return 0;
 	for( int i = 0; i < hdr->numbones; i++ )
 		memcpy( out[i], &pose[i].mat[0][0], sizeof( out[i] ));
@@ -536,7 +463,7 @@ int BodySamples( CBasePlayer *pl, BodySample *out, int max )
 	if( !hdr || hdr->ident != IDSTUDIOHEADER || hdr->numhitboxes <= 0 || hdr->hitboxindex <= 0 )
 		return 0;
 	static matrix3x4 pose[MAXSTUDIOBONES];
-	if( !PosePlayer( pl, hdr, pose ))
+	if( tf_hitbox_pose::PoseNow( pl, pose, MAXSTUDIOBONES ) != hdr->numbones )	// P15ct.9: the bots aim at the current drawn pose
 		return 0;
 	const mstudiobbox_t *hb = (const mstudiobbox_t *)( (const byte *)hdr + hdr->hitboxindex );
 	int n = 0;

@@ -599,6 +599,18 @@ void Cmd_DevPlace_f( void )
 	}
 }
 
+// P15ct.9: tf_dev_bot_shuttle <bot index|name> <0|1|2>: 1 = the bot runs forward and back along its view yaw, 2 = crouch-walks, 0 = off
+void Cmd_DevShuttle_f( void )
+{
+	CTfBot *b = Resolve( CMD_ARGV( 1 ));
+	if( !b )
+	{
+		ALERT( at_console, "usage: tf_dev_bot_shuttle <bot index|name> <0|1|2>\n" );
+		return;
+	}
+	b->SetShuttle( atoi( CMD_ARGV( 2 )));
+}
+
 void Cmd_DevDuck_f( void )
 {
 	CTfBot *b = Resolve( CMD_ARGV( 1 ));
@@ -945,6 +957,7 @@ void tf_bot_manager::RegisterCvars( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_bot_vision", Cmd_TestVision_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_place", Cmd_DevPlace_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_duck", Cmd_DevDuck_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_shuttle", Cmd_DevShuttle_f );	// P15ct.9
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_spots", Cmd_DevSpots_f );
 #endif
 }

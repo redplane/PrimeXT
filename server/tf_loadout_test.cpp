@@ -32,6 +32,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/serbu.h"
 #include "weapons/tf_magazines.h"
 #include "tf_magazines_server.h"
+#include "weapons/tf_ammo_packs.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdarg.h>
@@ -307,97 +308,242 @@ void CheckOpen( Result &r, CBasePlayer *pl, const char *what )
 	r.Check( tf_loadout_server::CurrentVerdict( pl ) == tf_loadout_choice::Verdict::Allowed, UTIL_VarArgs( "%s: the verdict is %s, not allowed", what, tf_loadout_choice::VerdictName( tf_loadout_server::CurrentVerdict( pl ))));
 }
 
-// P15cr.3: the stages of the bought magazines (a function of their own: the chain of Cmd_f is at the compiler's nesting limit); false = not one of them
-bool RunBoughtMagStage( CBasePlayer *pl, const char *stage, Result &r )
+// P15cu.7: the wire of a loadout with ammunition packs, built with EncodeToken (never by hand): the guns by token, then up to two pack types
+const char *PackWire( const char *primary, const char *secondary, const char *melee, int type1, int n1, int type2 = -1, int n2 = 0 )
+{
+	static char wire[96];
+	int packs[tf_ammo_packs::kTypes] = {};
+	if( type1 >= 0 ) packs[type1] = n1;
+	if( type2 >= 0 ) packs[type2] += n2;
+	char tok[16];
+	tf_ammo_packs::EncodeToken( packs, tok, sizeof( tok ));
+	snprintf( wire, sizeof( wire ), "5,%s,%s,%s,,,,,,%s", primary, secondary, melee, tok );
+	return wire;
+}
+
+int ReserveOfType( CBasePlayer *pl, const char *ammo ) { const int idx = CBasePlayer::GetAmmoIndex( ammo ); return idx >= 0 ? pl->m_rgAmmo[idx] : -1; }
+int LimitOfType( CBasePlayer *pl, const char *ammo ) { const int idx = CBasePlayer::GetAmmoIndex( ammo ); return idx >= 0 ? pl->m_tfAmmoLimit[idx] : -2; }
+
+// the pick-up of a gun of a class: a dropped gun comes with its own magazine and carry
+void PickUp( CBasePlayer *pl, const char *classname ) { pl->GiveNamedItem( classname ); }
+
+// P15cu.7 (replaces the P15cr.3 bought-magazine stages): the ammunition packs at spawn, in the limit, never lost (a function of its own: the chain of Cmd_f is at the compiler's nesting limit); false = not one of them
+bool RunPackStage( CBasePlayer *pl, const char *stage, Result &r )
 {
 	using namespace tf_loadout_server;
-	if( !strcmp( stage, "mags-bought" ))
+	if( !strcmp( stage, "packs-spawn" ))	// AC3
 	{
-		Fresh( pl, "4,ak47,hkusp,knife,,,,,,1,0" );	// 5 + 3 + 2 = 10 points
-		r.Check( Has( pl, "weapon_ak47" ) && Has( pl, "weapon_hkusp" ) && !pl->m_tfLoadout.kicked, "the 10-point loadout with a bought magazine was not equipped" );
-		r.Check( Reserve( pl, "weapon_ak47" ) == 90 && LimitOf( pl, "weapon_ak47" ) == 90, UTIL_VarArgs( "AK-47 reserve %d limit %d, not (2 + 1) x 30 = 90", Reserve( pl, "weapon_ak47" ), LimitOf( pl, "weapon_ak47" )));
-		r.Check( Reserve( pl, "weapon_hkusp" ) == 60 && LimitOf( pl, "weapon_hkusp" ) == 60, UTIL_VarArgs( "USP reserve %d limit %d, not 5 x 12 = 60", Reserve( pl, "weapon_hkusp" ), LimitOf( pl, "weapon_hkusp" )));
-		ALERT( at_console, "TFLOADOUT mags-test stage=mags-bought ak=%d/%d usp=%d/%d pass=%d\n", Reserve( pl, "weapon_ak47" ), LimitOf( pl, "weapon_ak47" ), Reserve( pl, "weapon_hkusp" ), LimitOf( pl, "weapon_hkusp" ), r.ok ? 1 : 0 );
-		Fresh( pl, "4,mac10,hkusp,knife,,,,,,1,2" );	// 2 + 2 + 2 + 2 = 8 points; both guns share .45 ACP
-		const int expect = ( 3 + 1 ) * 30 + ( 5 + 2 ) * 12;
-		r.Check( Reserve( pl, "weapon_mac10" ) == expect && LimitOf( pl, "weapon_hkusp" ) == expect, UTIL_VarArgs( "MAC-10 + USP pool %d limit %d, not %d", Reserve( pl, "weapon_mac10" ), LimitOf( pl, "weapon_hkusp" ), expect ));
-		Fresh( pl, "4,awp,deagle,knife,,,,,,0,0" );	// extras 0 / 0 in a v4 wire: the free spare only
-		r.Check( Reserve( pl, "weapon_awp" ) == 20 && Reserve( pl, "weapon_deagle" ) == 35, "a v4 wire with 0 / 0 changed the spare magazines" );
-		Fresh( pl, "4,,serbu,knife,,,,,,0,3" );	// Serbu 5 + 3 x 1 = 8 points; (5 + 3) x 3 = 24 shells
-		r.Check( Reserve( pl, "weapon_serbu" ) == 24 && LimitOf( pl, "weapon_serbu" ) == 24, UTIL_VarArgs( "Serbu reserve %d limit %d, not (5 + 3) x 3 = 24", Reserve( pl, "weapon_serbu" ), LimitOf( pl, "weapon_serbu" )));
-		ALERT( at_console, "TFLOADOUT mags-test stage=mags-bought mac10-usp=%d pass=%d\n", expect, r.ok ? 1 : 0 );
+		Fresh( pl, PackWire( "m4a1", "", "knife", 2, 3 ));	// 4 + 3 = 7 points; 60 + 3 x 30 = 150
+		CBaseWeaponContext *m4 = nullptr;
+		for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+			for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+				if( FClassnameIs( it->pev, "weapon_m4a1" ) && it->GetWeaponPtr())
+					m4 = ( (CBasePlayerWeapon *)it->GetWeaponPtr())->m_pWeaponContext.get();
+		r.Check( m4 && m4->m_iClip >= 30 && !pl->m_tfLoadout.kicked, "the M4A1 is not loaded" );
+		r.Check( Reserve( pl, "weapon_m4a1" ) == 150 && LimitOf( pl, "weapon_m4a1" ) == 150, UTIL_VarArgs( "M4A1 reserve %d limit %d, not 60 + 90 = 150", Reserve( pl, "weapon_m4a1" ), LimitOf( pl, "weapon_m4a1" )));
+		const int idx = CBasePlayer::GetAmmoIndex( "556nato" );
+		r.Check( tf_magazines_server::BoughtRounds( pl, idx ) == 90, UTIL_VarArgs( "bought rounds %d, not 90", tf_magazines_server::BoughtRounds( pl, idx )));
+		pl->m_rgAmmo[idx] = 20;		// a reload spent 130
+		for( int k = 0; k < 8; k++ )
+		{
+			CBaseEntity *e = CreateEntityByName( "ammo_556nato" );
+			if( !e )
+				break;
+			e->SetAbsOrigin( pl->GetAbsOrigin());
+			DispatchSpawn( e->edict());
+			DispatchTouch( e->edict(), pl->edict());
+			UTIL_Remove( e );
+			r.Check( pl->m_rgAmmo[idx] <= 150, UTIL_VarArgs( "an ammo box took the reserve to %d, over the limit 150", pl->m_rgAmmo[idx] ));
+		}
+		r.Check( pl->m_rgAmmo[idx] == 150, UTIL_VarArgs( "the boxes filled the reserve to %d, not up to the limit 150", pl->m_rgAmmo[idx] ));
+		pl->m_rgAmmo[idx] = 5;
+		for( int k = 0; k < 6; k++ )
+			PickUp( pl, "weapon_m4a1" );	// dropped M4A1s of the same type fill only up to the limit
+		r.Check( pl->m_rgAmmo[idx] > 5 && pl->m_rgAmmo[idx] <= 150 && pl->m_tfAmmoLimit[idx] == 150, UTIL_VarArgs( "M4A1 pick-ups left reserve %d limit %d (want <= 150 and 150)", pl->m_rgAmmo[idx], pl->m_tfAmmoLimit[idx] ));
+		ALERT( at_console, "TFLOADOUT packs-test stage=packs-spawn reserve=%d limit=%d pass=%d\n", pl->m_rgAmmo[idx], pl->m_tfAmmoLimit[idx], r.ok ? 1 : 0 );
+		Respawn( pl );
 	}
-	else if( !strcmp( stage, "mags-bought-shared" ))
+	else if( !strcmp( stage, "packs-shared" ))	// AC4
 	{
-		Fresh( pl, "4,ump45,hkusp,knife,,,,,,1,2" );	// 3 + 2 + 2 + 2 = 9 points
-		const int expect = ( 3 + 1 ) * 25 + ( 5 + 2 ) * 12;
-		r.Check( Reserve( pl, "weapon_ump45" ) == expect && Reserve( pl, "weapon_hkusp" ) == expect && LimitOf( pl, "weapon_hkusp" ) == expect, UTIL_VarArgs( "UMP-45 + USP pool %d / %d limit %d, not %d", Reserve( pl, "weapon_ump45" ), Reserve( pl, "weapon_hkusp" ), LimitOf( pl, "weapon_hkusp" ), expect ));
-		ALERT( at_console, "TFLOADOUT mags-test stage=mags-bought-shared pool=%d pass=%d\n", Reserve( pl, "weapon_ump45" ), r.ok ? 1 : 0 );
+		Fresh( pl, PackWire( "mp5navy", "glock18", "knife", 4, 2 ));	// 3 + 2 + 2 = 7; 190 + 60 = 250
+		r.Check( Reserve( pl, "weapon_mp5navy" ) == 250 && Reserve( pl, "weapon_glock18" ) == 250 && LimitOf( pl, "weapon_glock18" ) == 250, UTIL_VarArgs( "MP5 + Glock 18 9 mm pool %d limit %d, not 250", Reserve( pl, "weapon_mp5navy" ), LimitOf( pl, "weapon_glock18" )));
+		ALERT( at_console, "TFLOADOUT packs-test stage=packs-shared pool=%d pass=%d\n", Reserve( pl, "weapon_mp5navy" ), r.ok ? 1 : 0 );
 	}
-	else if( !strcmp( stage, "mags-bought-cleared" ))
+	else if( !strcmp( stage, "packs-nogun" ))	// AC5
 	{
-		CVAR_SET_FLOAT( "tf_dev_melee_only", 1 );	// a map rule clears the guns: their bought magazines give nothing
-		Fresh( pl, "4,awp,,knife,,,,,,1,0" );
-		const int reserve = AllReserve( pl );
-		const bool zero = AllLimitsAre( pl, 0 );
+		Fresh( pl, PackWire( "m4a1", "", "knife", 3, 2 ));	// 4 + 2 = 6
+		const int ak = CBasePlayer::GetAmmoIndex( "762x39" );
+		r.Check( pl->m_rgAmmo[ak] == 60 && pl->m_tfAmmoLimit[ak] == 60 && !Has( pl, "weapon_ak47" ), UTIL_VarArgs( "no-gun pack rounds: reserve %d limit %d, not 60 / 60", pl->m_rgAmmo[ak], pl->m_tfAmmoLimit[ak] ));
+		for( int t = 0; t < MAX_ITEM_TYPES; t++ )	// he drops the M4A1 first: the Primary slot is free for the AK-47
+			for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+				if( FClassnameIs( it->pev, "weapon_m4a1" ))
+				{
+					pl->RemovePlayerItem( it );
+					it->Kill();
+					break;
+				}
+		PickUp( pl, "weapon_ak47" );	// from a body that carried 60 spare: its own spare magazines raise the limit (once) and the rounds come with it
+		r.Check( Has( pl, "weapon_ak47" ) && pl->m_tfAmmoLimit[ak] == 120, UTIL_VarArgs( "a picked-up AK-47 gave limit %d, not 60 + 60 = 120", pl->m_tfAmmoLimit[ak] ));
+		pl->GiveAmmo( 60, "762x39", 999 );
+		r.Check( pl->m_rgAmmo[ak] == 120 && Reserve( pl, "weapon_ak47" ) == 120, UTIL_VarArgs( "the AK-47 reserve is %d, not 60 + 60 = 120", pl->m_rgAmmo[ak] ));
+		ALERT( at_console, "TFLOADOUT packs-test stage=packs-nogun reserve=%d limit=%d pass=%d\n", pl->m_rgAmmo[ak], pl->m_tfAmmoLimit[ak], r.ok ? 1 : 0 );
+		Respawn( pl );
+	}
+	else if( !strcmp( stage, "packs-cleared-melee" ))	// AC6, a melee-only map (human: the packs are given there too)
+	{
+		CVAR_SET_FLOAT( "tf_dev_melee_only", 1 );
+		Fresh( pl, PackWire( "awp", "", "knife", 0, 2 ));	// 6 + 2 = 8
+		const int idx = CBasePlayer::GetAmmoIndex( "338mag" );
+		const bool noGun = !Has( pl, "weapon_awp" );
+		const int reserve = AllReserve( pl ), r338 = pl->m_rgAmmo[idx], l338 = pl->m_tfAmmoLimit[idx];
+		PickUp( pl, "weapon_awp" );
+		const int limitAfter = pl->m_tfAmmoLimit[idx];
 		CVAR_SET_FLOAT( "tf_dev_melee_only", -1 );
-		r.Check( reserve == 0 && zero, UTIL_VarArgs( "a melee-only life with a bought AWP magazine holds %d rounds (limits zero %d)", reserve, zero ? 1 : 0 ));
-		Fresh( pl, "4,awp,,knife,,,,,,1,0" );
-		r.Check( Reserve( pl, "weapon_awp" ) == 30 && !pl->m_tfLoadout.kicked, UTIL_VarArgs( "without the rule the AWP holds %d, not (2 + 1) x 10 = 30", Reserve( pl, "weapon_awp" )));
-		ALERT( at_console, "TFLOADOUT mags-test stage=mags-bought-cleared pass=%d\n", r.ok ? 1 : 0 );
+		r.Check( noGun && r338 == 20 && l338 == 20 && reserve == 20, UTIL_VarArgs( "a melee-only life holds %d .338 rounds (limit %d, all ammo %d), not 20 / 20 / 20, gun %d", r338, l338, reserve, noGun ? 0 : 1 ));
+		r.Check( Has( pl, "weapon_awp" ) && limitAfter == 40, UTIL_VarArgs( "a picked-up AWP gave limit %d, not 20 + 20 = 40", limitAfter ));
+		Fresh( pl, PackWire( "awp", "", "knife", 0, 2 ));
+		r.Check( Has( pl, "weapon_awp" ) && Reserve( pl, "weapon_awp" ) == 40 && LimitOf( pl, "weapon_awp" ) == 40, UTIL_VarArgs( "without the rule the AWP holds %d limit %d, not 20 + 20 = 40", Reserve( pl, "weapon_awp" ), LimitOf( pl, "weapon_awp" )));
+		ALERT( at_console, "TFLOADOUT packs-test stage=packs-cleared-melee pass=%d\n", r.ok ? 1 : 0 );
 	}
-	else if( !strcmp( stage, "mags-budget" ))
+	else if( !strcmp( stage, "packs-cleared-ban" ))	// AC6, a mode rule (as_ VIP ban, hostage weapon rule for a Rebel, Ghost Special Force): run in a game where the rule bans the AWP for this player
+	{
+		Fresh( pl, PackWire( "awp", "", "knife", 0, 2 ));
+		const bool banned = !Has( pl, "weapon_awp" );
+		const int idx = CBasePlayer::GetAmmoIndex( "338mag" );
+		if( !banned )
+			ALERT( at_console, "TFLOADOUT packs-test stage=packs-cleared-ban SKIP the AWP was not banned for this player in this game (mode %s)\n", tf_game_mode::Name( g_pGameRules->Mode()->Kind()));
+		else
+		{
+			r.Check( pl->m_rgAmmo[idx] == 20 && pl->m_tfAmmoLimit[idx] == 20, UTIL_VarArgs( "a banned AWP leaves %d .338 rounds limit %d, not 20 / 20", pl->m_rgAmmo[idx], pl->m_tfAmmoLimit[idx] ));
+			PickUp( pl, "weapon_awp" );	// a rule that bans the loadout gun usually refuses the pick-up too (as_ VIP rule); then the rounds just stay
+			if( Has( pl, "weapon_awp" ))
+				r.Check( pl->m_tfAmmoLimit[idx] == 40, UTIL_VarArgs( "a picked-up AWP gave limit %d, not 40", pl->m_tfAmmoLimit[idx] ));
+			else
+				r.Check( pl->m_rgAmmo[idx] == 20 && pl->m_tfAmmoLimit[idx] == 20, "the refused pick-up changed the rounds" );
+			ALERT( at_console, "TFLOADOUT packs-test stage=packs-cleared-ban mode=%s pass=%d\n", tf_game_mode::Name( g_pGameRules->Mode()->Kind()), r.ok ? 1 : 0 );
+		}
+		Respawn( pl );
+	}
+	else if( !strcmp( stage, "packs-death" ))	// AC7
+	{
+		Fresh( pl, PackWire( "m4a1", "", "knife", 3, 2 ));	// 60 rounds of 7.62x39 and no AK; the M4A1 holds 60
+		const int nato = CBasePlayer::GetAmmoIndex( "556nato" ), ak = CBasePlayer::GetAmmoIndex( "762x39" );
+		pl->m_rgAmmo[nato] = 150;
+		const int boxes = CountEntities( "weaponbox" );
+		pl->PackDeadPlayerItems();
+		int carried556 = 0, carried762 = 0, found = 0;
+		CBaseEntity *e = nullptr;
+		while(( e = UTIL_FindEntityByClassname( e, "weaponbox" )))
+		{
+			CWeaponBox *box = (CWeaponBox *)e;
+			found++;
+			for( int i = 0; i < MAX_AMMO_SLOTS; i++ )
+				if( box->m_rgiszAmmo[i] )
+				{
+					if( !strcmp( STRING( box->m_rgiszAmmo[i] ), "556nato" )) carried556 += box->m_rgAmmo[i];
+					if( !strcmp( STRING( box->m_rgiszAmmo[i] ), "762x39" )) carried762 += box->m_rgAmmo[i];
+				}
+		}
+		if( CountEntities( "weaponbox" ) <= boxes )
+			ALERT( at_console, "TFLOADOUT packs-test stage=packs-death SKIP this game's rules drop nothing at death\n" );
+		else
+		{
+			r.Check( carried556 >= 150, UTIL_VarArgs( "the dropped M4A1 box carries %d rounds of 5.56, not the 150 reserve", carried556 ));
+			r.Check( carried762 == 0, UTIL_VarArgs( "a box carries %d rounds of 7.62x39 that no gun of his used", carried762 ));
+			ALERT( at_console, "TFLOADOUT packs-test stage=packs-death boxes=%d 556=%d 762x39=%d (was %d) pass=%d\n", found, carried556, carried762, ak >= 0 ? 60 : 0, r.ok ? 1 : 0 );
+		}
+		Respawn( pl );
+	}
+	else if( !strcmp( stage, "packs-old-wire" ))	// AC9
+	{
+		const int lines = TestKickLines();
+		CVAR_SET_FLOAT( "tf_dev_loadout_kick", 1.0f );
+		Fresh( pl, "4,ak47,hkusp,knife,,,,,,1,2" );	// an old client: 1 AK-47 magazine and 2 USP magazines
+		CVAR_SET_FLOAT( "tf_dev_loadout_kick", 0.0f );
+		r.Check( TestKickLines() == lines && !pl->m_tfLoadout.kicked && Has( pl, "weapon_ak47" ) && Has( pl, "weapon_hkusp" ), "the old v4 wire was refused or not equipped" );
+		r.Check( Reserve( pl, "weapon_ak47" ) == 90 && LimitOf( pl, "weapon_ak47" ) == 90, UTIL_VarArgs( "AK-47 reserve %d limit %d, not 60 + 30 = 90", Reserve( pl, "weapon_ak47" ), LimitOf( pl, "weapon_ak47" )));
+		r.Check( Reserve( pl, "weapon_hkusp" ) == 90 && LimitOf( pl, "weapon_hkusp" ) == 90, UTIL_VarArgs( "USP reserve %d limit %d, not 60 + 30 = 90", Reserve( pl, "weapon_hkusp" ), LimitOf( pl, "weapon_hkusp" )));
+		ALERT( at_console, "TFLOADOUT packs-test stage=packs-old-wire ak=%d usp=%d pass=%d\n", Reserve( pl, "weapon_ak47" ), Reserve( pl, "weapon_hkusp" ), r.ok ? 1 : 0 );
+	}
+	else if( !strcmp( stage, "packs-budget" ))
 	{
 		CVAR_SET_FLOAT( "tf_dev_loadout_kick", 0.0f );
-		Fresh( pl, "3,ak47,hkusp,knife,,,,," );
+		Fresh( pl, "3,m4a1,hkusp,knife,,,,," );
 		const int before = TestKickLines();
 		TestResetLogLimit( pl );
-		OnUserInfo( pl, "4,ak47,hkusp,knife,,,,,,1,1", "userinfo" );	// 5 + 3 + 2 + 1 = 11
-		r.Check( TestKickLines() == before + 1, UTIL_VarArgs( "an over-budget v4 wire: kick lines %d -> %d (want +1)", before, TestKickLines()));
-		OnUserInfo( pl, "4,ak47,hkusp,knife,,,,,,1,0", "userinfo" );	// 10
-		r.Check( TestKickLines() == before + 1, "a valid v4 wire was counted as a kick" );
-		OnUserInfo( pl, "4,ak47,hkusp,knife,,,,,,x,0", "userinfo" );
-		r.Check( TestKickLines() == before + 2, "a bad extra count was not refused" );
-		OnUserInfo( pl, "4,,hkusp,knife,,,,,,2,0", "userinfo" );	// extras on an empty slot
-		r.Check( TestKickLines() == before + 3, "extra magazines on an empty slot were not refused" );
+		OnUserInfo( pl, PackWire( "m4a1", "hkusp", "knife", 2, 5 ), "userinfo" );	// 4 + 2 + 5 = 11
+		r.Check( TestKickLines() == before + 1, UTIL_VarArgs( "an over-budget v5 wire: kick lines %d -> %d (want +1)", before, TestKickLines()));
+		OnUserInfo( pl, PackWire( "m4a1", "hkusp", "knife", 2, 4 ), "userinfo" );	// 10
+		r.Check( TestKickLines() == before + 1, "a valid v5 wire was counted as a kick" );
+		OnUserInfo( pl, "5,m4a1,hkusp,knife,,,,,,00300000000", "userinfo" );	// 11 characters
+		r.Check( TestKickLines() == before + 2, "a short pack field was not refused" );
+		OnUserInfo( pl, "5,m4a1,hkusp,knife,,,,,,0030000000x0", "userinfo" );
+		r.Check( TestKickLines() == before + 3, "a bad pack character was not refused" );
 		char reason[128];
-		SetWire( pl, "4,ak47,hkusp,knife,,,,,,1,1" );
-		r.Check( !CheckConnect( pl->edict(), reason ) && strstr( reason, "your loadout is not valid" ), "an over-budget v4 wire was accepted at connect" );
-		SetWire( pl, "4,ak47,hkusp,knife,,,,,,1,0" );
-		r.Check( CheckConnect( pl->edict(), reason ), "a valid v4 wire was refused at connect" );
+		SetWire( pl, PackWire( "m4a1", "hkusp", "knife", 2, 5 ));
+		r.Check( !CheckConnect( pl->edict(), reason ) && strstr( reason, "your loadout is not valid" ), "an over-budget v5 wire was accepted at connect" );
+		SetWire( pl, PackWire( "m4a1", "hkusp", "knife", 2, 4 ));
+		r.Check( CheckConnect( pl->edict(), reason ), "a valid v5 wire was refused at connect" );
 		SetWire( pl, "" );
 		Fresh( pl, "3,ak47,hkusp,knife,,,,," );
-		ALERT( at_console, "TFLOADOUT mags-test stage=mags-budget lines=%d pass=%d\n", TestKickLines() - before, r.ok ? 1 : 0 );
+		ALERT( at_console, "TFLOADOUT packs-test stage=packs-budget lines=%d pass=%d\n", TestKickLines() - before, r.ok ? 1 : 0 );
 	}
-	else if( !strcmp( stage, "mags-apply" ))
+	else if( !strcmp( stage, "packs-apply" ))
 	{
-		Fresh( pl, "3,ak47,hkusp,knife,,,,," );
-		r.Check( Reserve( pl, "weapon_ak47" ) == 60, "setup: the AK-47 reserve is not 60" );
+		Fresh( pl, "3,m4a1,hkusp,knife,,,,," );
+		r.Check( Reserve( pl, "weapon_m4a1" ) == 60, "setup: the M4A1 reserve is not 60" );
 		tf_loadout_choice::Verdict v = tf_loadout_choice::Verdict::TooFar;
 		const int lines = TestEquipLines();
-		r.Check( Do( pl, "4,ak47,hkusp,knife,,,,,,1,0", &v ) == ApplyResult::Applied && v == tf_loadout_choice::Verdict::Allowed, "apply with a bought magazine was not accepted right after the spawn" );
+		r.Check( Do( pl, PackWire( "m4a1", "hkusp", "knife", 2, 2 ), &v ) == ApplyResult::Applied && v == tf_loadout_choice::Verdict::Allowed, "apply with packs was not accepted right after the spawn" );
 		r.Check( TestEquipLines() == lines + 1, "not exactly one TFLOADOUT equip" );
-		r.Check( Reserve( pl, "weapon_ak47" ) == 90 && LimitOf( pl, "weapon_ak47" ) == 90, UTIL_VarArgs( "after the change the AK-47 holds %d limit %d, not 90 / 90", Reserve( pl, "weapon_ak47" ), LimitOf( pl, "weapon_ak47" )));
-		r.Check( Do( pl, "3,ak47,hkusp,knife,,,,,", &v ) == ApplyResult::Applied && Reserve( pl, "weapon_ak47" ) == 60 && LimitOf( pl, "weapon_ak47" ) == 60, UTIL_VarArgs( "changing back left the AK-47 at %d / %d, not 60 / 60", Reserve( pl, "weapon_ak47" ), LimitOf( pl, "weapon_ak47" )));
-		ALERT( at_console, "TFLOADOUT mags-test stage=mags-apply pass=%d\n", r.ok ? 1 : 0 );
+		r.Check( Reserve( pl, "weapon_m4a1" ) == 120 && LimitOf( pl, "weapon_m4a1" ) == 120, UTIL_VarArgs( "after the change the M4A1 holds %d limit %d, not 120 / 120", Reserve( pl, "weapon_m4a1" ), LimitOf( pl, "weapon_m4a1" )));
+		r.Check( Do( pl, "3,m4a1,hkusp,knife,,,,,", &v ) == ApplyResult::Applied && Reserve( pl, "weapon_m4a1" ) == 60 && LimitOf( pl, "weapon_m4a1" ) == 60, UTIL_VarArgs( "changing back left the M4A1 at %d / %d, not 60 / 60", Reserve( pl, "weapon_m4a1" ), LimitOf( pl, "weapon_m4a1" )));
+		ALERT( at_console, "TFLOADOUT packs-test stage=packs-apply pass=%d\n", r.ok ? 1 : 0 );
 	}
-	else if( !strcmp( stage, "mags-bought-penalty" ))
+	else if( !strcmp( stage, "packs-penalty" ))	// D7.10
 	{
-
-		Fresh( pl, "4,ak47,glock18,knife,,,,,,1,0" );
+		Fresh( pl, PackWire( "ak47", "glock18", "knife", 3, 1 ));	// 5 + 2 + 1 = 8
 		char kept[256];
 		ApplyHostagePenalty( pl, kept, sizeof( kept ));
 		const int ak = CBasePlayer::GetAmmoIndex( "762x39" );
 		r.Check( !Has( pl, "weapon_ak47" ) && Has( pl, "weapon_glock18" ), "the penalty did not remove the AK-47 and keep the Glock 18" );
-		r.Check( pl->m_rgAmmo[ak] == 0 && pl->m_tfAmmoLimit[ak] == 0, UTIL_VarArgs( "the removed AK-47 and its bought magazine left reserve %d limit %d", pl->m_rgAmmo[ak], pl->m_tfAmmoLimit[ak] ));
+		r.Check( pl->m_rgAmmo[ak] == 30 && pl->m_tfAmmoLimit[ak] == 30, UTIL_VarArgs( "the removed AK-47 left reserve %d limit %d, not the 30 bought rounds", pl->m_rgAmmo[ak], pl->m_tfAmmoLimit[ak] ));
 		r.Check( Reserve( pl, "weapon_glock18" ) == 100, UTIL_VarArgs( "the Glock 18 reserve is %d, not 100", Reserve( pl, "weapon_glock18" )));
-		ALERT( at_console, "TFLOADOUT mags-test stage=mags-bought-penalty pass=%d\n", r.ok ? 1 : 0 );
+		Fresh( pl, "3,ak47,glock18,knife,,,,," );
+		ApplyHostagePenalty( pl, kept, sizeof( kept ));
+		r.Check( pl->m_rgAmmo[ak] == 0 && pl->m_tfAmmoLimit[ak] == 0, UTIL_VarArgs( "with no pack the removed AK-47 left reserve %d limit %d, not 0 / 0", pl->m_rgAmmo[ak], pl->m_tfAmmoLimit[ak] ));
+		ALERT( at_console, "TFLOADOUT packs-test stage=packs-penalty pass=%d\n", r.ok ? 1 : 0 );
 		Fresh( pl, "3,ak47,glock18,knife,,,,," );
 	}
-	else if( !strcmp( stage, "mags-hud-bought" ))
-		Fresh( pl, "4,ak47,hkusp,knife,,,,,,1,0" );
-	else if( !strcmp( stage, "mags-hud-both" ))
-		Fresh( pl, "4,mac10,hkusp,knife,,,,,,1,2" );
+	else if( !strcmp( stage, "packs-vip" ))	// AC10
+	{
+		SetWire( pl, PackWire( "", "", "knife", 4, 2 ));
+		tf_vip_server::EquipKit( pl, "test" );
+		r.Check( Reserve( pl, "weapon_deagle" ) == 35 && LimitOf( pl, "weapon_deagle" ) == 35, UTIL_VarArgs( "the VIP kit's Deagle reserve %d limit %d, not 35 / 35 (the kit is unchanged)", Reserve( pl, "weapon_deagle" ), LimitOf( pl, "weapon_deagle" )));
+		r.Check( ReserveOfType( pl, "9mm" ) == 60 && LimitOfType( pl, "9mm" ) == 60, UTIL_VarArgs( "the VIP holds %d rounds of 9 mm limit %d, not 2 packs = 60", ReserveOfType( pl, "9mm" ), LimitOfType( pl, "9mm" )));
+		ALERT( at_console, "TFLOADOUT packs-test stage=packs-vip 9mm=%d pass=%d\n", ReserveOfType( pl, "9mm" ), r.ok ? 1 : 0 );
+		SetWire( pl, "" );
+		Respawn( pl );
+	}
+	else if( !strcmp( stage, "packs-bots" ))	// AC10
+	{
+		CBasePlayer *b = FirstBot();
+		if( !b )
+			ALERT( at_console, "TFLOADOUT packs-test stage=packs-bots SKIP no bot in this game (bots are multiplayer only)\n" );
+		else
+		{
+			b->Spawn();
+			const int idx = CBasePlayer::GetAmmoIndex( "45acp" );
+			r.Check( tf_magazines_server::BoughtRounds( b, idx ) == 0 && !tf_magazines_server::Limited( b ) && b->m_tfAmmoLimit[idx] == -1, "a bot has bought rounds or a limit" );
+			r.Check( b->m_rgAmmo[idx] == tf_ammo::ByName( "45acp" )->maxCarry, UTIL_VarArgs( "a bot holds %d .45 ACP rounds, not the full %d", b->m_rgAmmo[idx], tf_ammo::ByName( "45acp" )->maxCarry ));
+			ALERT( at_console, "TFLOADOUT packs-test stage=packs-bots 45acp=%d pass=%d\n", b->m_rgAmmo[idx], r.ok ? 1 : 0 );
+		}
+	}
+	// the HUD evidence: a loadout in hand, for a screenshot of the ammo panel
+	else if( !strcmp( stage, "packs-hud-bought" ))
+		Fresh( pl, PackWire( "m4a1", "hkusp", "knife", 2, 4 ));		// 5.56 reserve 60 + 120 = 180
+	else if( !strcmp( stage, "packs-hud-wide" ))
+		Fresh( pl, PackWire( "p90", "", "knife", 7, 4 ));		// 5.7x28 reserve 150 + 120 = 270, above 254
 	else
 		return false;
 	return true;
@@ -408,7 +554,7 @@ void Cmd_f( void )
 	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_loadout <client#> <full|beretta|p228|partial|empty|strip|shared|serbu|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots|gren-count|gren-max|gren-old-wire|gren-bad-count|gren-pickup-human|gren-melee-map|gren-vip|gren-bot|budget-ok|budget-over-kick|budget-connect-refuse|budget-bot|draw-after-last-grenade|draw-after-retire-pending|draw-after-drop|no-force-own-switch|no-force-spawn|scope-nesting|change-during-draw|change-same-primary|change-to-knife-only|change-refused|change-same|mags-spawn|mags-shared|mags-limit|mags-pickup|mags-bot|mags-cleared|mags-penalty|mags-vip|mags-wide|mags-hud-ak|mags-hud-shared|mags-hud-wide|mags-bought|mags-bought-shared|mags-bought-cleared|mags-budget|mags-apply|mags-bought-penalty|mags-hud-bought|mags-hud-both>\n" );
+		ALERT( at_console, "usage: tf_test_loadout <client#> <full|beretta|p228|partial|empty|strip|shared|serbu|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots|gren-count|gren-max|gren-old-wire|gren-bad-count|gren-pickup-human|gren-melee-map|gren-vip|gren-bot|budget-ok|budget-over-kick|budget-connect-refuse|budget-bot|draw-after-last-grenade|draw-after-retire-pending|draw-after-drop|no-force-own-switch|no-force-spawn|scope-nesting|change-during-draw|change-same-primary|change-to-knife-only|change-refused|change-same|mags-spawn|mags-shared|mags-limit|mags-pickup|mags-bot|mags-cleared|mags-penalty|mags-vip|mags-wide|mags-hud-ak|mags-hud-shared|mags-hud-wide|packs-spawn|packs-shared|packs-nogun|packs-cleared-melee|packs-cleared-ban|packs-death|packs-old-wire|packs-budget|packs-apply|packs-penalty|packs-vip|packs-bots|packs-hud-bought|packs-hud-wide>\n" );
 		return;
 	}
 	CBasePlayer *pl = Client( 1 );
@@ -1939,7 +2085,7 @@ void Cmd_f( void )
 		r.Check( tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::FullLoadout, UTIL_VarArgs( "the rule of map %s is not full", STRING( gpGlobals->mapname )));
 		r.Check( ItemCount( pl ) == 4 && Has( pl, "weapon_ak47" ) && Has( pl, "weapon_glock18" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ) && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_ak47" ), UTIL_VarArgs( "carries %d items + %d knives (want the 4 of the loadout + the knife)", ItemCount( pl ), KnifeCount( pl )));
 	}
-	else if( RunBoughtMagStage( pl, stage, r ))
+	else if( RunPackStage( pl, stage, r ))
 	{
 	}
 	else

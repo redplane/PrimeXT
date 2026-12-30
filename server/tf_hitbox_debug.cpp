@@ -1,8 +1,9 @@
 /*
 tf_hitbox_debug.cpp - Tactical Force P15ct.2 (R7): tf_dev_hitboxes <player#> [seconds] and tf_dev_hitboxes_probe <player#>
 Test build only (the file is empty without TF_DEV_TESTS). Shows whether the hit boxes the engine traces bullets against line up with the model the client draws:
-  red   = the engine's hit boxes (pfnGetBonePosition: the engine's own server pose, the one its hit test uses; the upper sequence only, no gait layer)
-  green = the same boxes on the drawn pose (tf_shield_server::DrawnPose: upper sequence + gait layer + pose parameters, what the client draws)
+  red    = the hit boxes the engine traces now (pfnGetBonePosition goes through the tf_hitbox_pose hook: the active context's pose)
+  green  = the same boxes on the current drawn pose (tf_hitbox_pose::PoseNow: upper sequence + gait layer + 9-way blend + controllers, what the client draws)
+  yellow = the stock engine's pose (what the engine traced before P15ct.9; the hook passes through for the call)
 Prints TFHITBOX snap ... and TFHITBOX probe / probe-sum lines (the probe fires a real trace at the centre of every drawn box and reads the hit group the engine reports).
 
 This program is free software: you can redistribute it and/or modify
@@ -18,14 +19,19 @@ the Free Software Foundation, either version 3 of the License, or
 #include "player.h"
 #include "studio.h"
 #include "tf_shield_server.h"
+#include "tf_hitbox_pose.h"
+#include "usercmd.h"
+#include "matrix.h"
 #include "weapons/tf_shield.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
 
+void TF_Hitbox_TestFrame( void );	// server/tf_hitbox_test.cpp
 namespace
 {
+cvar_t g_cvShotLog = { "tf_dev_hitbox_shotlog", "0", 0 };	// 1 = TFHITBOX served lines (the end-to-end gap measurement, hitbox_gap.py)
 const int kMaxBoxes = 64;
 bool Ducked( CBasePlayer *pl ) { return FBitSet( pl->pev->flags, FL_DUCKING ) || pl->pev->view_ofs.z < 16.0f; }
 struct Snap
@@ -33,8 +39,8 @@ struct Snap
 	bool active = false;
 	float until = 0.0f;
 	int n = 0;
-	float red[kMaxBoxes][8][3], green[kMaxBoxes][8][3];
-	int cursor = 0;
+	float red[kMaxBoxes][8][3], green[kMaxBoxes][8][3], yellow[kMaxBoxes][8][3];
+	int cursor = 0, yellowCursor = 0;
 } g_snap;
 
 void Corners( const float m[4][3], const float mn[3], const float mx[3], float out[8][3] )
@@ -57,8 +63,8 @@ CBasePlayer *PlayerArg( void )
 	return p && p->IsPlayer() ? p : nullptr;
 }
 
-// the engine's pose of every bone (the pose its own hit test uses)
-void EnginePose( CBasePlayer *pl, int bones, float ( *out )[4][3] )
+// the hook's pose of every bone (pfnGetBonePosition goes through tf_hitbox_pose: the active context's pose)
+void HookPose( CBasePlayer *pl, int bones, float ( *out )[4][3] )
 {
 	for( int i = 0; i < bones; i++ )
 	{
@@ -69,6 +75,36 @@ void EnginePose( CBasePlayer *pl, int bones, float ( *out )[4][3] )
 	}
 }
 
+// the stock engine's pose with the inputs its hull code gives a player (the Half-Life pitch blend, controllers 0x7F, no second blend), the hook passing through
+void EnginePose( CBasePlayer *pl, const studiohdr_t *hdr, float ( *out )[4][3] )
+{
+	entvars_t *pv = pl->pev;
+	const Vector savedAngles = pv->angles;
+	byte savedCtrl[4], savedBlend[2];
+	memcpy( savedCtrl, pv->controller, 4 );
+	memcpy( savedBlend, pv->blending, 2 );
+	const mstudioseqdesc_t *sd = (const mstudioseqdesc_t *)( (const byte *)hdr + hdr->seqindex ) + ( pv->sequence >= 0 && pv->sequence < hdr->numseq ? pv->sequence : 0 );
+	float pitch = pv->angles[0];
+	int blend = (int)( pitch * 3 );
+	if( blend < sd->blendstart[0] ) { pitch -= sd->blendstart[0] / 3.0f; blend = 0; }
+	else if( blend > sd->blendend[0] ) { pitch -= sd->blendend[0] / 3.0f; blend = 255; }
+	else
+	{
+		blend = sd->blendend[0] - sd->blendstart[0] < 0.1f ? 127 : (int)( 255.0f * ( blend - sd->blendstart[0] ) / ( sd->blendend[0] - sd->blendstart[0] ));
+		pitch = 0.0f;
+	}
+	pv->angles[0] = pitch;
+	pv->controller[0] = pv->controller[1] = pv->controller[2] = pv->controller[3] = 0x7F;
+	pv->blending[0] = (byte)blend;
+	pv->blending[1] = 0;
+	tf_hitbox_pose::ForceEngine( true );
+	HookPose( pl, hdr->numbones, out );
+	tf_hitbox_pose::ForceEngine( false );
+	pv->angles = savedAngles;
+	memcpy( pv->controller, savedCtrl, 4 );
+	memcpy( pv->blending, savedBlend, 2 );
+}
+
 void Mid( const float c[8][3], float out[3] )
 {
 	out[0] = out[1] = out[2] = 0.0f;
@@ -77,21 +113,23 @@ void Mid( const float c[8][3], float out[3] )
 			out[k] += c[i][k] * 0.125f;
 }
 
-bool Prepare( CBasePlayer *pl, const studiohdr_t *&hdr, float ( *eng )[4][3], float ( *drawn )[4][3] )
+bool Prepare( CBasePlayer *pl, const studiohdr_t *&hdr, float ( *eng )[4][3], float ( *drawn )[4][3], float ( *hook )[4][3] = nullptr )
 {
 	hdr = (const studiohdr_t *)GET_MODEL_PTR( pl->edict());
 	if( !hdr || hdr->ident != IDSTUDIOHEADER || hdr->numhitboxes <= 0 || hdr->numbones > MAXSTUDIOBONES )
 		return false;
-	EnginePose( pl, hdr->numbones, eng );
+	EnginePose( pl, hdr, eng );
+	if( hook )
+		HookPose( pl, hdr->numbones, hook );
 	return tf_shield_server::DrawnPose( pl, drawn, MAXSTUDIOBONES ) == hdr->numbones;
 }
 
 void SnapCore( CBasePlayer *pl, bool store, bool verbose )
 {
 	const int pn = ENTINDEX( pl->edict());
-	static float eng[MAXSTUDIOBONES][4][3], drawn[MAXSTUDIOBONES][4][3];
+	static float eng[MAXSTUDIOBONES][4][3], drawn[MAXSTUDIOBONES][4][3], hook[MAXSTUDIOBONES][4][3];
 	const studiohdr_t *hdr;
-	if( !Prepare( pl, hdr, eng, drawn ))
+	if( !Prepare( pl, hdr, eng, drawn, hook ))
 	{
 		ALERT( at_console, "TFHITBOX snap player=%d the model cannot be posed\n", pn);
 		return;
@@ -102,7 +140,7 @@ void SnapCore( CBasePlayer *pl, bool store, bool verbose )
 	if( store )
 		g_snap.n = 0;
 	int worst = -1, pelvis = 0;
-	float worstGap = -1.0f, coreGap = 0.0f;	// coreGap: the worst of the head, chest and stomach boxes (hit groups 1 to 3)
+	float worstGap = -1.0f, coreGap = 0.0f, hookGap = 0.0f;	// coreGap: the worst of the head, chest and stomach boxes (hit groups 1 to 3)
 	for( int i = 0; i < hdr->numbones; i++ )
 		if( strstr( bn[i].name, "Pelvis" ) || strstr( bn[i].name, "pelvis" ))
 		{
@@ -114,14 +152,20 @@ void SnapCore( CBasePlayer *pl, bool store, bool verbose )
 		if( hb[i].bone < 0 || hb[i].bone >= hdr->numbones )
 			continue;
 		const int k = nb++;
-		static float tmpRed[kMaxBoxes][8][3], tmpGreen[kMaxBoxes][8][3];
+		static float tmpRed[kMaxBoxes][8][3], tmpGreen[kMaxBoxes][8][3], tmpYellow[kMaxBoxes][8][3];
 		float ( *rd )[8][3] = store ? g_snap.red : tmpRed;
 		float ( *gr )[8][3] = store ? g_snap.green : tmpGreen;
-		Corners( eng[hb[i].bone], hb[i].bbmin, hb[i].bbmax, rd[k] );
+		float ( *ye )[8][3] = store ? g_snap.yellow : tmpYellow;
+		Corners( hook[hb[i].bone], hb[i].bbmin, hb[i].bbmax, rd[k] );
+		Corners( eng[hb[i].bone], hb[i].bbmin, hb[i].bbmax, ye[k] );
 		Corners( drawn[hb[i].bone], hb[i].bbmin, hb[i].bbmax, gr[k] );
 		float a[3], b[3];
-		Mid( rd[k], a );
+		Mid( ye[k], a );	// the printed gap is the OLD engine pose against the drawn one (task 40's number); hook-gap is the pose traced now against the drawn one
 		Mid( gr[k], b );
+		float hk[3];
+		Mid( rd[k], hk );
+		const float hgap = sqrtf(( hk[0] - b[0] ) * ( hk[0] - b[0] ) + ( hk[1] - b[1] ) * ( hk[1] - b[1] ) + ( hk[2] - b[2] ) * ( hk[2] - b[2] ));
+		if( hgap > hookGap ) hookGap = hgap;
 		const float gap = sqrtf(( a[0] - b[0] ) * ( a[0] - b[0] ) + ( a[1] - b[1] ) * ( a[1] - b[1] ) + ( a[2] - b[2] ) * ( a[2] - b[2] ));
 		if( verbose )
 		ALERT( at_console, "TFHITBOX box player=%d box=%d group=%d bone=%s gap=%.1f\n", pn, i, hb[i].group, bn[hb[i].bone].name, gap );
@@ -130,9 +174,9 @@ void SnapCore( CBasePlayer *pl, bool store, bool verbose )
 	}
 	const float dx = eng[pelvis][3][0] - drawn[pelvis][3][0], dy = eng[pelvis][3][1] - drawn[pelvis][3][1], dz = eng[pelvis][3][2] - drawn[pelvis][3][2];
 	const float speed = sqrtf( pl->pev->velocity.x * pl->pev->velocity.x + pl->pev->velocity.y * pl->pev->velocity.y );
-	ALERT( at_console, "TFHITBOX snap player=%d bot=%d seq=%d gait=%d frame=%.0f speed=%.0f ducking=%d pelvis-gap=%.1f worst-box=%d worst-gap=%.1f core-gap=%.1f boxes=%d viewz=%.1f flags=%d button=%d\n",
+	ALERT( at_console, "TFHITBOX snap player=%d bot=%d seq=%d gait=%d frame=%.0f speed=%.0f ducking=%d pelvis-gap=%.1f worst-box=%d worst-gap=%.1f core-gap=%.1f hook-gap=%.2f boxes=%d viewz=%.1f flags=%d button=%d\n",
 		pn, FBitSet( pl->pev->flags, FL_FAKECLIENT ) ? 1 : 0, pl->pev->sequence, pl->pev->gaitsequence, pl->pev->frame, speed,
-		Ducked( pl ) ? 1 : 0, sqrtf( dx * dx + dy * dy + dz * dz ), worst, worstGap, coreGap, nb, pl->pev->view_ofs.z, pl->pev->flags, pl->pev->button );
+		Ducked( pl ) ? 1 : 0, sqrtf( dx * dx + dy * dy + dz * dz ), worst, worstGap, coreGap, hookGap, nb, pl->pev->view_ofs.z, pl->pev->flags, pl->pev->button );
 	if( !store )
 		return;
 	g_snap.n = nb;
@@ -332,6 +376,55 @@ void Line( const float a[3], const float b[3], int r, int g, int bl )
 
 namespace tf_hitbox_debug
 {
+// tf_dev_hitbox_shotlog 1: for every command with (random_seed & 7) == 0 or the fire button down, one line per other living player with the world centre of every hit box of the pose this command traces
+// (the active context: rewound to what this shooter's client drew, or the current one), the client's `drawn` lines of the same seed are the other half (scripts\hitbox_gap.py)
+void ShotLog( CBasePlayer *shooter, const usercmd_t *cmd, unsigned int seed )
+{
+	if( g_cvShotLog.value <= 0.0f || !shooter || !cmd )
+		return;
+	if(( seed & 7 ) != 0 && !( cmd->buttons & IN_ATTACK ))
+		return;
+	int ctxShooter = 0;
+	double c = 0.0, root = 0.0;
+	const bool rewind = tf_hitbox_pose::ContextRewinds( ctxShooter, c, root );
+	const int sn = ENTINDEX( shooter->edict());
+	int ping = 0, loss = 0;
+	g_engfuncs.pfnGetPlayerStats( shooter->edict(), &ping, &loss );
+	double age = 0.0, snapGame = 0.0;
+	const double cg = tf_hitbox_pose::ContextClientGame( &age, &snapGame );
+	static matrix3x4 pose[MAXSTUDIOBONES];
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *t = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !t || t == shooter || !t->IsPlayer() || !t->IsAlive())
+			continue;
+		const studiohdr_t *hdr = (const studiohdr_t *)GET_MODEL_PTR( t->edict());
+		if( !hdr || hdr->ident != IDSTUDIOHEADER || hdr->numhitboxes <= 0 )
+			continue;
+		static float engPose[MAXSTUDIOBONES][4][3];
+		const bool engineMode = tf_hitbox_pose::EngineMode();	// tf_dev_hitbox_pose engine: the stock engine's boxes (the "before" table)
+		if( engineMode )
+			EnginePose( t, hdr, engPose );
+		else if( tf_hitbox_pose::PoseFor( t, pose, MAXSTUDIOBONES ) != hdr->numbones )
+			continue;
+		const mstudiobbox_t *hb = (const mstudiobbox_t *)( (const byte *)hdr + hdr->hitboxindex );
+		char boxes[1100];
+		int len = 0;
+		boxes[0] = 0;
+		for( int b = 0; b < hdr->numhitboxes && len < (int)sizeof( boxes ) - 40; b++ )
+		{
+			float m[4][3], w[3];
+			if( engineMode ) memcpy( m, engPose[hb[b].bone], sizeof( m )); else memcpy( m, &pose[hb[b].bone].mat[0][0], sizeof( m ));
+			const float mid[3] = { 0.5f * ( hb[b].bbmin[0] + hb[b].bbmax[0] ), 0.5f * ( hb[b].bbmin[1] + hb[b].bbmax[1] ), 0.5f * ( hb[b].bbmin[2] + hb[b].bbmax[2] ) };
+			tf_shield::TransformPoint( m, mid, w );
+			len += snprintf( boxes + len, sizeof( boxes ) - len, "%d,%.1f,%.1f,%.1f ", hb[b].group, w[0], w[1], w[2] );
+		}
+		const float speed = sqrtf( t->pev->velocity.x * t->pev->velocity.x + t->pev->velocity.y * t->pev->velocity.y );
+		ALERT( at_console, "TFHITBOX served seed=%u shooter=%d player=%d ctx=%s lat=%d cg=%.4f age=%.4f bot=%d speed=%.0f duck=%d boxes=%s\n", seed, sn, i, rewind ? "rewind" : "now", ping, cg, age,
+			FBitSet( t->pev->flags, FL_FAKECLIENT ) ? 1 : 0, speed, Ducked( t ) ? 1 : 0, boxes );
+	}
+}
+
 void Register( void )
 {
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hitboxes", Snapshot_f );
@@ -339,11 +432,14 @@ void Register( void )
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hitboxes_auto", Auto_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hitboxes_cam", Cam_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hitboxes_when", When_f );
+	CVAR_REGISTER( &g_cvShotLog );
+	tf_hitbox_pose::Register();
 }
 
 // at most 40 lines a frame; the snapshot is redrawn in a loop until it expires
 void Frame( void )
 {
+	TF_Hitbox_TestFrame();
 	AutoFrame();
 	WhenFrame();
 	if( !g_snap.active )
@@ -364,6 +460,13 @@ void Frame( void )
 		const float ( *c )[3] = green ? g_snap.green[box] : g_snap.red[box];
 		if( green ) Line( c[edges[e][0]], c[edges[e][1]], 0, 255, 0 );
 		else Line( c[edges[e][0]], c[edges[e][1]], 255, 0, 0 );
+	}
+	// the old engine pose (yellow), a few edges a frame
+	for( int sent = 0; sent < 20 && g_snap.n > 0; sent++ )
+	{
+		const int idx = g_snap.yellowCursor++ % ( g_snap.n * 12 );
+		const int box = idx / 12, e = idx % 12;
+		Line( g_snap.yellow[box][edges[e][0]], g_snap.yellow[box][edges[e][1]], 255, 255, 0 );
 	}
 }
 }

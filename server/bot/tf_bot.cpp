@@ -215,6 +215,15 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 			ALERT( at_console, "TFBOT accuracy slot=%d difficulty=%s range=%.0f-%.0f bolt-expert=%s\n", m_index, tf_bot::Name( m_difficulty ), acc.low, acc.high, bolt );
 		}
 	}
+#ifdef TF_DEV_TESTS
+	if( m_devShuttle )
+	{
+		// P15ct.9: tf_dev_bot_shuttle: a steady run (or crouch-walk) forward and back along the view yaw, 1.2 s each way (the hit box evidence needs a bot that moves and ducks on demand)
+		const float forward = fmodf( gpGlobals->time, 2.4f ) < 1.2f ? 400.0f : -400.0f;
+		Send( pl, forward, 0.0f, 0.0f, m_devShuttle == 2 ? tf_bot::kBtnDuck : 0, dt );
+		return;
+	}
+#endif
 	if( m_paused || tf_mode::RoundFrozen() || tf_intermission_server::IsHeld( pl ))	// P15bi.2 (D4): a bot held during the intermission waits for the map change
 	{
 		Send( pl, 0.0f, 0.0f, 0.0f, m_forceDuck ? tf_bot::kBtnDuck : 0, dt );

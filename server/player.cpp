@@ -1752,11 +1752,27 @@ void CBasePlayer :: UpdateKeyCatchers( void )
 #define	CLIMB_PUNCH_X			-7  // how far to 'punch' client X axis when climbing
 #define CLIMB_PUNCH_Z			7	// how far to 'punch' client Z axis when climbing
 
+#include "tf_hitbox_pose.h"	// P15ct.9
+// P15ct.9: the normal box, unioned with the box a shot scope widened (an arm, a hand or a crouched head drawn outside it must still be reachable by a shot that crosses only that part)
+void CBasePlayer::SetObjectCollisionBox( void )
+{
+	CBaseMonster::SetObjectCollisionBox();
+	float mn[3], mx[3];
+	if( !tf_hitbox_pose::Expanded( this, mn, mx ))
+		return;
+	for( int k = 0; k < 3; k++ )
+	{
+		if( mn[k] < pev->absmin[k] ) pev->absmin[k] = mn[k];
+		if( mx[k] > pev->absmax[k] ) pev->absmax[k] = mx[k];
+	}
+}
+
 void CBasePlayer::PreThink(void)
 {
 	// P15az.6: the stock engine traces the Counter-Strike shield hitbox (hit group 8, index 21) of a player model unless gamestate is 1 ("shield not drawn"). It sits in front of the left arm of every
 	// terror.mdl / sas.mdl, where it would stop a bullet before the shield box of the carried shield (tf_shield_server) is reached: the shield is the p_ model's own box, so the model's is switched off.
-	pev->gamestate = 1;
+	// P15ct.9: ... but only a model whose LAST hit box is that shield box (the engine drops the last one): zombie.mdl's last box is its Bomb body box, traced again
+	pev->gamestate = tf_hitbox_pose::SkipLastBoxFor( this );
 
 	int buttonsChanged = (m_afButtonLast ^ pev->button);	// These buttons have changed this frame
 	
