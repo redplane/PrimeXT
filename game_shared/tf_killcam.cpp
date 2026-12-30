@@ -10,6 +10,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_round_rules.h"
 #include "weapons/tf_scope.h"
 #include "tf_ghost_rules.h"
+#include "tf_hostage_hp.h"
 #include <math.h>
 #include <string.h>
 #include <algorithm>
@@ -795,8 +796,8 @@ void GrenadeGate( const std::vector<BrushSample> &w, bool killing, const std::ve
 }
 
 // ---- P15cq.8: hostages ----
-// chunk: type(1) key(2) model(2) n(2), then per sample ms(2) origin(3 x 3) yaw(1) sequence(1) frame(1) framerate(1, signed, x 1/16) flags(1) = 16
-static const int kNpcHead = 1 + 2 + 2 + 2, kNpcBytes = 16;
+// chunk: type(1) key(2) model(2) n(2), then per sample ms(2) origin(3 x 3) yaw(1) sequence(1) frame(1) framerate(1, signed, x 1/16) flags(1) bar(1) = 17
+static const int kNpcHead = 1 + 2 + 2 + 2, kNpcBytes = 17;
 
 int EncodeNpcChunk( int key, int modelIndex, const NpcSample *s, int count, float windowStart, unsigned char *out, int cap, int &written )
 {
@@ -816,6 +817,7 @@ int EncodeNpcChunk( int key, int modelIndex, const NpcSample *s, int count, floa
 		PutU8( p, Clamp( (int)floorf( a.frame + 0.5f ), 0, 255 ));
 		PutU8( p, Clamp( (int)floorf( a.framerate * 16.0f + 0.5f ), -127, 127 ) & 255 );
 		PutU8( p, a.flags );
+		PutU8( p, a.bar > 100 ? 0 : a.bar );
 	}
 	written = fit;
 	return (int)( p - out );
@@ -838,10 +840,30 @@ bool DecodeNpcChunk( const unsigned char *in, int len, float windowStart, int &k
 		a.frame = (float)GetU8( p );
 		a.framerate = (float)(signed char)GetU8( p ) / 16.0f;
 		a.flags = (unsigned char)GetU8( p );
+		const int bar = GetU8( p );
+		a.bar = bar > 100 ? 0 : (unsigned char)bar;
 		a.animTime = a.time;
 		appendTo.push_back( a );
 	}
 	return true;
+}
+
+NpcView WatcherView( int watcherTeam )
+{
+	return watcherTeam == 1 ? NpcView::Rebels : watcherTeam == 2 ? NpcView::SpecialForce : NpcView::Everyone;
+}
+
+unsigned char NpcBarFor( NpcView v, unsigned char ledTeam, unsigned char health )
+{
+	if( ledTeam > 2 || health == 0 ) return 0;
+	const int viewer = v == NpcView::Everyone ? 2 : 1, team = v == NpcView::Rebels ? 1 : v == NpcView::SpecialForce ? 2 : 0;
+	if( !tf_hostage_hp::Shows( viewer, team, (tf_hostage_hp::LedTeam)ledTeam )) return 0;
+	return health > 100 ? 100 : health;
+}
+
+const char *NpcViewName( NpcView v )
+{
+	return v == NpcView::Rebels ? "rebels" : v == NpcView::Everyone ? "everyone" : "sf";
 }
 
 bool NpcSampleAt( const std::vector<NpcSample> &track, float t, NpcSample &out )
