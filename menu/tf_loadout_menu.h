@@ -37,6 +37,8 @@ public:
 	int PointsLeft( void ) const { return m_pointsLeft; }
 	bool PointsLow( void ) const { return m_barLow; }
 	bool OnGrenadeCount( tf_loadout_choice::Slot slot, int delta );	// P15bv.4: the "-" and "+" of a grenade cell (1 to 5); pre-join only; false when refused (the status line says why)
+	bool OnPackStep( int type, int delta );			// P15cu.8: the "-" and "+" of an ammo pack card (type = tf_ammo_packs index); pre-join only; false when refused (the status line says why)
+	bool OnPackStepAt( int slot, int delta );		// P15cu.8: the button of the pack card shown in window slot `slot`
 	bool OnTab( int loadout );				// 0-2
 	bool OnFilter( tf_loadout_choice::Filter f );
 	bool OnScroll( int notches );				// P15bv.1: the wheel; notches > 0 scroll down. false when the tab does not scroll or the screen is in game
@@ -110,6 +112,11 @@ private:
 	CMenuAction m_rowBg[tf_loadout_choice::kSlotCount], m_rowKind[tf_loadout_choice::kSlotCount], m_rowName[tf_loadout_choice::kSlotCount], m_rowRemove[tf_loadout_choice::kSlotCount];
 	CMenuAction m_filterBtn[tf_loadout_choice::kFilterCount];
 	CMenuAction m_cntMinus[2], m_cntPlus[2];
+	CMenuAction m_packMinus[tf_menu_style::kVisibleCards], m_packPlus[tf_menu_style::kVisibleCards];	// P15cu.8: the "-" and "+" laid over the ammo pack card shown in that window slot
+	CMenuAction m_cardWarn[tf_menu_style::kVisibleCards];	// P15cu.8: "(No gun compatible)" on a pack card
+	int m_packTypeAt[tf_menu_style::kVisibleCards];		// the pack type the card in that window slot shows (-1 = a catalogue card or none)
+	int m_packOrder[tf_loadout_choice::kPackTypes] = {};	// the pack cards' order now (tf_ammo_packs::DisplayOrder)
+	char m_warnText[tf_menu_style::kVisibleCards][24] = {};
 	CMenuAction m_rowCost[tf_loadout_choice::kSlotCount], m_cardCost[tf_menu_style::kVisibleCards];	// P15bv.5: the points of a filled slot / of a catalogue item, right-aligned on the title line
 	CMenuAction m_barTrack, m_barFill, m_barText;	// P15bv.5: the points bar		// P15bv.4: the count buttons of the explosive (0) and flash (1) cells
 	CMenuAction m_card[tf_menu_style::kVisibleCards], m_cardKind[tf_menu_style::kVisibleCards], m_cardMark[tf_menu_style::kVisibleCards];
@@ -152,5 +159,7 @@ private:
 	int CursorLayoutY( void ) const;
 	int m_shift = 0;
 	HFont m_rowFont = 0;
+	HFont m_smallFont = 0;				// P15cu.8: 12 px, the pack cards' info lines and the gun rows
+	int m_smallFontTall = 0;
 	int m_rowFontTall = 0;
 };

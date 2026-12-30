@@ -129,6 +129,8 @@ bool CTfBot::FollowCandidate( CBasePlayer *pl, CBasePlayer *holder, float now, F
 {
 	if( !pl->IsAlive() || Kicking() || m_isVip || pl == holder )
 		return false;
+	if( m_hostageActive && m_role == tf_bot::Role::HuntRescue )
+		return false;		// P15ct.4b: a hunter walks its escort route to its ambush; it never follows a shield holder (cs_assault: a hunter stayed behind the zone holder with the shield)
 	out.ent = m_index;
 	out.d = m_difficulty;
 	out.alive = true;

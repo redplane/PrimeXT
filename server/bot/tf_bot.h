@@ -142,6 +142,9 @@ public:
 	tf_bot::HuntPhase HuntPhaseNow( void ) const { return m_huntPhase; }		// P15ct.4: a hunter's phase (ambush or chase)
 	bool AmbushPoint( Vector &out ) const { out = m_ambushPos; return m_ambushValid; }		// P15ct.4: where a hunter waits (15-30 m out along its escort route)
 	bool AmbushArrived( void ) const { return m_ambushValid && m_ambushArrived; }
+	float AmbushArrivedAt( void ) const { return m_ambushArrivedAt; }		// P15ct.4b: seconds after the round went live that the hunter stood at its ambush point (-1 not yet)
+	int AmbushBadCount( void ) const { return m_ambushBadN; }
+	float LiveAge( void ) const { return m_hostageLiveAt >= 0.0f ? gpGlobals->time - m_hostageLiveAt : -1.0f; }		// P15ct.4b: seconds since the round went live for this bot (-1 not live yet)
 	int HoldZoneNow( void ) const { return m_role == tf_bot::Role::HoldZone ? m_hostageGroup : -1; }		// P15ct.4: the zone a holder holds
 	int AimPickNow( void ) const { return m_aimPick; }		// P15ct.4 (R5): see m_aimPick
 	int HuntLeader( void ) const { return m_huntLeader; }				// P15cq.9: the Special Force leader a hunter chases (0 none)
@@ -758,6 +761,9 @@ private:
 	tf_bot::HuntPhase m_huntPhase = tf_bot::HuntPhase::Ambush;	// P15ct.4
 	Vector m_ambushPos = Vector( 0, 0, 0 );
 	bool m_ambushValid = false, m_ambushArrived = false;
+	int m_ambushNode = -1, m_ambushBad[4] = { -1, -1, -1, -1 }, m_ambushBadN = 0;
+	int m_ambushNoHostage[24], m_ambushNoHostageN = 0;		// route nodes the hostage links cannot reach from this bot (not searched again)	// the node of the ambush point, the nodes that were not reachable or made no progress
+	float m_ambushArrivedAt = -1.0f, m_ambushBest = 1e9f, m_ambushBestAt = 0.0f;
 	int m_ambushKey = -1;			// group * 8 + route of the ambush point chosen
 	float m_leashEvalAt = 0.0f;
 	int m_aimPick = -2;			// P15ct.4 (R5): the aim point of the last shot decision in a hostage round (0 first choice, 1 .. 3 another, -1 every point blocked, -2 no hostage rule)
