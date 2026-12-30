@@ -26,12 +26,14 @@ bool GhostMayCarry( int weaponClass, bool isFragGrenade );
 // Returns how many filled slots it cleared. Nothing is added in the place of a cleared slot (no refund, no message).
 int FilterLoadout( tf_loadout_choice::Loadout &l );
 
-// ---- P15cg.4 (D4.1, D4.3, D4.6): in a Ghost match only the Rebels may use a shield; every other player (the Special Force, bots, the VIP) never carries one ----
-bool SpecialForceMayCarry( int weaponClass );	// D4.1: false only for WeaponClass::Shield
-// D4.3: clears a shield in the Primary slot (slot and count); Secondary, Explosive, Flash, Melee and Armor are kept. Returns the number of slots cleared (0 or 1).
+// ---- P15cu.4 (D4.1 - D4.5, Q7, Q13; replaces P15cg.4 "no shield for the Special Force"): the Special Force of a Ghost match never carry a sniper or marksman rifle, but may carry the shield ----
+bool SpecialForceMayCarry( int weaponClass );	// D4.1: false for WeaponClass::SniperRifle and ::MarksmanRifle only (a future sniper is banned by its class); the shield and every other class yes
+// D4.2: clears a Primary whose class SpecialForceMayCarry refuses (slot and count, no refund); a shield Primary, Secondary, Explosive, Flash, Melee and Armor are kept. Returns the number of slots cleared (0 or 1).
 int FilterSpecialForceLoadout( tf_loadout_choice::Loadout &l );
-// D4.6: does a row of the VIP kit stay in a Ghost match? !ghostMatch, or the registry class of the row may be carried by the Special Force; nullptr, "" and an unknown class stay.
+// D4.5: does a row of the VIP kit stay in a Ghost match? !ghostMatch, or the registry class of the row may be carried by the Special Force (today every row: the VIP keeps his shield); nullptr, "" and an unknown class stay.
 bool VipKitRowKept( const char *classname, bool ghostMatch );
+// D4.4 (Q15): the one chat note, to the human only, when his sniper or marksman Primary is cleared at spawn (once per map per player)
+constexpr const char *kSniperBanNote = "Sniper rifles are not allowed for Special Force in Ghost";
 
 // ---- P15cf.7: the ghost's visibility (D7.1 - D7.3, decisions 19 - 22). Pure; the server applies it per (viewer, ghost) in AddToFullPack and in the kill cam stream ----
 constexpr float kStillSpeed = 5.0f;		// u/s: horizontal speed (relative to the ground he stands on) below this is "still"

@@ -38,11 +38,19 @@ namespace tf_ghost_server
 namespace
 {
 bool g_matchOn = false;
+bool g_sniperNoteShown[33];	// P15cu.4 (D4.4, Q15): the sniper-ban chat note was shown to this slot on this map
+}
+
+void OnDisconnect( int index )
+{
+	if( index > 0 && index < 33 )
+		g_sniperNoteShown[index] = false;
 }
 
 void BeginMap( const tf_game_mode::Resolution &res )
 {
 	g_matchOn = res.ghost;
+	memset( g_sniperNoteShown, 0, sizeof( g_sniperNoteShown ));
 	const char *map = STRING( gpGlobals->mapname );
 	if( res.ghost )
 		ALERT( at_console, "TFGHOST match=on mode=%s map=%s\n", tf_game_mode::Name( res.mode ), map );
@@ -441,23 +449,32 @@ void AppendClass( char *out, int size, const char *classname )
 DevGrantScope::DevGrantScope() { g_devGrant++; }
 DevGrantScope::~DevGrantScope() { if( g_devGrant > 0 ) g_devGrant--; }
 bool DevGrantActive( void ) { return g_devGrant > 0; }
+bool SniperNoteShown( int index ) { return index > 0 && index < 33 && g_sniperNoteShown[index]; }
 #endif
 
 bool ApplyLoadout( CBasePlayer *pl, tf_loadout_choice::Loadout &l )
 {
 	if( !IsGhostTeam( pl ))
 	{
-		// P15cg.4 (D4.3): a Special Force player of a Ghost match spawns without a shield; nothing else changes
+		// P15cu.4 (D4.2, Q13): a Special Force player of a Ghost match spawns without a sniper or marksman rifle (the shield stays); nothing else changes
 		if( !pl || !MatchOn())
 			return false;
-		const tf_loadout_choice::Choice *shield = l.slot[(int)tf_loadout_choice::Slot::Primary];
+		const tf_loadout_choice::Choice *banned = l.slot[(int)tf_loadout_choice::Slot::Primary];
 		if( tf_ghost_rules::FilterSpecialForceLoadout( l ) == 0 )
 			return false;
 		char kept[256] = "";
 		for( int s = 0; s < tf_loadout_choice::kSlotCount; s++ )
 			if( l.slot[s] )
 				AppendClass( kept, 256, l.slot[s]->classname );
-		ALERT( at_console, "TFGHOST equip player=%d team=sf kept=%s removed=%s\n", pl->entindex(), kept[0] ? kept : "none", shield ? shield->classname : "" );
+		int note = 0;
+		const int n = pl->entindex();
+		if( !( pl->pev->flags & FL_FAKECLIENT ) && n > 0 && n < 33 && !g_sniperNoteShown[n] )	// D4.4: a human, once per map
+		{
+			g_sniperNoteShown[n] = true;
+			ClientPrint( pl->pev, HUD_PRINTTALK, UTIL_VarArgs( "%s\n", tf_ghost_rules::kSniperBanNote ));
+			note = 1;
+		}
+		ALERT( at_console, "TFGHOST equip player=%d team=sf kept=%s removed=%s note=%d\n", n, kept[0] ? kept : "none", banned ? banned->classname : "", note );
 		return false;
 	}
 	char before[tf_loadout_choice::kSlotCount][32];
@@ -480,6 +497,9 @@ bool ApplyLoadout( CBasePlayer *pl, tf_loadout_choice::Loadout &l )
 bool WeaponBanned( const CBasePlayer *pl, int weaponId )
 {
 	const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( weaponId );
+	// P15cu.4 (D4.3, Q13, Q14): a Special Force player never holds a sniper or marksman rifle in a Ghost match; checked before the DevGrantScope bypass too (no give path), the VIP included
+	if( pl && we && MatchOn() && !IsGhostTeam( pl ) && !tf_ghost_rules::SpecialForceMayCarry( (int)we->weaponClass ))
+		return true;
 	// P15cu.3 (Q7): a ghost never holds a shield: checked before the test-build DevGrantScope bypass, so no give, tf_test_give, touch or armoury path hands him one
 	if( pl && we && IsGhostTeam( pl ) && we->weaponClass == tf_weapon_registry::WeaponClass::Shield )
 		return true;
@@ -492,7 +512,7 @@ bool WeaponBanned( const CBasePlayer *pl, int weaponId )
 	if( !we )
 		return false;
 	if( !IsGhostTeam( pl ))
-		return !tf_ghost_rules::SpecialForceMayCarry( (int)we->weaponClass );	// P15cg.4 (D4.2): the Special Force never use a shield in a Ghost match
+		return false;	// P15cu.4: the Special Force sniper ban is answered above, before the test-build bypass
 	const tf_grenade::Def *gd = tf_grenade::DefFor( weaponId );
 	return !tf_ghost_rules::GhostMayCarry( (int)we->weaponClass, gd && gd->blastKind == tf_grenade::BlastKind::Frag );
 }

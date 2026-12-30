@@ -74,7 +74,8 @@ int FilterLoadout( tf_loadout_choice::Loadout &l )
 
 bool SpecialForceMayCarry( int weaponClass )
 {
-	return (tf_weapon_registry::WeaponClass)weaponClass != tf_weapon_registry::WeaponClass::Shield;
+	const tf_weapon_registry::WeaponClass wc = (tf_weapon_registry::WeaponClass)weaponClass;	// P15cu.4 (Q7, Q13): the shield is allowed again; sniper and marksman rifles are not
+	return wc != tf_weapon_registry::WeaponClass::SniperRifle && wc != tf_weapon_registry::WeaponClass::MarksmanRifle;
 }
 
 int FilterSpecialForceLoadout( tf_loadout_choice::Loadout &l )

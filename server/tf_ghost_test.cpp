@@ -7,6 +7,7 @@ tf_ghost_test.cpp - Tactical Force P15cf.6: tf_test_ghost (test build only)
   tf_test_ghost bombround <a|b|real> [defuse|explode|sfdead]  (P15cl.1) a planted bomb decides the round with every ghost dead
   tf_test_ghost armour [n]        (P15cu.3) n spawns of a ghost bot: the ordinary bot armour rule (hard / expert always, easy / normal 50-90 %), never a shield
   tf_test_ghost equip [client#] [none|kevlar|kevlar-helmet]  (P15cu.3) the optional armour is the one the loadout of that Rebel must give
+  tf_test_ghost sfsniper [client#]  (P15cu.4) a Special Force human with a sniper Primary: cleared at spawn, one chat note per map; sfbots: no Special Force bot carries or may take a sniper or a shield
   tf_test_ghost pickup <client#>  a Rebel touches a dropped AK-47, a weaponbox, an armoury AWP, an M61, a flashbang, a shield and the C4 (each pick-up is the real touch path)
 P15cf.7 and P15cf.8 add sub-commands. Lines: TFGHOSTTEST ok|FAIL <what>, and "tf_test_ghost: n passed, m failed".
 
@@ -74,7 +75,7 @@ bool IsGun( tf_weapon_registry::WeaponClass c )
 	return c == WC::Pistol || c == WC::Shotgun || c == WC::Rifle || c == WC::MarksmanRifle || c == WC::SniperRifle || c == WC::SubmachineGun;
 }
 
-struct Carry { int guns, frags, flash, shield, knife, c4, others; char list[256]; };
+struct Carry { int guns, frags, flash, shield, knife, c4, others, snipers; char list[256]; };
 
 Carry Inventory( CBasePlayer *pl )
 {
@@ -90,6 +91,7 @@ Carry Inventory( CBasePlayer *pl )
 			using WC = tf_weapon_registry::WeaponClass;
 			if( !we ) { c.others++; continue; }
 			const tf_grenade::Def *gd = tf_grenade::DefFor( we->weaponId );
+			if( we->weaponClass == WC::SniperRifle || we->weaponClass == WC::MarksmanRifle ) c.snipers++;	// P15cu.4
 			if( IsGun( we->weaponClass )) c.guns++;
 			else if( we->weaponClass == WC::Grenade && gd && gd->blastKind == tf_grenade::BlastKind::Frag ) c.frags++;
 			else if( we->weaponClass == WC::Grenade ) c.flash++;
@@ -109,6 +111,8 @@ int FlashCount( CBasePlayer *pl )
 }
 
 bool IsBot( CBasePlayer *pl ) { return ( pl->pev->flags & FL_FAKECLIENT ) != 0; }
+
+bool IsVipPlayer( CBasePlayer *pl ) { return pl && tf_mode::Active() && tf_mode::Active()->IsVip( pl ); }	// P15cu.4: the VIP (a bot too) keeps the shield of his fixed kit in a Ghost match
 
 const char *ArmourName( CBasePlayer *pl )
 {
@@ -146,9 +150,11 @@ void EquipOne( CBasePlayer *pl, const char *wantArmour = nullptr )
 	else
 	{
 		Check( c.guns >= 1 || c.shield >= 1, "%s %d keeps his normal loadout (guns=%d shield=%d)", kind, n, c.guns, c.shield );
-		if( tf_ghost_server::MatchOn())	// P15cg.4 (D4.3, D4.5): the Special Force carry no shield in a Ghost match
+		if( tf_ghost_server::MatchOn())	// P15cu.4 (D4.1, D4.6): the Special Force carry no sniper or marksman rifle in a Ghost match; a bot carries no shield either, a human may
 		{
-			Check( c.shield == 0, "%s %d carries no shield in a Ghost match (shield=%d)", kind, n, c.shield );
+			Check( c.snipers == 0, "%s %d carries no sniper or marksman rifle in a Ghost match (snipers=%d)", kind, n, c.snipers );
+			if( bot )
+				Check( c.shield == ( IsVipPlayer( pl ) ? 1 : 0 ), "%s %d carries no shield (the bot rule, Q7a; the VIP bot keeps his kit's shield; shield=%d)", kind, n, c.shield );
 			if( !bot )
 				Check( (int)pl->pev->armorvalue > 0, "%s %d keeps his armour (%d)", kind, n, (int)pl->pev->armorvalue );
 		}
@@ -159,8 +165,12 @@ void CmdEquip( void )
 {
 	if( CMD_ARGC() <= 2 )	// P15cg.4 (D4.5): no Special Force bot carries a shield in a Ghost match
 	{
-		int eligible = 0;
-		Check( tf_bot_manager::ShieldCarriersOf( 2, &eligible ) == 0 && tf_bot_manager::ShieldCountOf( 2 ) == 0, "no Special Force bot is a shield carrier in a Ghost match (eligible bots %d)", eligible );
+		int eligible = 0, vipShields = 0;
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )	// P15cu.4 (D4.5): the VIP bot of an as_ map carries the shield of his fixed kit; every other Special Force bot none
+			if( CBasePlayer *p = PlayerAt( i ))
+				if( p->IsAlive() && IsBot( p ) && IsVipPlayer( p ) && p->HasNamedPlayerItem( "weapon_ballisticshield" ))
+					vipShields++;
+		Check( tf_bot_manager::ShieldCarriersOf( 2, &eligible ) == vipShields && tf_bot_manager::ShieldCountOf( 2 ) == vipShields, "no Special Force bot is a shield carrier in a Ghost match, but for the VIP's kit (eligible bots %d, VIP shields %d)", eligible, vipShields );
 	}
 	if( CMD_ARGC() > 2 )
 	{
@@ -204,21 +214,22 @@ void RemoveClass( CBasePlayer *pl, const char *classname )
 		}
 }
 
-// a weaponbox holding a shield that `giver` (never a ghost) dropped; nullptr when there is no giver. The shield is given inside the test grants (a bot refuses one outside a grant).
-CWeaponBox *ShieldBoxFrom( CBasePlayer *giver )
+// a weaponbox holding `classname` that `giver` dropped; nullptr when there is no giver or the giver may not carry it. It is given inside the test grants (a bot refuses a shield outside a grant;
+// a Rebel can hold a gun in a DevGrantScope but never a shield, a Special Force player a shield but never a sniper rifle: P15cu.4 picks the giver by the class).
+CWeaponBox *BoxFrom( CBasePlayer *giver, const char *classname )
 {
 	if( !giver )
 		return nullptr;
 	{
 		tf_ghost_server::DevGrantScope grant;
 		tf_vip_server::GrantScope botGrant;
-		RemoveClass( giver, "weapon_ballisticshield" );
-		giver->GiveNamedItem( "weapon_ballisticshield" );
+		RemoveClass( giver, classname );
+		giver->GiveNamedItem( classname );
 	}
 	CBasePlayerItem *it = nullptr;
 	for( int t = 0; t < MAX_ITEM_TYPES && !it; t++ )
 		for( CBasePlayerItem *i2 = giver->m_rgpPlayerItems[t]; i2 && !it; i2 = i2->m_pNext )
-			if( !strcmp( STRING( i2->pev->classname ), "weapon_ballisticshield" ))
+			if( !strcmp( STRING( i2->pev->classname ), classname ))
 				it = i2;
 	CWeaponBox *box = nullptr;
 	if( it && giver->TF_DropItem( it, false ))
@@ -226,6 +237,54 @@ CWeaponBox *ShieldBoxFrom( CBasePlayer *giver )
 			if( e->pev->owner == giver->edict())
 				box = (CWeaponBox *)e;
 	return box;
+}
+
+CWeaponBox *ShieldBoxFrom( CBasePlayer *giver ) { return BoxFrom( giver, "weapon_ballisticshield" ); }
+
+// P15cu.4: the first living player that is not `not`, on the Rebel side (wantRebel) or off it (a Rebel holds a gun in a DevGrantScope, never a shield; a Special Force player the reverse)
+CBasePlayer *GiverOf( CBasePlayer *notThis, bool wantRebel )
+{
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *o = PlayerAt( i );
+		if( o && o != notThis && o->IsAlive() && tf_ghost_server::IsGhostTeam( o ) == wantRebel )
+			return o;
+	}
+	return nullptr;
+}
+
+bool ArmouryGives( CBasePlayer *pl, const char *item, const char *classname )
+{
+	bool kept = true;
+	CBaseEntity *ar = CreateEntityByName( "armoury_entity" );
+	edict_t *ed = ar ? ar->edict() : nullptr;
+	if( FNullEnt( ed ))
+		return false;
+	char cn[] = "armoury_entity", k[] = "item";
+	KeyValueData kv = { cn, k, const_cast<char *>( item ), 0 };
+	DispatchKeyValue( ed, &kv );
+	ar->SetAbsOrigin( pl->GetAbsOrigin());
+	DispatchSpawn( ed );
+	CBaseEntity::Instance( ed )->Touch( pl );
+	kept = pl->HasNamedPlayerItem( classname ) ? true : false;
+	UTIL_Remove( CBaseEntity::Instance( ed ));
+	return kept;
+}
+
+// a weaponbox from `giver` touched by `pl`: does he carry `classname` afterwards? (-1: no box could be made)
+int BoxTouchKeeps( CBasePlayer *pl, CBasePlayer *giver, const char *classname )
+{
+	CWeaponBox *box = BoxFrom( giver, classname );
+	if( !box )
+		return -1;
+	box->SetAbsOrigin( pl->GetAbsOrigin());
+	box->SetAbsVelocity( g_vecZero );
+	box->m_flDropperNoTakeUntil = 0.0f;
+	box->pev->flags |= FL_ONGROUND;
+	DispatchTouch( box->edict(), pl->edict());
+	const int kept = pl->HasNamedPlayerItem( classname ) ? 1 : 0;
+	UTIL_Remove( box );
+	return kept;
 }
 
 void CmdPickup( void )
@@ -241,51 +300,64 @@ void CmdPickup( void )
 	ALERT( at_console, "TFGHOSTTEST pickup player=%d ghostTeam=%d\n", n, ghostTeam ? 1 : 0 );
 	if( !ghostTeam )
 	{
+		const bool bot = IsBot( pl );
+		const bool vipMap = tf_vip_rules::IsVipMapName( STRING( gpGlobals->mapname ));
+		const bool isVip = tf_mode::Active() && tf_mode::Active()->IsVip( pl );
+		// P15cu.4 (Q7): a human may take a shield on de_ and cs_ (as_ keeps the VIP ban P15ba.4; a bot never takes one, Q7a; the VIP takes nothing from the world)
+		const bool shieldKept = !bot && !vipMap && !isVip;
+		ALERT( at_console, "TFGHOSTTEST pickup special-force bot=%d vipMap=%d vip=%d expectShield=%d\n", bot ? 1 : 0, vipMap ? 1 : 0, isVip ? 1 : 0, shieldKept ? 1 : 0 );
 		RemoveClass( pl, "weapon_ak47" );
-		Check( Touch( pl, "weapon_ak47" ), "special force player %d picks up a gun as before", n );
+		if( isVip || pl->TF_CountItemsInSlot( 0, nullptr, 0 ) > 0 )	// the VIP takes nothing from the world; a full Primary slot (the shield of a shield profile) takes no second primary
+			ALERT( at_console, "TFGHOSTTEST skip gun pick-up (vip=%d primary slot busy)\n", isVip ? 1 : 0 );
+		else
+			Check( Touch( pl, "weapon_ak47" ), "special force player %d picks up a gun as before", n );
 		RemoveClass( pl, "weapon_ak47" );
-		// P15cg.4 (D4.2): a shield is refused on every map: lying on the ground, in an armoury (item 19), in a weaponbox
+		// the shield: lying on the ground, in an armoury (item 19), in a weaponbox of a Special Force giver
 		RemoveClass( pl, "weapon_ballisticshield" );
-		Check( !Touch( pl, "weapon_ballisticshield" ), "special force player %d touching a dropped shield keeps nothing", n );
+		const bool shieldGot = Touch( pl, "weapon_ballisticshield" );
+		Check( shieldGot == shieldKept, "special force player %d touching a dropped shield: kept=%d (wanted %d)", n, shieldGot ? 1 : 0, shieldKept ? 1 : 0 );
+		RemoveClass( pl, "weapon_ballisticshield" );
 		{
-			bool kept = true;
-			CBaseEntity *ar = CreateEntityByName( "armoury_entity" );
-			edict_t *ed = ar ? ar->edict() : nullptr;
-			if( !FNullEnt( ed ))
-			{
-				char cn[] = "armoury_entity", k[] = "item", v[] = "19";
-				KeyValueData kv = { cn, k, v, 0 };
-				DispatchKeyValue( ed, &kv );
-				ar->SetAbsOrigin( pl->GetAbsOrigin());
-				DispatchSpawn( ed );
-				CBaseEntity::Instance( ed )->Touch( pl );
-				kept = pl->HasNamedPlayerItem( "weapon_ballisticshield" ) ? true : false;
-				UTIL_Remove( CBaseEntity::Instance( ed ));
-			}
-			Check( !FNullEnt( ed ) && !kept, "special force player %d touching an armoury shield keeps nothing", n );
+			const bool kept = ArmouryGives( pl, "19", "weapon_ballisticshield" );
+			Check( kept == shieldKept, "special force player %d touching an armoury shield: kept=%d (wanted %d)", n, kept ? 1 : 0, shieldKept ? 1 : 0 );
+			RemoveClass( pl, "weapon_ballisticshield" );
 		}
 		{
-			CBasePlayer *giver = nullptr;
-			for( int i = 1; i <= gpGlobals->maxClients && !giver; i++ )
-			{
-				CBasePlayer *o = PlayerAt( i );
-				if( o && o != pl && o->IsAlive() && !tf_ghost_server::IsGhostTeam( o ))	// P15cu.3: a ghost can no longer hold a shield: another player (not a Rebel) drops it
-					giver = o;
-			}
-			CWeaponBox *box = ShieldBoxFrom( giver );
-			if( box )
-			{
-				box->SetAbsOrigin( pl->GetAbsOrigin());
-				box->SetAbsVelocity( g_vecZero );
-				box->m_flDropperNoTakeUntil = 0.0f;
-				box->pev->flags |= FL_ONGROUND;
-				DispatchTouch( box->edict(), pl->edict());
-				Check( !pl->HasNamedPlayerItem( "weapon_ballisticshield" ), "special force player %d touching a weaponbox with a shield keeps nothing", n );
-				UTIL_Remove( box );
-			}
+			const int kept = BoxTouchKeeps( pl, GiverOf( pl, false ), "weapon_ballisticshield" );
+			if( kept < 0 )
+				ALERT( at_console, "TFGHOSTTEST skip shield weaponbox (no other living Special Force player to drop one)\n" );
 			else
-				ALERT( at_console, "TFGHOSTTEST skip shield weaponbox (no living non-Rebel to drop one)\n" );
+				Check( ( kept == 1 ) == shieldKept, "special force player %d touching a weaponbox with a shield: kept=%d (wanted %d)", n, kept, shieldKept ? 1 : 0 );
+			RemoveClass( pl, "weapon_ballisticshield" );
 		}
+		// P15cu.4 (Q13, Q14): every sniper and marksman rifle of the registry is refused by every path: the floor, a weaponbox, the give command and tf_test_give (DevGrantScope); the AWP also from an armoury (item 10)
+		int bannedRows = 0;
+		for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+		{
+			const tf_weapon_registry::WeaponEntry &we = tf_weapon_registry::At( i );
+			if( we.weaponClass != tf_weapon_registry::WeaponClass::SniperRifle && we.weaponClass != tf_weapon_registry::WeaponClass::MarksmanRifle )
+				continue;
+			bannedRows++;
+			RemoveClass( pl, we.classname );
+			Check( !Touch( pl, we.classname ), "special force player %d touching a dropped %s keeps nothing", n, we.classname );
+			const int kept = BoxTouchKeeps( pl, GiverOf( pl, true ), we.classname );	// a Rebel giver holds it in a DevGrantScope
+			if( kept < 0 )
+				ALERT( at_console, "TFGHOSTTEST skip %s weaponbox (no living Rebel to drop one)\n", we.classname );
+			else
+				Check( kept == 0, "special force player %d touching a weaponbox with a %s keeps nothing", n, we.classname );
+			{
+				tf_ghost_server::DevGrantScope grant;	// what give and tf_test_give open
+				RemoveClass( pl, we.classname );
+				pl->GiveNamedItem( we.classname );
+			}
+			Check( !pl->HasNamedPlayerItem( we.classname ), "special force player %d: give / tf_test_give of a %s inside a DevGrantScope gives nothing", n, we.classname );
+			for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, we.classname )) != nullptr; )
+				if( !e->pev->owner )
+					UTIL_Remove( e );
+		}
+		Check( bannedRows == 5, "the registry holds %d sniper and marksman rows (5 today: AWP, Scout, AR-10, Dragunov, AUG A3); a sixth is banned by its class", bannedRows );
+		RemoveClass( pl, "weapon_awp" );
+		Check( !ArmouryGives( pl, "10", "weapon_awp" ), "special force player %d touching an armoury AWP keeps nothing", n );
 		return;
 	}
 	Check( !Touch( pl, "weapon_ak47" ), "rebel %d touching a dropped AK-47 keeps nothing", n );
@@ -589,7 +661,7 @@ void CmdSpeed( void )
 		ALERT( at_console, "TFGHOSTTEST note speed saw %d ghosts and %d others (both are needed for the full comparison)\n", ghosts, others );
 }
 
-// tf_test_ghost vipkit (P15cg.4, D4.6; an as_ map): the living VIP carries his kit without the shield, the Deagle in hand, armour 200, and a shield touch is refused
+// tf_test_ghost vipkit (P15cg.4, D4.6; P15cu.4 D4.5: the VIP keeps his shield in a Ghost match; an as_ map): the living VIP carries his whole kit, the Deagle in hand, armour 200, and a world pick-up is refused
 void CmdVipKit( void )
 {
 	CBasePlayer *vip = nullptr;
@@ -608,11 +680,136 @@ void CmdVipKit( void )
 	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
 		for( CBasePlayerItem *it = vip->m_rgpPlayerItems[t]; it; it = it->m_pNext )
 			items++;
-	Check( !vip->HasNamedPlayerItem( "weapon_ballisticshield" ), "the VIP %d carries no shield in a Ghost match", vip->entindex());
-	Check( items == tf_vip_rules::KitCount() - 1, "the VIP carries the kit minus the shield (%d of %d)", items, tf_vip_rules::KitCount() - 1 );
-	Check( vip->m_pActiveItem && !strcmp( STRING( vip->m_pActiveItem->pev->classname ), tf_vip_rules::kKitInHand ), "the VIP holds the Deagle" );
+	Check( vip->HasNamedPlayerItem( "weapon_ballisticshield" ) ? true : false, "the VIP %d carries his shield in a Ghost match (P15cu.4: as in every other game play)", vip->entindex());
+	Check( items == tf_vip_rules::KitCount(), "the VIP carries the whole kit (%d of %d)", items, tf_vip_rules::KitCount());
+	// the kit puts the Deagle in hand (log TFVIP kit ... active=weapon_deagle); a bot VIP with his shield raises it on his own within seconds, so the shield in hand counts too
+	Check( vip->m_pActiveItem && ( !strcmp( STRING( vip->m_pActiveItem->pev->classname ), tf_vip_rules::kKitInHand ) || !strcmp( STRING( vip->m_pActiveItem->pev->classname ), "weapon_ballisticshield" )), "the VIP holds the Deagle (or his raised shield)" );
 	Check( (int)vip->pev->armorvalue == tf_vip_rules::kVipArmour, "the VIP has armour %d", (int)vip->pev->armorvalue );
-	Check( !Touch( vip, "weapon_ballisticshield" ), "the VIP touching a shield keeps nothing" );
+	RemoveClass( vip, "weapon_ballisticshield" );
+	Check( !Touch( vip, "weapon_ballisticshield" ), "the VIP touching a shield keeps nothing (the VIP refuses every world pick-up)" );
+	{
+		tf_vip_server::GrantScope kitGrant;	// the kit's own give path: the shield goes back
+		tf_ghost_server::DevGrantScope grant;
+		vip->GiveNamedItem( "weapon_ballisticshield" );
+	}
+}
+
+// P15cu.4 (AC1, AC2, AC8) tf_test_ghost sfsniper [client#]: a Special Force human whose Primary is a sniper or marksman rifle is cleared at spawn (the loadout filter), told once per map (the chat note flag),
+// keeps the pistol, grenades, armour, knife and ammo packs; the note is not repeated; a bot is cleared without a note. Calls the spawn filter (tf_ghost_server::ApplyLoadout) on a built loadout, twice.
+void CmdSfSniper( void )
+{
+	using namespace tf_loadout_choice;
+	CBasePlayer *pl = nullptr;
+	if( CMD_ARGC() > 2 )
+		pl = PlayerAt( atoi( CMD_ARGV( 2 )));
+	for( int i = 1; i <= gpGlobals->maxClients && !pl; i++ )
+	{
+		CBasePlayer *o = PlayerAt( i );
+		if( o && !IsBot( o ) && !tf_ghost_server::IsGhostTeam( o ))
+			pl = o;
+	}
+	if( !pl || tf_ghost_server::IsGhostTeam( pl ))
+	{
+		Check( false, "sfsniper needs a Special Force client (client 1 joined to Special Force)" );
+		return;
+	}
+	const bool bot = IsBot( pl );
+	const int n = pl->entindex();
+	static const char *const k_snipers[] = { "weapon_awp", "weapon_scout", "weapon_ar10", "weapon_dragunov", "weapon_aug" };
+	static const char *const k_kept[] = { "weapon_ak47", "weapon_famasg2", "weapon_galil", "weapon_m4a1", "weapon_sg552", "weapon_m3", "weapon_xm1014", "weapon_mac10", "weapon_mp5navy", "weapon_mp7", "weapon_p90", "weapon_ump45" };
+	auto mk = [&]( const char *primary ) {
+		Loadout l;
+		memset( &l, 0, sizeof( l ));
+		l.slot[(int)Slot::Primary] = FindByClassname( primary );
+		l.slot[(int)Slot::Secondary] = FindByClassname( "weapon_glock18" );
+		l.slot[(int)Slot::Melee] = FindByClassname( "weapon_knife" );
+		l.slot[(int)Slot::Flash] = FindByClassname( "weapon_flashbang" );
+		l.slot[(int)Slot::Armor] = FindByClassname( "item_assaultsuit" );
+		for( int s = 0; s < kSlotCount; s++ )
+			l.count[s] = l.slot[s] ? 1 : 0;
+		l.count[(int)Slot::Flash] = 3;
+		l.packs[0] = 2;
+		return l;
+	};
+	int resolved = 0;
+	for( const char *cn : k_snipers )
+	{
+		Loadout l = mk( cn );
+		if( !l.slot[(int)Slot::Primary] )
+		{
+			ALERT( at_console, "TFGHOSTTEST note sfsniper: %s has no catalogue row here (skipped)\n", cn );
+			continue;
+		}
+		resolved++;
+		const int packs0 = l.packs[0];
+		tf_ghost_server::ApplyLoadout( pl, l );
+		Check( !l.slot[(int)Slot::Primary] && l.slot[(int)Slot::Secondary] && l.slot[(int)Slot::Melee] && l.slot[(int)Slot::Flash] && l.count[(int)Slot::Flash] == 3 && l.slot[(int)Slot::Armor] && l.packs[0] == packs0,
+			"sfsniper: a %s Primary is cleared; the pistol, flashbang x3, armour, knife and the ammo packs stay", cn );
+	}
+	Check( resolved >= 4, "sfsniper: %d of the 5 banned classes have a loadout row", resolved );
+	for( const char *cn : k_kept )
+	{
+		Loadout l = mk( cn );
+		if( !l.slot[(int)Slot::Primary] )
+			continue;
+		tf_ghost_server::ApplyLoadout( pl, l );
+		Check( l.slot[(int)Slot::Primary] != nullptr, "sfsniper: a %s Primary is kept", cn );
+	}
+	{
+		Loadout l = mk( "weapon_ballisticshield" );
+		tf_ghost_server::ApplyLoadout( pl, l );
+		Check( l.slot[(int)Slot::Primary] != nullptr, "sfsniper: a shield Primary is kept" );
+	}
+	// the note: one per map per human slot (the flag is cleared by BeginMap and the slot's disconnect; this stage clears it itself to start from the first spawn of the map)
+	tf_ghost_server::OnDisconnect( n );
+	Check( !tf_ghost_server::SniperNoteShown( n ), "sfsniper: before the first banned spawn no note was shown to player %d", n );
+	Loadout a = mk( "weapon_awp" );
+	tf_ghost_server::ApplyLoadout( pl, a );
+	Check( tf_ghost_server::SniperNoteShown( n ) == !bot, "sfsniper: the first spawn with an AWP: note shown=%d (a human 1, a bot 0)", tf_ghost_server::SniperNoteShown( n ) ? 1 : 0 );
+	Loadout b = mk( "weapon_awp" );
+	tf_ghost_server::ApplyLoadout( pl, b );
+	Check( !b.slot[(int)Slot::Primary], "sfsniper: the second spawn clears the AWP again" );
+	Loadout ok = mk( "weapon_ak47" );
+	tf_ghost_server::ApplyLoadout( pl, ok );
+	Check( ok.slot[(int)Slot::Primary] && strcmp( tf_ghost_rules::kSniperBanNote, "Sniper rifles are not allowed for Special Force in Ghost" ) == 0, "sfsniper: an AK-47 loadout is untouched; the note text is the decided wording" );
+	tf_ghost_server::OnDisconnect( n );
+	Check( !tf_ghost_server::SniperNoteShown( n ), "sfsniper: the slot's disconnect clears the note flag" );
+}
+
+// P15cu.4 (AC4, AC6) tf_test_ghost sfbots: every living Special Force bot: no sniper or marksman rifle in hand or pack, no shield, the weapon rule refuses the five guns and the shield for him, and no
+// bot picks the guns for its primary pool. The natural spawn lines (TFBOT loadout ...) are read from the log by the evidence run.
+void CmdSfBots( void )
+{
+	int bots = 0, bad = 0, shields = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = PlayerAt( i );
+		if( !p || !p->IsAlive() || !IsBot( p ) || tf_ghost_server::IsGhostTeam( p ))
+			continue;
+		bots++;
+		const Carry c = Inventory( p );
+		bad += c.snipers;
+		if( !IsVipPlayer( p ))
+			shields += c.shield;
+		for( int r = 0; r < tf_weapon_registry::Count(); r++ )
+		{
+			const tf_weapon_registry::WeaponEntry &we = tf_weapon_registry::At( r );
+			if( we.weaponClass != tf_weapon_registry::WeaponClass::SniperRifle && we.weaponClass != tf_weapon_registry::WeaponClass::MarksmanRifle )
+				continue;
+			if( !tf_vip_server::Banned( p, we.weaponId ) || !tf_vip_server::PickupBanned( p, we.weaponId ))
+				bad++;
+		}
+	}
+	Check( bots > 0, "sfbots: there are living Special Force bots (%d)", bots );
+	Check( bad == 0, "sfbots: no Special Force bot carries a sniper or marksman rifle, and the weapon rule refuses all five for each (violations %d)", bad );
+	Check( shields == 0, "sfbots: no Special Force bot carries a shield (Q7a; %d)", shields );
+	int eligible = 0;
+	int vipShields = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		if( CBasePlayer *p = PlayerAt( i ))
+			if( p->IsAlive() && IsBot( p ) && IsVipPlayer( p ) && p->HasNamedPlayerItem( "weapon_ballisticshield" ))
+				vipShields++;
+	Check( tf_bot_manager::ShieldCarriersOf( 2, &eligible ) == vipShields, "sfbots: no Special Force bot is a shield carrier but the VIP's kit (carriers %d = VIP shields %d, eligible %d)", tf_bot_manager::ShieldCarriersOf( 2, nullptr ), vipShields, eligible );
 }
 
 // P15cj.1 (D1 - D3): tf_test_ghost immune <ghost#> [<sf#>]: a living ghost takes no concussion damage; a flashbang bursting in front of his eyes leaves him unflashed while a Special Force player beside him is flashed.
@@ -719,7 +916,7 @@ void CmdBotShield( void )
 			continue;
 		const bool shield = p->HasNamedPlayerItem( "weapon_ballisticshield" ) ? true : false;
 		if( !tf_ghost_server::IsGhostTeam( p ))
-			Check( !shield, "botshield: Special Force bot %d carries no shield", i );
+			Check( !shield || IsVipPlayer( p ), "botshield: Special Force bot %d carries no shield (but for the VIP's kit, P15cu.4)", i );
 	}
 }
 
@@ -1029,6 +1226,10 @@ void Cmd_TestGhost_f( void )
 		CmdPickup();
 	else if( !strcmp( what, "vipkit" ))
 		CmdVipKit();
+	else if( !strcmp( what, "sfsniper" ))
+		CmdSfSniper();
+	else if( !strcmp( what, "sfbots" ))
+		CmdSfBots();
 	else if( !strcmp( what, "view" ))
 		CmdView();
 	else if( !strcmp( what, "speed" ))
@@ -1045,7 +1246,7 @@ void Cmd_TestGhost_f( void )
 		CmdDamage();
 	else
 	{
-		ALERT( at_console, "TFGHOSTTEST FAIL unknown stage %s (equip, pickup, vipkit, view, speed, viewmodel, immune, botshield, armour, damage, bombround)\n", what );
+		ALERT( at_console, "TFGHOSTTEST FAIL unknown stage %s (equip, pickup, vipkit, sfsniper, sfbots, view, speed, viewmodel, immune, botshield, armour, damage, bombround)\n", what );
 		return;
 	}
 	ALERT( at_console, "tf_test_ghost %s: %d passed, %d failed\n", what, g_passed, g_failed );

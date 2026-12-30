@@ -23,12 +23,20 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_shieldcarry.h"
 #include "tf_damage_kind.h"
 #include "tf_vip_rules.h"
+#include <stdio.h>
 #include <string.h>
 #include <math.h>
 
 namespace {
 
 int g_passed, g_failed;
+
+const char *Fmt( const char *f, const char *a )
+{
+	static char buf[256];
+	snprintf( buf, sizeof( buf ), f, a );
+	return buf;
+}
 
 void Check( bool ok, const char *name )
 {
@@ -138,19 +146,32 @@ void TestFilterLoadout( void )
 	Check( tf_ghost_rules::FilterLoadout( e ) == 0 && !e.slot[(int)Slot::Melee] && !e.slot[(int)Slot::Flash], "FilterLoadout: an empty loadout stays empty (the server adds the knife)" );
 }
 
-// P15cg.4: only the Rebels use a shield in a Ghost match
+// P15cu.4 (Q7, Q13; replaces P15cg.4): the Special Force of a Ghost match never carry a sniper or marksman rifle, and may carry the shield
 void TestSpecialForceMayCarry( void )
 {
 	using WC = tf_weapon_registry::WeaponClass;
-	bool shields = true, others = true, sawShield = false, sawOther = false;
+	bool banned = true, others = true, sawOther = false, shield = false, sawShield = false;
+	int bannedRows = 0;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
-		if( e.weaponClass == WC::Shield ) { sawShield = true; shields = shields && !tf_ghost_rules::SpecialForceMayCarry( (int)e.weaponClass ); }
+		if( e.weaponClass == WC::SniperRifle || e.weaponClass == WC::MarksmanRifle )
+		{
+			bannedRows++;
+			banned = banned && !tf_ghost_rules::SpecialForceMayCarry( (int)e.weaponClass );
+			Check( !tf_ghost_rules::SpecialForceMayCarry( (int)e.weaponClass ), Fmt( "SpecialForceMayCarry: the sniper / marksman row %s no", e.classname ));
+		}
+		else if( e.weaponClass == WC::Shield ) { sawShield = true; shield = tf_ghost_rules::SpecialForceMayCarry( (int)e.weaponClass ); }
 		else { sawOther = true; others = others && tf_ghost_rules::SpecialForceMayCarry( (int)e.weaponClass ); }
 	}
-	Check( sawShield && shields, "SpecialForceMayCarry: every shield row of the registry no" );
-	Check( sawOther && others, "SpecialForceMayCarry: every other registry row (guns, grenades, melee, C4, tools) yes" );
+	Check( bannedRows == 5 && banned, "SpecialForceMayCarry: five rows banned today (AWP, Scout, AR-10, Dragunov, AUG A3); a sixth sniper shows up here" );
+	Check( sawShield && shield, "SpecialForceMayCarry: the shield row yes (Q7)" );
+	Check( sawOther && others, "SpecialForceMayCarry: every other registry row (rifles, shotguns, SMGs, pistols, grenades, melee, C4, tools) yes" );
+}
+
+void TestSniperBanNote( void )
+{
+	Check( !strcmp( tf_ghost_rules::kSniperBanNote, "Sniper rifles are not allowed for Special Force in Ghost" ), "kSniperBanNote: the decided wording (Q15)" );
 }
 
 void TestFilterSpecialForceLoadout( void )
@@ -171,12 +192,22 @@ void TestFilterSpecialForceLoadout( void )
 		l.count[(int)Slot::Flash] = 3;
 		return l;
 	};
-	Loadout l = mk( "weapon_ballisticshield" );
+	Loadout l = mk( "weapon_awp" );
 	const int n = tf_ghost_rules::FilterSpecialForceLoadout( l );
-	Check( n == 1 && !l.slot[(int)Slot::Primary] && l.count[(int)Slot::Primary] == 0, "FilterSpecialForceLoadout: a shield Primary is cleared (slot and count), returns 1" );
+	Check( n == 1 && !l.slot[(int)Slot::Primary] && l.count[(int)Slot::Primary] == 0, "FilterSpecialForceLoadout: an AWP Primary is cleared (slot and count), returns 1" );
 	Check( l.slot[(int)Slot::Secondary] && l.slot[(int)Slot::Melee] && l.slot[(int)Slot::Explosive] && l.count[(int)Slot::Explosive] == 2 && l.slot[(int)Slot::Flash] && l.count[(int)Slot::Flash] == 3 && l.slot[(int)Slot::Armor], "FilterSpecialForceLoadout: pistol, knife, M61 x2, flashbang x3 and armour are kept" );
-	l = mk( "weapon_ak47" );
-	Check( tf_ghost_rules::FilterSpecialForceLoadout( l ) == 0 && l.slot[(int)Slot::Primary] && l.slot[(int)Slot::Armor], "FilterSpecialForceLoadout: an AK-47 profile is unchanged (0)" );
+	static const char *const k_banned[] = { "weapon_scout", "weapon_ar10", "weapon_dragunov", "weapon_aug" };
+	for( const char *cn : k_banned )
+	{
+		l = mk( cn );
+		Check( tf_ghost_rules::FilterSpecialForceLoadout( l ) == 1 && !l.slot[(int)Slot::Primary], Fmt( "FilterSpecialForceLoadout: a %s Primary is cleared (1)", cn ));
+	}
+	static const char *const k_kept[] = { "weapon_ak47", "weapon_famasg2", "weapon_galil", "weapon_m4a1", "weapon_sg552", "weapon_m3", "weapon_xm1014", "weapon_mac10", "weapon_mp5navy", "weapon_mp7", "weapon_p90", "weapon_ump45", "weapon_ballisticshield" };
+	for( const char *cn : k_kept )
+	{
+		l = mk( cn );
+		Check( tf_ghost_rules::FilterSpecialForceLoadout( l ) == 0 && l.slot[(int)Slot::Primary] && l.slot[(int)Slot::Armor], Fmt( "FilterSpecialForceLoadout: a %s Primary is kept (0)", cn ));
+	}
 	l = mk( nullptr );
 	Check( tf_ghost_rules::FilterSpecialForceLoadout( l ) == 0 && !l.slot[(int)Slot::Primary] && l.slot[(int)Slot::Secondary], "FilterSpecialForceLoadout: an empty Primary is unchanged (0)" );
 	Loadout e;
@@ -187,7 +218,7 @@ void TestFilterSpecialForceLoadout( void )
 void TestShieldPickupPerTeam( void )
 {
 	using WC = tf_weapon_registry::WeaponClass;
-	Check( !tf_ghost_rules::SpecialForceMayCarry( (int)WC::Shield ), "shield pick-up: the Special Force are refused it (the rule has no map input: de_, cs_, as_ alike)" );
+	Check( tf_ghost_rules::SpecialForceMayCarry( (int)WC::Shield ), "shield pick-up: the Special Force may take it (P15cu.4, Q7; as_ keeps the VIP ban P15ba.4, tested in tf_vip_selftest)" );
 	// P15cu.3 (Q7): a Rebel is refused it on every map (the rule has no map input: de_, cs_ and as_ alike)
 	Check( !tf_ghost_rules::GhostMayCarry( (int)WC::Shield, false ), "shield pick-up: a Rebel is refused it on de_, cs_ and as_ (P15cu.3)" );
 }
@@ -195,7 +226,7 @@ void TestShieldPickupPerTeam( void )
 void TestVipKitInGhost( void )
 {
 	int keptGhost = 0, keptNormal = 0;
-	bool shieldDropped = true, inHandKept = false;
+	bool inHandKept = false;
 	for( int i = 0; i < tf_vip_rules::KitCount(); i++ )
 	{
 		const char *cn = tf_vip_rules::KitAt( i ).classname;
@@ -204,11 +235,9 @@ void TestVipKitInGhost( void )
 			keptGhost++;
 			if( !strcmp( cn, tf_vip_rules::kKitInHand )) inHandKept = true;
 		}
-		else if( strcmp( cn, "weapon_ballisticshield" ))
-			shieldDropped = false;
 		if( tf_ghost_rules::VipKitRowKept( cn, false )) keptNormal++;
 	}
-	Check( keptGhost == tf_vip_rules::KitCount() - 1 && shieldDropped, "VipKitRowKept: in a Ghost match exactly the shield row is dropped" );
+	Check( keptGhost == tf_vip_rules::KitCount(), "VipKitRowKept: in a Ghost match every row stays, the shield too (P15cu.4, Q7)" );
 	Check( inHandKept, "VipKitRowKept: the Deagle (in hand) stays" );
 	Check( keptNormal == tf_vip_rules::KitCount() && keptNormal == 5, "VipKitRowKept: outside Ghost all 5 rows stay" );
 	Check( tf_ghost_rules::VipKitRowKept( nullptr, true ) && tf_ghost_rules::VipKitRowKept( "", true ) && tf_ghost_rules::VipKitRowKept( "weapon_nosuchthing", true ), "VipKitRowKept: nullptr, empty and unknown class stay" );
@@ -463,6 +492,7 @@ void GhostSelfTest_f( void )
 	TestFilterLoadout();
 	TestSpecialForceMayCarry();	// P15cg.4
 	TestFilterSpecialForceLoadout();
+	TestSniperBanNote();	// P15cu.4
 	TestShieldPickupPerTeam();
 	TestVipKitInGhost();
 	TestShieldBotsInGhost();
