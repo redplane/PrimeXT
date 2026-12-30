@@ -127,6 +127,13 @@ void TF_Loadout_Reload( void )
 			gEngfuncs.Con_DPrintf( "TFLOADOUT profile renamed=%d\n", rep.renamedSlots );
 		if( rep.filledMelee > 0 )
 			gEngfuncs.Con_DPrintf( "TFLOADOUT profile melee-filled=%d\n", rep.filledMelee );
+		if( rep.rejectedPacks > 0 )
+			gEngfuncs.Con_DPrintf( "TFLOADOUT profile packs-rejected=%d\n", rep.rejectedPacks );
+		if( rep.convertedMags > 0 )	// P15cu.7: the old extra magazines became ammo packs: save the file in the new form at once
+		{
+			const tf_loadout_profile::SaveResult sr = tf_loadout_profile::SaveFile( g_dir, g_store, false, nullptr );
+			gEngfuncs.Con_DPrintf( "TFLOADOUT profile converted mags=%d saved=%d\n", rep.convertedMags, sr == tf_loadout_profile::SaveResult::Ok ? 1 : 0 );
+		}
 		break;
 	case tf_loadout_profile::LoadResult::Missing:
 		break;	// a brand-new player: no profile, an empty loadout, nothing to say
