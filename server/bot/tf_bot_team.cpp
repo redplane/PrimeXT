@@ -944,6 +944,8 @@ void AlarmBoard( CBasePlayer **rebels, int nr, float now )
 		ALERT( at_console, "TFBOTH alarm zone=%d by=%d leader=%d dist=%.1f answer=%s want=%d\n", bz, rebels[i]->entindex(), leader, bd / 39.37f, got > 0 ? ans : "none", want );
 		tf_bot_chat_server::PlanDetail pd;
 		pd.place = tf_bot_chat_server::PlaceFor( rebels[i], zp );
+		if( !strcmp( pd.place, "near me" ))
+			pd.place = "the rescue zone";		// no landmark by the zone: the lines read "at the rescue zone"
 		pd.why = "zone-alarm";
 		tf_bot_chat_server::Plan( rebels[i], tf_bot_chat::Event::PlanZoneAlarm, pd );
 	}

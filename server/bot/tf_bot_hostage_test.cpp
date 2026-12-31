@@ -1870,6 +1870,8 @@ void AmbushFire( const char *mode )
 		b->DevSetView( a * 57.2958f );
 		rb->pev->flags |= FL_FROZEN;
 		rb->pev->takedamage = strcmp( mode, "selfdef" ) ? DAMAGE_NO : DAMAGE_YES;
+		if( !strcmp( mode, "selfdef" ))
+			rb->pev->health = rb->pev->max_health = 2000.0f;		// hurt but alive for the whole stage: the answer is what is measured
 		g_afRebel = rb->entindex();
 		g_afSf = sf->entindex();
 		g_afBase = b->Tactics().fires;
