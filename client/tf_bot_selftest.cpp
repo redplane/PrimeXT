@@ -55,6 +55,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_hostage.h"
 #include "bot/tf_bot_flank.h"
 #include "bot/tf_bot_escort.h"
+#include "bot/tf_bot_route_learn.h"
 #include "bot/tf_bot_shieldcarry.h"
 #include "npc/tf_npc_aim.h"
 #include "weapons/awp.h"
@@ -6392,6 +6393,343 @@ void TestRescueFirst( void )
 	Check( es::PickFetcher( o, 2 ) == 1, "fetcher: an escort of another group is no better than another bot: the nearest" );
 }
 
+// ===== P15cx.2 (H135 to H138, H149, H152 to H154, H158) =====
+void TestRescueRoles( void )
+{
+	namespace es = tf_bot_escort;
+	Check( es::RescuersWanted( 0 ) == 0 && es::RescuersWanted( -3 ) == 0 && es::RescuersWanted( 1 ) == 1 && es::RescuersWanted( 4 ) == 1 && es::RescuersWanted( 5 ) == 2 && es::RescuersWanted( 32 ) == 2, "rescue roles: 0 -> 0, 1 to 4 -> 1, 5 or more -> 2" );
+	bool ok = true, nonRescuer = true, lone = true, noNeg = true;
+	for( int players = 1; players <= 10; players++ )
+		for( int lead = 0; lead <= 2; lead++ )
+			for( int bots = 0; bots <= players; bots++ )
+			{
+				const es::RescueSplit r = es::RescueRoles( players, lead, bots );
+				if( r.botRescuers < 0 || r.attackers < 0 || r.botRescuers > bots || r.botRescuers + r.attackers != bots )
+					ok = false;
+				if( r.botRescuers + ( lead > players ? players : lead ) >= players && players >= 2 && bots + lead >= players && lead == 0 )
+					nonRescuer = false;
+				if( players == 1 && bots == 1 && lead == 0 && ( r.botRescuers != 1 || r.attackers != 0 ))
+					lone = false;
+				if( lead > 0 && r.botRescuers > es::RescuersWanted( players ) - lead && es::RescuersWanted( players ) - lead >= 0 )
+					noNeg = false;
+			}
+	Check( ok, "rescue roles: the counts are never negative, never above the bots, rescuers + attackers = bots" );
+	Check( nonRescuer, "rescue roles: with 2 or more players at least one is never a rescuer" );
+	Check( lone, "rescue roles: a lone bot is the rescuer" );
+	Check( noNeg, "rescue roles: a human who leads lowers the bot rescuers" );
+	es::RescueSplit r = es::RescueRoles( 4, 0, 4 );
+	Check( r.botRescuers == 1 && r.attackers == 3, "rescue roles: 4 bots -> 1 rescuer, 3 attackers" );
+	r = es::RescueRoles( 5, 0, 5 );
+	Check( r.botRescuers == 2 && r.attackers == 3, "rescue roles: 5 bots -> 2 rescuers, 3 attackers" );
+	r = es::RescueRoles( 5, 1, 4 );
+	Check( r.botRescuers == 1 && r.attackers == 3, "rescue roles: 5 players, a human leads -> 1 bot rescuer, 3 attackers" );
+	r = es::RescueRoles( 3, 1, 2 );
+	Check( r.botRescuers == 0 && r.attackers == 2, "rescue roles: only a human leads -> every bot attacks" );
+	r = es::RescueRoles( 2, 0, 1 );
+	Check( r.botRescuers == 1 && r.attackers == 0, "rescue roles: 1 bot and 1 human who does not lead -> the bot rescues, the human is free" );
+	r = es::RescueRoles( 6, 3, 5 );
+	Check( r.botRescuers == 0 && r.attackers == 5, "rescue roles: more leading humans than wanted -> no bot rescuer, never negative" );
+	r = es::RescueRoles( 0, 0, 0 );
+	Check( r.botRescuers == 0 && r.attackers == 0, "rescue roles: nobody -> 0 / 0" );
+}
+
+void TestDealRescuers( void )
+{
+	namespace es = tf_bot_escort;
+	int out[8];
+	const int living[3] = { 2, 5, 3 };
+	Check( es::DealRescuers( living, 3, 2, out ) == 2 && out[1] == 1 && out[2] == 1 && out[0] == 0, "deal rescuers: one per group, the largest group first" );
+	Check( es::DealRescuers( living, 3, 5, out ) == 5 && out[1] == 3 && out[0] == 1 && out[2] == 1, "deal rescuers: one per group, then every extra to the largest group" );
+	Check( es::DealRescuers( living, 3, 1, out ) == 1 && out[1] == 1 && out[0] == 0 && out[2] == 0, "deal rescuers: fewer rescuers than groups -> the largest group only" );
+	const int tie[3] = { 4, 4, 4 };
+	Check( es::DealRescuers( tie, 3, 1, out ) == 1 && out[0] == 1, "deal rescuers: a tie goes to the lower index" );
+	const int gone[2] = { 0, 3 };
+	Check( es::DealRescuers( gone, 2, 2, out ) == 2 && out[1] == 2 && out[0] == 0, "deal rescuers: a group with no living hostage gets none" );
+	const int none[2] = { 0, 0 };
+	Check( es::DealRescuers( none, 2, 1, out ) == 1 && out[0] == 1, "deal rescuers: no group has a living hostage -> the first takes the rescuer" );
+	Check( es::DealRescuers( living, 3, 0, out ) == 0 && out[0] == 0 && out[1] == 0 && out[2] == 0, "deal rescuers: 0 rescuers -> 0" );
+	Check( es::DealRescuers( nullptr, 3, 2, out ) == 0 && es::DealRescuers( living, 0, 2, out ) == 0 && es::DealRescuers( living, 3, 2, nullptr ) == 0, "deal rescuers: a null table, 0 groups, no output -> 0" );
+}
+
+void TestAttackerPhase( void )
+{
+	namespace es = tf_bot_escort;
+	es::AttackIn in = { true, false, false, -1.0f, -1.0f };
+	Check( es::AttackerPhase( in, es::AttackPhase::Sweep ) == es::AttackPhase::Sweep, "attacker: sweeps until its end" );
+	in.reachedEnd = true;
+	Check( es::AttackerPhase( in, es::AttackPhase::Sweep ) == es::AttackPhase::SweepBack, "attacker: the hostage end reached -> sweep back toward the zone" );
+	in.routeEndIsZone = true;
+	Check( es::AttackerPhase( in, es::AttackPhase::Sweep ) == es::AttackPhase::HoldZone, "attacker: the zone end reached while sweeping -> hold the zone" );
+	Check( es::AttackerPhase( in, es::AttackPhase::SweepBack ) == es::AttackPhase::HoldZone, "attacker: the zone end reached on the way back -> hold the zone" );
+	in.reachedEnd = false;
+	Check( es::AttackerPhase( in, es::AttackPhase::SweepBack ) == es::AttackPhase::SweepBack, "attacker: sweep back until the zone end" );
+	in.reachedEnd = true;
+	in.rescuerToZoneU = 11.0f * es::kUnitsPerMeter;
+	Check( es::AttackerPhase( in, es::AttackPhase::HoldZone ) == es::AttackPhase::HoldZone, "attacker: holds while the rescuer is farther than 10 m from the zone" );
+	in.rescuerToZoneU = 10.0f * es::kUnitsPerMeter;
+	Check( es::AttackerPhase( in, es::AttackPhase::HoldZone ) == es::AttackPhase::Hunt, "attacker: the rescuer within 10 m of the zone (edge) -> hunt" );
+	in.rescuerToZoneU = -1.0f;
+	Check( es::AttackerPhase( in, es::AttackPhase::HoldZone ) == es::AttackPhase::HoldZone, "attacker: no rescuer with followers -> keeps holding" );
+	in.hostagesNeedRescue = false;
+	bool all = true;
+	for( int p = 0; p < 4; p++ )
+		if( es::AttackerPhase( in, (es::AttackPhase)p ) != es::AttackPhase::Hunt )
+			all = false;
+	Check( all, "attacker: no hostage left to rescue -> hunt from every phase" );
+	in.hostagesNeedRescue = true;
+	Check( es::AttackerPhase( in, es::AttackPhase::Hunt ) == es::AttackPhase::Hunt, "attacker: hunt stays hunt" );
+	Check( es::ChaseAllowed( 15.0f * es::kUnitsPerMeter, es::AttackPhase::Sweep ) && !es::ChaseAllowed( 15.0f * es::kUnitsPerMeter + 1.0f, es::AttackPhase::Sweep ), "attacker: a chase is allowed up to 15 m off the route (edge)" );
+	Check( !es::ChaseAllowed( 50.0f * es::kUnitsPerMeter, es::AttackPhase::HoldZone ) && es::ChaseAllowed( 500.0f * es::kUnitsPerMeter, es::AttackPhase::Hunt ), "attacker: hunt chases without a limit, hold-zone keeps the limit" );
+	Check( !es::SweepBackHolds( -1.0f ) && !es::SweepBackHolds( 30.0f * es::kUnitsPerMeter ) && es::SweepBackHolds( 30.0f * es::kUnitsPerMeter + 1.0f ), "attacker: the walk back waits only beyond 30 m ahead of the rescuer (edge), never when unknown" );
+	Check( !strcmp( es::AttackPhaseName( es::AttackPhase::Sweep ), "sweep" ) && !strcmp( es::AttackPhaseName( es::AttackPhase::SweepBack ), "sweep-back" ) && !strcmp( es::AttackPhaseName( es::AttackPhase::HoldZone ), "hold-zone" )
+		&& !strcmp( es::AttackPhaseName( es::AttackPhase::Hunt ), "hunt" ) && !strcmp( es::AttackPhaseName( (es::AttackPhase)9 ), "" ), "attacker: phase names" );
+}
+
+void TestRouteState( void )
+{
+	namespace es = tf_bot_escort;
+	es::RouteFacts f = { true, true, 1e9f };
+	Check( es::RouteStateFor( f ) == es::RouteState::Clear, "route board: swept, no Rebel -> clear" );
+	f.sinceRebelNearS = 9.99f;
+	Check( es::RouteStateFor( f ) == es::RouteState::Unsafe, "route board: a Rebel 9.99 s ago -> unsafe (edge)" );
+	f.sinceRebelNearS = 10.0f;
+	Check( es::RouteStateFor( f ) == es::RouteState::Clear, "route board: a Rebel 10 s ago -> clear again (edge)" );
+	f.reachedZoneEnd = false;
+	Check( es::RouteStateFor( f ) == es::RouteState::HalfClear, "route board: the middle only -> half-clear" );
+	f.reachedMiddle = false;
+	Check( es::RouteStateFor( f ) == es::RouteState::Unknown, "route board: nothing reached -> unknown" );
+	f.sinceRebelNearS = 0.0f;
+	Check( es::RouteStateFor( f ) == es::RouteState::Unsafe, "route board: unsafe wins over unknown" );
+	es::RouteFacts all = { true, true, 1.0f };
+	Check( es::RouteStateFor( all ) == es::RouteState::Unsafe, "route board: unsafe wins over clear" );
+	Check( !strcmp( es::RouteStateName( es::RouteState::Unknown ), "unknown" ) && !strcmp( es::RouteStateName( es::RouteState::HalfClear ), "half-clear" ) && !strcmp( es::RouteStateName( es::RouteState::Clear ), "clear" )
+		&& !strcmp( es::RouteStateName( es::RouteState::Unsafe ), "unsafe" ), "route board: state names" );
+}
+
+void TestPickRescueRoute( void )
+{
+	namespace es = tf_bot_escort;
+	using S = es::RouteState;
+	const S st1[3] = { S::Clear, S::Clear, S::HalfClear };
+	const float len1[3] = { 3000.0f, 2000.0f, 1000.0f }, val1[3] = { 0.9f, 0.6f, 0.9f };
+	const int att[3] = { 1, 3, 2 };
+	es::RouteChoiceIn in = { 3, st1, len1, val1, att, 0.0f };
+	Check( es::PickRescueRoute( in ) == 0, "rescue route: the best-valued clear route wins over a shorter one with a worse value" );
+	const float val2[3] = { 0.62f, 0.60f, 0.9f };
+	in.value = val2;
+	Check( es::PickRescueRoute( in ) == 1, "rescue route: values within 0.05 -> the shorter clear route" );
+	const S st2[3] = { S::Unsafe, S::HalfClear, S::HalfClear };
+	in.state = st2;
+	Check( es::PickRescueRoute( in ) == 2, "rescue route: no clear route -> the best half-clear one (the shorter on a tie of value)" );
+	const S st3[3] = { S::Unsafe, S::Unknown, S::Unsafe };
+	in.state = st3;
+	in.waitedS = 19.9f;
+	Check( es::PickRescueRoute( in ) == -1, "rescue route: nothing clear, waited 19.9 s -> wait in cover" );
+	in.waitedS = 20.0f;
+	Check( es::PickRescueRoute( in ) == 1, "rescue route: waited 20 s -> the route with the most living attackers" );
+	const int att2[3] = { 2, 2, 0 };
+	in.attackersAlive = att2;
+	Check( es::PickRescueRoute( in ) == 1, "rescue route: a tie of attackers goes to the shorter route" );
+	in.n = 0;
+	Check( es::PickRescueRoute( in ) == -1, "rescue route: no route -> -1" );
+	es::RouteChoiceIn bare = { 2, st1, nullptr, nullptr, nullptr, 0.0f };
+	Check( es::PickRescueRoute( bare ) == 0, "rescue route: no values and no lengths -> the first clear route" );
+	Check( es::RescuerSwitches( S::Unsafe, S::Clear, true ) && es::RescuerSwitches( S::Unsafe, S::HalfClear, true ) && !es::RescuerSwitches( S::Unsafe, S::Clear, false ) && !es::RescuerSwitches( S::Clear, S::Clear, true )
+		&& !es::RescuerSwitches( S::Unsafe, S::Unsafe, true ) && !es::RescuerSwitches( S::Unsafe, S::Unknown, true ), "rescue route: switches only at a junction, from unsafe, to a clear or half-clear route" );
+	Check( es::RescuerMayPassMiddle( S::Clear, 0.0f ) && !es::RescuerMayPassMiddle( S::HalfClear, 19.9f ) && es::RescuerMayPassMiddle( S::HalfClear, 20.0f ) && !es::RescuerMayPassMiddle( S::Unsafe, 0.0f ), "rescue route: the middle is passed on a clear route or after 20 s of waiting" );
+	const float pts[3][3] = { { 0, 0, 0 }, { 100, 0, 0 }, { 100, 100, 0 } };
+	const float on[3] = { 50, 10, 0 }, corner[3] = { 130, -40, 0 };
+	Check( fabsf( es::DistToPolyline( pts, 3, on ) - 10.0f ) < 0.01f, "polyline distance: next to a segment" );
+	Check( fabsf( es::DistToPolyline( pts, 3, corner ) - 50.0f ) < 0.01f, "polyline distance: beyond a corner (30, 40 -> 50)" );
+	Check( es::DistToPolyline( nullptr, 0, on ) > 1e29f && es::DistToPolyline( pts, 0, on ) > 1e29f && fabsf( es::DistToPolyline( pts, 1, on ) - sqrtf( 50.0f * 50.0f + 100.0f ) ) < 0.01f, "polyline distance: n < 1 -> far, one point -> its distance" );
+}
+
+void TestLongHall( void )
+{
+	namespace es = tf_bot_escort;
+	float straight[5][3], bent[5][3];
+	for( int i = 0; i < 5; i++ )
+	{
+		straight[i][0] = (float)i * 100.0f; straight[i][1] = 0.0f; straight[i][2] = 0.0f;
+		bent[i][0] = (float)i * 100.0f; bent[i][1] = 0.0f; bent[i][2] = 0.0f;
+	}
+	bent[2][1] = es::kHallStraightU - 1.0f;
+	Check( es::StraightStretch( straight, 0, 4, es::kHallStraightU ), "long hall: a straight stretch" );
+	Check( es::StraightStretch( bent, 0, 4, es::kHallStraightU ), "long hall: a bend 1 u inside the tolerance is still straight" );
+	bent[2][1] = es::kHallStraightU + 1.0f;
+	Check( !es::StraightStretch( bent, 0, 4, es::kHallStraightU ), "long hall: a bend 1 u beyond the tolerance is not" );
+	Check( !es::StraightStretch( nullptr, 0, 1, 60.0f ) && !es::StraightStretch( straight, 3, 1, 60.0f ) && es::StraightStretch( straight, 2, 2, 60.0f ), "long hall: null, reversed and single-point stretches" );
+	Check( !es::IsLongHall( 40.0f * es::kUnitsPerMeter - 0.01f ) && es::IsLongHall( 40.0f * es::kUnitsPerMeter ), "long hall: 40 m at least (edge)" );
+	Check( es::LongRifleAttackers( 0 ) == 0 && es::LongRifleAttackers( 1 ) == 0 && es::LongRifleAttackers( 2 ) == 1 && es::LongRifleAttackers( 3 ) == 1 && es::LongRifleAttackers( 5 ) == 1 && es::LongRifleAttackers( 6 ) == 2 && es::LongRifleAttackers( 9 ) == 3, "long rifles: one in three, at least one with 2 or more attackers" );
+	Check( es::LongRifleHallMove( true, 0.0f, false ) == es::HallMove::Hold && es::LongRifleHallMove( true, 7.9f, false ) == es::HallMove::Hold, "long rifle: holds the near end" );
+	Check( es::LongRifleHallMove( true, 8.0f, false ) == es::HallMove::Leave, "long rifle: leaves after 8 s" );
+	Check( es::LongRifleHallMove( true, 1.0f, true ) == es::HallMove::Leave, "long rifle: leaves when another attacker reached the far end" );
+	Check( es::LongRifleHallMove( false, 0.0f, false ) == es::HallMove::Walk, "long rifle: walks when not at a near end" );
+	Check( es::RoleWeaponsApply( false, true, false ) && !es::RoleWeaponsApply( true, true, false ) && !es::RoleWeaponsApply( false, false, false ) && !es::RoleWeaponsApply( false, true, true ), "role weapons: Default only, with a long hall, not the old mode (Ghost: false)" );
+	Check( !strcmp( es::HallMoveName( es::HallMove::Walk ), "walk" ) && !strcmp( es::HallMoveName( es::HallMove::Hold ), "hold" ) && !strcmp( es::HallMoveName( es::HallMove::Leave ), "leave" ), "long rifle: move names" );
+}
+
+void TestRouteSide( void )
+{
+	namespace es = tf_bot_escort;
+	const float g[3] = { 0, 0, 0 }, z[3] = { 4000, 0, 0 };
+	const float left[3] = { 2000, 200, 0 }, mid[3] = { 2000, 150, 0 }, right[3] = { 2000, -300, 0 };
+	Check( !strcmp( es::RouteSide( g, z, left, 1 ), "main" ), "route side: one route is the main way" );
+	Check( !strcmp( es::RouteSide( g, z, left, 3 ), "left" ), "route side: a middle point left of the line (seen from the group toward the zone)" );
+	Check( !strcmp( es::RouteSide( g, z, mid, 3 ), "middle" ), "route side: within 4 m of the line is the middle" );
+	Check( !strcmp( es::RouteSide( g, z, right, 3 ), "right" ), "route side: right of the line" );
+	Check( !strcmp( es::RouteSide( g, g, left, 3 ), "middle" ), "route side: group on the zone -> middle" );
+}
+
+void TestHostageDetour( void )
+{
+	namespace fl = tf_bot_flank;
+	Check( fl::KeepRoute( 1000.0f, 2500.0f, true ) && !fl::KeepRoute( 1000.0f, 2500.1f, true ), "detour: the bomb retake keeps 2.5 x (the default argument)" );
+	Check( fl::KeepRoute( 1000.0f, 2500.0f, true, fl::kMaxDetour ) && !fl::KeepRoute( 1000.0f, 2500.1f, true, fl::kMaxDetour ), "detour: the bomb retake, explicit 2.5" );
+	Check( fl::KeepRoute( 1000.0f, 4000.0f, true, fl::kHostageMaxDetour ) && !fl::KeepRoute( 1000.0f, 4000.1f, true, fl::kHostageMaxDetour ), "detour: a hostage round keeps 4 x route 1 (edge)" );
+	Check( !fl::KeepRoute( 1000.0f, 1500.0f, false, fl::kHostageMaxDetour ), "detour: not distinct -> dropped" );
+	// the middle links: a route of 8 links of 100 u is 800 u: shorter than 2 x 15 m (1181 u) -> none; 20 links of 100 u = 2000 u -> the links between 590 and 1410
+	int nodes[21];
+	float pts[21][3];
+	for( int i = 0; i < 21; i++ )
+	{
+		nodes[i] = i;
+		pts[i][0] = (float)i * 100.0f; pts[i][1] = 0.0f; pts[i][2] = 0.0f;
+	}
+	fl::Link links[32];
+	float ls[32];
+	Check( fl::MiddleLinks( nodes, pts, 9, links, 32, ls ) == 0, "detour: a route shorter than 30 m has no middle" );
+	const int n = fl::MiddleLinks( nodes, pts, 21, links, 32, ls );
+	bool inside = n > 0;
+	for( int i = 0; i < n; i++ )
+		if( links[i].from < 6 || links[i].to > 14 )
+			inside = false;
+	Check( inside && n == 8 && links[0].from == 6 && links[n - 1].to == 14, "detour: the middle links skip the first and last 15 m (links 6-7 to 13-14)" );
+	// two routes that share the first and last 15 m but not the middle are distinct by the middle rule and not by the tail rule
+	int nodesB[21];
+	for( int i = 0; i < 21; i++ )
+		nodesB[i] = ( i >= 6 && i <= 14 ) ? 100 + i : i;
+	fl::Link lb[32], ta[32], tb[32];
+	float lbl[32], tal[32], tbl[32];
+	const int nb = fl::MiddleLinks( nodesB, pts, 21, lb, 32, lbl );
+	Check( fl::RoutesDistinctMiddle( links, n, ls, lb, nb, lbl ), "detour: routes sharing only the way out and in are distinct by the middle" );
+	const int na2 = fl::TailLinks( nodes, pts, 21, ta, 32, tal ), nb2 = fl::TailLinks( nodesB, pts, 21, tb, 32, tbl );
+	Check( !fl::RoutesDistinct( ta, na2, tal, tb, nb2, tbl ), "detour: the same two routes are not distinct by the tail rule (the last 15 m shared)" );
+	Check( !fl::RoutesDistinctMiddle( links, n, ls, links, n, ls ) && !fl::RoutesDistinctMiddle( links, 0, ls, lb, nb, lbl ), "detour: the same middle, or an empty one, is not distinct" );
+	// a shared middle of more than 25 % is refused
+	int nodesC[21];
+	for( int i = 0; i < 21; i++ )
+		nodesC[i] = ( i >= 6 && i <= 8 ) ? 200 + i : i;		// 2 of 8 links differ: 75 % shared
+	fl::Link lc[32];
+	float lcl[32];
+	const int nc = fl::MiddleLinks( nodesC, pts, 21, lc, 32, lcl );
+	Check( !fl::RoutesDistinctMiddle( links, n, ls, lc, nc, lcl ), "detour: a shared middle over 25 % is refused" );
+}
+
+void TestRouteLearn( void )
+{
+	namespace rl = tf_bot_route_learn;
+	rl::Record r;
+	Check( fabsf( rl::Value( r ) - 0.5f ) < 1e-4f, "route learn: no data -> value 0.5" );
+	r.rescued = 4;
+	Check( fabsf( rl::Value( r ) - 5.0f / 6.0f ) < 1e-4f, "route learn: 4 rescued, 0 lost -> 5/6" );
+	rl::Record b;
+	b.lost = 4;
+	Check( fabsf( rl::Value( b ) - 1.0f / 6.0f ) < 1e-4f, "route learn: 0 rescued, 4 lost -> 1/6" );
+	rl::Record d;
+	d.used = 2;
+	d.sfDeaths = 2;
+	Check( fabsf( rl::Value( d ) - ( 0.5f - 0.05f * 2.0f / 2.0f )) < 1e-4f, "route learn: a death costs 0.05 per round used" );
+	d.sfDeaths = 100;
+	Check( fabsf( rl::Value( d ) - ( 0.5f - 0.3f )) < 1e-4f, "route learn: the death penalty is capped at 0.3" );
+	rl::Record fresh, old;
+	old.used = 10;
+	Check( rl::Score( fresh, 10.0f ) > rl::Score( old, 10.0f ), "route learn: an unused route gets the largest exploration bonus" );
+	Check( fabsf( rl::Score( fresh, 0.0f ) - rl::Value( fresh )) < 1e-4f, "route learn: no rounds yet -> no bonus" );
+	const float sc[4] = { 0.5f, 0.9f, 0.8f, 0.2f }, len[4] = { 10, 20, 30, 40 };
+	int idx[3];
+	Check( rl::PickActive( sc, len, 4, 3, idx ) == 2 && idx[0] == 1 && idx[1] == 2, "route learn: the best plus those within 0.15 of it" );
+	const float sc2[3] = { 0.50f, 0.50f, 0.50f }, len2[3] = { 30, 10, 20 };
+	Check( rl::PickActive( sc2, len2, 3, 3, idx ) == 3 && idx[0] == 1 && idx[1] == 2 && idx[2] == 0, "route learn: ties go to the shorter route" );
+	const float sc3[5] = { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f }, len3[5] = { 1, 2, 3, 4, 5 };
+	int idx5[5];
+	Check( rl::PickActive( sc3, len3, 5, 3, idx5 ) == 3, "route learn: at most 3 are used" );
+	Check( rl::PickActive( sc3, len3, 1, 3, idx5 ) == 1 && idx5[0] == 0, "route learn: always at least 1 when a route exists" );
+	Check( rl::PickActive( sc3, len3, 0, 3, idx5 ) == 0 && rl::PickActive( sc3, len3, 5, 0, idx5 ) == 1, "route learn: no route -> 0; maxUse 0 still gives 1" );
+	const int a[4] = { 1, 2, 3, 4 }, same[4] = { 1, 2, 3, 4 }, none[1] = { 9 }, seven[10] = { 1, 2, 3, 4, 5, 6, 7, 99, 98, 97 };
+	Check( rl::CellOverlap( a, 4, same, 4 ) == 1.0f && rl::CellOverlap( a, 4, none, 1 ) == 0.0f && rl::CellOverlap( nullptr, 0, a, 4 ) == 0.0f, "route learn: cell overlap 1, 0 and empty" );
+	const int ten[10] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+	Check( fabsf( rl::CellOverlap( ten, 10, seven, 10 ) - 0.7f ) < 1e-4f && rl::CellOverlap( ten, 10, seven, 10 ) >= rl::kMatchOverlap - 1e-4f, "route learn: 7 of 10 cells -> 0.7, the match edge" );
+	rl::Record fade;
+	fade.used = 10; fade.rescued = 8; fade.lost = 4;
+	rl::Fade( fade, 3600.0f );
+	Check( fabsf( fade.used - 5.0f ) < 1e-3f && fabsf( fade.rescued - 4.0f ) < 1e-3f && fabsf( fade.lost - 2.0f ) < 1e-3f, "route learn: one hour of play halves the counts" );
+	rl::Record big;
+	big.used = 40; big.rescued = 20; big.led = 40;
+	rl::Fade( big, 0.0f );
+	Check( fabsf( big.used - 20.0f ) < 1e-3f && fabsf( big.rescued - 10.0f ) < 1e-3f && fabsf( big.led - 20.0f ) < 1e-3f, "route learn: the weight is capped at 20 rounds, the others scale with it" );
+	Check( rl::CellKey( 0, 0, 0 ) == rl::CellKey( 100, 100, 100 ) && rl::CellKey( 0, 0, 0 ) != rl::CellKey( 130, 0, 0 ) && rl::CellKey( -1, 0, 0 ) != rl::CellKey( 0, 0, 0 ), "route learn: the 128 u cell key" );
+	// the file
+	rl::Store st;
+	const int cells[3] = { 11, 12, 13 };
+	const int ia = st.Add( 5, 1, cells, 3 );
+	st.At( ia ).rec.used = 3;
+	st.At( ia ).rec.rescued = 2;
+	Check( st.Find( 5, 1, cells, 3 ) == ia && st.Find( 6, 1, cells, 3 ) < 0 && st.Find( 5, 2, cells, 3 ) < 0, "route learn store: found by group cell, zone and cells" );
+	const int cells2[3] = { 11, 99, 98 };
+	Check( st.Find( 5, 1, cells2, 3 ) < 0, "route learn store: 1 of 3 cells is not a match" );
+	rl::Key key;
+	memset( &key, 0, sizeof( key ));
+	strcpy( key.mapName, "cs_test" );
+	key.bspSize = 1234;
+	key.bspHash = 0xABCDEFull;
+	key.navSource = 1;
+	key.navHash = 0x1122334455ull;
+	std::vector<uint8_t> bytes;
+	st.Serialize( key, bytes );
+	rl::Store back;
+	rl::Why why = rl::Why::None;
+	Check( back.Parse( bytes.data(), bytes.size(), key, &why ) == rl::Check::Valid && back.Count() == 1 && back.At( 0 ).rec.rescued == 2.0f && back.At( 0 ).nCells == 3, "route learn file: a round trip" );
+	std::vector<uint8_t> bad = bytes;
+	bad[bad.size() / 2] ^= 0x55;
+	rl::Store t1;
+	Check( t1.Parse( bad.data(), bad.size(), key, &why ) == rl::Check::Corrupt && why == rl::Why::Checksum && t1.Count() == 0, "route learn file: a flipped byte -> corrupt (checksum), the store untouched" );
+	bad = bytes;
+	bad[0] ^= 0xFF;
+	Check( t1.Parse( bad.data(), bad.size(), key, &why ) == rl::Check::Corrupt && why == rl::Why::Magic, "route learn file: a bad header -> corrupt (magic)" );
+	Check( t1.Parse( bytes.data(), 10, key, &why ) == rl::Check::Corrupt && why == rl::Why::Truncated, "route learn file: truncated" );
+	std::vector<uint8_t> shortened( bytes.begin(), bytes.end() - 9 );
+	Check( t1.Parse( shortened.data(), shortened.size(), key, &why ) == rl::Check::Corrupt && why == rl::Why::Counts, "route learn file: a wrong size -> corrupt (counts)" );
+	rl::Key other = key;
+	other.bspHash ^= 1;
+	Check( t1.Parse( bytes.data(), bytes.size(), other, &why ) == rl::Check::Stale && why == rl::Why::BspHash, "route learn file: another build of the map -> stale" );
+	other = key;
+	other.navSource = 2;
+	Check( t1.Parse( bytes.data(), bytes.size(), other, &why ) == rl::Check::Stale && why == rl::Why::NavSource, "route learn file: another navigation source -> stale" );
+	other = key;
+	other.navHash ^= 1;
+	Check( t1.Parse( bytes.data(), bytes.size(), other, &why ) == rl::Check::Stale && why == rl::Why::NavHash, "route learn file: other navigation data -> stale" );
+	other = key;
+	strcpy( other.mapName, "cs_other" );
+	Check( t1.Parse( bytes.data(), bytes.size(), other, &why ) == rl::Check::Stale && why == rl::Why::MapName, "route learn file: another map name -> stale" );
+	other = key;
+	other.bspSize = 1;
+	Check( t1.Parse( bytes.data(), bytes.size(), other, &why ) == rl::Check::Stale && why == rl::Why::BspSize, "route learn file: another BSP size -> stale" );
+	std::vector<uint8_t> huge( rl::Store::kMaxFileBytes + 1, 0 );
+	Check( t1.Parse( huge.data(), huge.size(), key, &why ) == rl::Check::Corrupt && why == rl::Why::TooBig, "route learn file: over 256 KiB -> corrupt (too big)" );
+	std::vector<uint8_t> ver = bytes;
+	ver[4] = 9;
+	Check( t1.Parse( ver.data(), ver.size(), key, &why ) == rl::Check::Stale && why == rl::Why::FileVersion, "route learn file: another version -> stale" );
+	rl::Store many;
+	for( int i = 0; i < rl::kMaxEntries + 5; i++ )
+	{
+		const int c1[1] = { i };
+		many.Add( i, 0, c1, 1 );
+	}
+	Check( many.Count() == rl::kMaxEntries, "route learn store: at most 256 entries" );
+	Check( !strcmp( rl::WhyName( rl::Why::Checksum ), "checksum" ) && !strcmp( rl::WhyName( rl::Why::None ), "none" ) && !strcmp( rl::WhyName( (rl::Why)99 ), "?" ), "route learn file: reason names" );
+}
+
 void TestFlankerPace( void )
 {
 	namespace es = tf_bot_escort;
@@ -6990,6 +7328,15 @@ void BotSelfTest_f( void )
 	TestEscortAction();
 	TestRescueFirst();
 	TestFlankerPace();
+	TestRescueRoles();		// P15cx.2
+	TestDealRescuers();
+	TestAttackerPhase();
+	TestRouteState();
+	TestPickRescueRoute();
+	TestLongHall();
+	TestRouteSide();
+	TestHostageDetour();
+	TestRouteLearn();
 	TestAlongPolyline();
 	TestHostageSkip();
 	TestGhostTargetPick();		// P15cu.6

@@ -1,0 +1,363 @@
+/*
+tf_bot_attack_run.cpp - Tactical Force P15cx.2: the Special Force attacker and the rescuer's route walk of a hostage round (CTfBot members; design H135 to H138, H154)
+An attacker sweeps one escort route of the plan from the end nearer to it (AttackerPhase: Sweep, SweepBack, HoldZone, Hunt), fights every Rebel it sees through the normal task stack (a chase is limited to 15 m off
+its route, ChaseAllowed), holds the zone entrances at the route's end until a rescuer with followers is near the zone, then hunts freely. A long-rifle attacker (a sniper or marksman rifle) holds the near end of each
+long hall, scoped, up to 8 s while the others move down it, then moves on (LongRifleHallMove). A rescuer leads along the route the plan chose for him and holds in cover while no route is clear (RescueRouteStep).
+The plan (roles, route board, rescuer choice) is tf_bot_flank_run.cpp; the pure rules are game_shared/bot/tf_bot_escort.{h,cpp}. Bots are multiplayer only.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+#include "player.h"
+#include "weapons.h"
+#include "tf_hostage_server.h"
+#include "bot/tf_bot.h"
+#include "bot/tf_bot_manager.h"
+#include "bot/tf_bot_steer.h"
+#include "bot/tf_bot_flank_run.h"
+#include "bot/tf_bot_escort.h"
+#include "bot/tf_bot_escort_routes.h"
+#include "weapons/tf_weapon_registry.h"
+#include <math.h>
+#include <stdio.h>
+
+using namespace tf_bot;
+
+namespace
+{
+Vector FeetOf( CBasePlayer *pl ) { return pl->pev->origin + Vector( 0, 0, pl->pev->mins.z ); }
+void ToArr( const Vector &v, float out[3] ) { out[0] = v.x; out[1] = v.y; out[2] = v.z; }
+constexpr float kZoneKeepOutU = 3.0f * 39.37f;		// an attacker never stands inside a rescue zone or within this of its box (the hostages need the room)
+constexpr float kWalkAheadU = 12.0f * 39.37f;		// the point an attacker walks to is this far ahead of it on its route
+constexpr float kNearEndU = 3.0f * 39.37f;			// a long-rifle attacker is at a hall's near end within this
+
+bool PointOutside( const float ( *pts )[3], int n, float d, float out[3] )
+{
+	if( !tf_bot_escort::PointAlongPolyline( pts, n, d, out ))
+		return false;
+	for( int guard = 0; guard < 64 && d > 0.0f; guard++ )
+	{
+		if( tf_hostage_server::ZoneDistance( Vector( out[0], out[1], out[2] )) >= kZoneKeepOutU )
+			break;
+		d -= 40.0f;
+		if( d < 0.0f )
+			d = 0.0f;
+		tf_bot_escort::PointAlongPolyline( pts, n, d, out );
+	}
+	return true;
+}
+
+int RoutePtsOf( int group, int route, float ( *out )[3] )
+{
+	return tf_bot_escort_routes::RoutePoints( group, route, out, tf_bot_escort_routes::kMaxRoutePoints );
+}
+}
+
+// ---- the 10 Hz decision of an attacker ----
+void CTfBot::AttackDecide( CBasePlayer *pl, float now )
+{
+	namespace fs = tf_bot_flank_server;
+	using namespace tf_bot_escort;
+	const int group = fs::AttackGroupOf( m_index ), route = fs::AttackRouteOf( m_index );
+	if( fs::PlanId() != m_attackPlan || group != m_attackGroup || route != m_attackRoute )
+	{
+		m_attackPlan = fs::PlanId();
+		m_attackGroup = group;
+		m_attackRoute = route;
+		m_attackPhase = route < 0 ? (unsigned char)AttackPhase::Hunt : (unsigned char)AttackPhase::Sweep;
+		m_attackHeadZone = fs::SweepToZone( m_index );
+		m_hallDone = 0;
+		m_hallHeldSince = -1.0f;
+		m_attackLastPhaseLogged = -1;
+		m_attackBest = -1.0f;
+	}
+	const AttackPhase prev = (AttackPhase)m_attackPhase;
+	AttackPhase next = prev;
+	static float pts[tf_bot_escort_routes::kMaxRoutePoints][3];
+	const Vector feet = FeetOf( pl );
+	float along = 0.0f;
+	if( route >= 0 )
+	{
+		const int n = RoutePtsOf( group, route, pts );
+		if( n >= 2 )
+		{
+			float f3[3];
+			ToArr( feet, f3 );
+			along = AlongPolyline( pts, n, f3 );
+			const float *end = m_attackHeadZone ? pts[n - 1] : pts[0];
+			AttackIn in;
+			in.hostagesNeedRescue = fs::HostagesNeedRescue();
+			in.routeEndIsZone = m_attackHeadZone;
+			in.reachedEnd = ( feet - Vector( end[0], end[1], end[2] )).Length() <= kClearEndU;
+			in.rescuerToZoneU = fs::RescuerToZone( group );
+			float ra = 0.0f;
+			in.aheadOfRescuerU = fs::RescuerAlong( group, route, ra ) ? along - ra : -1.0f;
+			next = AttackerPhase( in, prev );
+			if( prev == AttackPhase::Sweep && next == AttackPhase::SweepBack )
+			{
+				m_attackHeadZone = true;
+				m_attackBest = -1.0f;
+			}
+		}
+	}
+	else
+		next = fs::HostagesNeedRescue() ? AttackPhase::Hunt : AttackPhase::Hunt;
+	if( next != prev || m_attackLastPhaseLogged < 0 )
+	{
+		m_attackLastPhaseLogged = (int)next;
+		ALERT( at_console, "TFBOTH attack slot=%d route=%d group=%d phase=%s along=%.1f\n", m_index, route, group, AttackPhaseName( next ), along / tf_bot_escort::kUnitsPerMeter );
+	}
+	m_attackPhase = (unsigned char)next;
+	const Role want = next == AttackPhase::Hunt ? Role::None : Role::Attack;
+	SetPlanMode( want == Role::Attack );		// the routes of the plan are made of the hostage's links (drops, jumps, crouches): an attacker walks them with the same abilities, so the point 12 m ahead on the route is reachable
+	m_hostageTask = HostageTask::None;
+	m_followers = 0;
+	m_hostageEnt = 0;
+	RemoveMissionTasks();
+	if( want != m_role )
+		m_follower.Clear();
+	m_role = want;
+	m_hostageGroup = -1;
+	m_moveCap = 0.0f;
+	if( want != Role::None )
+		m_tasks.Push( TaskStack::Make( TaskId::MoveToPosition ));
+	(void)now;
+}
+
+// the chase limit of an attacker (H137): a target farther than 15 m off the route is not chased (CloseIn, the hunt after a lost sight)
+bool CTfBot::AttackChaseBlocked( const Vector &target ) const
+{
+	namespace fs = tf_bot_flank_server;
+	if( !m_hostageActive || m_role != Role::Attack )
+		return false;
+	const int group = fs::AttackGroupOf( m_index ), route = fs::AttackRouteOf( m_index );
+	if( group < 0 || route < 0 )
+		return false;
+	static float pts[tf_bot_escort_routes::kMaxRoutePoints][3];
+	const int n = RoutePtsOf( group, route, pts );
+	if( n < 2 )
+		return false;
+	float t[3];
+	ToArr( target, t );
+	return !tf_bot_escort::ChaseAllowed( tf_bot_escort::DistToPolyline( pts, n, t ), (tf_bot_escort::AttackPhase)m_attackPhase );
+}
+
+// ---- the walk of the Attack role ----
+void CTfBot::AttackStep( CBasePlayer *pl, float dt )
+{
+	namespace fs = tf_bot_flank_server;
+	using namespace tf_bot_escort;
+	const float now = gpGlobals->time;
+	const int group = fs::AttackGroupOf( m_index ), route = fs::AttackRouteOf( m_index );
+	static float pts[tf_bot_escort_routes::kMaxRoutePoints][3];
+	const int n = group >= 0 && route >= 0 ? RoutePtsOf( group, route, pts ) : 0;
+	if( n < 2 )
+	{
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return;
+	}
+	const Vector feet = FeetOf( pl );
+	float f3[3];
+	ToArr( feet, f3 );
+	const float len = PolylineLength( pts, n ), myAlong = AlongPolyline( pts, n, f3 );
+	const AttackPhase ph = (AttackPhase)m_attackPhase;
+	Vector zone( 0, 0, 0 );
+	const int zn = tf_bot_escort_routes::ZoneOf( group );
+	const bool haveZone = zn >= 0 && tf_hostage_server::ZonePoint( zn, zone );
+	if( ph == AttackPhase::HoldZone )
+	{
+		// a post at the route's end outside the zone box, each attacker a few metres apart along the route; the view on the zone
+		const float d = len - 4.0f * tf_bot_escort::kUnitsPerMeter * (float)( m_index % 3 );
+		float post[3];
+		PointOutside( pts, n, d > 0.0f ? d : 0.0f, post );
+		const Vector pv( post[0], post[1], post[2] );
+		if( now >= m_attackLogAt )
+		{
+			m_attackLogAt = now + 4.0f;
+			ALERT( at_console, "TFBOTH attack slot=%d route=%d phase=hold-zone along=%.1f post-dist=%.1f\n", m_index, route, myAlong / tf_bot_escort::kUnitsPerMeter, ( pv - feet ).Length2D() / tf_bot_escort::kUnitsPerMeter );
+		}
+		if(( pv - feet ).Length2D() > 80.0f || fabsf( pv.z - feet.z ) > 80.0f )
+		{
+			WalkTo( pl, pv, dt, false, true );
+			return;
+		}
+		if( haveZone )
+			Look( pl, zone + Vector( 0, 0, 40.0f ), dt, 1.0f );
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return;
+	}
+	// the direction of the walk: toward the zone end or toward the hostage end
+	const bool toZone = m_attackHeadZone;
+	// the long hall holds of a long-rifle attacker (H154): at the near end of a hall, scoped, up to 8 s while the others move down it, then on
+	if( fs::LongRifle( m_index ))
+	{
+		tf_bot_escort_routes::Hall halls[8];
+		const int nh = tf_bot_escort_routes::Halls( group, route, halls, 8 );
+		for( int i = 0; i < nh; i++ )
+		{
+			if( m_hallDone & ( 1u << i ))
+				continue;
+			const Vector nearEnd = toZone ? halls[i].nearEnd : halls[i].farEnd, farEnd = toZone ? halls[i].farEnd : halls[i].nearEnd;
+			const bool atNear = ( feet - nearEnd ).Length2D() <= kNearEndU && fabsf( feet.z - nearEnd.z ) < 80.0f;
+			if( !atNear )
+			{
+				if( m_hallHeldSince >= 0.0f && ( feet - nearEnd ).Length2D() > 2.0f * kNearEndU )
+					m_hallHeldSince = -1.0f;
+				continue;
+			}
+			if( m_hallHeldSince < 0.0f )
+				m_hallHeldSince = now;
+			bool otherAtFar = false;
+			for( int b = 1; b <= gpGlobals->maxClients && !otherAtFar; b++ )
+			{
+				if( b == m_index || fs::AttackRouteOf( b ) != route || fs::AttackGroupOf( b ) != group )
+					continue;
+				CBasePlayer *op = (CBasePlayer *)UTIL_PlayerByIndex( b );
+				if( op && op->IsAlive() && ( FeetOf( op ) - farEnd ).Length() <= 5.0f * tf_bot_escort::kUnitsPerMeter )
+					otherAtFar = true;
+			}
+			const float held = now - m_hallHeldSince;
+			const HallMove mv = LongRifleHallMove( true, held, otherAtFar );
+			if( mv == HallMove::Hold )
+			{
+				if( now >= m_attackLogAt )
+				{
+					m_attackLogAt = now + 2.0f;
+					ALERT( at_console, "TFBOTH hall slot=%d action=hold held=%.1f hall=%d\n", m_index, held, i );
+				}
+				Look( pl, farEnd + Vector( 0, 0, 48.0f ), dt, 1.0f );
+				unsigned short b = 0;
+				if( pl->m_iFOV == 0 && now - m_hallZoomAt >= 1.0f && pl->m_pActiveItem )
+				{
+					const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( pl->m_pActiveItem->iWeaponID());
+					if( we && ( we->weaponClass == tf_weapon_registry::WeaponClass::SniperRifle || we->weaponClass == tf_weapon_registry::WeaponClass::MarksmanRifle ))
+					{
+						b = kBtnAttack2;		// scoped
+						m_hallZoomAt = now;
+					}
+				}
+				Send( pl, 0.0f, 0.0f, 0.0f, b, dt );
+				return;
+			}
+			m_hallDone |= 1u << i;
+			m_hallHeldSince = -1.0f;
+			ALERT( at_console, "TFBOTH hall slot=%d action=leave held=%.1f other-at-far=%d hall=%d\n", m_index, held, otherAtFar ? 1 : 0, i );
+			if( pl->m_iFOV != 0 )
+			{
+				Send( pl, 0.0f, 0.0f, 0.0f, kBtnAttack2, dt );		// out of the scope before the walk
+				return;
+			}
+		}
+	}
+	// no progress in the direction of the sweep for 8 s (a fight does not count: this step did not run): the walk aims further ahead, 16 s: further still
+	if( now - m_attackLastAt > 1.0f )
+		m_attackBestAt = now;
+	m_attackLastAt = now;
+	const float prog = toZone ? myAlong : len - myAlong;
+	if( prog > m_attackBest + 3.0f * tf_bot_escort::kUnitsPerMeter || m_attackBest < 0.0f )
+	{
+		m_attackBest = prog;
+		m_attackBestAt = now;
+	}
+	const float stalled = now - m_attackBestAt;
+	const float ahead = stalled > 16.0f ? 3.0f * kWalkAheadU : ( stalled > 8.0f ? 2.0f * kWalkAheadU : kWalkAheadU );
+	// the point to walk to: about 12 m ahead on the route in the direction of the sweep (the zone end outside the box)
+	float target[3];
+	if( toZone )
+	{
+		const float want = myAlong + ahead;
+		if( want >= len - 1.0f )
+			PointOutside( pts, n, len, target );
+		else
+			PointOutside( pts, n, want, target );
+	}
+	else
+	{
+		const float want = myAlong - ahead;
+		PointAlongPolyline( pts, n, want > 0.0f ? want : 0.0f, target );
+	}
+	if( ph == AttackPhase::SweepBack && fs::HostagesNeedRescue())
+	{
+		float ra = 0.0f;
+		if( fs::RescuerAlong( group, route, ra ) && SweepBackHolds( myAlong - ra ))
+		{
+			if( haveZone )
+				Look( pl, zone + Vector( 0, 0, 40.0f ), dt, 1.0f );
+			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );		// far enough ahead of the rescuer: wait for him
+			return;
+		}
+	}
+	if( now >= m_attackLogAt )
+	{
+		m_attackLogAt = now + 5.0f;
+		ALERT( at_console, "TFBOTH attack slot=%d route=%d phase=%s along=%.1f len=%.1f dir=%s pos=(%.0f %.0f %.0f)\n", m_index, route, AttackPhaseName( ph ), myAlong / tf_bot_escort::kUnitsPerMeter, len / tf_bot_escort::kUnitsPerMeter, toZone ? "to-zone" : "to-hostages", feet.x, feet.y, feet.z );
+	}
+	WalkTo( pl, Vector( target[0], target[1], target[2] ), dt, false, true );
+}
+
+// ---- the rescuer's lead along the route the plan chose (H138, H158) ----
+// true: this tick's movement was decided here (a hold in cover or a step along the route); false: no route walk (the zone logic of the lead goes on)
+bool CTfBot::RescueRouteStep( CBasePlayer *pl, float dt )
+{
+	namespace fs = tf_bot_flank_server;
+	using namespace tf_bot_escort;
+	if( !fs::IsRescuer( m_index ))
+		return false;
+	const float now = gpGlobals->time;
+	const int choice = fs::RescuerRoute( m_index );
+	const int group = fs::GroupOfSlot( m_index );
+	if( choice == -1 )
+	{
+		// no route is clear yet: he stands in cover near his followers (the plan counts the wait: at most 20 s)
+		m_leadStoppedAt = now;
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return true;
+	}
+	if( choice < 0 || group < 0 )
+		return false;
+	static float pts[tf_bot_escort_routes::kMaxRoutePoints][3];
+	const int n = RoutePtsOf( group, choice, pts );
+	if( n < 2 )
+		return false;
+	const Vector feet = FeetOf( pl );
+	float f3[3];
+	ToArr( feet, f3 );
+	const float len = PolylineLength( pts, n ), myAlong = AlongPolyline( pts, n, f3 );
+	if( myAlong >= len - 12.0f * tf_bot_escort::kUnitsPerMeter )
+		return false;		// the last stretch into the zone: the lead's own zone logic
+	// on a route that is not clear he does not pass its middle (until it is, or the wait of 20 s is spent)
+	const RouteState st = fs::RouteStateOf( group, choice );
+	float mid[3];
+	tf_bot_escort_routes::RouteMiddle( group, choice, mid );
+	const float midAlong = AlongPolyline( pts, n, mid );
+	if( myAlong >= midAlong - 3.0f * tf_bot_escort::kUnitsPerMeter && !RescuerMayPassMiddle( st, fs::RescuerWaited( m_index ) + ( m_rescueWaitStart >= 0.0f ? now - m_rescueWaitStart : 0.0f )))
+	{
+		if( m_rescueWaitStart < 0.0f )
+			m_rescueWaitStart = now;
+		m_leadStoppedAt = now;
+		if( now >= m_rescueLogAt )
+		{
+			m_rescueLogAt = now + 4.0f;
+			ALERT( at_console, "TFBOTH rescuer-wait slot=%d at=middle route=%d state=%s waited=%.1f\n", m_index, choice, RouteStateName( st ), now - m_rescueWaitStart );
+		}
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return true;
+	}
+	m_rescueWaitStart = -1.0f;
+	float target[3];
+	PointAlongPolyline( pts, n, myAlong + 10.0f * tf_bot_escort::kUnitsPerMeter, target );
+	if( tf_hostage_server::ZoneDistance( Vector( target[0], target[1], target[2] )) < kZoneKeepOutU )
+		PointOutside( pts, n, len, target );
+	if( now >= m_rescueLogAt )
+	{
+		m_rescueLogAt = now + 5.0f;
+		ALERT( at_console, "TFBOTH rescuer-walk slot=%d route=%d along=%.1f len=%.1f state=%s followers=%d\n", m_index, choice, myAlong / tf_bot_escort::kUnitsPerMeter, len / tf_bot_escort::kUnitsPerMeter, RouteStateName( st ), m_followers );
+	}
+	WalkTo( pl, Vector( target[0], target[1], target[2] ), dt, false, true );
+	return true;
+}

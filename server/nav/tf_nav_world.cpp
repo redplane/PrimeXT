@@ -581,6 +581,12 @@ private:
 #ifdef TF_DEV_TESTS
 void ResetSearchBudget( void ) { g_searches = 0; }
 #endif
+// P15cx.2: the one-time route search of a hostage round (a main route and up to ten candidates) needs more than one frame's searches: the next `count` searches of this frame are allowed
+void GrantSearches( int count )
+{
+	if( count > 0 && g_searches > kSearchesPerFrame - count )
+		g_searches = kSearchesPerFrame - count;
+}
 
 tf_nav::SearchResult FindPath( int from, int to, tf_nav::AbilityMask m, const tf_nav::EdgeBlacklist *own, float now, tf_nav::Path &out, const tf_nav::ILinkCost *cost, int dangerTeam, bool ignoreLearned )
 {

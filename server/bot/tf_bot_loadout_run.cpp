@@ -83,6 +83,35 @@ void CTfBot::GiveRolledPrimary( CBasePlayer *pl, const char *why )
 	bool preferred = false;
 	const float rollPref = RANDOM_FLOAT( 0.0f, 0.9999f ), rollPick = RANDOM_FLOAT( 0.0f, 0.9999f );
 	const int id = RollPrimary( m_class, m_pref, pool, rollPref, rollPick, preferred );
+	GivePrimaryById( pl, id, why, rollPref, preferred );
+}
+
+// P15cx.2 (H152): the plan of a hostage round gives an attacker his primary by role: a sniper or marksman rifle (longRifle) or a rifle, a uniform pick of the registry's rows of that class.
+// Called once by the plan at its first live tick; the same skips as the roll (VIP, melee-only map) and the same weapon swap. The caller has checked RoleWeaponsApply (no Ghost match).
+bool CTfBot::GiveRolePrimary( CBasePlayer *pl, bool longRifle )
+{
+	using WC = tf_weapon_registry::WeaponClass;
+	int ids[16], n = 0;
+	for( int i = 0; i < tf_weapon_registry::Count() && n < 16; i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		const bool match = longRifle ? ( e.weaponClass == WC::SniperRifle || e.weaponClass == WC::MarksmanRifle ) : e.weaponClass == WC::Rifle;
+		if( match && !tf_vip_server::Banned( pl, e.weaponId ))
+			ids[n++] = e.weaponId;
+	}
+	if( n == 0 || !pl->IsAlive())
+		return false;
+	const int id = ids[(int)RANDOM_LONG( 0, n - 1 )];
+	const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( id );
+	if( !we )
+		return false;
+	ALERT( at_console, "TFBOT loadout slot=%d role-primary=%s role=attacker long=%d why=%s\n", m_index, we->classname, longRifle ? 1 : 0, longRifle ? "long-hall" : "rifle" );
+	GivePrimaryById( pl, id, longRifle ? "role-long-hall" : "role-rifle", 0.0f, false );
+	return true;
+}
+
+void CTfBot::GivePrimaryById( CBasePlayer *pl, int id, const char *why, float rollPref, bool preferred )
+{
 	const tf_weapon_registry::WeaponEntry *we = id >= 0 ? tf_weapon_registry::FindById( id ) : nullptr;
 	if( !we || !pl->IsAlive())
 		return;

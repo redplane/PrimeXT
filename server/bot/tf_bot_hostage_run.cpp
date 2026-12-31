@@ -143,6 +143,11 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 		m_huntRoutedAt = -100.0f;
 		m_hostageLiveAt = -1.0f;
 		m_flankWaited = 0.0f;		// P15ct.5
+		m_attackPlan = -1;		// P15cx.2
+		m_attackPhase = 0;
+		m_rescueWaitStart = -1.0f;
+		m_hallDone = 0;
+		m_hallHeldSince = -1.0f;
 		m_flankWaitSince = -1.0f;
 		m_flankPaceState = -1;
 		m_flankerPush = false;
@@ -240,6 +245,14 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 	namespace fs = tf_bot_flank_server;
 	const bool planOn = fs::Escorting();
 	const fs::Role planRole = planOn ? fs::RoleOf( m_index ) : fs::Role::None;
+	const bool rescuing = fs::Rescuing();		// P15cx.2: the rescue plan (rescuers lead, attackers sweep the routes)
+	if( rescuing && planRole == fs::Role::Attacker )
+	{
+		AttackDecide( pl, now );
+		return;
+	}
+	if( rescuing && planRole == fs::Role::None )
+		return;		// a bot the plan has not named yet (0.5 s)
 	if( now < m_hostageGoAt && !( planOn && planRole != fs::Role::None ))
 		return;		// the first seconds of the round: this bot has not set off yet (see kStartSpreadS)
 	// Special Force: what a player sees of every hostage, plus what the bot itself learned
@@ -331,7 +344,7 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 			{
 				if( fetchEnt )
 					v[i].skip = v[i].ent != fetchEnt;
-				else if( planRole == fs::Role::Leader )
+				else if( planRole == fs::Role::Leader || planRole == fs::Role::Rescuer )
 					v[i].skip = tf_bot_escort_routes::GroupOf( v[i].ent ) != myGroup;
 				else
 					v[i].skip = true;
@@ -353,7 +366,9 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 		role = Role::Rescue;
 	else if( o.task == HostageTask::Hunt && CoverLeader() != nullptr )
 		role = Role::Rescue;		// P15cm.7: nothing left to rescue and a teammate leads hostages out: cover him instead of hunting alone (HostageCoverStep); decided before the change test, or the walk is cleared every tick
-	else if( planOn && o.task == HostageTask::Hunt )
+	else if( rescuing && o.task == HostageTask::Hunt )
+		role = fs::HostagesNeedRescue() ? Role::Rescue : Role::None;		// P15cx.2: a rescuer with nothing to call stands by the leader; with no hostage left every Special Force bot hunts
+	else if( planOn && !rescuing && o.task == HostageTask::Hunt )
 		role = Role::Rescue;		// P15ct.5 (H110): while the escort plan lives nobody hunts: an escort, a flanker, a caller with nothing to call now, a cover bot (HostageEscortStep)
 	if( o.task != m_hostageTask || o.targetEnt != m_hostageEnt || role != m_role )
 	{
@@ -746,6 +761,9 @@ void CTfBot::HostageLeadStep( CBasePlayer *pl, float dt )
 		m_leadWaitSince = -1.0f;
 		m_follower.Clear();		// the followers are near again: the route to the zone is planned anew
 	}
+	// P15cx.2 (H138, H158): a rescuer leads along the route the plan chose (and waits in cover while none is clear)
+	if( RescueRouteStep( pl, dt ))
+		return;
 	// the zone: the nearest by the hostage's path, kept for a while
 	if( m_leadZone < 0 || now - m_zoneChosenAt >= kZoneRetarget )
 	{

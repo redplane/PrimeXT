@@ -1272,6 +1272,11 @@ int NeedyHostages( void )
 
 void EscortStage( void )
 {
+	if( fs::Rescuing())
+	{
+		Line( "escort", true, "skipped: the rescue plan (P15cx.2) is held, use tf_test_bot_flank rescue; the P15ct.5 escort stage needs tf_dev_sf_escort 1 before the round" );
+		return;
+	}
 	if( !fs::Escorting())
 	{
 		Line( "escort", false, "no escort plan is held (a hostage round that went live, at least 2 Special Force bots)" );

@@ -13,7 +13,7 @@ namespace tf_bot
 {
 const char *RoleName( Role r )
 {
-	static const char *const names[] = { "none", "carry", "rush", "fetch", "escort", "guard", "escape", "defend", "hunt", "defuse", "cover", "search", "vip-escape", "drop-guard", "rescue", "lead", "guard-hostages", "hunt-rescue", "hold-zone" };
+	static const char *const names[] = { "none", "carry", "rush", "fetch", "escort", "guard", "escape", "defend", "hunt", "defuse", "cover", "search", "vip-escape", "drop-guard", "rescue", "lead", "guard-hostages", "hunt-rescue", "hold-zone", "attack" };
 	const int i = (int)r;
 	return i >= 0 && i < (int)( sizeof( names ) / sizeof( names[0] )) ? names[i] : "?";
 }

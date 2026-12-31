@@ -45,6 +45,7 @@ int NearestReachableNode( const Vector &feet, tf_nav::AbilityMask m, edict_t *ag
 tf_nav::SearchResult FindPath( int from, int to, tf_nav::AbilityMask m, const tf_nav::EdgeBlacklist *own, float now, tf_nav::Path &out, const tf_nav::ILinkCost *cost = nullptr, int dangerTeam = -1, bool ignoreLearned = false );		// P15cg.1: ignoreLearned = a fresh attempt past the map-wide blocks
 // P15cm.7c (H50): the same to the nearest by route of the flagged nodes (goal[node] != 0); out ends at that node
 tf_nav::SearchResult FindPathToAny( int from, const unsigned char *goal, tf_nav::AbilityMask m, const tf_nav::EdgeBlacklist *own, float now, tf_nav::Path &out, const tf_nav::ILinkCost *cost = nullptr, int dangerTeam = -1 );
+void GrantSearches( int count );		// P15cx.2: allow the next `count` searches of this frame (the one-time route search of a hostage round)
 #ifdef TF_DEV_TESTS
 void ResetSearchBudget( void );		// tests: more than the per-frame number of searches in one command
 #endif

@@ -39,18 +39,27 @@ public:
 
 struct RouteSet
 {
-	tf_nav::Path *path[tf_bot_flank::kMaxRoutes] = {};
+	tf_nav::Path *path[tf_bot_flank::kMaxCandidates] = {};
 	int n = 0;
-	float len[tf_bot_flank::kMaxRoutes] = {};
-	float shared[tf_bot_flank::kMaxRoutes] = {};
+	float len[tf_bot_flank::kMaxCandidates] = {};
+	float shared[tf_bot_flank::kMaxCandidates] = {};
 	int found = 0, rejected = 0;
 	void Free( void );
 };
 enum class Result : unsigned char { Found = 0, Busy, NoRoute };
+// P15cx.2 (H151, H158): the search options. The bomb retake keeps the defaults ( 2.5 x route 1, 5 attempts, the last 15 m compared, 3 routes ); the hostage escort routes use
+// { kHostageMaxDetour, 10, true, kMaxCandidates }: up to 4 x route 1, distinctness measured without each route's first and last 15 m (routes may share the way out of the hostage spot and into the zone), up to 5 kept
+struct FindOptions
+{
+	float maxDetour = tf_bot_flank::kMaxDetour;
+	int attempts = 5;
+	bool trimBothEnds = false;
+	int maxKeep = tf_bot_flank::kMaxRoutes;
+};
 
 // from `from` to the node `to` (goal == nullptr) or to the nearest node flagged in `goal` (one byte per graph node); mask / base: the walker's abilities and link view (base may be null);
 // dangerTeam: the tf_teams::Team number for the learned danger cost. Busy = this frame's search budget is spent (nothing kept: ask again); NoRoute = no route 1 (or fewer than 2 nodes)
-Result Find( int from, int to, const unsigned char *goal, tf_nav::AbilityMask mask, const tf_nav::ILinkCost *base, int dangerTeam, float now, RouteSet &out );
+Result Find( int from, int to, const unsigned char *goal, tf_nav::AbilityMask mask, const tf_nav::ILinkCost *base, int dangerTeam, float now, RouteSet &out, const FindOptions &opt = FindOptions());
 float RouteLength( const tf_nav::Path &p );		// the length of the floor polyline of a path
 void Points( const tf_nav::Path &p, float ( *out )[3], int cap, int &n );	// the node floor points of a path (n = min( count, cap ))
 }

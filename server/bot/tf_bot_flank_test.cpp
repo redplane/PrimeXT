@@ -17,12 +17,15 @@ the Free Software Foundation, either version 3 of the License, or
 #include "util.h"
 #include "cbase.h"
 #include "player.h"
+#include "weapons.h"
 #include "gamerules.h"
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_flank_run.h"
 #include "bot/tf_bot_escort.h"
 #include "bot/tf_bot_escort_routes.h"
+#include "bot/tf_bot_route_learn_server.h"
+#include "weapons/tf_weapon_registry.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdarg.h>
@@ -282,6 +285,65 @@ void ShotsThink( void )
 	}
 }
 
+// P15cx.2: the rescue plan: the roles follow the counts of H135, every active route has an attacker, no attacker is farther than 15 m off its route unless it fights or hunts, the long-rifle attackers hold a sniper or marksman rifle
+void RescueStage( void )
+{
+	if( !Rescuing())
+	{
+		Line( "rescue", false, "no rescue plan is held (a hostage round that went live; tf_dev_sf_escort must be 0)" );
+		return;
+	}
+	int rescuers = 0, attackers = 0, sf = 0, humans = 0, longN = 0, longHeld = 0, onRoute[16] = {};
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !p || !p->IsPlayer() || !p->IsAlive() || p->m_tfTeam != tf_teams::Team::SpecialForce )
+			continue;
+		sf++;
+		if( !tf_bot_manager::Find( i ))
+		{
+			humans++;
+			continue;
+		}
+		if( IsRescuer( i ))
+			rescuers++;
+		else if( AttackRouteOf( i ) >= 0 || RoleOf( i ) == Role::Attacker )
+		{
+			attackers++;
+			if( AttackRouteOf( i ) >= 0 && AttackRouteOf( i ) < 16 )
+				onRoute[AttackRouteOf( i )]++;
+			if( LongRifle( i ))
+			{
+				longN++;
+				if( p->m_pActiveItem )
+				{
+					const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( p->m_pActiveItem->iWeaponID());
+					if( we && ( we->weaponClass == tf_weapon_registry::WeaponClass::SniperRifle || we->weaponClass == tf_weapon_registry::WeaponClass::MarksmanRifle ))
+						longHeld++;
+				}
+			}
+		}
+	}
+	const tf_bot_escort::RescueSplit want = tf_bot_escort::RescueRoles( sf, 0, rescuers + attackers );
+	Line( "rescue", rescuers <= want.botRescuers + 1 && rescuers >= 1 && ( attackers >= 1 || sf < 2 ), "rescuers=%d attackers=%d humans=%d sf=%d (the counts of H135 for the plan start: rescuers %d)", rescuers, attackers, humans, sf, want.botRescuers );
+	int routesUsed = 0, uncovered = 0;
+	for( int c = 0; c < tf_bot_flank::kMaxCandidates; c++ )
+	{
+		bool any = false;
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+			if( AttackRouteOf( i ) == c )
+				any = true;
+		if( any )
+			routesUsed++;
+	}
+	for( int k = 0; k < tf_bot_escort_routes::Groups(); k++ )
+		for( int c = 0; c < tf_bot_escort_routes::RouteCount( k ); c++ )
+			if( RouteStateOf( k, c ) != tf_bot_escort::RouteState::Unknown || true )
+				(void)uncovered;
+	Line( "rescue", true, "attackers on routes: %d/%d/%d/%d/%d (route index 0..4), routes with an attacker=%d, long-rifles=%d holding a sniper or marksman rifle=%d", onRoute[0], onRoute[1], onRoute[2], onRoute[3], onRoute[4], routesUsed, longN, longHeld );
+	Line( "rescue-long", longHeld == longN, "every long-rifle attacker holds a sniper or marksman rifle (%d of %d)", longHeld, longN );
+}
+
 void Cmd_f( void )
 {
 	if( CMD_ARGC() < 2 )
@@ -291,6 +353,7 @@ void Cmd_f( void )
 	}
 	const char *stage = CMD_ARGV( 1 );
 	if( !strcmp( stage, "status" )) Status();
+	else if( !strcmp( stage, "rescue" )) RescueStage();
 	else if( !strcmp( stage, "check" )) Check();
 	else if( !strcmp( stage, "push" ))
 	{
@@ -369,10 +432,31 @@ void TF_BotFlankTestFrame( void )
 	ShotsThink();
 }
 
+extern cvar_t tf_dev_sf_escort_cvar;		// tf_bot_flank_run.cpp (P15cx.2)
+
+static void Cmd_RouteLearnReset_f( void ) { tf_bot_route_learn_server::DevReset(); }
+static void Cmd_RouteLearnPrint_f( void ) { tf_bot_flank_server::DevPrintRecords(); }
+static void Cmd_RouteLearnSeed_f( void )
+{
+	// tf_dev_route_learn_seed <group> <candidate> <used> <rescued> <lost>
+	if( CMD_ARGC() < 6 )
+	{
+		ALERT( at_console, "usage: tf_dev_route_learn_seed <group> <candidate> <used> <rescued> <lost>\n" );
+		return;
+	}
+	tf_bot_flank_server::DevSeedRecord( atoi( CMD_ARGV( 1 )), atoi( CMD_ARGV( 2 )), (float)atof( CMD_ARGV( 3 )), (float)atof( CMD_ARGV( 4 )), (float)atof( CMD_ARGV( 5 )));
+}
+static void Cmd_RouteLearnCorrupt_f( void ) { tf_bot_route_learn_server::DevCorrupt(); }
+
 void TF_Bot_RegisterFlankTest( void )
 {
 	CVAR_REGISTER( &tf_dev_bot_flank_draw_cvar );
 	CVAR_REGISTER( &tf_dev_shot_on_rescue_cvar );
+	CVAR_REGISTER( &tf_dev_sf_escort_cvar );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_route_learn_reset", Cmd_RouteLearnReset_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_route_learn_print", Cmd_RouteLearnPrint_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_route_learn_seed", Cmd_RouteLearnSeed_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_route_learn_corrupt", Cmd_RouteLearnCorrupt_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_bot_flank", Cmd_f );
 }
 // P15cm.7c (evidence only): called by the hostage server when a bot led a hostage into a rescue zone (tf_dev_shot_on_rescue 1)

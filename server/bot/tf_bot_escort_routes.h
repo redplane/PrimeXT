@@ -27,10 +27,17 @@ int Groups( void );				// the hostage groups (the hostages' positions when the r
 bool GroupCentre( int group, float out[3] );
 int GroupOf( int hostageEnt );			// the group of a hostage entity, -1 none
 int ZoneOf( int group );			// the nearest rescue zone the group's route 1 reaches, -1 none
-int RouteCount( int group );			// 0 .. 3
+int RouteCount( int group );			// 0 .. tf_bot_flank::kMaxCandidates (P15cx.2: the candidates; 0 .. 3 with tf_dev_sf_old 1)
 int RoutePoints( int group, int route, float ( *out )[3], int cap );	// the route's node floor points, from the hostages to the zone (count written)
 float RouteLength( int group, int route );	// u
 int ZoneEntrances( int zone, float ( *out )[3], int cap );	// the merged entrances of a zone (the escort routes 15 m before it)
+// P15cx.2 (H153): a long hall is a straight stretch of an escort route with a clear line of sight of at least 40 m (measured when the routes are found, cached by the route geometry)
+struct Hall { int from, to; float lenU; Vector nearEnd, farEnd; };		// from / to: route point indices (from < to, the direction hostages -> zone); nearEnd = pts[from], farEnd = pts[to]
+int Halls( int group, int route, Hall *out, int cap );
+int HallCount( void );				// the halls of every route of every group (0 when the routes are not ready)
+bool RouteMiddle( int group, int route, float out[3] );	// the point half way along the route
+int GroupCell( int group );			// P15cx.2 (H158): the 128 u cell of the group's centre (the route-record key)
+int RouteCells( int group, int route, int *out, int cap );	// the middle cells of the route (every 4th node without the first and last 15 m, at most tf_bot_route_learn::kMaxCells)
 int RoutesReaching( int zone );			// the routes (all groups) that end in that zone
 // zones within kZoneClusterU of each other (single link) are one place to hold (cs_assault has 8 fallback zones, one per spawn point): the holders are counted and dealt per cluster
 constexpr float kZoneClusterU = 15.0f * 39.37f;
