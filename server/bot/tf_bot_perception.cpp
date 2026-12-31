@@ -407,7 +407,8 @@ int ProtectedHostages( CBasePlayer *shooter, float ( *feet )[3], float *height, 
 	tf_bot::HostageView hv[tf_hostage_server::kMaxRecords];
 	const int nh = tf_hostage_server::Snapshot( hv, tf_hostage_server::kMaxRecords, nullptr );
 	living = nh;
-	const bool rebel = shooter->m_tfTeam == tf_teams::Team::Rebel && !everyHostage;		// P15cu.6b: the knife spares every hostage (a Special Force-led one too: a ghost hits it only under the hunter rule)
+	const bool rebel = shooter->m_tfTeam == tf_teams::Team::Rebel;		// P15cv.5 (H127): a Rebel (a ghost's knife too) holds fire for no hostage
+	( void )everyHostage;		// P15cu.6b: the knife spares every hostage (a Special Force-led one too: a ghost hits it only under the hunter rule)
 	int nk = 0;
 	for( int i = 0; i < nh && nk < cap; i++ )
 	{

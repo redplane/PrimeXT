@@ -7,17 +7,17 @@ tf_test_bot_hostage <stage> [args], every result a line "TFBOTHTEST stage=<s> ..
   lead                       ok when a bot led a hostage into a rescue zone (the rescued count and the bot rescue count are above 0)
   flee                       a gunfight mark at a hostage that follows a bot: a coward flees, a neutral pauses (the stage keeps its entity for "return")
   return                     ok when the hostage that fled follows a bot again (a Special Force bot went back for it)
-  guard                      ok when the Rebel holders hold within 15 m of their zone (P15ct.4; the P15cq.9 group guards are checked with tf_dev_rebel_old 1)
+  guard                      ok when the Rebel holders hold within 15 m of their zone (P15ct.4)
   escort                     P15ct.5: ok when the escort plan's roles follow EscortRoles and within 60 s a leader has followers and an escort walked 6-12 m ahead of him; prints the roles
   rescue-first               P15ct.5: part 1 (H111) a frozen Rebel 10 m from a leader with followers: he shoots from his route, stops at most 2 s, stays within 3 m of it, walks on; part 2 (H112) the leader is killed with no teammate within 10 m:
                              a fetcher is named within 1 s and leads the Lost hostages on; part 3 (H112) a hostage escaping alone gets an escort within 5 m; part 4 (H110) for 60 s no Special Force bot is off a rescue role while a hostage needs rescue
   holdzone                   P15ct.4: ok when the zone split follows ZoneHolderCount, every holder stands within 15 m of its zone and every zone has a holder while holders last; prints holders per zone and the posts
-  hunt-ambush [seconds]      P15ct.4b: ok when every living hunter stands at its ambush point (15-30 m along its escort route from the hostages) and reached it within [150] s of the round going live; run it isolated: tf_dev_hunt_blind 1 (hunters see no enemy), tf_dev_bot_pause 1 sf, arm-god
   holdfire-rebel / holdfire-rebel-check   a Rebel shoots at a Special Force bot with a Held hostage in the line: ok when it held fire (P15cq.9, H63)
-  holdfire-rebel-sf          the same with the hostage led by Special Force (SetLeader): "holdfire-rebel-check" is ok when the Rebel fired through it
+  holdfire-rebel-sf          the same with the hostage led by Special Force (SetLeader): "holdfire-rebel-check" is ok when no Rebel shot was held for a hostage (P15cv.5: a Rebel holds for none)
   leash-far / leash-near / leash-check   P15cq.11, P15ct.4: a zone holder 19 m from its zone with a frozen Special Force target 30 m (far) or 19 m (near) from the zone: far = it walks back to within 15 m (TFBOTH leash) and fires on the walk when the target is in range (R4), near = no walk back; it never goes beyond 23 m
-  hunt-setup [last]          a frozen Special Force bot leads a hostage 6 m from a Rebel hunter ("last": every other hostage is killed first); the team deals the hunters over the leader (TFBOTH hunt lines)
-  hunt-check [none]          ok when every living hunter chases while a hostage is led and a holder never does (none: when every hunter is back in its ambush); hunt-end ends the rescue (the hostage loses its leader)
+  hunt / hunt-move / hunt-check   P15cv.5 (H127): ok when every hunter that walks to a known group walks to a place it knows (wall=0); hunt-move puts the hostages of the first such hunter's group 60 m or more away, hunt-check 15 s later: it goes to the last known place, never to the new one (lastknown=1 wall=0)
+  holdershot / holdershot-check   P15cv.5: a hostage escaping alone is put 8 m in front of a holder; ok when the holder shot it
+  huntsf / huntsf-check      P15cv.5: every known place of every hunter is marked searched; ok when the hunters' goal is hunt-sf
   holdfire                   puts a Special Force bot, a hostage and a frozen Rebel in a line (the hostage between them) on open floor
   holdfire-check             ok when the line-of-fire rule held shots since "holdfire" and the hostage is unhurt
   lead-links                 for the first leading bot: the route to the nearest zone with the hostage's links has no node or link a hostage cannot take; the player's route may have some
@@ -51,6 +51,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_perception.h"
 #include "bot/tf_bot_hostage.h"
 #include "bot/tf_bot_escort_routes.h"
+#include "bot/tf_bot_hostage_intel.h"
 #include "bot/tf_bot_escort.h"
 #include "bot/tf_bot_flank_run.h"
 #include "bot/tf_bot_map.h"
@@ -194,8 +195,6 @@ void Return( void )
 	Line( "return", h->Following() && IsBot( h->Leader()), "ent=%d following=%d bot-leader=%d cowering=%d bots-returning=%d", g_fleeEnt, h->Following() ? 1 : 0, IsBot( h->Leader()) ? 1 : 0, h->Cowering() ? 1 : 0, returning );
 }
 
-void GuardOld( void );
-
 // the centre of the guard area of a Rebel bot: a holder's zone, or (tf_dev_rebel_old) the hostage group of a P15cq.9 guard
 bool GuardAreaOf( int slot, Vector &centre )
 {
@@ -264,94 +263,7 @@ void HoldZone( const char *stageName )
 
 void Guard( void )
 {
-	if( tf_dev_rebel_old_cvar.value <= 0.0f )
-	{
-		HoldZone( "guard" );
-		return;
-	}
-	GuardOld();
-}
-
-// P15ct.4b: every living hunter must stand at its ambush point, and have got there within the limit after the round went live (default 150 s, `hunt-ambush <seconds>`: cs_italy's hunters walk about 150 m).
-// Run it isolated (tf_dev_hunt_blind 1: the hunters see no enemy; tf_dev_bot_pause 1 sf; tf_test_bot_hostage arm-god) so only the walk is measured.
-void HuntAmbush( void )
-{
-	const float limit = CMD_ARGC() > 2 ? (float)atof( CMD_ARGV( 2 )) : 150.0f;
-	int hunters = 0, ok = 0, young = 0;
-	float slowest = 0.0f;
-	char who[240] = "";
-	for( int i = 1; i <= gpGlobals->maxClients; i++ )
-	{
-		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
-		CTfBot *b = tf_bot_manager::Find( i );
-		if( !IsHunter( p, b ))
-			continue;
-		hunters++;
-		Vector at;
-		const bool has = b->AmbushPoint( at );
-		const bool here = b->AmbushArrived();
-		const float t = b->AmbushArrivedAt();
-		int group = -1;
-		const int route = tf_bot_team::HostageHuntRoute( i, group );
-		Vector centre;
-		const float fromH = tf_bot_team::HostageGroupCentre( group, centre ) && has ? ( at - centre ).Length2D() / 39.37f : -1.0f;
-		const float left = has ? ( at - p->pev->origin ).Length2D() / 39.37f : -1.0f;
-		const bool good = here && t >= 0.0f && t <= limit && b->HuntLeader() <= 0;
-		if( !here && b->LiveAge() >= 0.0f && b->LiveAge() < limit )
-			young++;		// its round is younger than the limit: it may still arrive in time
-		if( good )
-			ok++;
-		if( t > slowest )
-			slowest = t;
-		snprintf( who + strlen( who ), sizeof( who ) - strlen( who ), "%s%d:R%d/G%d %s", who[0] ? ", " : "", i, route + 1, group, here ? "arrived" : "NOT-arrived" );
-		if( here )
-			snprintf( who + strlen( who ), sizeof( who ) - strlen( who ), " t=%.1fs", t );
-		else
-			snprintf( who + strlen( who ), sizeof( who ) - strlen( who ), " %.0fm-left", left );
-		ALERT( at_console, "TFBOTHTEST ambush-bot slot=%d phase=%s group=%d route=%d ambush=%d arrived=%d t=%.1f left=%.1f m straight-from-hostages=%.0f m bad-nodes=%d chasing=%d\n", i, tf_bot::HuntPhaseName( b->HuntPhaseNow()), group, route + 1, has ? 1 : 0, here ? 1 : 0, t, left, fromH, b->AmbushBadCount(), b->HuntLeader() > 0 ? 1 : 0 );
-	}
-	if( young > 0 && ok < hunters )
-	{
-		ALERT( at_console, "TFBOTHTEST stage=hunt-ambush pending: %d hunter(s) have not arrived yet and their round is younger than %.0f s (asked again later) | %s\n", young, limit, who );
-		return;
-	}
-	Line( "hunt-ambush", hunters > 0 && ok == hunters, "hunters=%d arrived-within-%.0fs=%d slowest=%.1fs | %s", hunters, limit, ok, slowest, who );
-}
-
-void GuardOld( void )
-{
-	const int groups = tf_bot_team::HostageGroupCount();
-	int rebels = 0, guards = 0, perGroup[tf_bot::kMaxSites] = {};
-	float farthest = 0.0f;
-	int arrived = 0;
-	for( int i = 1; i <= gpGlobals->maxClients; i++ )
-	{
-		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
-		CTfBot *b = tf_bot_manager::Find( i );
-		if( !p || !p->IsPlayer() || !p->IsAlive() || !b || p->m_tfTeam != tf_teams::Team::Rebel )
-			continue;
-		rebels++;
-		const int g = tf_bot_team::HostageGuardGroup( i );
-		if( g < 0 )
-			continue;
-		guards++;
-		if( g < tf_bot::kMaxSites )
-			perGroup[g]++;
-		Vector c;
-		if( tf_bot_team::HostageGroupCentre( g, c ))
-		{
-			const float d = ( p->pev->origin - c ).Length2D();
-			if( d > farthest )
-				farthest = d;
-			if( d <= tf_bot::kGuardRadius + 48.0f )
-				arrived++;		// P15cq.9: the 15 m area (a bot stands within a node radius of its post)
-		}
-		ALERT( at_console, "TFBOTHTEST guard slot=%d group=%d role=%s dist=%.0f\n", i, g, b->RoleLogName(), c.x == 0 && c.y == 0 ? -1.0f : ( p->pev->origin - c ).Length2D());
-	}
-	char al[80] = "";
-	for( int g = 0; g < groups && g < tf_bot::kMaxSites; g++ )
-		snprintf( al + strlen( al ), sizeof( al ) - strlen( al ), "%sH%d:%d", g ? "," : "", g, perGroup[g] );
-	Line( "guard", groups > 0 && guards == tf_bot::HostageGuardCount( rebels ) && arrived == guards, "groups=%d rebels=%d guards=%d (rule %d: every Rebel bot) arrived-within-15m=%d farthest=%.0f alloc=%s", groups, rebels, guards, tf_bot::HostageGuardCount( rebels ), arrived, farthest, al );
+	HoldZone( "guard" );
 }
 
 bool ClearLine( const Vector &from, const Vector &to )
@@ -417,16 +329,17 @@ void HoldFire( int mode = 0 )
 				}
 			}
 		}
-		for( int k = 0; k < 8; k++ )
+		for( int k = 0; k < 24; k++ )
 		{
-			const float a = (float)k * 45.0f * 3.14159265f / 180.0f;
+			const float D = k < 8 ? 200.0f : ( k < 16 ? 140.0f : 100.0f );		// P15cv.5: the hostage rooms of the cs_ maps are small: the Rebel and the Special Force bot may stand as near as 100 u on each side
+			const float a = (float)( k % 8 ) * 45.0f * 3.14159265f / 180.0f;
 			const Vector dir( cosf( a ), sinf( a ), 0 );
-			const Vector near1 = feet + Vector( 0, 0, 38 ) - dir * 200.0f, far1 = feet + Vector( 0, 0, 38 ) + dir * 200.0f;
+			const Vector near1 = feet + Vector( 0, 0, 38 ) - dir * D, far1 = feet + Vector( 0, 0, 38 ) + dir * D;
 			if( !ClearLine( near1, far1 ))
 				continue;
 			// the Rebel stands frozen behind the hostage, the Special Force bot in front of it, both on the hostage's floor line
-			Place( sf, feet - dir * 200.0f, dir );
-			Place( rebel, feet + dir * 200.0f, dir * -1.0f );
+			Place( sf, feet - dir * D, dir );
+			Place( rebel, feet + dir * D, dir * -1.0f );
 			g_rebelShoots = rebelShoots;
 			g_holdMode = mode;
 			if( rebelShoots )
@@ -456,7 +369,7 @@ void HoldFire( int mode = 0 )
 			g_holdHostage = ents[i]->entindex();
 			g_holdHealth = ents[i]->pev->health;
 			CTfBot *rbLine = tf_bot_manager::Find( rebel->entindex());
-			Line( "holdfire", true, "hostage=%d sf=%d rebel=%d (%s) dir=%d holds-before=%d hostage-health=%.0f", g_holdHostage, sf->entindex(), rebel->entindex(), rbLine ? rbLine->RoleLogName() : "?", k * 45, g_holdBase, g_holdHealth );
+			Line( "holdfire", true, "hostage=%d sf=%d rebel=%d (%s) dir=%d d=%.0f holds-before=%d hostage-health=%.0f", g_holdHostage, sf->entindex(), rebel->entindex(), rbLine ? rbLine->RoleLogName() : "?", ( k % 8 ) * 45, D, g_holdBase, g_holdHealth );
 			return;
 		}
 	}
@@ -470,17 +383,8 @@ void HoldFireCheck( void )
 	const int holds = tf_bot_perception::HostageHolds() - g_holdBase;
 	if( g_rebelShoots )
 	{
-		const int passes = tf_bot_perception::HostageRebelPasses() - g_passBase;
-		if( g_holdMode == 1 )
-		{
-			// P15cq.9 (H63): the hostage is Held: a Rebel bot holds fire with it in the line, whatever the stage's other bots do
-			// ok = no Rebel shot went through the Held hostage and it is unhurt; holds > 0 shows a shot was really held (the bots of the stage may not get a line on each other: then holds is 0 and the rule is shown by the self-test and the natural rounds)
-			// P15cq.11: meaningful only when the Rebel really had the Special Force bot as its target (target-frames > 0) and a shot was held (holds > 0): then no shot went through the Held hostage and it is unhurt
-			Line( "holdfire-rebel-check", passes == 0 && alive && e->pev->health >= g_holdHealth && holds > 0 && g_holdTargetSeen > 0, "mode=held rebel-holds=%d rebel-passes=%d rebel-target-frames=%d hostage-alive=%d health=%.0f (was %.0f)%s", holds, passes, g_holdTargetSeen, alive ? 1 : 0, alive ? e->pev->health : 0.0f, g_holdHealth, holds > 0 && g_holdTargetSeen > 0 ? "" : " (no held shot or the Rebel never targeted the Special Force bot: nothing was shown)" );
-			return;
-		}
-		// P15cq.11: a Special Force-led hostage does not limit a Rebel: ok when shots were taken through it (rebel-passes) or it was hit (a hunter fires by its own pick, which the pass counter does not see)
-		Line( "holdfire-rebel-check", passes > 0 || !alive || e->pev->health < g_holdHealth, "rebel-passes=%d (shots a Rebel took with the hostage in the line) sf-holds-meanwhile=%d (other Special Force bots; the plain holdfire stage pins the SF hold) hostage-alive=%d health=%.0f (was %.0f)", passes, holds, alive ? 1 : 0, alive ? e->pev->health : 0.0f, g_holdHealth );
+		// P15cv.5 (H127): a Rebel holds fire for no hostage, Held or led by Special Force: ok when no shot of this Rebel was held for a hostage and it really had the Special Force bot as its target
+		Line( "holdfire-rebel-check", holds == 0 && g_holdTargetSeen > 0, "mode=%s rebel-holds=%d rebel-target-frames=%d hostage-alive=%d health=%.0f (was %.0f): a Rebel never holds for a hostage", g_holdMode == 1 ? "held" : "led-by-sf", holds, g_holdTargetSeen, alive ? 1 : 0, alive ? e->pev->health : 0.0f, g_holdHealth );
 		return;
 	}
 	CTfBot *shooter = g_holdSfSlot > 0 ? tf_bot_manager::Find( g_holdSfSlot ) : nullptr;
@@ -502,103 +406,244 @@ CBasePlayer *FirstBot( tf_teams::Team team, int skip = 0 )
 	return nullptr;
 }
 
-// hunt-setup [last]: a Special Force bot (frozen, godmode) leads a hostage 6 m from a Rebel guard on open floor; "last" first kills every other hostage (the led one is then the last living, none rescued: H60 / H78)
-CBasePlayer *FirstHunter( void )
+// ---- P15cv.5 (H127): the Rebel hunters and holders ----
+// hunt: ok when every living hunter that walks to a known group walks to a place it knows (a start place, or what it saw or heard), never to a hostage's real position it has no entry for (wall=0)
+// hunt-move: every hostage of the first such hunter's group is put 60 m or more away (a position only); hunt-check 15 s later: the hunter goes to the last known place, never to the new one
+int g_hmSlot = 0, g_hmMoved = 0;
+Vector g_hmFrom, g_hmTo;
+
+bool NearKnown( int slot, const Vector &at, float within, int *srcOut = nullptr )
 {
-	CBasePlayer *any = nullptr;
+	for( int i = 0; i < tf_bot_hostage_intel::Count( slot ); i++ )
+	{
+		const tf_bot_hostage_intel::Entry *e = tf_bot_hostage_intel::At( slot, i );
+		if( !e || !e->valid || e->gone )
+			continue;
+		if(( Vector( e->pos[0], e->pos[1], e->pos[2] ) - at ).Length2D() <= within )
+		{
+			if( srcOut )
+				*srcOut = e->source;
+			return true;
+		}
+	}
+	return false;
+}
+
+void HuntStage( void )
+{
+	int hunters = 0, walking = 0, known = 0, wall = 0, shooting = 0, hunt = 0, none = 0;
+	char who[200] = "";
+	CBaseEntity *ents[tf_hostage_server::kMaxRecords];
+	const int nh = tf_hostage_server::HostageEntities( ents, tf_hostage_server::kMaxRecords );
 	for( int i = 1; i <= gpGlobals->maxClients; i++ )
 	{
 		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
 		CTfBot *b = tf_bot_manager::Find( i );
 		if( !IsHunter( p, b ))
 			continue;
-		if( b->AmbushArrived())
-			return p;		// P15ct.4b: a hunter that stands at its ambush (the stray stage needs one that can act)
-		if( !any )
-			any = p;
+		hunters++;
+		const tf_bot::RebelGoal g = b->RebelGoalNow();
+		snprintf( who + strlen( who ), sizeof( who ) - strlen( who ), "%s%d:%s", who[0] ? "," : "", i, tf_bot::RebelGoalName( g ));
+		if( g == tf_bot::RebelGoal::ShootHostage ) shooting++;
+		else if( g == tf_bot::RebelGoal::HuntSf ) hunt++;
+		else if( g == tf_bot::RebelGoal::None ) none++;
+		if( g != tf_bot::RebelGoal::KnownGroup )
+			continue;
+		walking++;
+		int src = -1;
+		if( NearKnown( i, b->HuntGroupTarget(), 2.0f * tf_bot::kHostageGroupRadius, &src ))
+			known++;
+		// a target on a hostage that is no longer at its start place counts as a wall peek unless this bot saw or heard that hostage there
+		for( int k = 0; k < nh; k++ )
+		{
+			if(( ents[k]->pev->origin - b->HuntGroupTarget() ).Length2D() > 2.0f )
+				continue;
+			const tf_bot_hostage_intel::Entry *e = tf_bot_hostage_intel::Find( i, ents[k]->entindex());
+			if( !e || e->source == tf_bot_hostage_intel::kStart )
+			{
+				float starts[tf_hostage_server::kMaxRecords][3];
+				const int ns = tf_hostage_server::RecordOrigins( starts, tf_hostage_server::kMaxRecords );
+				bool atStart = false;
+				for( int q = 0; q < ns; q++ )
+					atStart = atStart || ( Vector( starts[q][0], starts[q][1], starts[q][2] ) - ents[k]->pev->origin ).Length2D() < 8.0f * 39.37f;
+				if( !atStart )
+					wall++;
+			}
+		}
 	}
-	return any;
+	Line( "hunt", hunters > 0 && known == walking && wall == 0, "hunters=%d goals=%s walking-to-known-group=%d target-is-known=%d wall=%d shooting=%d hunt-sf=%d none=%d", hunters, who, walking, known, wall, shooting, hunt, none );
 }
 
-void HuntSetup( bool last )
+void HuntMove( void )
 {
-	CBasePlayer *rebel = FirstHunter();
-	CBasePlayer *sf = FirstBot( tf_teams::Team::SpecialForce );
-	CBaseEntity *ents[tf_hostage_server::kMaxRecords];
-	const int n = tf_hostage_server::HostageEntities( ents, tf_hostage_server::kMaxRecords );
-	if( !rebel || !sf || n == 0 )
+	CTfBot *hb = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients && !hb; i++ )
 	{
-		Line( "hunt-setup", false, "needs a Rebel hunter, a Special Force bot and a hostage (rebel=%d sf=%d hostages=%d)", rebel ? 1 : 0, sf ? 1 : 0, n );
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		CTfBot *b = tf_bot_manager::Find( i );
+		if( IsHunter( p, b ) && b->RebelGoalNow() == tf_bot::RebelGoal::KnownGroup )
+		{
+			hb = b;
+			g_hmSlot = i;
+		}
+	}
+	if( !hb )
+	{
+		Line( "hunt-move", false, "no hunter walks to a known group" );
+		return;
+	}
+	g_hmFrom = hb->HuntGroupTarget();
+	// the new place: the rescue zone farthest from the group (hostages there are out of the hunter's sight and hearing)
+	float bd = -1.0f;
+	Vector far1 = g_hmFrom;
+	for( int z = 0; z < tf_hostage_server::ZoneCount(); z++ )
+	{
+		Vector zp;
+		if( tf_hostage_server::ZonePoint( z, zp ) && ( zp - g_hmFrom ).Length() > bd )
+		{
+			bd = ( zp - g_hmFrom ).Length();
+			far1 = zp;
+		}
+	}
+	g_hmMoved = 0;
+	for( int i = 0; i < tf_bot_hostage_intel::Count( g_hmSlot ); i++ )
+	{
+		const tf_bot_hostage_intel::Entry *e = tf_bot_hostage_intel::At( g_hmSlot, i );
+		if( !e || !e->valid || e->gone || ( Vector( e->pos[0], e->pos[1], e->pos[2] ) - g_hmFrom ).Length2D() > 2.0f * tf_bot::kHostageGroupRadius )
+			continue;
+		CBaseEntity *he = CBaseEntity::Instance( INDEXENT( e->ent ));
+		CNpcHostage *h = Hostage( he );
+		if( !h || !h->IsAlive())
+			continue;
+		h->DevResetCall();
+		UTIL_SetOrigin( he, far1 + Vector( 0, 0, 40 + 40.0f * g_hmMoved ));
+		g_hmMoved++;
+	}
+	g_hmTo = far1;
+	Line( "hunt-move", g_hmMoved > 0 && bd >= 60.0f * 39.37f, "hunter=%d moved=%d hostages from (%.0f %.0f) to (%.0f %.0f), %.0f m", g_hmSlot, g_hmMoved, g_hmFrom.x, g_hmFrom.y, far1.x, far1.y, bd / 39.37f );
+}
+
+void HuntCheck( void )
+{
+	CTfBot *b = tf_bot_manager::Find( g_hmSlot );
+	CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( g_hmSlot );
+	if( !b || !p || !p->IsAlive())
+	{
+		Line( "hunt-check", false, "the hunter %d is gone", g_hmSlot );
+		return;
+	}
+	const bool toNew = ( b->HuntGroupTarget() - g_hmTo ).Length2D() < 2.0f * tf_bot::kHostageGroupRadius && b->RebelGoalNow() == tf_bot::RebelGoal::KnownGroup;
+	const bool toOldOrElse = ( b->HuntGroupTarget() - g_hmFrom ).Length2D() < 2.0f * tf_bot::kHostageGroupRadius || b->RebelGoalNow() != tf_bot::RebelGoal::KnownGroup;
+	Line( "hunt-check", !toNew, "lastknown=%d wall=%d hunter=%d goal=%s target=(%.0f %.0f) old=(%.0f %.0f) new=(%.0f %.0f)", toOldOrElse ? 1 : 0, toNew ? 1 : 0, g_hmSlot, tf_bot::RebelGoalName( b->RebelGoalNow()),
+		b->HuntGroupTarget().x, b->HuntGroupTarget().y, g_hmFrom.x, g_hmFrom.y, g_hmTo.x, g_hmTo.y );
+}
+
+// holdershot: a hostage set Escaping alone is put 8 m in front of a holder; holdershot-check 6 s later: ok when the holder shot it (health down or dead)
+int g_hsHostage = 0, g_hsHolder = 0;
+float g_hsHealth = 0.0f;
+void HolderShot( void )
+{
+	CBasePlayer *holder = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients && !holder; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		CTfBot *b = tf_bot_manager::Find( i );
+		if( p && b && p->IsAlive() && p->m_tfTeam == tf_teams::Team::Rebel && b->MissionRole() == tf_bot::Role::HoldZone )
+			holder = p;
+	}
+	CBaseEntity *ents[tf_hostage_server::kMaxRecords];
+	const int nh = tf_hostage_server::HostageEntities( ents, tf_hostage_server::kMaxRecords );
+	if( !holder || nh == 0 )
+	{
+		Line( "holdershot", false, "needs a living holder and a hostage (holder=%d hostages=%d)", holder ? 1 : 0, nh );
 		return;
 	}
 	CNpcHostage *h = Hostage( ents[0] );
-	const Vector feet = rebel->pev->origin + Vector( 0, 0, rebel->pev->mins.z );
+	const Vector feet = holder->pev->origin + Vector( 0, 0, holder->pev->mins.z );
 	for( int k = 0; k < 16 && h; k++ )
 	{
 		const float a = (float)k * 22.5f * 3.14159265f / 180.0f;
 		const Vector dir( cosf( a ), sinf( a ), 0 );
-		const Vector far1 = feet + dir * 236.0f + Vector( 0, 0, 38 );
-		if( !ClearLine( feet + Vector( 0, 0, 38 ), far1 ))
+		if( !ClearLine( feet + Vector( 0, 0, 38 ), feet + Vector( 0, 0, 38 ) + dir * 320.0f ))
 			continue;
-		if( last )
-			for( int i = 1; i < n; i++ )
-				ents[i]->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 1000.0f, DMG_BULLET );
-		sf->pev->flags |= FL_FROZEN | FL_GODMODE;
-		Place( sf, feet + dir * 236.0f, dir * -1.0f );
-		UTIL_SetOrigin( h, feet + dir * 200.0f + Vector( 0, 0, 38 ));
 		h->DevResetCall();
-		h->SetLeader( sf );
-		g_huntHostage = h->entindex();
-		g_huntSf = sf->entindex();
-		g_huntLast = last;
-		Line( "hunt-setup", true, "rebel=%d sf=%d hostage=%d dir=%.0f last=%d control=%s", rebel->entindex(), sf->entindex(), g_huntHostage, a * 57.2958f, last ? 1 : 0, tf_hostage_control::ControlName( h->ControlNow()));
+		UTIL_SetOrigin( h, feet + dir * 315.0f + Vector( 0, 0, 38 ));
+		h->DevRaise( tf_hostage_control::Event::ZoneRunStart );
+		Place( holder, feet, dir );
+		holder->pev->flags |= FL_FROZEN;		// the holder keeps its place and its view on the hostage (a frozen bot still sees and fires)
+		g_hsHostage = h->entindex();
+		g_hsHolder = holder->entindex();
+		g_hsHealth = h->pev->health;
+		Line( "holdershot", true, "holder=%d hostage=%d state=%s dir=%.0f", g_hsHolder, g_hsHostage, tf_hostage_control::ControlName( h->ControlNow()), a * 57.2958f );
 		return;
 	}
-	Line( "hunt-setup", false, "no open floor 6 m from the Rebel bot" );
+	Line( "holdershot", false, "no open floor 8 m from the holder" );
 }
 
-void HuntCheck( bool expectNone = false )
+void HolderShotCheck( void )
 {
-	int hunters = 0, holders = 0, rebels = 0, chasing = 0, ambushing = 0, holdersChasing = 0;
+	CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( g_hsHolder );
+	if( p )
+		p->pev->flags &= ~FL_FROZEN;
+	CBaseEntity *e = g_hsHostage > 0 ? CBaseEntity::Instance( INDEXENT( g_hsHostage )) : nullptr;
+	const bool dead = !e || !e->IsAlive();
+	const bool hurt = dead || e->pev->health < g_hsHealth;
+	Line( "holdershot-check", hurt, "hostage=%d dead=%d health=%.0f (was %.0f)", g_hsHostage, dead ? 1 : 0, dead ? 0.0f : e->pev->health, g_hsHealth );
+}
+
+// huntsf: every place of every hunter is marked searched (nothing left to find): huntsf-check 1 s later: ok when every hunter's goal is hunt-sf (or none: a Special Force player is in sight)
+void HuntSfStage( void )
+{
+	int n = 0;
+	CBaseEntity *dead[tf_hostage_server::kMaxRecords];
+	const int nd = tf_hostage_server::HostageEntities( dead, tf_hostage_server::kMaxRecords );
+	// the hostages are put at the farthest rescue zone, out of every hunter's hearing and sight (a kill would end the round: half of them dead wins, and a death sound is heard), then every known place is marked searched
+	Vector farZ = g_vecZero;
+	float farD = -1.0f;
+	for( int z = 0; z < tf_hostage_server::ZoneCount() && nd > 0; z++ )
+	{
+		Vector zp;
+		if( tf_hostage_server::ZonePoint( z, zp ) && ( zp - dead[0]->pev->origin ).Length() > farD )
+		{
+			farD = ( zp - dead[0]->pev->origin ).Length();
+			farZ = zp;
+		}
+	}
+	for( int i = 0; i < nd && farD > 0.0f; i++ )
+		UTIL_SetOrigin( dead[i], farZ + Vector( 0, 0, 40 + 40.0f * i ));
 	for( int i = 1; i <= gpGlobals->maxClients; i++ )
 	{
 		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
 		CTfBot *b = tf_bot_manager::Find( i );
-		if( !p || !p->IsPlayer() || !p->IsAlive() || !b || p->m_tfTeam != tf_teams::Team::Rebel )
+		if( !IsHunter( p, b ))
 			continue;
-		rebels++;
-		if( b->MissionRole() == tf_bot::Role::HuntRescue )
-		{
-			hunters++;
-			if( b->HuntLeader() > 0 )
-				chasing++;
-			else
-				ambushing++;
-		}
-		if( b->MissionRole() == tf_bot::Role::HoldZone || b->MissionRole() == tf_bot::Role::GuardHostages )
-		{
-			holders++;
-			if( b->HuntLeader() > 0 )
-				holdersChasing++;
-		}
-		ALERT( at_console, "TFBOTHTEST hunt-bot slot=%d role=%s phase=%s hunt-leader=%d pick=%s\n", i, b->RoleLogName(), tf_bot::HuntPhaseName( b->HuntPhaseNow()), b->HuntLeader(), tf_bot::HuntPickName( b->HuntPickNow()));
+		for( int k = 0; k < tf_bot_hostage_intel::Count( i ); k++ )
+			if( const tf_bot_hostage_intel::Entry *e = tf_bot_hostage_intel::At( i, k ))
+				tf_bot_hostage_intel::MarkGone( i, e->ent );
+		n++;
 	}
-	CBaseEntity *he = g_huntHostage > 0 ? CBaseEntity::Instance( INDEXENT( g_huntHostage )) : nullptr;
-	const tf_round_rules::HostageCounts c = tf_hostage_server::Counts();
-	Line( "hunt-check", holdersChasing == 0 && ( expectNone ? ( hunters >= 1 && chasing == 0 && ambushing == hunters ) : ( hunters >= 1 && chasing == hunters && holders >= 1 )), "rebels=%d hunters=%d chasing=%d (every hunter chases a led hostage's leader; none: back in the ambush) in-ambush=%d holders=%d holders-chasing=%d hostage-alive=%d alive=%d rescued=%d", rebels, hunters, chasing, ambushing, holders, holdersChasing, he && he->IsAlive() ? 1 : 0, c.alive, c.rescued );
+	Line( "huntsf", n > 0, "hunters=%d: every known place is marked gone", n );
 }
 
-void HuntEnd( void )
+void HuntSfCheck( void )
 {
-	CBaseEntity *he = g_huntHostage > 0 ? CBaseEntity::Instance( INDEXENT( g_huntHostage )) : nullptr;
-	CNpcHostage *h = Hostage( he );
-	if( h && h->IsAlive())
-		h->SetLeader( nullptr );
-	CBasePlayer *sf = g_huntSf > 0 ? (CBasePlayer *)UTIL_PlayerByIndex( g_huntSf ) : nullptr;
-	if( sf )
-		sf->pev->flags &= ~( FL_FROZEN | FL_GODMODE );
-	Line( "hunt-end", true, "the rescue is over (the hostage has no leader); the hunters return to guarding at the next team tick" );
+	int hunters = 0, ok = 0;
+	char who[200] = "";
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		CTfBot *b = tf_bot_manager::Find( i );
+		if( !IsHunter( p, b ))
+			continue;
+		hunters++;
+		const tf_bot::RebelGoal g = b->RebelGoalNow();
+		if( g == tf_bot::RebelGoal::HuntSf || g == tf_bot::RebelGoal::None || g == tf_bot::RebelGoal::ShootLeader )
+			ok++;
+		snprintf( who + strlen( who ), sizeof( who ) - strlen( who ), "%s%d:%s", who[0] ? "," : "", i, tf_bot::RebelGoalName( g ));
+	}
+	Line( "huntsf-check", hunters > 0 && ok == hunters, "hunters=%d hunt-sf-or-fight=%d goals=%s", hunters, ok, who );
 }
+
 
 // ---- P15cq.11: the leash of a Rebel guard (D9.3): leash-far / leash-near, then leash-check ----
 // leash-far: the guard is put about 19 m from its group's centre (beyond its 15 m area, inside the 23 m leash) and a frozen Special Force bot stands 25 to 34 m from the centre in its view: it may not chase, it walks back to its post (TFBOTH leash).
@@ -1716,15 +1761,18 @@ void Cmd_f( void )
 	else if( !strcmp( stage, "holdzone" )) HoldZone( "holdzone" );
 	else if( !strcmp( stage, "escort" )) EscortStage();
 	else if( !strcmp( stage, "rescue-first" )) RescueFirstStart();
-	else if( !strcmp( stage, "hunt-ambush" )) HuntAmbush();
+		else if( !strcmp( stage, "hunt" )) HuntStage();
+	else if( !strcmp( stage, "hunt-move" )) HuntMove();
+	else if( !strcmp( stage, "hunt-check" )) HuntCheck();
+	else if( !strcmp( stage, "holdershot" )) HolderShot();
+	else if( !strcmp( stage, "holdershot-check" )) HolderShotCheck();
+	else if( !strcmp( stage, "huntsf" )) HuntSfStage();
+	else if( !strcmp( stage, "huntsf-check" )) HuntSfCheck();
 	else if( !strcmp( stage, "holdfire" )) HoldFire();
 	else if( !strcmp( stage, "holdfire-check" ) || !strcmp( stage, "holdfire-rebel-check" )) HoldFireCheck();
 	else if( !strcmp( stage, "holdfire-rebel" )) HoldFire( 1 );
 	else if( !strcmp( stage, "holdfire-rebel-sf" )) HoldFire( 2 );
-	else if( !strcmp( stage, "hunt-setup" )) HuntSetup( CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "last" ));
-	else if( !strcmp( stage, "hunt-check" )) HuntCheck( CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "none" ));
-	else if( !strcmp( stage, "hunt-end" )) HuntEnd();
-	else if( !strcmp( stage, "leash-far" )) LeashSetup( true );
+				else if( !strcmp( stage, "leash-far" )) LeashSetup( true );
 	else if( !strcmp( stage, "leash-near" )) LeashSetup( false );
 	else if( !strcmp( stage, "leash-check" )) LeashCheck();
 	else if( !strcmp( stage, "lead-links" )) LeadLinks();

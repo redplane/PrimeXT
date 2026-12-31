@@ -4680,19 +4680,8 @@ void TestGhostHostageHunt( void )
 {
 	const float M = tf_bot::kUnitsPerMeter;
 	using tf_hostage_control::Control;
-	Check( GhostHuntsHostage( true, true, true, 100.0f * M ), "hostage hunt: the last hostage with none rescued wins over a reachable leader" );
-	Check( !GhostHuntsHostage( true, true, false, 1.0f * M ), "hostage hunt: a reachable leader is hit first (not the hostage), even next to the zone" );
-	Check( GhostHuntsHostage( false, true, false, 5.0f * M ), "hostage hunt: leader out of reach, hostage 5 m from the zone (inclusive) -> the hostage" );
-	Check( !GhostHuntsHostage( false, true, false, 5.1f * M ), "hostage hunt: leader out of reach, hostage 5.1 m from the zone -> nobody" );
-	Check( !GhostHuntsHostage( false, false, true, 0.0f ), "hostage hunt: a hostage it cannot reach is never the pick" );
-	Check( !GhostHuntsHostage( false, true, false, std::numeric_limits<float>::quiet_NaN() ), "hostage hunt: a NaN zone distance counts as far" );
-	Check( MayStrikeHostage( Control::LedBySf ), "hostage strike: led by Special Force -> may" );
-	Check( !MayStrikeHostage( Control::Held ) && !MayStrikeHostage( Control::Lost )
-		&& !MayStrikeHostage( Control::EscapingAlone ) && !MayStrikeHostage( Control::Rescued ) && !MayStrikeHostage( Control::Dead ), "hostage strike: every other state is protected" );
-	Check( HostageHuntMayGo( 0, 100.0f * M ) && HostageHuntMayGo( 1, 100.0f * M ), "hostage group wait: 0 and 1 watchers -> go" );
-	Check( !HostageHuntMayGo( 2, 100.0f * M ) && !HostageHuntMayGo( 4, 6.0f * M ), "hostage group wait: 2 watchers wait, 6 m from the zone too" );
-	Check( HostageHuntMayGo( 3, 5.0f * M ) && HostageHuntMayGo( 3, 0.0f ), "hostage group wait: within 5 m of a zone the rescue is about to finish -> go" );
-	Check( !HostageHuntMayGo( 2, std::numeric_limits<float>::quiet_NaN() ), "hostage group wait: a NaN zone distance -> the group rule" );
+	Check( HostageHuntMayGo( 0 ) && HostageHuntMayGo( 1 ), "hostage group wait: 0 and 1 watchers -> go" );
+	Check( !HostageHuntMayGo( 2 ) && !HostageHuntMayGo( 4 ), "hostage group wait: 2 or more watchers wait (P15cv.5: the rescue-about-to-finish exception is gone)" );
 	Check( WantsBackArc( 3.0f, false ) && WantsBackArc( 1.0f, false ), "back arc: blind for 3 s or exactly 1 s -> the back" );
 	Check( !WantsBackArc( 0.99f, false ) && !WantsBackArc( 0.0f, false ), "back arc: blind for less than 1 s -> the nearest way" );
 	Check( WantsBackArc( 0.0f, true ), "back arc: a player planting or defusing -> the back" );
@@ -5770,20 +5759,18 @@ void TestDecideHostageTask( void )
 void TestHostageLineOfFire( void )
 {
 	{
-		// P15cq.9 (H63, D9.6): replaces the P15cm.6b rule: a Special Force shooter holds for every hostage, a Rebel for every one that is not led by Special Force
+		// P15cv.5 (H127): a Special Force shooter holds for every living hostage, a Rebel for none
 		using namespace tf_hostage_control;
 		const Control all[] = { Control::Held, Control::LedBySf, Control::Lost, Control::EscapingAlone };
-		bool sfAll = true, rebelOk = true, protectsOk = true;
+		bool sfAll = true, rebelNone = true;
 		for( Control c : all )
 		{
 			sfAll = sfAll && HoldsFireFor( false, c );
-			const bool expect = c != Control::LedBySf;
-			rebelOk = rebelOk && HoldsFireFor( true, c ) == expect;
-			protectsOk = protectsOk && RebelProtects( c ) == expect;
+			rebelNone = rebelNone && !HoldsFireFor( true, c );
 		}
-		Check( sfAll, "P15cq.9 D9.6: a Special Force shooter holds fire for a hostage in every state" );
-		Check( rebelOk && protectsOk, "P15cq.9 D9.6: a Rebel holds fire and frags for Held, Lost and Escaping alone, and not for a Special Force-led hostage" );
-		Check( !RebelProtects( Control::Rescued ) && !RebelProtects( Control::Dead ) && !HoldsFireFor( true, Control::Dead ) && !HoldsFireFor( false, Control::Rescued ), "P15cq.9 D9.6: a rescued or dead hostage protects nothing" );
+		Check( sfAll, "P15cv.5 H127: a Special Force shooter holds fire for a hostage in every state" );
+		Check( rebelNone, "P15cv.5 H127: a Rebel holds fire for no hostage (Held, Led by SF, Lost, Escaping alone)" );
+		Check( !HoldsFireFor( true, Control::Rescued ) && !HoldsFireFor( true, Control::Dead ) && !HoldsFireFor( false, Control::Dead ) && !HoldsFireFor( false, Control::Rescued ), "P15cq.9 D9.6: a rescued or dead hostage protects nothing" );
 	}
 	const float muzzle[3] = { 0, 0, 64 }, target[3] = { 1000, 0, 64 };
 	float feet[1][3] = { { 500, 0, 0 } };
@@ -5878,43 +5865,75 @@ void TestDealZones( void )
 	out[0] = out[1] = out[2] = 9;
 	DealZones( routes1, 3, 0, out );
 	Check( out[0] == 0 && out[1] == 0 && out[2] == 0, "P15ct.4 DealZones: the output is cleared first" );
-	Check( HunterRoute( 0, 3 ) == 0 && HunterRoute( 1, 3 ) == 1 && HunterRoute( 2, 3 ) == 2 && HunterRoute( 3, 3 ) == 0 && HunterRoute( 5, 2 ) == 1 && HunterRoute( 4, 0 ) == 0 && HunterRoute( -1, 3 ) == 0, "P15ct.4 HunterRoute: route 1 first, then route 2 ..., wrapping; no route: 0" );
-	Check( HunterPhaseFor( 0 ) == HuntPhase::Ambush && HunterPhaseFor( -1 ) == HuntPhase::Ambush && HunterPhaseFor( 3 ) == HuntPhase::Chase && !strcmp( HuntPhaseName( HuntPhase::Ambush ), "ambush" ) && !strcmp( HuntPhaseName( HuntPhase::Chase ), "chase" ), "P15ct.4: a hunter chases while it has a leader, else it ambushes" );
 	Check( IsHostageRole( Role::HoldZone ) && !strcmp( RoleName( Role::HoldZone ), "hold-zone" ) && !strcmp( RoleName( Role::HuntRescue ), "hunt-rescue" ) && !strcmp( RoleName( Role::GuardHostages ), "guard-hostages" ), "P15ct.4: the zone holder is a hostage role named hold-zone (the others keep their names)" );
 }
 
-void TestAmbushIndex( void )
+// P15cv.5 (H127): the Rebel hunter's goal
+void TestRebelHunterGoal( void )
 {
-	float line[13][3];		// a straight route, 5 m (196.85 u) apart: 0 .. 60 m
-	unsigned char cover[13] = {};
-	for( int i = 0; i < 13; i++ )
+	// sfThreat wins over everything: the normal fight picks the Special Force target
+	Check( RebelHunterGoal( { true, true, true, 2, true } ) == RebelGoal::None && RebelHunterGoal( { false, false, true, 0, false } ) == RebelGoal::None, "P15cv.5 goal: a Special Force player within 15 m (or who shot the bot) comes before a hostage: none" );
+	Check( RebelHunterGoal( { true, false, false, 0, false } ) == RebelGoal::ShootHostage && RebelHunterGoal( { true, true, false, 3, true } ) == RebelGoal::ShootHostage, "P15cv.5 goal: a hostage in sight is shot, even with a leader in sight" );
+	Check( RebelHunterGoal( { false, true, false, 2, true } ) == RebelGoal::ShootLeader, "P15cv.5 goal: no hostage in sight, a leader in sight: the leader" );
+	Check( RebelHunterGoal( { false, false, false, 1, true } ) == RebelGoal::KnownGroup, "P15cv.5 goal: a known reachable group: walk to it" );
+	Check( RebelHunterGoal( { false, false, false, 2, false } ) == RebelGoal::HuntSf, "P15cv.5 goal: a known group nobody can reach: hunt Special Force" );
+	Check( RebelHunterGoal( { false, false, false, 0, true } ) == RebelGoal::HuntSf, "P15cv.5 goal: no known group left: hunt Special Force" );
+	Check( !strcmp( RebelGoalName( RebelGoal::None ), "none" ) && !strcmp( RebelGoalName( RebelGoal::ShootHostage ), "shoot-hostage" ) && !strcmp( RebelGoalName( RebelGoal::ShootLeader ), "shoot-leader" )
+		&& !strcmp( RebelGoalName( RebelGoal::KnownGroup ), "known-group" ) && !strcmp( RebelGoalName( RebelGoal::HuntSf ), "hunt-sf" ), "P15cv.5 goal: the names" );
+	Check( fabsf( kSfThreatNearU - 15.0f * 39.37f ) < 0.01f && kSfThreatHitS == 2.0f && fabsf( kHostageHearU - 20.0f * 39.37f ) < 0.01f && fabsf( kHostageSeeU - 50.0f * 39.37f ) < 0.01f && fabsf( kGoneReachU - 3.0f * 39.37f ) < 0.01f && kGoneAfterS == 2.0f, "P15cv.5: the 15 m threat, 2 s hit, 20 m hearing, 50 m sight, 3 m / 2 s gone constants" );
+}
+
+void TestRebelShootsHostage( void )
+{
+	const float inside = 10.0f * 39.37f, outside = 30.0f * 39.37f;
+	Check( RebelShootsHostage( true, inside, true, false ), "P15cv.5: a holder shoots a hostage in sight inside its area" );
+	Check( !RebelShootsHostage( true, outside, true, false ), "P15cv.5: a holder never shoots a hostage beyond its leash (23 m of the zone)" );
+	Check( RebelShootsHostage( true, kGuardRadius + kGuardLeash, true, false ) && !RebelShootsHostage( true, kGuardRadius + kGuardLeash + 1.0f, true, false ), "P15cv.5: the holder's limit is exactly 15 m + 8 m" );
+	Check( !RebelShootsHostage( true, inside, true, true ) && !RebelShootsHostage( false, 0.0f, true, true ), "P15cv.5: a Special Force threat comes before the hostage (holder and hunter)" );
+	Check( !RebelShootsHostage( true, inside, false, false ) && !RebelShootsHostage( false, 0.0f, false, false ), "P15cv.5: no hostage in sight: no shot" );
+	Check( RebelShootsHostage( false, 1e9f, true, false ), "P15cv.5: a hunter shoots a hostage in sight wherever it is" );
+	Check( !RebelShootsHostage( true, std::numeric_limits<float>::quiet_NaN(), true, false ), "P15cv.5: a NaN distance is not inside the holder's area" );
+}
+
+void TestKnownGroups( void )
+{
+	IntelView v[5] = {};
+	const float M = 39.37f;
+	auto set = [&]( int i, float x, float y, bool gone, bool valid )
 	{
-		line[i][0] = 5.0f * kHostageUnitsPerMeter * (float)i;
-		line[i][1] = line[i][2] = 0.0f;
-	}
-	// the point nearest 22.5 m: 20 m (index 4) and 25 m (index 5) are both 2.5 m off: the first wins
-	const int plain = AmbushIndex( line, cover, 13 );
-	Check( plain == 4 || plain == 5, "P15ct.4 AmbushIndex: a 60 m route: the point nearest 22.5 m (20 or 25 m)" );
-	cover[3] = 1;		// 15 m: inside the band (15 to 30 m)
-	Check( AmbushIndex( line, cover, 13 ) == 3, "P15ct.4 AmbushIndex: a cover point at 15 m is preferred over a plain point nearer 22.5 m" );
-	cover[3] = 0;
-	cover[6] = 1;		// 30 m: the edge
-	cover[7] = 1;		// 35 m: outside
-	Check( AmbushIndex( line, cover, 13 ) == 6, "P15ct.4 AmbushIndex: the cover point at 30 m is inside, the one at 35 m is ignored" );
-	cover[6] = 0;
-	Check( AmbushIndex( line, cover, 13 ) == plain, "P15ct.4 AmbushIndex: a cover point at 35 m only: ignored" );
-	float finer[7][3];		// 0, 4, 8 ... 24 m: nothing at exactly 22.5 m
-	for( int i = 0; i < 7; i++ )
+		v[i].pos[0] = x;
+		v[i].pos[1] = y;
+		v[i].pos[2] = 0.0f;
+		v[i].gone = gone;
+		v[i].valid = valid;
+	};
+	// the start places: two near each other (3 m), one far (60 m)
+	set( 0, 0, 0, false, true );
+	set( 1, 3.0f * M, 0, false, true );
+	set( 2, 60.0f * M, 0, false, true );
+	float c[4][3];
+	int cnt[4];
+	int n = KnownGroups( v, 3, c, cnt, 4 );
+	Check( n == 2 && cnt[0] == 2 && cnt[1] == 1 && fabsf( c[0][0] - 1.5f * M ) < 0.01f, "P15cv.5 known groups: the start places grouped (3 m apart: one group of 2; 60 m away: another)" );
+	set( 2, 60.0f * M, 0, true, true );
+	n = KnownGroups( v, 3, c, cnt, 4 );
+	Check( n == 1 && cnt[0] == 2, "P15cv.5 known groups: a gone place is ignored" );
+	set( 1, 30.0f * M, 0, false, true );		// a sighting moves the hostage far from its start place
+	n = KnownGroups( v, 3, c, cnt, 4 );
+	Check( n == 2 && cnt[0] == 1 && cnt[1] == 1, "P15cv.5 known groups: a seen move regroups (the place the bot saw it at, not where it started)" );
+	set( 3, 0, 0, false, false );
+	n = KnownGroups( v, 4, c, cnt, 4 );
+	Check( n == 2, "P15cv.5 known groups: an entry that is not valid is ignored" );
+	set( 0, 0, 0, true, true );
+	set( 1, 0, 0, true, true );
+	Check( KnownGroups( v, 2, c, cnt, 4 ) == 0 && KnownGroups( nullptr, 2, c, cnt, 4 ) == 0 && KnownGroups( v, 0, c, cnt, 4 ) == 0 && KnownGroups( v, 2, c, cnt, 0 ) == 0, "P15cv.5 known groups: nothing known: 0 groups; no table, no entries, no room: 0" );
+	IntelView many[6] = {};
+	for( int i = 0; i < 6; i++ )
 	{
-		finer[i][0] = 4.0f * kHostageUnitsPerMeter * (float)i;
-		finer[i][1] = finer[i][2] = 0.0f;
+		many[i].pos[0] = 100.0f * M * (float)i;
+		many[i].valid = true;
 	}
-	Check( AmbushIndex( finer, nullptr, 7 ) == 6, "P15ct.4 AmbushIndex: no cover flags (null): the point nearest 22.5 m (24 m)" );
-	float shortRoute[3][3] = { { 0, 0, 0 }, { 200, 0, 0 }, { 400, 0, 0 } };		// 10.2 m
-	Check( AmbushIndex( shortRoute, nullptr, 3 ) == 2, "P15ct.4 AmbushIndex: a route under 15 m: its last point" );
-	Check( AmbushIndex( shortRoute, nullptr, 1 ) == 0 && AmbushIndex( shortRoute, nullptr, 0 ) == -1 && AmbushIndex( nullptr, nullptr, 3 ) == -1 && AmbushIndex( shortRoute, nullptr, -2 ) == -1, "P15ct.4 AmbushIndex: one point is its own ambush; an empty or null route: -1" );
-	float sparse[3][3] = { { 0, 0, 0 }, { 1500, 0, 0 }, { 3000, 0, 0 } };		// 38 m with nothing between 15 and 30 m: the point nearest 22.5 m
-	Check( AmbushIndex( sparse, nullptr, 3 ) == 1, "P15ct.4 AmbushIndex: nothing inside the 15-30 m band: the point nearest 22.5 m (1500 u = 38 m is nearer than 0 and 76 m)" );
+	Check( KnownGroups( many, 6, c, cnt, 4 ) == 4, "P15cv.5 known groups: at most maxGroups groups (the extra ones merge into the last)" );
 }
 
 void TestHostageLineAimPoint( void )
@@ -6500,16 +6519,11 @@ void TestHostageExperience( void )
 	AddEvent( s, 0, 0, ExpEvent::Explode, 1.0f );
 	AddEvent( s, 1, 0, ExpEvent::Rescue, 5.0f );
 	Check( fabsf( LossScore( s, 1, 0 ) - 3.0f ) < 1e-4f, "hostage exp: a site's Special Force loss ignores rescues (3 x 1 explosion)" );
-	Check( HostageGuardCount( 0 ) == 0 && HostageGuardCount( 1 ) == 1 && HostageGuardCount( 2 ) == 2 && HostageGuardCount( 5 ) == 5 && HostageGuardCount( 10 ) == 10 && HostageGuardCount( -3 ) == 0, "P15cq.9 D9.1 (H64): every Rebel bot guards the hostage groups" );
 	Check( fabsf( kGuardRadius - 15.0f * 39.37f ) < 0.01f && fabsf( kGuardLeash - 8.0f * 39.37f ) < 0.01f, "P15cq.9 D9.3: the guard area is 15 m, the leash 8 m beyond it" );
 	{
 		const float lim = kGuardRadius + kGuardLeash;
 		Check( LeashAllowsChase( 22.9f * 39.37f, 10.0f ) && !LeashAllowsChase( 23.1f * 39.37f, 10.0f ), "P15cq.9 D9.3: a seen enemy 22.9 m from the group is chased, 23.1 m is not" );
 		Check( LeashAllowsChase( 10.0f, 22.9f * 39.37f ) && !LeashAllowsChase( 10.0f, 23.1f * 39.37f ) && LeashAllowsChase( lim, lim ), "P15cq.9 D9.3: the guard itself may be at most 23 m from the group" );
-		const int one[] = { 1 }, two[] = { 2 }, three[] = { 1, 1, 1 }, mixed[] = { 1, 3 };
-		Check( HuntersFor( one, 0, 5 ) == 0 && HuntersFor( nullptr, 1, 5 ) == 0 && HuntersFor( one, 1, 0 ) == 0, "P15cq.9 D9.5: no rescue, no hunters" );
-		Check( HuntersFor( one, 1, 5 ) == 1 && HuntersFor( two, 1, 5 ) == 2 && HuntersFor( mixed, 2, 8 ) == 3, "P15cq.9 D9.5: one hunter per leader, two for a leader of two or more hostages" );
-		Check( HuntersFor( three, 3, 4 ) == 2 && HuntersFor( two, 1, 2 ) == 1 && HuntersFor( one, 1, 1 ) == 1, "P15cq.9 D9.5: at most half of the living Rebel bots (rounded down, at least one while a rescue runs)" );
 		int out[4], per0[] = { 3, 1 };
 		Check( DealGuards( per0, 2, 5, out ) == 5 && out[0] + out[1] == 5 && out[0] >= 3 && out[1] >= 1, "P15cq.9 D9.1: five bots over groups of 3 and 1 hostages: every group at least one, the bigger group more" );
 		const int per1[] = { 2, 0, 2 };
@@ -6519,20 +6533,6 @@ void TestHostageExperience( void )
 		Check( DealGuards( per2, 4, 0, out ) == 0 && DealGuards( nullptr, 4, 3, out ) == 0 && DealGuards( per2, 0, 3, out ) == 0, "P15cq.9 D9.1: no bots, no table, no groups: nobody dealt" );
 		const int none[] = { 0, 0 };
 		Check( DealGuards( none, 2, 3, out ) == 0, "P15cq.9 D9.4: no living hostage in any group: nobody dealt (the bots hunt as before)" );
-	}
-	{
-		HuntPickIn in = { true, true, true, 100.0f * 39.37f };
-		Check( HunterPick( in ) == HuntPick::Hostage, "P15cq.9 D9.6b: the last hostage shootable and none rescued: the hostage, even with the leader shootable (H60)" );
-		in = { true, true, false, 1.0f };
-		Check( HunterPick( in ) == HuntPick::Leader, "P15cq.9 D9.6b: the leader shootable: the leader (a hostage next to a zone does not change it)" );
-		in = { false, true, false, 4.9f * 39.37f };
-		Check( HunterPick( in ) == HuntPick::Hostage, "P15cq.9 D9.6b: the leader not shootable and the hostage 4.9 m from a zone: the hostage" );
-		in = { false, true, false, 5.1f * 39.37f };
-		Check( HunterPick( in ) == HuntPick::None, "P15cq.9 D9.6b: the leader not shootable and the hostage 5.1 m from a zone: keep chasing" );
-		in = { false, false, true, 0.0f };
-		Check( HunterPick( in ) == HuntPick::None, "P15cq.9 D9.6b: nothing shootable: none" );
-		in = { true, false, true, 0.0f };
-		Check( HunterPick( in ) == HuntPick::Leader && !strcmp( HuntPickName( HuntPick::Hostage ), "hostage" ) && !strcmp( HuntPickName( HuntPick::Leader ), "leader" ) && !strcmp( HuntPickName( HuntPick::None ), "none" ), "P15cq.9 D9.6b: the last hostage not shootable: the leader; the pick names" );
 	}
 	{
 		// D9.2 TestEntrancesPick: two routes into a centre give two entrances, one route gives one (a route is a polyline from far to the centre)
@@ -6951,8 +6951,10 @@ void BotSelfTest_f( void )
 	TestHostageLineOfFire();
 	TestZoneHolderCount();
 	TestDealZones();
-	TestAmbushIndex();
 	TestHostageLineAimPoint();
+	TestRebelHunterGoal();		// P15cv.5
+	TestRebelShootsHostage();
+	TestKnownGroups();
 	TestLeaderWalk();
 	TestHostageExperience();
 	TestFlankTail();

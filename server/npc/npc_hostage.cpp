@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "npc/npc_hostage.h"
 #include "npc/tf_npc_spawner.h"
 #include "tf_hostage_server.h"
+#include "bot/tf_bot_hostage_intel.h"
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "weapons/tf_map_filter.h"
@@ -240,6 +241,7 @@ bool CNpcHostage::Say( tf_hostage_rules::Voice v, bool force )
 		return false;
 	const char *file = files[RANDOM_LONG( 0, n - 1 )];
 	EMIT_SOUND_DYN( edict(), CHAN_VOICE, file, 1.0f, ATTN_NORM, 0, PITCH_NORM );
+	tf_bot_hostage_intel::NoteSound( entindex(), pev->origin + Vector( 0, 0, pev->mins.z ));		// P15cv.5 (H127): a Rebel bot within 20 m hears it
 	m_voiceCount++;
 	strncpy( m_lastVoiceFile, file, sizeof( m_lastVoiceFile ) - 1 );
 	ALERT( at_aiconsole, "TFHOSTAGE say ent=%d voice=%s file=%s\n", entindex(), tf_hostage_rules::VoiceGroup( v, 0 ), file );
