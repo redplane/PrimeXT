@@ -325,6 +325,7 @@ public:
 	float DevLockLeft( int callerIndex ) const { return callerIndex > 0 && callerIndex < 33 && m_lockUntil[callerIndex] > gpGlobals->time ? m_lockUntil[callerIndex] - gpGlobals->time : 0.0f; }
 	void DevSetTrait( tf_hostage_rules::Trait t ) { m_trait = t; }
 	void DevBlind( float seconds ) { m_blindUntil = gpGlobals->time + seconds; }
+	void DevRaise( tf_hostage_control::Event e, int leader = 0 ) { RaiseControl( e, leader ); }		// P15ct.5: the rescue-first stage puts a hostage into the escaping-alone state
 	Vector DevBackGoal( void ) const { return m_backGoal; }
 	int DevBackTries( void ) const { return m_backTries; }
 	bool DevBackSettled( void ) const { return m_backSettled; }

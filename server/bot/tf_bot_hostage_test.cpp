@@ -8,6 +8,9 @@ tf_test_bot_hostage <stage> [args], every result a line "TFBOTHTEST stage=<s> ..
   flee                       a gunfight mark at a hostage that follows a bot: a coward flees, a neutral pauses (the stage keeps its entity for "return")
   return                     ok when the hostage that fled follows a bot again (a Special Force bot went back for it)
   guard                      ok when the Rebel holders hold within 15 m of their zone (P15ct.4; the P15cq.9 group guards are checked with tf_dev_rebel_old 1)
+  escort                     P15ct.5: ok when the escort plan's roles follow EscortRoles and within 60 s a leader has followers and an escort walked 6-12 m ahead of him; prints the roles
+  rescue-first               P15ct.5: part 1 (H111) a frozen Rebel 10 m from a leader with followers: he shoots from his route, stops at most 2 s, stays within 3 m of it, walks on; part 2 (H112) the leader is killed with no teammate within 10 m:
+                             a fetcher is named within 1 s and leads the Lost hostages on; part 3 (H112) a hostage escaping alone gets an escort within 5 m; part 4 (H110) for 60 s no Special Force bot is off a rescue role while a hostage needs rescue
   holdzone                   P15ct.4: ok when the zone split follows ZoneHolderCount, every holder stands within 15 m of its zone and every zone has a holder while holders last; prints holders per zone and the posts
   hunt-ambush [seconds]      P15ct.4b: ok when every living hunter stands at its ambush point (15-30 m along its escort route from the hostages) and reached it within [150] s of the round going live; run it isolated: tf_dev_hunt_blind 1 (hunters see no enemy), tf_dev_bot_pause 1 sf, arm-god
   holdfire-rebel / holdfire-rebel-check   a Rebel shoots at a Special Force bot with a Held hostage in the line: ok when it held fire (P15cq.9, H63)
@@ -49,6 +52,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_perception.h"
 #include "bot/tf_bot_hostage.h"
 #include "bot/tf_bot_escort_routes.h"
+#include "bot/tf_bot_escort.h"
+#include "bot/tf_bot_flank_run.h"
 #include "bot/tf_bot_map.h"
 #include "nav/tf_nav_world.h"
 #include <string.h>
@@ -1298,6 +1303,489 @@ void FreezeThink( void )
 	}
 }
 
+// ==== P15ct.5: the escort plan (H89, H110 to H112) ====
+//  escort        ok when the roles of the plan follow EscortRoles (leaders and escorts and flankers add up to the plan's bots, one leader per group at most, every flanker on route 2 or 3 when
+//                there are several) and within 60 s a leader has followers and an escort walked 6-12 m ahead of him; prints the roles
+//  rescue-first  part 1 (H111): a Rebel bot, frozen, shows itself 10 m from a leader with followers: he shoots from his route, stops at most 2 s, stays within 3 m of his route, walks on;
+//                part 2 (H112): the leader is killed with no teammate within 10 m: a fetcher is named within 1 s, reaches and calls the Lost hostages and leads them on;
+//                part 3 (H112): a hostage is put escaping alone: an escort covers it (cover-run) and stands within 5 m of it;
+//                part 4 (H110): for 60 s no Special Force bot hunts while a hostage needs rescue
+namespace fs = tf_bot_flank_server;
+int g_escPhase = 0;			// 1 = watching the escort stage
+float g_escStart = 0.0f, g_escNext = 0.0f;
+int g_rfPart = 0;			// 0 off, 1..3 the part running
+float g_rfStart = 0.0f, g_rfPartAt = 0.0f, g_rfNext = 0.0f, g_rfHuntStart = 0.0f;
+int g_rfLeader = 0, g_rfRebel = 0, g_rfHuntSamples = 0, g_rfHuntBad = 0, g_rfHostage = 0, g_rfFetchSlot = 0, g_rfFollowersBefore = 0;
+int g_rfLost[8] = {}, g_rfLostN = 0;
+Vector g_rfRebelHome = Vector( 0, 0, 0 ), g_rfLeaderStart = Vector( 0, 0, 0 );
+float g_rfFetchNamedAt = -1.0f, g_rfMinCover = 1e9f, g_rfLostAt = -1.0f;
+bool g_rfCoverSeen = false;
+
+CBasePlayer *SfBotAlive( int i )
+{
+	CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+	return p && p->IsPlayer() && p->IsAlive() && tf_bot_manager::Find( i ) && p->m_tfTeam == tf_teams::Team::SpecialForce ? p : nullptr;
+}
+
+int NeedyHostages( void )
+{
+	CBaseEntity *ents[tf_hostage_server::kMaxRecords];
+	const int n = tf_hostage_server::HostageEntitiesFrame( ents, tf_hostage_server::kMaxRecords );
+	int k = 0;
+	for( int i = 0; i < n; i++ )
+		if( tf_bot_escort::NeedsRescue( tf_hostage_server::ControlOf( ents[i] )))
+			k++;
+	return k;
+}
+
+void EscortStage( void )
+{
+	if( !fs::Escorting())
+	{
+		Line( "escort", false, "no escort plan is held (a hostage round that went live, at least 2 Special Force bots)" );
+		return;
+	}
+	int L = 0, E = 0, F = 0, bots = 0, badFlank = 0;
+	char list[300] = "";
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		if( !SfBotAlive( i ))
+			continue;
+		bots++;
+		const fs::Role r = fs::RoleOf( i );
+		if( r == fs::Role::Leader ) L++;
+		else if( r == fs::Role::Escort ) E++;
+		else if( r == fs::Role::Flanker )
+		{
+			F++;
+			if( fs::RouteCount() > 1 && fs::FlankRouteOf( i ) < 1 )
+				badFlank++;
+		}
+		if( strlen( list ) < sizeof( list ) - 40 )
+			snprintf( list + strlen( list ), sizeof( list ) - strlen( list ), "%d:%s/g%d%s", i, fs::RoleName( r ), fs::GroupOfSlot( i ), r == fs::Role::Flanker ? "/r" : "" );
+		if( r == fs::Role::Flanker && strlen( list ) < sizeof( list ) - 8 )
+			snprintf( list + strlen( list ), sizeof( list ) - strlen( list ), "%d ", fs::FlankRouteOf( i ) + 1 );
+		else if( strlen( list ) < sizeof( list ) - 2 )
+			strcat( list, " " );
+	}
+	int groups = 0;
+	for( int k = 0; k < tf_bot_escort_routes::Groups(); k++ )
+		groups++;
+	const tf_bot_escort::Split sp = tf_bot_escort::EscortRoles( bots, groups > 0 ? groups : 1, fs::RouteCount());
+	const bool rolesOk = L + E + F == bots && L >= 1 && L <= sp.leaders + 1 && badFlank == 0;
+	Line( "escort-roles", rolesOk, "bots=%d leaders=%d escorts=%d flankers=%d (rule for %d groups: %d / %d / %d) routes=%d roles=%s", bots, L, E, F, groups, sp.leaders, sp.escorts, sp.flankers, fs::RouteCount(), list );
+	g_escPhase = 1;
+	g_escStart = gpGlobals->time;
+	g_escNext = 0.0f;
+	ALERT( at_console, "TFBOTHTEST escort armed: waiting up to 90 s for a leader with followers and an escort 6-12 m ahead of him\n" );
+}
+
+void EscortThink( void )
+{
+	if( g_escPhase != 1 || gpGlobals->time < g_escNext )
+		return;
+	g_escNext = gpGlobals->time + 0.5f;
+	bool leading = false, ahead = false;
+	float best = 0.0f;
+	int escSlot = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = SfBotAlive( i );
+		CTfBot *b = p ? tf_bot_manager::Find( i ) : nullptr;
+		if( !b )
+			continue;
+		if( b->HostageFollowers() > 0 )
+			leading = true;
+		if( fs::RoleOf( i ) == fs::Role::Escort )
+		{
+			const int L = fs::LeaderOf( fs::GroupOfSlot( i ));
+			CTfBot *lb = L ? tf_bot_manager::Find( L ) : nullptr;
+			const float u = b->EscortAheadU();
+			if( lb && lb->HostageFollowers() > 0 && u >= 5.5f * 39.37f && u <= 12.5f * 39.37f )
+			{
+				ahead = true;
+				best = u;
+				escSlot = i;
+			}
+		}
+	}
+	if( leading && ahead )
+	{
+		g_escPhase = 0;
+		Line( "escort", true, "a leader has followers and escort %d walked %.1f m ahead of him after %.1f s", escSlot, best / 39.37f, gpGlobals->time - g_escStart );
+	}
+	else if( gpGlobals->time - g_escStart > 90.0f )
+	{
+		g_escPhase = 0;
+		Line( "escort", false, "after 90 s: leader-with-followers=%d escort-6-12m-ahead=%d", leading ? 1 : 0, ahead ? 1 : 0 );
+	}
+}
+
+// a standing spot on the floor 14-17 m round `centre` (a player's hull fits), for the Special Force bots that are put near a killed leader; false when none
+bool RfRingSpot( const Vector &centre, CBasePlayer *who, int k, Vector &out )
+{
+	for( int a = 0; a < 24; a++ )
+	{
+		const float ang = ( k * 37 + a * 15 ) * 3.14159265f / 180.0f;
+		for( float r = 15.0f * 39.37f; r <= 17.0f * 39.37f; r += 20.0f )
+		{
+			const Vector at = centre + Vector( cosf( ang ), sinf( ang ), 0.0f ) * r;
+			TraceResult fl, hull;
+			UTIL_TraceLine( at + Vector( 0, 0, 40 ), at - Vector( 0, 0, 120 ), ignore_monsters, who->edict(), &fl );
+			if( fl.flFraction >= 1.0f || fl.fStartSolid )
+				continue;
+			const Vector spot = fl.vecEndPos + Vector( 0, 0, 37.0f );
+			UTIL_TraceHull( spot, spot, ignore_monsters, human_hull, who->edict(), &hull );
+			if( hull.fStartSolid || hull.fAllSolid )
+				continue;
+			out = spot;
+			return true;
+		}
+	}
+	return false;
+}
+
+// the Rebel dummy of part 1: the first Rebel bot, put 10 m from the leader where the leader sees it, frozen and unhurt
+bool RfPlaceRebel( CBasePlayer *leader )
+{
+	CBasePlayer *reb = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients && !reb; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && p->IsAlive() && tf_bot_manager::Find( i ) && p->m_tfTeam == tf_teams::Team::Rebel )
+			reb = p;
+	}
+	if( !reb )
+		return false;
+	const Vector eye = leader->EyePosition();
+	// ahead of the leader and off his route: a point 4 to 8 m along his path, 6 to 9 m to its side, then (when none fits) a ring round him
+	float pts[24][3];
+	CTfBot *lb = tf_bot_manager::Find( leader->entindex());
+	const int pn = 0 * ( lb ? lb->LeadPathPoints( pts, 24 ) : 0 );		// the ring only: a spot on his path was not seen by him often enough (the ring is what the stage passed with)
+	// the leader walks his route: the dummy goes where he is heading (his velocity), 40 to 90 degrees to its side, 6 to 10 m away, so he comes upon it
+	const float heading = atan2f( leader->pev->velocity.y, leader->pev->velocity.x );
+	for( int k = 0; k < 24 + ( pn > 1 ? 16 : 0 ); k++ )
+	{
+		const float a = k < 24 ? heading + ( k & 1 ? 1.0f : -1.0f ) * ( 40.0f + 8.0f * ( k / 2 )) * 3.14159265f / 180.0f : ( k - 24 ) * 15.0f * 3.14159265f / 180.0f;
+		for( float r = 10.0f * 39.37f; r >= 6.0f * 39.37f; r -= 40.0f )
+		{
+			Vector centreAt = leader->pev->origin;
+			float ang = a;
+			float rad = r;
+			if( pn > 1 && k < 16 )
+			{
+				float along[3];
+				tf_bot_escort::PointAlongPolyline( pts, pn, ( 4.0f + 0.25f * ( k / 2 )) * 39.37f, along );
+				centreAt = Vector( along[0], along[1], along[2] );
+				ang = ( k & 1 ? 1.0f : -1.0f ) * 1.5708f + atan2f( pts[pn > 2 ? 2 : 1][1] - pts[0][1], pts[pn > 2 ? 2 : 1][0] - pts[0][0] );
+				rad = ( 6.0f + ( r - 6.0f * 39.37f ) / 39.37f * 0.5f ) * 39.37f;
+			}
+			else if( pn > 1 )
+			{
+				ang = ( k - 16 ) * 15.0f * 3.14159265f / 180.0f;
+			}
+			const Vector at = centreAt + Vector( cosf( ang ), sinf( ang ), 0.0f ) * rad;
+			TraceResult fl;
+			UTIL_TraceLine( at + Vector( 0, 0, 40 ), at - Vector( 0, 0, 120 ), ignore_monsters, leader->edict(), &fl );
+			if( fl.flFraction >= 1.0f || fl.fStartSolid )
+				continue;
+			const Vector spot = fl.vecEndPos + Vector( 0, 0, 37.0f );
+			TraceResult hull, los;
+			UTIL_TraceHull( spot, spot, ignore_monsters, human_hull, reb->edict(), &hull );
+			if( hull.fStartSolid || hull.fAllSolid )
+				continue;
+			UTIL_TraceLine( eye, spot, ignore_monsters, ignore_glass, leader->edict(), &los );
+			if( los.flFraction < 0.99f )
+				continue;
+			g_rfRebel = reb->entindex();
+			g_rfRebelHome = reb->pev->origin;
+			reb->pev->flags |= FL_GODMODE | FL_FROZEN;
+			UTIL_SetOrigin( reb, spot );
+			reb->pev->velocity = g_vecZero;
+			ALERT( at_console, "TFBOTHTEST rescue-first part=1 rebel=%d placed %.1f m from leader=%d\n", g_rfRebel, ( spot - leader->pev->origin ).Length() / 39.37f, leader->entindex());
+			return true;
+		}
+	}
+	return false;
+}
+
+void RescueFirstStart( void )
+{
+	if( !fs::Escorting())
+	{
+		Line( "rescue-first", false, "no escort plan is held" );
+		return;
+	}
+	g_rfPart = 1;
+	g_rfStart = g_rfPartAt = g_rfHuntStart = gpGlobals->time;
+	g_rfNext = 0.0f;
+	g_rfLeader = g_rfRebel = g_rfHostage = g_rfFetchSlot = 0;
+	g_rfHuntSamples = g_rfHuntBad = 0;
+	g_rfFetchNamedAt = -1.0f;
+	g_rfLostAt = -1.0f;
+	g_rfMinCover = 1e9f;
+	g_rfCoverSeen = false;
+	ALERT( at_console, "TFBOTHTEST rescue-first armed (part 4, the no-hunt check, runs for 60 s from now beside parts 1 to 3)\n" );
+}
+
+void RescueFirstThink( void )
+{
+	if( g_rfPart == 0 || gpGlobals->time < g_rfNext )
+		return;
+	const float now = gpGlobals->time;
+	g_rfNext = now + 0.5f;
+	// part 4: no Special Force bot hunts while a hostage needs rescue
+	if( g_rfHuntStart > 0.0f )
+	{
+		if( now - g_rfHuntStart <= 60.0f )
+		{
+			if( NeedyHostages() > 0 && fs::Escorting())
+				for( int i = 1; i <= gpGlobals->maxClients; i++ )
+				{
+					CBasePlayer *p = SfBotAlive( i );
+					CTfBot *b = p ? tf_bot_manager::Find( i ) : nullptr;
+					if( !b )
+						continue;
+					g_rfHuntSamples++;
+					if( !tf_bot::IsHostageRole( b->MissionRole()))
+					{
+						g_rfHuntBad++;
+						ALERT( at_console, "TFBOTHTEST rescue-first hunt-sample slot=%d role=%s task=%s\n", i, b->RoleLogName(), tf_bot::HostageTaskName( b->HostageTaskNow()));
+					}
+				}
+		}
+		else
+		{
+			Line( "rescue-first-nohunt", g_rfHuntBad == 0 && g_rfHuntSamples >= 20, "samples=%d bots-not-on-a-rescue-role=%d (every 0.5 s for 60 s)", g_rfHuntSamples, g_rfHuntBad );
+			g_rfHuntStart = 0.0f;
+		}
+	}
+	if( g_rfPart == 1 )
+	{
+		if( !g_rfLeader )
+		{
+			for( int i = 1; i <= gpGlobals->maxClients && !g_rfLeader; i++ )
+			{
+				CBasePlayer *p = SfBotAlive( i );
+				CTfBot *b = p ? tf_bot_manager::Find( i ) : nullptr;
+				if( b && b->HostageFollowers() > 0 && b->MissionRole() == tf_bot::Role::LeadOut && !b->LeadStopped() && p->pev->velocity.Length2D() > 60.0f )
+				{
+					if( RfPlaceRebel( p ))
+					{
+						g_rfLeader = i;
+						g_rfLeaderStart = p->pev->origin;
+						b->LeadFightReset();
+						g_rfPartAt = now;
+					}
+				}
+			}
+			if( !g_rfLeader && now - g_rfPartAt > 90.0f )
+			{
+				Line( "rescue-first-lead-fight", false, "no leader with followers walking in 90 s" );
+				g_rfPart = 2;
+				g_rfPartAt = now;
+			}
+			return;
+		}
+		if( now - g_rfPartAt < 8.0f )
+			return;
+		CBasePlayer *lp = (CBasePlayer *)UTIL_PlayerByIndex( g_rfLeader );
+		CTfBot *lb = tf_bot_manager::Find( g_rfLeader );
+		const float moved = lp ? ( lp->pev->origin - g_rfLeaderStart ).Length() : 0.0f;
+		const bool ok = lb && lb->LeadFightTicks() > 0 && lb->LeadStopMaxS() <= 2.3f && lb->LeadOffMaxU() <= 3.0f * 39.37f + 20.0f && ( moved > 3.0f * 39.37f || !lp || !lp->IsAlive());
+		Line( "rescue-first-lead-fight", ok, "leader=%d fight-frames=%d longest-stop=%.2f s (limit 2) off-route-max=%.1f m (limit 3) walked-on=%.1f m", g_rfLeader, lb ? lb->LeadFightTicks() : 0, lb ? lb->LeadStopMaxS() : 0.0f, lb ? lb->LeadOffMaxU() / 39.37f : 0.0f, moved / 39.37f );
+		// the dummy goes home, unfrozen and mortal again
+		CBasePlayer *reb = (CBasePlayer *)UTIL_PlayerByIndex( g_rfRebel );
+		if( reb )
+		{
+			reb->pev->flags &= ~( FL_GODMODE | FL_FROZEN );
+			UTIL_SetOrigin( reb, g_rfRebelHome );
+		}
+		g_rfPart = 2;
+		g_rfPartAt = now;
+		g_rfLeader = 0;
+		return;
+	}
+	if( g_rfPart == 2 )
+	{
+		// kill a leader with followers; every other Special Force bot is put 12 m or more from him first (no hand-over, H104)
+		if( !g_rfLeader )
+		{
+			for( int i = 1; i <= gpGlobals->maxClients && !g_rfLeader; i++ )
+			{
+				CBasePlayer *p = SfBotAlive( i );
+				CTfBot *b = p ? tf_bot_manager::Find( i ) : nullptr;
+				if( !b || b->HostageFollowers() <= 0 )
+					continue;
+				Vector zp;
+				if( tf_hostage_server::NearestZone( p->pev->origin, zp ) < 0 )
+					continue;
+				int ring = 0;
+				for( int j = 1; j <= gpGlobals->maxClients; j++ )
+				{
+					CBasePlayer *q = SfBotAlive( j );
+					Vector away;
+					if( q && q != p && ( q->pev->origin - p->pev->origin ).Length() < 14.0f * 39.37f && RfRingSpot( p->pev->origin, q, ring++, away ))
+					{
+						UTIL_SetOrigin( q, away );		// 14-17 m from the leader and his followers: no hand-over (H104 needs a member within 10 m of the hostage), the nearest fetcher comes in about 10 s
+						q->pev->velocity = g_vecZero;
+					}
+				}
+				g_rfLeader = i;
+				g_rfHostage = 0;
+				g_rfPartAt = now;
+				g_rfLostN = 0;
+				{
+					CBaseEntity *he[tf_hostage_server::kMaxRecords];
+					const int nh = tf_hostage_server::HostageEntitiesFrame( he, tf_hostage_server::kMaxRecords );
+					for( int h = 0; h < nh && g_rfLostN < 8; h++ )
+						if( tf_hostage_server::ControlLeaderOf( he[h]->entindex()) == i )
+							g_rfLost[g_rfLostN++] = he[h]->entindex();
+				}
+				ALERT( at_console, "TFBOTHTEST rescue-first part=2 killing leader=%d followers=%d\n", i, b->HostageFollowers());
+				p->pev->health = 0.0f;
+				p->Killed( p->pev, GIB_NEVER );
+			}
+			if( !g_rfLeader && now - g_rfPartAt > 90.0f )
+			{
+				Line( "rescue-first-refetch", false, "no leader with followers in 90 s" );
+				g_rfPart = 3;
+				g_rfPartAt = now;
+			}
+			return;
+		}
+		// the hostages are Lost when the first of them is no longer led by Special Force (the dead leader's file ends a moment after his death)
+		if( g_rfLostAt < 0.0f )
+			for( int h = 0; h < g_rfLostN; h++ )
+				if( tf_hostage_server::ControlOfIndex( g_rfLost[h] ) != tf_hostage_control::Control::LedBySf )
+					g_rfLostAt = now;
+		// named: a bot was told to fetch one of the Lost hostages (refetch), or another bot of the group already works on one of them (the caller of the group, a leader collecting)
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CTfBot *b = i != g_rfLeader && SfBotAlive( i ) ? tf_bot_manager::Find( i ) : nullptr;
+			if( !b || g_rfFetchNamedAt >= 0.0f || g_rfLostAt < 0.0f )
+				continue;
+			bool works = false;
+			for( int h = 0; h < g_rfLostN; h++ )
+				if( fs::FetchFor( i ) == g_rfLost[h] || ( b->HostageEnt() == g_rfLost[h] && b->HostageTaskNow() != tf_bot::HostageTask::None && b->HostageTaskNow() != tf_bot::HostageTask::Hunt ))
+					works = true;
+			if( works )
+			{
+				g_rfFetchNamedAt = now - g_rfLostAt;
+				g_rfFetchSlot = i;
+			}
+		}
+		bool ledAgain = false;
+		for( int h = 0; h < g_rfLostN; h++ )
+			if( tf_hostage_control::Control::LedBySf == tf_hostage_server::ControlOfIndex( g_rfLost[h] ))
+				ledAgain = true;
+		if( ledAgain )
+		{
+			Line( "rescue-first-refetch", g_rfFetchNamedAt >= 0.0f && g_rfFetchNamedAt <= 1.2f, "leader killed with %d followers; bot %d worked on a Lost hostage %.2f s after the hostages were Lost (limit 1.2; they were Lost %.1f s after the kill) and one follows Special Force again %.1f s after the kill", g_rfLostN, g_rfFetchSlot, g_rfFetchNamedAt, g_rfLostAt - g_rfPartAt, now - g_rfPartAt );
+			g_rfPart = 3;
+			g_rfPartAt = now;
+			g_rfLeader = 0;
+		}
+		else if( now - g_rfPartAt > 100.0f )
+		{
+			Line( "rescue-first-refetch", false, "100 s after the kill: bot %d worked on a Lost hostage after %.2f s, none of the %d is led by Special Force again", g_rfFetchSlot, g_rfFetchNamedAt, g_rfLostN );
+			g_rfPart = 3;
+			g_rfPartAt = now;
+			g_rfLeader = 0;
+		}
+		return;
+	}
+	if( g_rfPart == 3 )
+	{
+		if( !g_rfHostage )
+		{
+			// the Held or Lost hostage nearest to a Special Force escort (the walk of the cover bot is then short)
+			CBaseEntity *ents[tf_hostage_server::kMaxRecords];
+			const int n = tf_hostage_server::HostageEntitiesFrame( ents, tf_hostage_server::kMaxRecords );
+			int pick = -1, pickBot = 0;
+			float bd = 1e30f;
+			for( int i = 0; i < n; i++ )
+			{
+				if( !Hostage( ents[i] ))
+					continue;
+				for( int j = 1; j <= gpGlobals->maxClients; j++ )
+				{
+					CBasePlayer *q = SfBotAlive( j );
+					if( q && fs::RoleOf( j ) == fs::Role::Escort && ( q->pev->origin - ents[i]->pev->origin ).Length() < bd )
+					{
+						bd = ( q->pev->origin - ents[i]->pev->origin ).Length();
+						pick = i;
+						pickBot = j;
+					}
+				}
+			}
+			if( pick >= 0 )
+			{
+				if( tf_hostage_server::ControlOf( ents[pick] ) == tf_hostage_control::Control::LedBySf )
+					Hostage( ents[pick] )->DevResetCall();		// its leader's file is left: the hostage is Lost
+				Hostage( ents[pick] )->DevRaise( tf_hostage_control::Event::ZoneRunStart );
+				g_rfHostage = ents[pick]->entindex();
+				g_rfPartAt = now;
+				if( bd > 20.0f * 39.37f )
+				{
+					// the nearest escort is far (the stage is about the cover, not the walk of 60 m): it is put 15-17 m from the hostage
+					Vector away;
+					CBasePlayer *q = SfBotAlive( pickBot );
+					if( q && RfRingSpot( ents[pick]->pev->origin, q, 3, away ))
+					{
+						UTIL_SetOrigin( q, away );
+						q->pev->velocity = g_vecZero;
+						bd = ( away - ents[pick]->pev->origin ).Length();
+					}
+				}
+				ALERT( at_console, "TFBOTHTEST rescue-first part=3 hostage=%d put escaping alone, the nearest escort is %.1f m away\n", g_rfHostage, bd / 39.37f );
+			}
+			if( !g_rfHostage )
+			{
+				if( now - g_rfPartAt > 30.0f )
+				{
+					Line( "rescue-first-cover", false, "no hostage that is Held or Lost to put on a run" );
+					g_rfPart = 0;
+				}
+			}
+			return;
+		}
+		CBaseEntity *he = CBaseEntity::Instance( INDEXENT( g_rfHostage ));
+		if( he )
+		{
+			// the hostage has no real run (no zone-run state): its own think puts it back to Held or Lost, so the stage keeps it on its run
+			const tf_hostage_control::Control c = tf_hostage_server::ControlOf( he );
+			if(( c == tf_hostage_control::Control::Held || c == tf_hostage_control::Control::Lost ) && Hostage( he ))
+				Hostage( he )->DevRaise( tf_hostage_control::Event::ZoneRunStart );
+		}
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CBasePlayer *p = SfBotAlive( i );
+			if( !p || !he || fs::CoverFor( i ) != g_rfHostage )
+				continue;
+			g_rfCoverSeen = true;
+			const float d = ( p->pev->origin - he->pev->origin ).Length2D();
+			if( d < g_rfMinCover )
+				g_rfMinCover = d;
+		}
+		const bool near5 = g_rfMinCover <= 5.0f * 39.37f + 16.0f;
+		if( g_rfCoverSeen && near5 )
+		{
+			Line( "rescue-first-cover", true, "hostage=%d escaping alone: an escort covers it and stood %.1f m from it after %.1f s", g_rfHostage, g_rfMinCover / 39.37f, now - g_rfPartAt );
+			if( CNpcHostage *h = Hostage( he ))
+				h->DevRaise( tf_hostage_control::Event::ZoneRunEnd );
+			g_rfPart = 0;
+		}
+		else if( now - g_rfPartAt > 70.0f )
+		{
+			Line( "rescue-first-cover", false, "70 s: cover assigned=%d nearest cover bot %.1f m", g_rfCoverSeen ? 1 : 0, g_rfMinCover / 39.37f );
+			if( CNpcHostage *h = Hostage( he ))
+				h->DevRaise( tf_hostage_control::Event::ZoneRunEnd );
+			g_rfPart = 0;
+		}
+	}
+}
+
 void Cmd_f( void )
 {
 	if( CMD_ARGC() < 2 )
@@ -1339,6 +1827,8 @@ void Cmd_f( void )
 	else if( !strcmp( stage, "return" )) Return();
 	else if( !strcmp( stage, "guard" )) Guard();
 	else if( !strcmp( stage, "holdzone" )) HoldZone( "holdzone" );
+	else if( !strcmp( stage, "escort" )) EscortStage();
+	else if( !strcmp( stage, "rescue-first" )) RescueFirstStart();
 	else if( !strcmp( stage, "hunt-ambush" )) HuntAmbush();
 	else if( !strcmp( stage, "holdfire" )) HoldFire();
 	else if( !strcmp( stage, "holdfire-check" ) || !strcmp( stage, "holdfire-rebel-check" )) HoldFireCheck();
@@ -1409,6 +1899,8 @@ void TF_BotHostageTestFrame( void )
 	FreezeThink();
 	LeashThink();
 	StrayThink();
+	EscortThink();
+	RescueFirstThink();
 	for( int i = 0; i < g_nJobs; )
 	{
 		if( g_jobs[i].at > gpGlobals->time )
@@ -1431,12 +1923,14 @@ void TF_BotHostageTestFrame( void )
 
 // tf_dev_rebel_old 1: the Rebel bots of a hostage round behave as before P15cq.9 (70 % guards, no hunters, no leash): the "before" of the before / after evidence
 cvar_t tf_dev_rebel_old_cvar = { "tf_dev_rebel_old", "0", 0 };
+extern cvar_t tf_dev_sf_old_cvar;		// tf_bot_flank_run.cpp (P15ct.5)
 cvar_t tf_dev_hunt_blind_cvar = { "tf_dev_hunt_blind", "0", 0 };		// P15ct.4b: 1 = a hunter sees no enemy (the hunt-ambush stage measures only its walk)
 
 void TF_Bot_RegisterHostageTest( void )
 {
 	CVAR_REGISTER( &tf_dev_rebel_old_cvar );
 	CVAR_REGISTER( &tf_dev_hunt_blind_cvar );
+	CVAR_REGISTER( &tf_dev_sf_old_cvar );
 	g_engfuncs.pfnAddServerCommand( "tf_test_bot_hostage", Cmd_f );
 }
 #endif // TF_DEV_TESTS

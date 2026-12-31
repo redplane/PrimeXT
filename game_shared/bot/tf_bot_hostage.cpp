@@ -178,7 +178,7 @@ HostageOut DecideHostageTask( const HostageSelfIn &s, const HostageView *h, int 
 		for( int i = 0; i < n; i++ )
 		{
 			const HostageView &v = h[i];
-			if( !v.alive || v.rescued || v.following || v.refusesMe || v.unreachable )
+			if( !v.alive || v.rescued || v.following || v.refusesMe || v.unreachable || v.skip )
 				continue;
 			const float d = Dist3( s.pos, v.pos );
 			if( d <= nearD )
@@ -201,7 +201,7 @@ HostageOut DecideHostageTask( const HostageSelfIn &s, const HostageView *h, int 
 	// the path lengths are used only when they are known for every candidate (a path length and a straight distance are not comparable)
 	bool allKnown = true;
 	for( int i = 0; i < n; i++ )
-		if( h[i].alive && !h[i].rescued && !h[i].following && !h[i].refusesMe && !h[i].unreachable && h[i].pathToMe < 0.0f )
+		if( h[i].alive && !h[i].rescued && !h[i].following && !h[i].refusesMe && !h[i].unreachable && !h[i].skip && h[i].pathToMe < 0.0f )
 			allKnown = false;
 	int callPick = -1, walkPick = -1, keepPick = -1;
 	float callBest = 1e30f, walkBest = 1e30f, keepD = 1e30f;
@@ -209,7 +209,7 @@ HostageOut DecideHostageTask( const HostageSelfIn &s, const HostageView *h, int 
 	for( int i = 0; i < n; i++ )
 	{
 		const HostageView &v = h[i];
-		if( !v.alive || v.rescued || v.following || v.refusesMe )
+		if( !v.alive || v.rescued || v.following || v.refusesMe || v.skip )
 			continue;
 		const float straight = Dist3( s.pos, v.pos );
 		if( straight <= callRange )
@@ -255,7 +255,7 @@ HostageOut DecideHostageTask( const HostageSelfIn &s, const HostageView *h, int 
 		for( int i = 0; i < n; i++ )
 		{
 			const HostageView &v = h[i];
-			if( !v.wasMine || !v.alive || v.rescued || v.following || v.refusesMe || v.unreachable )
+			if( !v.wasMine || !v.alive || v.rescued || v.following || v.refusesMe || v.unreachable || v.skip )
 				continue;
 			const float d = allKnown ? v.pathToMe : Dist3( s.pos, v.pos );
 			if( d < best )

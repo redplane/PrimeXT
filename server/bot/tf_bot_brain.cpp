@@ -1167,6 +1167,12 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		GuardLeashMove( pl, *te, buttons, out.attack && ( TF_BotFireOld() ? false : FireWhileClosing( kind, dist )), dist, dt );
 		return;
 	}
+	// P15ct.5 (H111): a leader keeps walking his route while he fights: he shoots on the way, stops at most 2 s for an enemy within 15 m, never chases
+	if( FightWhileLeading())
+	{
+		LeadFightMove( pl, *te, buttons, out.attack, dist, dt );
+		return;
+	}
 	// P15ci.5 (D5.6): a zombie closer than 8 m: step back while firing (never off a ledge, never into another zombie)
 	if( ZombieBackAway( pl, buttons, dt ))
 		return;

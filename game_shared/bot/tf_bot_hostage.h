@@ -68,6 +68,7 @@ struct HostageView
 	bool unreachable;		// the bot found no path to it
 	bool claimed;			// a teammate bot is going to, calling or going back for it (the team spreads over the hostages instead of crowding one door)
 	float pathToMe;			// the path length from the bot, < 0 = unknown (the straight distance is used)
+	bool skip = false;		// P15ct.5: this bot works for the rescue plan and leaves this hostage to another bot (a caller takes his group's, a fetcher one, an escort none): never a candidate
 };
 
 // single-link clustering: two hostages are in one group when a chain of hostages at most kHostageGroupRadius apart joins them. groupOf[i] is the group of hostage i (0 .. count - 1,

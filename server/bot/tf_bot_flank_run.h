@@ -14,9 +14,9 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_bot_flank_server
 {
-enum class Role : unsigned char { None = 0, Route, Wave1, Wave2 };
+enum class Role : unsigned char { None = 0, Route, Wave1, Wave2, Leader, Escort, Flanker };	// P15ct.5: Leader, Escort and Flanker are the roles of the escort plan of a hostage round
 const char *RoleName( Role r );
-enum class Objective : unsigned char { None = 0, Hostages, Bomb };
+enum class Objective : unsigned char { None = 0, Hostages, Bomb, Escort };	// P15ct.5: Escort = a hostage round (the plan goes from the hostages to the zone); Hostages = the P15cq.10 routes to the hostages (only with tf_dev_rebel_old / tf_dev_sf_old)
 
 void Reset( void );			// a new level
 void Frame( void );			// StartFrame, after tf_bot_team::Update: makes the plan, watches the push; 2 Hz
@@ -39,6 +39,17 @@ bool WaveReleased( float now );		// the second wave may leave
 float PlanAge( float now );
 // the bot is bound to the plan now: a route bot has hops to walk, a second-wave bot has not been released
 bool Controls( int slot, float now );
+// ---- P15ct.5 (H89, H110 to H112): the escort plan of a hostage round ----
+bool Escorting( void );			// an escort plan is held and has not ended
+int GroupOfSlot( int slot );		// the hostage group (tf_bot_escort_routes) the bot works for, -1 none
+int FlankRouteOf( int slot );		// the escort route (0 based) of a Flanker, -1 none
+int LeaderOf( int group );		// the Special Force bot that leads most of the group's hostages, else its caller, else a fetcher of it (a player slot, 0 none)
+bool CallerFor( int slot, int &group );	// the bot is the caller (no followers yet) of a group
+int FetchFor( int slot );		// the hostage entity this bot was told to fetch (call and lead), 0 none
+int CoverFor( int slot );		// the hostage entity that runs alone to a zone and this bot covers (H112), 0 none
+#ifdef TF_DEV_TESTS
+bool SfOld( void );			// tf_dev_sf_old 1: the Special Force bots of a hostage round play as before P15ct.5 (the "before" of the before / after evidence)
+#endif
 #ifdef TF_DEV_TESTS
 void DevForcePush( tf_bot_flank::PushWhy why );	// tf_test_bot_flank
 void DevForgetPlan( void );				// the next Frame makes a new plan

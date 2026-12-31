@@ -54,6 +54,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_split.h"
 #include "bot/tf_bot_hostage.h"
 #include "bot/tf_bot_flank.h"
+#include "bot/tf_bot_escort.h"
 #include "bot/tf_bot_shieldcarry.h"
 #include "npc/tf_npc_aim.h"
 #include "weapons/awp.h"
@@ -6266,6 +6267,145 @@ void TestFlankFitsBomb( void )
 	Check( !fl::FlankFitsBomb( 8.0f, 5.0f, 10.0f ) && !fl::FlankFitsBomb( 0.0f, 0.0f, 10.0f ), "bomb flank: 8 s left is too short" );
 }
 
+// ---- P15ct.5: the Special Force escort of a hostage round (tf_bot_escort) ----
+void TestEscortRoles( void )
+{
+	namespace es = tf_bot_escort;
+	bool sums = true, none = true;
+	for( int bots = 0; bots <= 10; bots++ )
+		for( int groups = 0; groups <= 4; groups++ )
+			for( int routes = 1; routes <= 3; routes++ )
+			{
+				const es::Split s = es::EscortRoles( bots, groups, routes );
+				if( s.leaders + s.escorts + s.flankers != bots || s.leaders < 0 || s.escorts < 0 || s.flankers < 0 )
+					sums = false;
+				if( bots == 0 && ( s.leaders || s.escorts || s.flankers ))
+					none = false;
+			}
+	Check( sums, "escort roles: the three numbers always sum to the bots" );
+	Check( none, "escort roles: 0 bots -> 0 / 0 / 0" );
+	es::Split s = es::EscortRoles( 1, 1, 1 );
+	Check( s.leaders == 1 && s.escorts == 0 && s.flankers == 0, "escort roles: 1 bot leads alone" );
+	s = es::EscortRoles( 5, 1, 3 );
+	Check( s.leaders == 1 && s.escorts == 3 && s.flankers == 1, "escort roles: 5 bots and 1 group -> 1 / 3 / 1" );
+	s = es::EscortRoles( 5, 3, 3 );
+	Check( s.leaders == 3 && s.escorts == 2 && s.flankers == 0, "escort roles: 5 bots and 3 groups -> 3 / 2 / 0" );
+	s = es::EscortRoles( 10, 1, 2 );
+	Check( s.leaders == 1 && s.escorts == 6 && s.flankers == 3, "escort roles: 10 bots and 1 group -> 1 / 6 / 3" );
+	s = es::EscortRoles( 2, 4, 1 );
+	Check( s.leaders == 2 && s.escorts == 0 && s.flankers == 0, "escort roles: more groups than bots -> every bot a leader" );
+	s = es::EscortRoles( 4, 0, 1 );
+	Check( s.leaders == 1 && s.escorts + s.flankers == 3, "escort roles: groups 0 counts one group (the bots fight)" );
+	s = es::EscortRoles( 2, 1, 1 );
+	Check( s.leaders == 1 && s.escorts == 1 && s.flankers == 0, "escort roles: 2 bots -> 1 leader, 1 escort" );
+	int per[4];
+	const int hostages[3] = { 2, 1, 4 };
+	Check( es::DealEscorts( hostages, 3, 3, per ) == 3 && per[0] == 1 && per[1] == 1 && per[2] == 1, "escort deal: every leader one escort first" );
+	Check( es::DealEscorts( hostages, 3, 5, per ) == 5 && per[0] == 1 && per[1] == 1 && per[2] == 3, "escort deal: then the most hostages per escort (leader 3 with 4 hostages gets 2 more)" );
+	Check( es::DealEscorts( hostages, 3, 2, per ) == 2 && per[0] == 1 && per[1] == 1 && per[2] == 0, "escort deal: fewer escorts than leaders: the first leaders" );
+	Check( es::DealEscorts( nullptr, 3, 2, per ) == 0 && es::DealEscorts( hostages, 0, 2, per ) == 0 && es::DealEscorts( hostages, 3, 0, per ) == 0 && es::DealEscorts( hostages, 3, 2, nullptr ) == 0, "escort deal: a null table, 0 leaders, 0 escorts, no output: 0" );
+}
+
+void TestEscortAction( void )
+{
+	namespace es = tf_bot_escort;
+	const float m = es::kUnitsPerMeter;
+	Check( es::EscortAction( 3.0f * m, false ) == es::EscortMove::Advance, "escort action: 3 m ahead -> advance" );
+	Check( es::EscortAction( 9.0f * m, false ) == es::EscortMove::Advance, "escort action: 9 m ahead -> advance" );
+	Check( es::EscortAction( 12.0f * m, false ) == es::EscortMove::Advance && es::EscortAction( 12.1f * m, false ) == es::EscortMove::Hold, "escort action: both sides of 12 m" );
+	Check( es::EscortAction( -5.0f * m, false ) == es::EscortMove::Advance, "escort action: behind the leader -> advance" );
+	Check( es::EscortAction( 6.0f * m, true ) == es::EscortMove::Hold && es::EscortAction( 4.0f * m, true ) == es::EscortMove::Advance, "escort action: the leader stopped: 6 m ahead holds, 4 m ahead advances" );
+	Check( es::EscortAction( 5.9f * m, true ) == es::EscortMove::Advance && es::EscortAction( 0.0f, true ) == es::EscortMove::Advance, "escort action: a stopped leader and an escort under 6 m: advance" );
+	Check( es::EscortAction( NAN, false ) == es::EscortMove::Advance, "escort action: a NaN distance advances" );
+	Check( !strcmp( es::EscortMoveName( es::EscortMove::Advance ), "advance" ) && !strcmp( es::EscortMoveName( es::EscortMove::Hold ), "hold" ), "escort action: the names" );
+}
+
+void TestRescueFirst( void )
+{
+	namespace es = tf_bot_escort;
+	using C = tf_hostage_control::Control;
+	Check( es::NeedsRescue( C::Held ) && es::NeedsRescue( C::GoingHome ) && es::NeedsRescue( C::LedByRebel ) && es::NeedsRescue( C::Lost ) && es::NeedsRescue( C::EscapingAlone ), "rescue first: Held, Going home, Led by a Rebel, Lost, Escaping alone need rescue" );
+	Check( !es::NeedsRescue( C::LedBySf ) && !es::NeedsRescue( C::Rescued ) && !es::NeedsRescue( C::Dead ), "rescue first: Led by Special Force, Rescued and Dead do not" );
+	es::FetchCand c[4] = { { 500.0f, true, false, false, false }, { 900.0f, true, false, true, true }, { 100.0f, true, true, true, true }, { 50.0f, false, false, true, true } };
+	Check( es::PickFetcher( c, 4 ) == 1, "fetcher: a same-group escort beats a nearer bot of another group; a bot with followers and a dead one are skipped" );
+	c[1].alive = false;
+	Check( es::PickFetcher( c, 4 ) == 0, "fetcher: with the escort dead, any bot without followers" );
+	c[0].hasFollowers = true;
+	Check( es::PickFetcher( c, 4 ) == -1, "fetcher: nobody free -> none" );
+	es::FetchCand t[3] = { { 300.0f, true, false, true, true }, { 300.0f, true, false, true, true }, { 600.0f, true, false, true, true } };
+	Check( es::PickFetcher( t, 3 ) == 0, "fetcher: a tie goes to the lower index" );
+	t[0].routeLen = 700.0f;
+	Check( es::PickFetcher( t, 3 ) == 1, "fetcher: the nearest by route among the preferred" );
+	Check( es::PickFetcher( nullptr, 3 ) == -1 && es::PickFetcher( t, 0 ) == -1, "fetcher: an empty list gives none" );
+	es::FetchCand o[2] = { { 900.0f, true, false, false, true }, { 100.0f, true, false, false, false } };
+	Check( es::PickFetcher( o, 2 ) == 1, "fetcher: an escort of another group is no better than another bot: the nearest" );
+}
+
+void TestFlankerPace( void )
+{
+	namespace es = tf_bot_escort;
+	const float m = es::kUnitsPerMeter;
+	es::PushWhy why;
+	Check( es::FlankerPace( 0.1f, 0.5f, 100.0f * m, 1, 0.0f, &why ) == es::FlankMove::Push && why == es::PushWhy::OneRoute, "flanker pace: one route -> push at once" );
+	Check( es::FlankerPace( 0.1f, 0.5f, 29.9f * m, 3, 0.0f, &why ) == es::FlankMove::Push && why == es::PushWhy::LeaderNear, "flanker pace: the leader 29.9 m from the zone -> push" );
+	Check( es::FlankerPace( 0.1f, 0.5f, 30.1f * m, 3, 0.0f ) != es::FlankMove::Push, "flanker pace: the leader 30.1 m from the zone -> not yet" );
+	Check( es::FlankerPace( 0.5f, 0.2f, 100.0f * m, 3, 0.0f ) == es::FlankMove::Wait, "flanker pace: mine 0.5, leader 0.2 -> wait" );
+	Check( es::FlankerPace( 0.35f, 0.2f, 100.0f * m, 3, 0.0f ) == es::FlankMove::Advance, "flanker pace: mine 0.35, leader 0.2 -> advance (within 0.20)" );
+	Check( es::FlankerPace( 0.5f, 0.2f, 100.0f * m, 3, 20.0f, &why ) == es::FlankMove::Push && why == es::PushWhy::Waited, "flanker pace: waited 20 s -> push" );
+	Check( es::FlankerPace( 0.1f, 0.1f, 100.0f * m, 3, 19.9f ) == es::FlankMove::Advance, "flanker pace: waited 19.9 s -> still not" );
+	Check( es::FlankerPace( 0.1f, 0.0f, -1.0f, 3, 0.0f ) != es::FlankMove::Push, "flanker pace: an unknown leader distance is not near" );
+	Check( es::FlankerPace( NAN, 0.0f, 100.0f * m, 3, 0.0f ) == es::FlankMove::Advance && es::FlankerPace( 0.5f, NAN, 100.0f * m, 3, 0.0f ) == es::FlankMove::Wait, "flanker pace: a NaN progress counts 0" );
+	Check( !strcmp( es::FlankMoveName( es::FlankMove::Wait ), "wait" ) && !strcmp( es::FlankMoveName( es::FlankMove::Push ), "push" ) && !strcmp( es::PushWhyName( es::PushWhy::LeaderNear ), "leader-near" ), "flanker pace: the names" );
+}
+
+void TestAlongPolyline( void )
+{
+	namespace es = tf_bot_escort;
+	const float line[3][3] = { { 0, 0, 0 }, { 100, 0, 0 }, { 100, 200, 0 } };
+	const float on2[3] = { 100, 50, 0 }, before[3] = { -50, 0, 0 }, past[3] = { 100, 500, 0 }, off[3] = { 40, 30, 10 };
+	Check( fabsf( es::AlongPolyline( line, 3, on2 ) - 150.0f ) < 0.01f, "along polyline: a point on the second segment" );
+	Check( es::AlongPolyline( line, 3, before ) == 0.0f, "along polyline: before the start -> 0" );
+	Check( fabsf( es::AlongPolyline( line, 3, past ) - 300.0f ) < 0.01f, "along polyline: past the end -> the length" );
+	Check( fabsf( es::AlongPolyline( line, 3, off ) - 40.0f ) < 0.01f, "along polyline: off the line -> its projection" );
+	Check( es::AlongPolyline( line, 1, on2 ) == 0.0f && es::AlongPolyline( nullptr, 3, on2 ) == 0.0f, "along polyline: n < 2 -> 0" );
+	Check( fabsf( es::PolylineLength( line, 3 ) - 300.0f ) < 0.01f && es::PolylineLength( line, 1 ) == 0.0f, "polyline length" );
+	float out[3];
+	Check( es::PointAlongPolyline( line, 3, 150.0f, out ) && fabsf( out[0] - 100.0f ) < 0.01f && fabsf( out[1] - 50.0f ) < 0.01f, "point along polyline: the middle of the second segment" );
+	Check( es::PointAlongPolyline( line, 3, 9999.0f, out ) && out[1] == 200.0f && es::PointAlongPolyline( line, 3, -5.0f, out ) && out[0] == 0.0f, "point along polyline: clamped to both ends" );
+	Check( !es::PointAlongPolyline( line, 0, 1.0f, out ), "point along polyline: an empty line -> false" );
+}
+
+// P15ct.5: a skipped hostage is never a candidate (a caller takes his group's, a fetcher one hostage, an escort none)
+void TestHostageSkip( void )
+{
+	using namespace tf_bot;
+	HostageView v[2] = {};
+	for( int i = 0; i < 2; i++ )
+	{
+		v[i].ent = 10 + i;
+		v[i].alive = true;
+		v[i].pathToMe = 100.0f + i * 100.0f;
+		v[i].pos[0] = 100.0f + i * 200.0f;
+	}
+	HostageSelfIn s = {};
+	s.sf = true;
+	s.me = 3;
+	HostageOut o = DecideHostageTask( s, v, 2, kCallStand );
+	Check( o.task == HostageTask::GoTo && o.targetEnt == 10, "hostage skip: nothing skipped: the nearest" );
+	v[0].skip = true;
+	o = DecideHostageTask( s, v, 2, kCallStand );
+	Check( o.task == HostageTask::GoTo && o.targetEnt == 11, "hostage skip: the nearest skipped: the other" );
+	v[1].skip = true;
+	o = DecideHostageTask( s, v, 2, kCallStand );
+	Check( o.task == HostageTask::Hunt, "hostage skip: every hostage skipped: nothing to do (an escort)" );
+	v[0].pos[0] = 20.0f;
+	o = DecideHostageTask( s, v, 2, kCallStand );
+	Check( o.task == HostageTask::Hunt, "hostage skip: a skipped hostage in call range is not called" );
+	v[0].skip = false;
+	o = DecideHostageTask( s, v, 2, kCallStand );
+	Check( o.task == HostageTask::Call && o.targetEnt == 10, "hostage skip: the same hostage not skipped is called" );
+}
+
 void TestFlankHops( void )
 {
 	namespace fl = tf_bot_flank;
@@ -6811,6 +6951,12 @@ void BotSelfTest_f( void )
 	TestFlankFitsBomb();
 	TestFlankHops();
 	TestFlankArrivesInTime();
+	TestEscortRoles();		// P15ct.5
+	TestEscortAction();
+	TestRescueFirst();
+	TestFlankerPace();
+	TestAlongPolyline();
+	TestHostageSkip();
 	TestGhostTargetPick();		// P15cu.6
 	TestGhostAttackSide();
 	TestGhostMayStartApproach();
