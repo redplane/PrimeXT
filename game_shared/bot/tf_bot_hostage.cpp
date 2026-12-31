@@ -469,6 +469,8 @@ RebelGoal RebelHunterGoal( const RebelGoalIn &in )
 		return RebelGoal::ShootHostage;
 	if( in.leaderSeen )
 		return RebelGoal::ShootLeader;
+	if( in.ambusher )
+		return RebelGoal::None;		// P15cx.3 (H141): an ambusher waits at its spot; no known group is walked to, no Special Force player hunted
 	if( in.knownGroups > 0 && in.groupReachable )
 		return RebelGoal::KnownGroup;
 	return RebelGoal::HuntSf;

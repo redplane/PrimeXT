@@ -475,7 +475,17 @@ void Frame( const tf_bot::MissionFacts &f )
 				opt.trimBothEnds = true;
 				opt.maxKeep = tf_bot_flank::kMaxCandidates;
 			}
-			const tf_bot_routes::Result r = tf_bot_routes::Find( from, -1, goal, tf_hostage_rules::kAbilityHostage, tf_hostage_server::HostageLinkCost(), (int)tf_teams::Team::SpecialForce, gpGlobals->time, set, opt );
+			tf_bot_routes::Result r = tf_bot_routes::Find( from, -1, goal, tf_hostage_rules::kAbilityHostage, tf_hostage_server::HostageLinkCost(), (int)tf_teams::Team::SpecialForce, gpGlobals->time, set, opt );
+			if( r == tf_bot_routes::Result::Found && set.n < 2 && !oldSearch )
+			{
+				// P15cx.3 (H151, H158, the human asked for more routes on cs_italy): a hostage map with one route under the 25 % middle rule is searched once more allowing 50 % of the middle shared
+				// (only then: a map that finds several routes keeps the strict rule; the planted-bomb retake keeps its own)
+				const int strict = set.n, strictFound = set.found, strictRejected = set.rejected;
+				opt.maxShare = tf_bot_flank::kHostageRelaxedShare;
+				r = tf_bot_routes::Find( from, -1, goal, tf_hostage_rules::kAbilityHostage, tf_hostage_server::HostageLinkCost(), (int)tf_teams::Team::SpecialForce, gpGlobals->time, set, opt );
+				if( r == tf_bot_routes::Result::Found )
+					ALERT( at_console, "TFBOTFLANK escort-routes-relaxed group=%d strict-routes=%d (found=%d rejected=%d) relaxed-routes=%d share=%.2f\n", k, strict, strictFound, strictRejected, set.n, opt.maxShare );
+			}
 			if( r == tf_bot_routes::Result::Busy )
 			{
 				busy = true;

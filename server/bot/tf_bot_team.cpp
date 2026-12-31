@@ -29,6 +29,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_mission.h"
 #include "bot/tf_bot_hostage.h"
 #include "bot/tf_bot_escort_routes.h"
+#include "bot/tf_bot_route_ambush.h"
+#include "bot/tf_bot_route_ambush_server.h"
+#include "bot/tf_bot_chat_server.h"
 #include "tf_hostage_server.h"
 #include "tf_ghost_server.h"
 #include "bot/tf_bot_dropped_bomb.h"
@@ -38,6 +41,7 @@ the Free Software Foundation, either version 3 of the License, or
 #ifdef TF_DEV_TESTS
 extern cvar_t tf_dev_bot_attack_even_cvar;	// tf_bot_split_test.cpp
 extern cvar_t tf_dev_rebel_old_cvar;		// tf_bot_hostage_test.cpp: the pre-P15cq.9 Rebel behaviour (the before of the evidence)
+extern cvar_t tf_dev_rebel_split_cvar;		// tf_bot_hostage_test.cpp: P15cx.3: 1 = the P15cv.5 holders and hunters instead of the route ambush
 #endif
 
 namespace
@@ -78,6 +82,17 @@ struct Board
 	int fetchSource = -1;			// 0 path, 1 straight, 2 kept: the last logged one
 	int guardOf[2] = { 0, 0 };		// the Special Force bots guarding the bomb (entity indexes), sticky
 	bool guard[33] = {};
+	// P15cx.3: the route ambush and the zone alarm of a Default hostage round
+	bool ambushMode = false;
+	bool ambusher[33];
+	Vector ambushPos[33], ambushLook[33];
+	int ambushRoute[33];
+	int answerZone[33];			// the alarm zone (a rep zone) the ambusher answers, -1 none
+	float alarmAt[tf_bot_escort_routes::kMaxZones];		// when the zone's last alarm was raised (-1e9 none)
+	float escortNearAt[tf_bot_escort_routes::kMaxZones];	// when a Rebel bot last saw a leader within 30 m of the zone
+	bool alarmOn[tf_bot_escort_routes::kMaxZones];
+	int alarmCount = 0, answerCount = 0;
+	float ambushWaitFrom = -1.0f;
 };
 Board g;
 tf_bot::TargetExperience g_exp;
@@ -115,7 +130,18 @@ void ResetBoard( int round )
 		g.hunter[i] = false;
 		g.huntGroup[i] = g.huntRoute[i] = -1;
 		g.huntSince[i] = g.huntCool[i] = 0.0f;
+		g.ambusher[i] = false;
+		g.ambushPos[i] = g.ambushLook[i] = Vector( 0, 0, 0 );
+		g.ambushRoute[i] = -1;
+		g.answerZone[i] = -1;
 	}
+	for( int z = 0; z < tf_bot_escort_routes::kMaxZones; z++ )
+	{
+		g.alarmAt[z] = -1e9f;
+		g.escortNearAt[z] = -1e9f;
+		g.alarmOn[z] = false;
+	}
+	tf_bot_route_ambush_server::Reset( round );
 	g_hostageGroups = 0;
 	g_nHostageOf = 0;
 	g_routeEntrances = false;
@@ -237,7 +263,39 @@ int tf_bot_team::GuardZone( int idx ) { return idx > 0 && idx < 33 ? g.guardZone
 int tf_bot_team::HostageGuardGroup( int idx ) { return idx > 0 && idx < 33 ? g.hostageGroup[idx] : -1; }
 int tf_bot_team::HostageGroupCount( void ) { return g_hostageGroups; }
 int tf_bot_team::HostageHunt( int idx ) { return idx > 0 && idx < 33 ? g.huntLeader[idx] : 0; }
-int tf_bot_team::HostageHoldZone( int idx ) { return idx > 0 && idx < 33 ? g.holdZone[idx] : -1; }
+int tf_bot_team::HostageHoldZone( int idx ) { return idx > 0 && idx < 33 ? ( g.answerZone[idx] >= 0 ? g.answerZone[idx] : g.holdZone[idx] ) : -1; }		// P15cx.3: an ambusher that answers an alarm holds that zone
+bool tf_bot_team::HostageAmbusher( int idx ) { return idx > 0 && idx < 33 && g.ambusher[idx]; }
+bool tf_bot_team::HostageAmbushSpot( int idx, Vector &pos, Vector &look, int &route )
+{
+	if( !HostageAmbusher( idx ))
+		return false;
+	pos = g.ambushPos[idx];
+	look = g.ambushLook[idx];
+	route = g.ambushRoute[idx];
+	return true;
+}
+bool tf_bot_team::HostageAmbushMode( void ) { return g.ambushMode; }
+int tf_bot_team::HostageAnswerZone( int idx ) { return idx > 0 && idx < 33 ? g.answerZone[idx] : -1; }
+#ifdef TF_DEV_TESTS
+void tf_bot_team::DevSetAmbushSpot( int idx, const Vector &pos, const Vector &look )
+{
+	if( idx > 0 && idx < 33 )
+	{
+		g.ambushPos[idx] = pos;
+		g.ambushLook[idx] = look;
+	}
+}
+#endif
+int tf_bot_team::HostageAlarmCount( void ) { return g.alarmCount; }
+int tf_bot_team::HostageAnswerCount( void ) { return g.answerCount; }
+int tf_bot_team::HostageAnswering( void )
+{
+	int n = 0;
+	for( int i = 1; i < 33; i++ )
+		if( g.answerZone[i] >= 0 )
+			n++;
+	return n;
+}
 bool tf_bot_team::HostageSplitDone( void ) { return g.rebelDecided; }
 bool tf_bot_team::HostageHunter( int idx ) { return idx > 0 && idx < 33 && g.hunter[idx]; }
 int tf_bot_team::HostageHuntGroup( int idx ) { return idx > 0 && idx < 33 ? g.huntGroup[idx] : -1; }
@@ -501,7 +559,7 @@ int GroupOfEnt( int ent )
 }
 
 // ---- P15ct.4 (H87, H88): the Rebel bots of a hostage round hold the rescue zones or hunt the escort ----
-bool HasHostageRole( int idx ) { return g.holdZone[idx] >= 0 || g.hunter[idx]; }
+bool HasHostageRole( int idx ) { return g.holdZone[idx] >= 0 || g.hunter[idx] || g.ambusher[idx]; }
 
 // the split, once per round when the escort routes are decided: ceil( n / 2 ) hold the rescue zones (at least one per zone while bots last, the zones with more routes first), the others hunt
 void HostageSplit( CBasePlayer **rebels, int nr, const tf_bot::HostageView *views, int nh )
@@ -634,6 +692,280 @@ void HostageSplit( CBasePlayer **rebels, int nr, const tf_bot::HostageView *view
 		given, nr - given, g_hostageGroups, nh, ex, g_exp.rounds );
 }
 
+// ---- P15cx.3 (H141, H155, H158): the Rebel bots of a Default hostage round ambush the routes ----
+bool RebelSplitOld( void )
+{
+#ifdef TF_DEV_TESTS
+	return tf_dev_rebel_split_cvar.value > 0.0f;
+#else
+	return false;
+#endif
+}
+
+int AmbushRouteForJoin( void )
+{
+	// a bot that joins later: the route with the fewest ambushers per weight that still has a free spot
+	int best = -1;
+	float bk = 1e30f;
+	for( int r = 0; r < tf_bot_route_ambush_server::RouteCount(); r++ )
+	{
+		bool app;
+		int grp, cand;
+		float w, len;
+		if( !tf_bot_route_ambush_server::RouteInfo( r, app, grp, cand, w, len ) || tf_bot_route_ambush_server::UsableSpots( r ) <= 0 )
+			continue;
+		const float key = (float)( tf_bot_route_ambush_server::AmbushersOn( r ) + 1 ) / ( w > tf_bot_route_ambush::kMinWeight ? w : tf_bot_route_ambush::kMinWeight );
+		if( key < bk )
+		{
+			bk = key;
+			best = r;
+		}
+	}
+	return best;
+}
+
+// gives the bot a spot on `route` (else on the other routes, the fewest ambushers per weight first); false = no spot anywhere
+bool GiveSpot( CBasePlayer *bot, int route, const char *why )
+{
+	const int idx = bot->entindex();
+	const int nr = tf_bot_route_ambush_server::RouteCount() < tf_bot_route_ambush_server::kMaxRoutes ? tf_bot_route_ambush_server::RouteCount() : tf_bot_route_ambush_server::kMaxRoutes;
+	bool tried[tf_bot_route_ambush_server::kMaxRoutes] = {};
+	int r = route;
+	const int first = route;
+	for( int attempt = 0; attempt <= nr; attempt++ )
+	{
+		if( r >= 0 && r < nr )
+		{
+			tried[r] = true;
+			tf_bot_route_ambush_server::Spot sp;
+			if( tf_bot_route_ambush_server::TakeSpot( idx, r, sp ))
+			{
+				g.ambusher[idx] = true;
+				g.ambushPos[idx] = sp.pos;
+				g.ambushLook[idx] = sp.look;
+				g.ambushRoute[idx] = r;
+				bool app;
+				int grp, cand;
+				float w, len;
+				tf_bot_route_ambush_server::RouteInfo( r, app, grp, cand, w, len );
+				ALERT( at_console, "TFBOTH ambush slot=%d route=%d kind=%s spot=%d dist=%.1f sight=%.1f preferred=%d weight=%.2f why=%s%s", idx, r, app ? "approach" : "escort", sp.node, sp.distU / 39.37f, sp.sightU / 39.37f, sp.preferred ? 1 : 0, w, why, "\n" );
+				return true;
+			}
+		}
+		// the next route: the fewest ambushers per weight among the routes with spots not tried yet
+		int best = -1;
+		float bk = 1e30f;
+		for( int q = 0; q < nr; q++ )
+		{
+			if( tried[q] || tf_bot_route_ambush_server::UsableSpots( q ) <= 0 )
+				continue;
+			bool app;
+			int grp, cand;
+			float w, len;
+			tf_bot_route_ambush_server::RouteInfo( q, app, grp, cand, w, len );
+			const float key = (float)( tf_bot_route_ambush_server::AmbushersOn( q ) + 1 ) / ( w > tf_bot_route_ambush::kMinWeight ? w : tf_bot_route_ambush::kMinWeight );
+			if( key < bk )
+			{
+				bk = key;
+				best = q;
+			}
+		}
+		if( best < 0 )
+			return false;
+		if( first >= 0 && attempt == 0 )
+			ALERT( at_console, "TFBOTH ambush slot=%d none route=%d moved-to=%d\n", idx, first, best );
+		r = best;
+	}
+	return false;
+}
+
+void AmbushSplit( CBasePlayer **rebels, int nr, const tf_bot::HostageView *views, int nh )
+{
+	const int groups = tf_bot_escort_routes::Groups();
+	g_hostageGroups = groups < tf_bot::kMaxSites ? groups : tf_bot::kMaxSites;
+	for( int k = 0; k < g_hostageGroups; k++ )
+		tf_bot_escort_routes::GroupCentre( k, g_hostageCentre[k] );
+	g_nHostageOf = nh;
+	for( int i = 0; i < nh; i++ )
+	{
+		int grp = tf_bot_escort_routes::GroupOf( views[i].ent );
+		if( grp < 0 || grp >= tf_bot::kMaxSites )
+			grp = 0;
+		g_hostageOf[i] = { views[i].ent, grp };
+	}
+	EnsureExp( g_hostageGroups, tf_bot::TargetKind::Hostages );
+	g.rebelDecided = true;
+	g.ambushMode = true;
+	const int routes = tf_bot_route_ambush_server::RouteCount();
+	float weight[tf_bot_route_ambush_server::kMaxRoutes];
+	bool hasSpot[tf_bot_route_ambush_server::kMaxRoutes];
+	int perRoute[tf_bot_route_ambush_server::kMaxRoutes] = {};
+	int esc = 0, app = 0;
+	for( int r = 0; r < routes && r < tf_bot_route_ambush_server::kMaxRoutes; r++ )
+	{
+		bool ap;
+		int grp, cand;
+		float len;
+		tf_bot_route_ambush_server::RouteInfo( r, ap, grp, cand, weight[r], len );
+		hasSpot[r] = tf_bot_route_ambush_server::UsableSpots( r ) > 0;
+		( ap ? app : esc )++;
+	}
+	const int dealt = tf_bot_route_ambush::DealAmbushers( weight, hasSpot, routes < tf_bot_route_ambush_server::kMaxRoutes ? routes : tf_bot_route_ambush_server::kMaxRoutes, nr, perRoute );
+	for( int r = 0; r < routes; r++ )
+		ALERT( at_console, "TFBOTH ambush-deal route=%d weight=%.2f spots=%d preferred=%d bots=%d\n", r, weight[r], tf_bot_route_ambush_server::UsableSpots( r ), tf_bot_route_ambush_server::PreferredSpots( r ), perRoute[r] );
+	// each (bot, route slot) pair by the shortest distance from the bot to the route's best spot, the shortest first
+	bool taken[33] = {};
+	int given = 0;
+	for( int round = 0; round < dealt; round++ )
+	{
+		int bi = -1, br = -1;
+		float bd = 1e30f;
+		for( int i = 0; i < nr; i++ )
+		{
+			if( taken[i] )
+				continue;
+			for( int r = 0; r < routes; r++ )
+			{
+				if( perRoute[r] <= 0 )
+					continue;
+				float pts[1][3];
+				if( tf_bot_route_ambush_server::RoutePoints( r, pts, 1 ) < 1 )
+					continue;
+				const float d = ( rebels[i]->pev->origin - Vector( pts[0][0], pts[0][1], pts[0][2] )).Length();
+				if( d < bd )
+				{
+					bd = d;
+					bi = i;
+					br = r;
+				}
+			}
+		}
+		if( bi < 0 )
+			break;
+		taken[bi] = true;
+		perRoute[br]--;
+		if( GiveSpot( rebels[bi], br, "first-tick" ))
+			given++;
+		else
+			taken[bi] = false, perRoute[br] = 0;		// no spot on this route after all: the bot is dealt below with the others
+	}
+	int hunters = 0;
+	for( int i = 0; i < nr; i++ )
+	{
+		const int idx = rebels[i]->entindex();
+		if( g.ambusher[idx] )
+			continue;
+		if( GiveSpot( rebels[i], AmbushRouteForJoin(), "leftover" ))
+		{
+			given++;
+			continue;
+		}
+		g.hunter[idx] = true;		// no spot anywhere: this bot hunts as the P15cv.5 hunters do
+		g.huntGroup[idx] = 0;
+		hunters++;
+		ALERT( at_console, "TFBOTH ambush slot=%d none why=no-spot hunter=1\n", idx );
+	}
+	int ghosts = 0;
+	for( int i = 0; i < nr; i++ )
+		if( tf_ghost_server::IsGhost( rebels[i] ))
+			ghosts++;
+	ALERT( at_console, "TFBOTH split ambushers=%d routes=%d escort=%d approach=%d ghosts=%d hunters=%d\n", given, routes, esc, app, ghosts, hunters );
+	char ex[400];
+	ExpText( 0, ex, sizeof( ex ));
+	ALERT( at_console, "TFBOT split map=%s round=%d team=rebel kind=hostages mode=ambush ambushers=%d routes=%d groups=%d hostages=%d exp=%s rounds=%d\n", STRING( gpGlobals->mapname ), g.round,
+		given, routes, g_hostageGroups, nh, ex, g_exp.rounds );
+}
+
+void AlarmBoard( CBasePlayer **rebels, int nr, float now )
+{
+	const int nz = tf_hostage_server::ZoneCount() < tf_bot_escort_routes::kMaxZones ? tf_hostage_server::ZoneCount() : tf_bot_escort_routes::kMaxZones;
+	for( int i = 0; i < nr; i++ )
+	{
+		CTfBot *b = tf_bot_manager::Find( rebels[i]->entindex());
+		Vector lp;
+		const int leader = b ? b->SeenSfLeader( lp ) : 0;
+		if( leader <= 0 )
+			continue;
+		int bz = -1;
+		float bd = 1e30f;
+		for( int z = 0; z < nz; z++ )
+		{
+			if( tf_bot_escort_routes::ZoneRep( z ) != z )
+				continue;
+			Vector zp;
+			if( !tf_hostage_server::ZonePoint( z, zp ))
+				continue;
+			const float d = ( zp - lp ).Length();
+			if( d < bd )
+			{
+				bd = d;
+				bz = z;
+			}
+		}
+		if( bz < 0 )
+			continue;
+		if( bd <= tf_bot_route_ambush::kAlarmZoneU )
+			g.escortNearAt[bz] = now;
+		if( !tf_bot_route_ambush::AlarmRaised( true, true, bd, now - g.alarmAt[bz] ))
+			continue;
+		// raise: the 2 nearest ambushers (1 with 3 or fewer Rebel bots) that are not in a fight and not answering
+		g.alarmAt[bz] = now;
+		g.alarmOn[bz] = true;
+		g.alarmCount++;
+		Vector zp;
+		tf_hostage_server::ZonePoint( bz, zp );
+		tf_bot_route_ambush::AnswerCand cands[33];
+		int who[33];
+		int n = 0;
+		for( int j = 0; j < nr; j++ )
+		{
+			const int idx = rebels[j]->entindex();
+			CTfBot *bj = tf_bot_manager::Find( idx );
+			if( !bj || !g.ambusher[idx] )
+				continue;
+			cands[n].routeToZoneU = ( rebels[j]->pev->origin - zp ).Length();
+			cands[n].inFight = bj->FightAgo() < 2.0f;
+			cands[n].answering = g.answerZone[idx] >= 0;
+			cands[n].alive = true;
+			who[n] = j;
+			n++;
+		}
+		int pick[8];
+		const int want = tf_bot_route_ambush::AlarmAnswerers( nr );
+		const int got = tf_bot_route_ambush::PickAnswerers( cands, n, want < 8 ? want : 8, pick );
+		char ans[80] = "";
+		for( int p = 0; p < got; p++ )
+		{
+			const int idx = rebels[who[pick[p]]]->entindex();
+			g.answerZone[idx] = bz;
+			g.answerCount++;
+			snprintf( ans + strlen( ans ), sizeof( ans ) - strlen( ans ), "%s%d", p ? "," : "", idx );
+		}
+		ALERT( at_console, "TFBOTH alarm zone=%d by=%d leader=%d dist=%.1f answer=%s want=%d\n", bz, rebels[i]->entindex(), leader, bd / 39.37f, got > 0 ? ans : "none", want );
+		tf_bot_chat_server::PlanDetail pd;
+		pd.place = tf_bot_chat_server::PlaceFor( rebels[i], zp );
+		if( !strcmp( pd.place, "near me" ))
+			pd.place = "the rescue zone";		// no landmark by the zone: the lines read "at the rescue zone"
+		pd.why = "zone-alarm";
+		tf_bot_chat_server::Plan( rebels[i], tf_bot_chat::Event::PlanZoneAlarm, pd );
+	}
+	// an alarm ends when no leader has been seen near its zone for kAlarmLingerS: the answerers go back to their spots
+	for( int z = 0; z < nz; z++ )
+	{
+		if( !g.alarmOn[z] || tf_bot_route_ambush::AlarmStillOn( now - g.escortNearAt[z] ))
+			continue;
+		g.alarmOn[z] = false;
+		int released = 0;
+		for( int idx = 1; idx < 33; idx++ )
+			if( g.answerZone[idx] == z )
+			{
+				g.answerZone[idx] = -1;
+				released++;
+			}
+		ALERT( at_console, "TFBOTH alarm-end zone=%d after=%.1f released=%d\n", z, now - g.alarmAt[z], released );
+	}
+}
+
 void HostageUpdate( const tf_bot::MissionFacts &f )
 {
 	if( f.round != g.round )
@@ -657,7 +989,44 @@ void HostageUpdate( const tf_bot::MissionFacts &f )
 	{
 		if( !tf_bot_escort_routes::Ready())
 			return;		// the escort routes are searched first (a few ticks at most)
-		HostageSplit( rebels, nr, views, nh );
+		bool ghostMatch = false;
+		for( int i = 0; i < nr; i++ )
+			if( tf_ghost_server::IsGhost( rebels[i] ))
+				ghostMatch = true;
+		if( ghostMatch || RebelSplitOld())
+		{
+			HostageSplit( rebels, nr, views, nh );		// a Ghost match (task 72) and tf_dev_rebel_split 1 keep the P15cv.5 holders and hunters
+			return;
+		}
+		if( g.ambushWaitFrom < 0.0f )
+			g.ambushWaitFrom = gpGlobals->time;
+		if( !tf_bot_route_ambush_server::Build() && gpGlobals->time - g.ambushWaitFrom < 6.0f )
+			return;		// the spots are built a few routes per tick (at most 6 s)
+		if( tf_bot_route_ambush_server::RouteCount() == 0 )
+		{
+			ALERT( at_console, "TFBOTH ambush none why=no-route\n" );
+			HostageSplit( rebels, nr, views, nh );		// no route at all (cs_assault style): the P15cv.5 split, hunters go for Special Force
+			return;
+		}
+		AmbushSplit( rebels, nr, views, nh );
+		return;
+	}
+	if( g.ambushMode )
+	{
+		// P15cx.3: a bot that joined after the split takes a spot on the route with the fewest ambushers per weight; the alarm board runs at 2 Hz
+		for( int i = 0; i < nr; i++ )
+		{
+			const int idx = rebels[i]->entindex();
+			if( HasHostageRole( idx ))
+				continue;
+			if( !GiveSpot( rebels[i], AmbushRouteForJoin(), "join" ))
+			{
+				g.hunter[idx] = true;
+				g.huntGroup[idx] = 0;
+				ALERT( at_console, "TFBOTH ambush slot=%d none why=no-spot hunter=1\n", idx );
+			}
+		}
+		AlarmBoard( rebels, nr, gpGlobals->time );
 		return;
 	}
 	// a bot that joined after the split takes the role with fewer living bots (holder when equal)
@@ -1213,6 +1582,14 @@ void tf_bot_team::OnPlayerKilled( int victimTeam, const Vector &where )
 
 void tf_bot_team::OnRoundEnd( const tf_round_rules::Decision &d )
 {
+	if( g.ambushMode )
+	{
+		int ambushers = 0;
+		for( int i = 1; i < 33; i++ )
+			if( g.ambusher[i] )
+				ambushers++;
+		ALERT( at_console, "TFBOTH ambush-stats round=%d ambushers=%d spots=%d alarms=%d answers=%d\n", g.round, ambushers, tf_bot_route_ambush_server::TotalSpots(), g.alarmCount, g.answerCount );
+	}
 	if( !g_expOn )
 		return;
 	tf_bot::MissionFacts f;

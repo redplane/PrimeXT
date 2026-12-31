@@ -633,6 +633,11 @@ void CTfBot::CampStep( CBasePlayer *pl, float dt )
 		DropGuardStep( pl, dt );
 		return;
 	}
+	if( m_role == Role::Ambush && m_hostageActive )
+	{
+		AmbushCampStep( pl, dt );		// P15cx.3 (H141, H155)
+		return;
+	}
 	const float now = gpGlobals->time;
 	Vector centre = m_missionSite >= 0 ? tf_bot_map::Centre( m_missionSite ) : pl->pev->origin;
 	if( GuardRole())
@@ -676,6 +681,34 @@ void CTfBot::CampStep( CBasePlayer *pl, float dt )
 	{
 		m_scanAt = now + RANDOM_FLOAT( 1.5f, 3.5f );
 		m_scanYaw = RANDOM_FLOAT( -35.0f, 35.0f );
+	}
+	Vector d = m_campLook - pl->EyePosition();
+	const float yaw = atan2f( d.y, d.x ) * kRad2Deg + m_scanYaw;
+	const float pitch = atan2f( -d.z, sqrtf( d.x * d.x + d.y * d.y ) + 1.0f ) * kRad2Deg;
+	m_viewYaw = TurnToward( m_viewYaw, yaw, RowFor( m_difficulty ).turnRate * 0.5f, dt );
+	m_viewPitch = TurnToward( m_viewPitch, pitch * 0.5f, RowFor( m_difficulty ).turnRate * 0.5f, dt );
+	Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+}
+
+// ---- P15cx.3 (H141, H155): the Rebel ambush: walk to the spot on the route, then stand and watch the way Special Force come from, with a small sweep ----
+void CTfBot::AmbushCampStep( CBasePlayer *pl, float dt )
+{
+	const float now = gpGlobals->time;
+	if(( m_ambushPos - Feet( pl )).Length2D() > 48.0f || fabsf( m_ambushPos.z - Feet( pl ).z ) > 60.0f )
+	{
+		WalkTo( pl, m_ambushPos, dt, false );
+		return;
+	}
+	if( m_campArrived != -7 )
+	{
+		m_campArrived = -7;
+		ALERT( at_console, "TFBOTH ambush-arrived slot=%d dist=%.1f origin=(%.0f %.0f %.0f)\n", m_index, ( m_ambushPos - Feet( pl )).Length2D() / 39.37f, pl->pev->origin.x, pl->pev->origin.y, pl->pev->origin.z );
+	}
+	m_campLook = m_ambushLook + Vector( 0, 0, 36 );
+	if( now >= m_scanAt )
+	{
+		m_scanAt = now + RANDOM_FLOAT( 1.5f, 3.5f );
+		m_scanYaw = RANDOM_FLOAT( -20.0f, 20.0f );
 	}
 	Vector d = m_campLook - pl->EyePosition();
 	const float yaw = atan2f( d.y, d.x ) * kRad2Deg + m_scanYaw;

@@ -76,11 +76,11 @@ float SharedTailShare( const Link *a, int na, const float *lenA, const Link *b, 
 	return total > 0.0f ? shared / total : 1.0f;
 }
 
-bool RoutesDistinct( const Link *a, int na, const float *lenA, const Link *b, int nb, const float *lenB )
+bool RoutesDistinct( const Link *a, int na, const float *lenA, const Link *b, int nb, const float *lenB, float maxShare )
 {
 	if( !a || !b || na <= 0 || nb <= 0 || !lenA || !lenB )
 		return false;
-	return SharedTailShare( a, na, lenA, b, nb ) <= kMaxSharedShare && SharedTailShare( b, nb, lenB, a, na ) <= kMaxSharedShare;
+	return SharedTailShare( a, na, lenA, b, nb ) <= maxShare && SharedTailShare( b, nb, lenB, a, na ) <= maxShare;
 }
 
 bool KeepRoute( float mainLen, float len, bool distinctFromAllKept, float maxDetour )
@@ -115,9 +115,9 @@ int MiddleLinks( const int *nodes, const float ( *points )[3], int n, Link *out,
 	return count;
 }
 
-bool RoutesDistinctMiddle( const Link *a, int na, const float *lenA, const Link *b, int nb, const float *lenB )
+bool RoutesDistinctMiddle( const Link *a, int na, const float *lenA, const Link *b, int nb, const float *lenB, float maxShare )
 {
-	return RoutesDistinct( a, na, lenA, b, nb, lenB );
+	return RoutesDistinct( a, na, lenA, b, nb, lenB, maxShare );
 }
 
 Split DecideSplit( int bots, int routes )

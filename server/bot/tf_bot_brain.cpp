@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_trigger_mode.h"
 #include "bot/tf_bot_weapon_tactics.h"
+#include "bot/tf_bot_route_ambush.h"
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_chat_server.h"
 #include "bot/tf_bot_nav.h"
@@ -698,7 +699,7 @@ void CTfBot::RunTask( CBasePlayer *pl, float dt )
 	if( m_crouchOn && m_tasks.Current().id != TaskId::FightEnemy )
 		CrouchSet( false, "fight-end" );		// P15cf.5
 	// P15cv.5 (H127): a Rebel holder or hunter that sees a hostage (and has no Special Force player on it) shoots the hostage before any other task
-	if( m_hostageActive && ( m_role == Role::HuntRescue || m_role == Role::HoldZone ) && RebelHostageFire( pl, dt ))
+	if( m_hostageActive && ( m_role == Role::HuntRescue || m_role == Role::HoldZone || m_role == Role::Ambush ) && RebelHostageFire( pl, dt ))
 		return;
 	switch( m_tasks.Current().id )
 	{
@@ -971,7 +972,7 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	m_tac.zoomWant = in.zoomWant;
 	// close in: a shotgun / SMG bot on a Seen target (the shield tactics, the VIP, a follower and the mission roles that must stand keep their own movement)
 	const bool closeEligible = ( kind == WeaponKind::Shotgun || kind == WeaponKind::Smg ) && vsTactic == ShieldTactic::None && !m_isVip && !m_followHolder && !m_stand && !ZombieHuman()
-		&& !( m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Defend || m_role == Role::Guard || m_role == Role::DropGuard || tf_bot::IsHostageRole( m_role ));
+		&& !( m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Defend || m_role == Role::Guard || m_role == Role::DropGuard || tf_bot::IsHostageRole( m_role ));		// P15cx.3: an ambusher stands and shoots from its spot (it does not close in)
 	// P15bb.3a: burst control of a full-auto gun (rounds counted from the clip)
 	bool moving = false;
 	if( gunCtx )
@@ -1006,6 +1007,18 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	FireOutput out = DecideFire( in );
 	if( !modeOk )
 		out.attack = false;		// P15cf.4: the fire mode is being switched: hold fire until the weapon is in it (or the switch is given up)
+	// P15cx.3 (H155): an ambusher (and an answerer of a zone alarm) opens fire only when the target is inside its weapon's useful range (shotgun 15 m, SMG 30 m, pistol 20 m);
+	// a hit or a shot at it, or a contact it has already fired in, is fought at once. A human-named exception to the P15ct.1 "bots fire at once" rule, for ambushers only.
+	bool ambushHeld = false, ambushSelf = false;
+	if( m_fireGate && out.attack && gunCtx )
+	{
+		ambushSelf = now - m_hitAt < tf_bot::kSfThreatHitS || ( m_react.phase != ReactPhase::Idle && m_react.attacker == m_targetEnt );
+		if( tf_bot_route_ambush::AmbushHoldsFire( kind, dist, ambushSelf, m_contact.firstShot >= 0.0f, false ))
+		{
+			out.attack = false;
+			ambushHeld = true;
+		}
+	}
 	if( closeEligible && m_stuckEnt != m_targetEnt )
 	{
 		const Approach ap = ApproachFor( kind, dist, m_closing );
@@ -1030,7 +1043,9 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	HoldWhy holdWhy = HoldWhy::None;
 	if( !out.attack )
 	{
-		if( !in.canAim )
+		if( ambushHeld )
+			holdWhy = HoldWhy::Ambush;
+		else if( !in.canAim )
 			holdWhy = m_pc.unknownEnt == m_targetEnt ? HoldWhy::Budget : ( m_mem.CanAimAt( m_targetEnt, now, ReactionFor( m_targetEnt, now )) ? ( gunCtx ? HoldWhy::Other : HoldWhy::NoGun ) : HoldWhy::Reaction );
 		else if( !in.inCone )
 			holdWhy = HoldWhy::Turn;
@@ -1136,6 +1151,11 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		ReactAnswerLog( now, m_targetEnt );		// P15bb.2
 	if( out.attack && m_contact.Fire( now ))
 		ContactShotLog( pl, now, te->firstSeen, dist, moving, kind );
+	if( out.attack && m_fireGate && m_gateShotEnt != m_targetEnt )
+	{
+		m_gateShotEnt = m_targetEnt;
+		ALERT( at_console, "TFBOTH ambush-fire slot=%d target=%d dist=%.1f weapon=%s why=%s\n", m_index, m_targetEnt, dist / kUnitsPerMeter, KindName( kind ), ambushSelf ? "self-defence" : "in-range" );
+	}
 	if( out.attack && m_firedFor != m_targetEnt )
 	{
 		m_firedFor = m_targetEnt;
