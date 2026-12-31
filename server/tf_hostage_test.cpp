@@ -3041,8 +3041,10 @@ bool RunWeapons( const char *what )
 			const bool loadoutBan = tf_vip_server::Banned( p, we->weaponId );
 			const bool pickupBan = tf_vip_server::PickupBanned( p, we->weaponId );
 			const bool refused = tf_vip_server::RefusesBanned( p, we->weaponId, kWeaponNames[w] );		// the real pick-up guard of CanHavePlayerItem (logs the refusal)
-			const bool wantLoadout = pass == 0 ? kRebelLoadoutBan[w] : kSfBan[w];
-			const bool wantPickup = pass == 0 ? kRebelPickupBan[w] : kSfBan[w];
+			// P15cu.4 (checked by P15cv.6): in a Ghost match Special Force never carry a sniper rifle (the AWP), whatever the hostage rules say
+			const bool ghostSfSniper = ghost && pass == 1 && !strcmp( kWeaponNames[w], "weapon_awp" );
+			const bool wantLoadout = pass == 0 ? kRebelLoadoutBan[w] : ( kSfBan[w] || ghostSfSniper );
+			const bool wantPickup = pass == 0 ? kRebelPickupBan[w] : ( kSfBan[w] || ghostSfSniper );
 			const bool ok = ghost && pass == 0 ? true : ( loadoutBan == wantLoadout && pickupBan == wantPickup && refused == pickupBan );
 			if( !ok )
 				wrong++;
