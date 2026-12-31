@@ -773,12 +773,12 @@ void TestKnockGuns( void )
 		}
 		z->pev->health = z->pev->max_health = 2500.0f;
 		tf_zombie_server::DevResetHeal( z );
-		for( int turn = 0; turn < 4; turn++ )	// Face turns a quarter each call: take the way with a clear line from the eye to the zombie (a wall there would stop the pellets)
+		for( int turn = 0; turn < 4; turn++ )	// Face turns a quarter each call: take the way with a clear line from the eye to the zombie (a wall there would stop the pellets) and flat ground under him
 		{
 			Face( h, z );
 			TraceResult clear;
 			UTIL_TraceLine( h->EyePosition(), z->pev->origin + Vector( 0, 0, 10.0f ), ignore_monsters, h->edict(), &clear );
-			if( clear.flFraction >= 1.0f )
+			if( clear.flFraction >= 1.0f && !tf_zombie_server::OnClimbLedge( z ))	// and not on a narrow climb ledge (P15cp.3: no shove there)
 				break;
 		}
 		z->pev->velocity = g_vecZero;
