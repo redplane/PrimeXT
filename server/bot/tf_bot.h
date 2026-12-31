@@ -145,16 +145,14 @@ public:
 	// P15cm.6 (the tests and the evidence read them)
 	tf_bot::HostageTask HostageTaskNow( void ) const { return m_hostageTask; }
 	int HostageEnt( void ) const { return m_hostageEnt; }
-	tf_bot::HuntPick HuntPickNow( void ) const { return m_huntPick; }		// P15cq.9: a hunter's pick
-	tf_bot::HuntPhase HuntPhaseNow( void ) const { return m_huntPhase; }		// P15ct.4: a hunter's phase (ambush or chase)
-	bool AmbushPoint( Vector &out ) const { out = m_ambushPos; return m_ambushValid; }		// P15ct.4: where a hunter waits (15-30 m out along its escort route)
-	bool AmbushArrived( void ) const { return m_ambushValid && m_ambushArrived; }
-	float AmbushArrivedAt( void ) const { return m_ambushArrivedAt; }		// P15ct.4b: seconds after the round went live that the hunter stood at its ambush point (-1 not yet)
-	int AmbushBadCount( void ) const { return m_ambushBadN; }
+	tf_bot::RebelGoal RebelGoalNow( void ) const { return m_rebelGoal; }		// P15cv.5: a Rebel bot's goal (hunter: shoot a hostage, known group, hunt SF; holder: shoot a hostage in sight)
+	int RebelGoalEnt( void ) const { return m_huntHostage; }		// P15cv.5: the hostage it shoots
+	bool HuntNoRoute( void ) const { return m_huntNoRoute; }
+	const Vector &HuntGroupTarget( void ) const { return m_huntTarget; }	// P15cv.5: the place of the known group a hunter walks to
+	int HuntGroupSource( void ) const { return m_huntSource; }
 	float LiveAge( void ) const { return m_hostageLiveAt >= 0.0f ? gpGlobals->time - m_hostageLiveAt : -1.0f; }		// P15ct.4b: seconds since the round went live for this bot (-1 not live yet)
 	int HoldZoneNow( void ) const { return m_role == tf_bot::Role::HoldZone ? m_hostageGroup : -1; }		// P15ct.4: the zone a holder holds
 	int AimPickNow( void ) const { return m_aimPick; }		// P15ct.4 (R5): see m_aimPick
-	int HuntLeader( void ) const { return m_huntLeader; }				// P15cq.9: the Special Force leader a hunter chases (0 none)
 	int FlankHopNow( void ) const { return m_flankHop; }		// P15cm.7 (the tests read it)
 	bool FlankControlled( void ) const { return m_flankCtl; }
 	int HostageFollowers( void ) const { return m_followers; }
@@ -602,12 +600,12 @@ private:
 	CTfBot *CoverLeader( void );					// P15cm.7: the teammate leading followers that this bot covers when it has nothing to rescue
 	void HostageCoverStep( CBasePlayer *pl, float dt );
 	// P15cq.9: the Rebel defence of a hostage round (tf_bot_hostage_run.cpp)
-	void HunterAmbushStep( CBasePlayer *pl, float dt );
-	void ChooseAmbush( CBasePlayer *pl, int group, int route );					// P15ct.4: the hunter's ambush point (tf_bot::AmbushIndex on its escort route)					// P15ct.4: a hunter with no leader to chase walks to its ambush point on the escort route and waits there
 	bool GuardRole( void ) const { return m_role == tf_bot::Role::GuardHostages || m_role == tf_bot::Role::HoldZone || m_flankerPush; }	// P15ct.4: the roles with a guard area (a post, a leash)
 	void HostageHunterStep( CBasePlayer *pl, float dt );					// a hunter walks to the Special Force leader of a rescue, or shoots his hostage when the pick says so
 	bool HostageShootStep( CBasePlayer *pl, float dt );					// the hunter aims at the led hostage and fires (true = this tick's move and fire are decided)
-	void HunterDecide( CBasePlayer *pl, float now );					// the 10 Hz hunter pick (pure tf_bot::HunterPick)
+	void HunterDecide( CBasePlayer *pl, float now );					// P15cv.5: the 10 Hz goal of a Rebel hunter or holder (tf_bot::RebelHunterGoal, RebelShootsHostage)
+	bool RebelHostageFire( CBasePlayer *pl, float dt );				// P15cv.5: a Rebel bot shoots the hostage its goal names (true = this tick is decided)
+	bool ChooseKnownGroup( CBasePlayer *pl, float now );			// P15cv.5: the nearest known hostage group it can reach (m_huntTarget); false = none reachable
 	int GuardLeashStep( CBasePlayer *pl, const tf_bot::Entry &te, float dt );		// D9.3: 0 = the guard may chase / fire from its post, 1 = handled (a knife stands), 2 = it must walk back (GuardLeashMove, after the fire decision)
 	void GuardLeashMove( CBasePlayer *pl, const tf_bot::Entry &te, unsigned short buttons, bool attack, float dist, float dt );		// P15ct.1 (R4): the walk back to the post, the shot fired on the way
 	int PickGuardPost( CBasePlayer *pl, const Vector &centre );				// D9.2: a cover / camp node within 15 m of the group that sees an entrance, not taken by a teammate
@@ -824,17 +822,18 @@ private:
 	Vector m_leadPoint = Vector( 0, 0, 0 ), m_hostageCentre = Vector( 0, 0, 0 );
 	EntSet m_mine, m_refusedBy, m_unreachable;
 	// P15cq.9: the Rebel defence
-	int m_huntLeader = 0, m_huntHostage = 0;
-	tf_bot::HuntPick m_huntPick = tf_bot::HuntPick::None;
+	int m_huntHostage = 0;
+	tf_bot::RebelGoal m_rebelGoal = tf_bot::RebelGoal::None;
+	Vector m_huntTarget = Vector( 0, 0, 0 );		// the known group centre a hunter walks to
+	int m_huntSource = 0;						// 0 start place, 1 seen, 2 heard
+	int m_huntGroupKey = -1;					// the group (by its first hostage) being walked to
+	bool m_huntNoRoute = false;
+	float m_huntRoutedAt = -100.0f, m_huntSfAt = -100.0f, m_goalLogAt = -100.0f;
+	Vector m_noRoutePos[4];					// known groups this bot found no route to (this round)
+	int m_noRouteN = 0;
+	Vector m_huntSfPos = Vector( 0, 0, 0 );
 	float m_huntTargetAt = 0.0f, m_leashLogAt = 0.0f, m_huntMoveAt = -100.0f;
 	bool m_huntTrigger = false, m_guardWatchValid = false;
-	tf_bot::HuntPhase m_huntPhase = tf_bot::HuntPhase::Ambush;	// P15ct.4
-	Vector m_ambushPos = Vector( 0, 0, 0 );
-	bool m_ambushValid = false, m_ambushArrived = false;
-	int m_ambushNode = -1, m_ambushBad[4] = { -1, -1, -1, -1 }, m_ambushBadN = 0;
-	int m_ambushNoHostage[24], m_ambushNoHostageN = 0;		// route nodes the hostage links cannot reach from this bot (not searched again)	// the node of the ambush point, the nodes that were not reachable or made no progress
-	float m_ambushArrivedAt = -1.0f, m_ambushBest = 1e9f, m_ambushBestAt = 0.0f;
-	int m_ambushKey = -1;			// group * 8 + route of the ambush point chosen
 	float m_leashEvalAt = 0.0f;
 	int m_aimPick = -2;			// P15ct.4 (R5): the aim point of the last shot decision in a hostage round (0 first choice, 1 .. 3 another, -1 every point blocked, -2 no hostage rule)
 	Vector m_guardWatch = Vector( 0, 0, 0 );

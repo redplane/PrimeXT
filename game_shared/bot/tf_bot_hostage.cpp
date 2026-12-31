@@ -305,11 +305,6 @@ bool LeaderWalking( float farthestFollowerLag, bool wasWalking )
 	return wasWalking ? farthestFollowerLag > kLeadLag - kLeadLagHysteresis : LeaderShouldWalk( farthestFollowerLag );
 }
 
-int HostageGuardCount( int rebelBots )
-{
-	return rebelBots > 0 ? rebelBots : 0;
-}
-
 int DealGuards( const int *livingPerGroup, int groups, int bots, int *outPerGroup )
 {
 	if( !outPerGroup || groups <= 0 )
@@ -352,54 +347,6 @@ bool LeashAllowsChase( float targetDistFromCentre, float myDistFromCentre )
 {
 	const float limit = kGuardRadius + kGuardLeash;
 	return targetDistFromCentre <= limit && myDistFromCentre <= limit;
-}
-
-int HuntersFor( const int *hostagesPerLeader, int leaders, int livingRebelBots )
-{
-	if( !hostagesPerLeader || leaders <= 0 || livingRebelBots <= 0 )
-		return 0;
-	int want = 0;
-	for( int i = 0; i < leaders; i++ )
-		want += hostagesPerLeader[i] >= 2 ? 2 : 1;
-	int cap = livingRebelBots / 2;
-	if( cap < 1 )
-		cap = 1;
-	return want < cap ? want : cap;
-}
-
-bool RebelProtects( tf_hostage_control::Control c )
-{
-	using tf_hostage_control::Control;
-	return c == Control::Held || c == Control::Lost || c == Control::EscapingAlone;
-}
-
-bool HoldsFireFor( bool shooterIsRebel, tf_hostage_control::Control c )
-{
-	using tf_hostage_control::Control;
-	if( c == Control::Rescued || c == Control::Dead || c >= Control::Count )
-		return false;
-	return shooterIsRebel ? RebelProtects( c ) : true;
-}
-
-HuntPick HunterPick( const HuntPickIn &in )
-{
-	if( in.hostageShootable && in.lastHostageWins )
-		return HuntPick::Hostage;
-	if( in.leaderShootable )
-		return HuntPick::Leader;
-	if( in.hostageShootable && in.hostageZoneDist <= kHuntZoneShot )
-		return HuntPick::Hostage;
-	return HuntPick::None;
-}
-
-const char *HuntPickName( HuntPick p )
-{
-	switch( p )
-	{
-	case HuntPick::Leader: return "leader";
-	case HuntPick::Hostage: return "hostage";
-	default: return "none";
-	}
 }
 
 bool EntranceOfRoute( const float ( *pts )[3], int n, float ahead, float out[3] )
@@ -514,61 +461,95 @@ int DealZones( const int *routesPerZone, int zones, int holders, int *outPerZone
 	return dealt;
 }
 
-int AmbushIndex( const float ( *pts )[3], const unsigned char *isCover, int n )
+RebelGoal RebelHunterGoal( const RebelGoalIn &in )
 {
-	if( !pts || n <= 0 )
-		return -1;
-	const float target = ( kAmbushMinU + kAmbushMaxU ) * 0.5f;
-	float walked = 0.0f, total = 0.0f;
-	for( int i = 1; i < n; i++ )
-		total += Dist3( pts[i], pts[i - 1] );
-	if( total < kAmbushMinU )
-		return n - 1;
-	int bestCover = -1, bestAny = -1, bestNear = -1;
-	float dCover = 1e30f, dAny = 1e30f, dNear = 1e30f;
+	if( in.sfThreat )
+		return RebelGoal::None;
+	if( in.hostageSeen )
+		return RebelGoal::ShootHostage;
+	if( in.leaderSeen )
+		return RebelGoal::ShootLeader;
+	if( in.knownGroups > 0 && in.groupReachable )
+		return RebelGoal::KnownGroup;
+	return RebelGoal::HuntSf;
+}
+
+const char *RebelGoalName( RebelGoal g )
+{
+	switch( g )
+	{
+	case RebelGoal::ShootHostage: return "shoot-hostage";
+	case RebelGoal::ShootLeader: return "shoot-leader";
+	case RebelGoal::KnownGroup: return "known-group";
+	case RebelGoal::HuntSf: return "hunt-sf";
+	default: return "none";
+	}
+}
+
+bool RebelShootsHostage( bool holder, float distToHolderZoneCentre, bool hostageSeen, bool sfThreat )
+{
+	if( !hostageSeen || sfThreat )
+		return false;
+	if( holder )
+		return distToHolderZoneCentre == distToHolderZoneCentre && distToHolderZoneCentre <= kGuardRadius + kGuardLeash;
+	return true;
+}
+
+bool HoldsFireFor( bool shooterIsRebel, tf_hostage_control::Control c )
+{
+	using tf_hostage_control::Control;
+	if( shooterIsRebel || c == Control::Rescued || c == Control::Dead || c >= Control::Count )
+		return false;
+	return true;
+}
+
+int KnownGroups( const IntelView *in, int n, float ( *centres )[3], int *count, int maxGroups )
+{
+	if( !in || n <= 0 || maxGroups <= 0 )
+		return 0;
+	int groupOf[64];
+	if( n > 64 )
+		n = 64;
+	for( int i = 0; i < n; i++ )
+		groupOf[i] = -1;
+	int groups = 0;
 	for( int i = 0; i < n; i++ )
 	{
-		if( i > 0 )
-			walked += Dist3( pts[i], pts[i - 1] );
-		const float off = fabsf( walked - target );
-		if( off < dNear )
-		{
-			dNear = off;
-			bestNear = i;
-		}
-		if( walked < kAmbushMinU || walked > kAmbushMaxU )
+		if( !in[i].valid || in[i].gone || groupOf[i] >= 0 )
 			continue;
-		if( off < dAny )
+		const int g = groups < maxGroups ? groups++ : maxGroups - 1;
+		groupOf[i] = g;
+		int stack[64], sp = 0;
+		stack[sp++] = i;
+		while( sp > 0 )
 		{
-			dAny = off;
-			bestAny = i;
-		}
-		if( isCover && isCover[i] && off < dCover )
-		{
-			dCover = off;
-			bestCover = i;
+			const int a = stack[--sp];
+			for( int j = 0; j < n; j++ )
+				if( groupOf[j] < 0 && in[j].valid && !in[j].gone && Dist3( in[a].pos, in[j].pos ) <= kHostageGroupRadius )
+				{
+					groupOf[j] = g;
+					stack[sp++] = j;
+				}
 		}
 	}
-	if( bestCover >= 0 )
-		return bestCover;
-	return bestAny >= 0 ? bestAny : bestNear;
-}
-
-int HunterRoute( int hunterRank, int routes )
-{
-	if( routes <= 0 || hunterRank < 0 )
-		return 0;
-	return hunterRank % routes;
-}
-
-HuntPhase HunterPhaseFor( int leaderChased )
-{
-	return leaderChased > 0 ? HuntPhase::Chase : HuntPhase::Ambush;
-}
-
-const char *HuntPhaseName( HuntPhase p )
-{
-	return p == HuntPhase::Chase ? "chase" : "ambush";
+	for( int g = 0; g < groups; g++ )
+	{
+		float sum[3] = { 0, 0, 0 };
+		int c = 0;
+		for( int i = 0; i < n; i++ )
+			if( groupOf[i] == g )
+			{
+				for( int a = 0; a < 3; a++ )
+					sum[a] += in[i].pos[a];
+				c++;
+			}
+		if( count )
+			count[g] = c;
+		if( centres )
+			for( int a = 0; a < 3; a++ )
+				centres[g][a] = c > 0 ? sum[a] / (float)c : 0.0f;
+	}
+	return groups;
 }
 
 float HostageAimMargin( float distToTarget, float coneDeg )

@@ -37,5 +37,4 @@ constexpr float kZoneClusterU = 15.0f * 39.37f;
 int ZoneClusters( void );			// the number of zone clusters (0 without a zone)
 int ZoneRep( int zone );			// the zone a holder of this zone's cluster holds: the cluster's zone with the most routes (ties: the lower index)
 int ClusterRoutes( int rep );			// the routes reaching any zone of the cluster of rep
-bool AmbushPoint( int group, int route, float out[3], int *node = nullptr, const int *bad = nullptr, int nbad = 0 );	// bad: route nodes that are not to be used (one a hunter could not reach)	// a hunter's ambush point on that route (tf_bot::AmbushIndex: 15-30 m from the hostages, cover preferred)
 }

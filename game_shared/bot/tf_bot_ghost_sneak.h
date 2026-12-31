@@ -69,12 +69,10 @@ bool FrozenInFront( float distU, bool targetFacing, float heldS );	// within kFr
 // ---- P15cu.6b (D7): the led hostage, and the back arc of a blind or busy target ----
 constexpr float kBlindArcMinS = 1.0f;		// a target blinded for at least this long is struck from his back, after the run round to it (less: the nearest way)
 constexpr float kHostageHuntSeeM = 25.0f, kHostageHuntKeepS = 6.0f, kHostageHuntGiveUpS = 25.0f, kHostageHuntPauseS = 10.0f, kHostageStrikeU = 40.0f;
-// D7.1: the ghost bot hunts a hostage by the Rebel hunters' own rule (HunterPick): the last living hostage with none rescued, or a hostage within kHuntZoneShot of a rescue zone while the leader cannot be reached; else the leader
-bool GhostHuntsHostage( bool leaderReachable, bool hostageReachable, bool lastHostage, float zoneDistU );
-// D7.2: a knife swing at a hostage only while Special Force leads it (being rescued); every other state is protected (RebelProtects), also one the leader just lost
-bool MayStrikeHostage( tf_hostage_control::Control c );
-// D7.3: a hostage hunt does not wait for a group when the hostage is within kHuntZoneShot of a zone (the rescue is about to finish), else the group rule applies (MayStartApproach)
-bool HostageHuntMayGo( int watchersOfWay, float zoneDistU );
+// D7.1 (P15cv.5, H127): the ghost bot hunts a hostage by the Rebel hunters' goal (tf_bot::RebelHunterGoal): a hostage it knows (seen, heard or its start place), the sneak approach
+// D7.2: a knife swing at any living hostage (every state, H127); the lines of the old rule (a led hostage only) are gone
+// D7.3: a hostage hunt waits for a group watching the way like any other approach (MayStartApproach); the rescue-about-to-finish exception is gone with the HunterPick rule
+bool HostageHuntMayGo( int watchersOfWay );
 // D7.7: the arc a swing may START from. The rear arc (InSideArc Back, 45 degrees each side of straight behind) let the dash begin at its edge and the hit land just outside it (the P15cu.6 logs: 7 of 24
 // stealth swings hit 45-60 degrees off his rear); a swing at his back starts only within kStrikeBackHalfDeg (30) of straight behind, the sides are InSideArc. NaN -> false
 constexpr float kStrikeBackHalfDeg = 30.0f;

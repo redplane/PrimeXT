@@ -697,6 +697,9 @@ void CTfBot::RunTask( CBasePlayer *pl, float dt )
 {
 	if( m_crouchOn && m_tasks.Current().id != TaskId::FightEnemy )
 		CrouchSet( false, "fight-end" );		// P15cf.5
+	// P15cv.5 (H127): a Rebel holder or hunter that sees a hostage (and has no Special Force player on it) shoots the hostage before any other task
+	if( m_hostageActive && ( m_role == Role::HuntRescue || m_role == Role::HoldZone ) && RebelHostageFire( pl, dt ))
+		return;
 	switch( m_tasks.Current().id )
 	{
 	case TaskId::FightEnemy:
@@ -790,8 +793,6 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		return;
 	}
 	// P15cq.9: a hunter with the led hostage as its pick shoots it (H78); a guard does not follow a seen enemy beyond its leash (D9.3)
-	if( m_role == Role::HuntRescue && m_huntPick == HuntPick::Hostage && HostageShootStep( pl, dt ))
-		return;
 	int leash = 0;
 	if( GuardRole())
 	{

@@ -37,6 +37,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_ghost_server.h"
 #include "bot/tf_bot_ghost_probe.h"
 #include "bot/tf_bot_perception.h"
+#include "bot/tf_bot_team.h"
+#include "bot/tf_bot_hostage_intel.h"
 #include "tf_flash_trace.h"
 #include "bot/tf_bot_combat.h"
 #include "weapons/tf_melee.h"
@@ -1472,7 +1474,7 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 	else
 		g.mission = GhostMission::None;
 	GhostSpotUpdate( pl, now, g.sneak && g.flee == 0 );
-	// ---- P15cu.6b (D7): a hostage Special Force leads, when the HunterPick rule says to hit it (the last one, or one about to be rescued while its leader cannot be reached) ----
+	// ---- P15cv.5 (H127, D7): a hostage this ghost hunter sees (any state): the sneak up to it and the knife ----
 	g.hostWaiting = false;
 	if( g.sneak && SneakBOn() && g.flee == 0 && g.mission == GhostMission::Hostage && !g.guessing && !g.pushing && !hitRecently && ( nearest > 100.0f || g.hostEnt > 0 ))
 	{
@@ -1480,7 +1482,7 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		{
 			const float up[3] = { g.hostBackPt.x, g.hostBackPt.y, g.hostBackPt.z + 36.0f };
 			g.hostWatchers = ( g.hostPos - chest ).Length() <= kGhostApproachM * kUnitsPerMeter ? WayWatchers( entsK, nk, 0, chest, Vector( up[0], up[1], up[2] )) : 0;
-			if( !HostageHuntMayGo( g.hostWatchers, g.hostZoneU ))
+			if( !HostageHuntMayGo( g.hostWatchers ))
 			{
 				g.hostWaiting = true;
 				if( g.hostWaitSince < 0.0f )
@@ -1888,7 +1890,7 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 	{
 		// P15cu.6b (D7): to a hostage: the walk, the crouch when a player may see the way, the run for the last 96 u or when its rescue is about to finish
 		const float hd = ( g.hostPos - chest ).Length();
-		const bool urgent = g.hostLast && g.hostZoneU <= 2.0f * kHuntZoneShot;
+		const bool urgent = false;		// P15cv.5: no rescue-about-to-finish rush any more (the HunterPick rule is gone)
 		run = urgent || hd <= kFinalDashU || ( hd > kSneakM * kUnitsPerMeter && safeRun && now >= g.walkUntil );
 		why = run ? "hostage-run" : "hostage-sneak";
 		m_moveCap = run ? 0.0f : tf_speed::kMinMaxSpeed;
@@ -2140,11 +2142,13 @@ bool CTfBot::GhostSneakMove( CBasePlayer *pl, const Vector &tpos, float dt )
 }
 
 
-// ---- P15cu.6b (D7): the led hostage ----
-// The 10 Hz pick: a hostage Special Force leads (being rescued) that the bot has seen (a clear line within kHostageHuntSeeM, kept kHostageHuntKeepS after) and the Rebel hunters' own rule (HunterPick)
-// says to hit: the last living hostage with none rescued, or one within kHuntZoneShot of a rescue zone while the leader cannot be reached. Returns its entity index, 0 none.
+// ---- P15cv.5 (H127, D7): the hostage a ghost hunter strikes ----
+// The 10 Hz pick: a ghost hunter (the Rebel split, tf_bot_team) strikes the nearest living hostage it sees now by its own sight pass (tf_bot_hostage_intel, a clear line within kHostageHuntSeeM, kept
+// kHostageHuntKeepS after) in any state; a hostage it only knows (start place, a sound) is walked to by the hunter step (HostageHunterStep) until it is seen. Returns its entity index, 0 none.
 int CTfBot::GhostHostagePick( CBasePlayer *pl, float now, int sneakEnt, int sneakWatchers )
 {
+	(void)sneakEnt;
+	(void)sneakWatchers;
 	GhostRebel &g = m_gr;
 	const int hadEnt = g.hostEnt;
 	auto drop = [&]( const char *why ) -> int
@@ -2152,12 +2156,14 @@ int CTfBot::GhostHostagePick( CBasePlayer *pl, float now, int sneakEnt, int snea
 		if( hadEnt > 0 && now >= g.hostLogAt )
 		{
 			g.hostLogAt = now + 0.5f;
-			ALERT( at_console, "TFBOT ghost-hostage slot=%d hostage=%d dropped why=%s\n", m_index, hadEnt, why );
+			ALERT( at_console, "TFBOT ghost-hostage slot=%d hostage=%d dropped why=%s\n", m_index, hadEnt, why );
 		}
 		return g.hostEnt = 0;
 	};
 	if( now < g.hostPauseUntil )
 		return drop( "pause" );
+	if( !tf_bot_team::HostageHunter( m_index ))
+		return drop( "holder" );
 	CBaseEntity *hs[tf_hostage_server::kMaxRecords];
 	const int nh = tf_hostage_server::HostageEntitiesFrame( hs, tf_hostage_server::kMaxRecords );
 	const Vector eye = pl->EyePosition();
@@ -2166,25 +2172,12 @@ int CTfBot::GhostHostagePick( CBasePlayer *pl, float now, int sneakEnt, int snea
 	bool bestSeen = false;
 	for( int i = 0; i < nh; i++ )
 	{
-		if( !MayStrikeHostage( tf_hostage_server::ControlOf( hs[i] )))
+		const tf_hostage_control::Control c = tf_hostage_server::ControlOf( hs[i] );
+		if( c == tf_hostage_control::Control::Rescued || c == tf_hostage_control::Control::Dead )
 			continue;
-		const Vector c = ( hs[i]->pev->absmin + hs[i]->pev->absmax ) * 0.5f;
-		const float d = ( c - eye ).Length();
-		bool seen = false;
-		if( d <= kHostageHuntSeeM * kUnitsPerMeter )
-		{
-			TraceResult tr;
-			UTIL_TraceLine( eye, c, dont_ignore_monsters, ignore_glass, pl->edict(), &tr );
-			seen = tr.flFraction >= 0.99f || tr.pHit == hs[i]->edict();
-		}
-		// a hostage follows its leader within a few metres: while the bot sees the leader, the hostage's place is known to it as well (its own senses: the leader seen this second)
-		if( !seen )
-		{
-			const int ld = tf_hostage_server::ControlLeaderOf( hs[i]->entindex());
-			const Entry *le = ld > 0 ? m_mem.LastKnown( ld ) : nullptr;
-			CBasePlayer *lp = ld > 0 ? (CBasePlayer *)UTIL_PlayerByIndex( ld ) : nullptr;
-			seen = le && lp && le->src == KnowSource::Seen && now - le->time < 1.0f && ( lp->pev->origin - hs[i]->pev->origin ).Length() < 6.0f * kUnitsPerMeter && d <= kHostageHuntSeeM * kUnitsPerMeter;
-		}
+		const Vector c0 = ( hs[i]->pev->absmin + hs[i]->pev->absmax ) * 0.5f;
+		const float d = ( c0 - eye ).Length();
+		const bool seen = d <= kHostageHuntSeeM * kUnitsPerMeter && tf_bot_hostage_intel::SeenNow( m_index, hs[i]->entindex(), now, 1.0f );
 		const bool kept = hs[i]->entindex() == g.hostEnt && now - g.hostSeenAt <= kHostageHuntKeepS;
 		if( !seen && !kept )
 			continue;
@@ -2196,27 +2189,18 @@ int CTfBot::GhostHostagePick( CBasePlayer *pl, float now, int sneakEnt, int snea
 		}
 	}
 	if( !best )
-		return drop( "not-seen-or-not-led" );
+		return drop( "not-seen" );
 	const int hent = best->entindex();
-	const int leader = tf_hostage_server::ControlLeaderOf( hent );
-	const tf_round_rules::HostageCounts cnt = tf_hostage_server::Counts();
 	const Vector bc = ( best->pev->absmin + best->pev->absmax ) * 0.5f;
-	const float zoneU = tf_hostage_server::ZoneDistance( Vector( best->pev->origin.x, best->pev->origin.y, best->pev->origin.z + best->pev->mins.z ));
-	const bool lastHostage = cnt.alive == 1 && cnt.rescued == 0;
-	const bool leaderReachable = leader > 0 && sneakEnt == leader && MayStartApproach( sneakWatchers, false );
 	const bool hunting = g.hostEnt == hent;
-	// once on it, the hunt goes on while the reason lasts (the leader's reachability flickers with the watchers)
-	const bool go = GhostHuntsHostage( leaderReachable && !hunting, true, lastHostage, zoneU ) || ( hunting && ( lastHostage || zoneU <= kHuntZoneShot ));
-	if( !go )
-		return drop( "rule" );
 	if( bestSeen )
 	{
 		g.hostSeenAt = now;
 		g.hostPos = bc;
 	}
 	g.hostYaw = best->pev->angles.y;
-	g.hostZoneU = zoneU;
-	g.hostLast = lastHostage;
+	g.hostZoneU = 1e9f;
+	g.hostLast = false;
 	const float org[3] = { g.hostPos.x, g.hostPos.y, g.hostPos.z };
 	float bp[3];
 	SidePoint( org, g.hostYaw, AttackSide::Back, kStandOffU, bp );
@@ -2226,7 +2210,7 @@ int CTfBot::GhostHostagePick( CBasePlayer *pl, float now, int sneakEnt, int snea
 		g.hostSince = now;
 		g.hostHunts++;
 		g.hostWaitSince = -100.0f;
-		ALERT( at_console, "TFBOT ghost-target slot=%d target=%d why=hostage-hunt hostage=1 leader=%d last=%d zone=%.1f dist=%.1f\n", m_index, hent, leader, lastHostage ? 1 : 0, zoneU > 1e8f ? -1.0f : zoneU / kUnitsPerMeter, bestD / kUnitsPerMeter );
+		ALERT( at_console, "TFBOT ghost-target slot=%d target=%d why=hostage-hunt hostage=1 control=%d dist=%.1f\n", m_index, hent, (int)tf_hostage_server::ControlOf( best ), bestD / kUnitsPerMeter );
 	}
 	else if( now - g.hostSince > kHostageHuntGiveUpS )
 	{
@@ -2247,23 +2231,14 @@ bool CTfBot::GhostHostageMove( CBasePlayer *pl, float dt )
 	CBaseEntity *h = nullptr;
 	CBaseEntity *hs[tf_hostage_server::kMaxRecords];
 	const int nh = tf_hostage_server::HostageEntitiesFrame( hs, tf_hostage_server::kMaxRecords );
-	float pfeet[tf_hostage_server::kMaxRecords][3], pheight[tf_hostage_server::kMaxRecords];
-	int np = 0;
+	float pfeet[1][3], pheight[1];
+	const int np = 0;		// P15cv.5 (H127): no hostage is spared by a Rebel's knife
 	for( int i = 0; i < nh; i++ )
-	{
 		if( hs[i]->entindex() == g.hostEnt )
 			h = hs[i];
-		else if( tf_bot::RebelProtects( tf_hostage_server::ControlOf( hs[i] )) && np < tf_hostage_server::kMaxRecords )
-		{
-			pfeet[np][0] = hs[i]->pev->origin.x;
-			pfeet[np][1] = hs[i]->pev->origin.y;
-			pfeet[np][2] = hs[i]->pev->origin.z + hs[i]->pev->mins.z;
-			pheight[np++] = hs[i]->pev->maxs.z - hs[i]->pev->mins.z;
-		}
-	}
-	if( !h || !MayStrikeHostage( tf_hostage_server::ControlOf( h )) || m_throw.active )
+	if( !h || tf_hostage_server::ControlOf( h ) == tf_hostage_control::Control::Rescued || tf_hostage_server::ControlOf( h ) == tf_hostage_control::Control::Dead || m_throw.active )
 	{
-		ALERT( at_console, "TFBOT ghost-hostage slot=%d hostage=%d dropped why=%s\n", m_index, g.hostEnt, !h ? "gone" : ( m_throw.active ? "throwing" : "not-led-by-sf" ));
+		ALERT( at_console, "TFBOT ghost-hostage slot=%d hostage=%d dropped why=%s\n", m_index, g.hostEnt, !h ? "gone" : ( m_throw.active ? "throwing" : "not-a-hostage" ));
 		g.hostEnt = 0;		// the hostage died, was rescued, or is no longer led by Special Force: nothing is struck
 		return false;
 	}
@@ -2315,8 +2290,7 @@ bool CTfBot::GhostHostageMove( CBasePlayer *pl, float dt )
 	in.reachDist = tf_npc_melee::ReachDistance( tf_nav::MakeVec3( eye.x, eye.y, eye.z ), tf_nav::MakeVec3( h->pev->absmin.x, h->pev->absmin.y, h->pev->absmin.z ), tf_nav::MakeVec3( h->pev->absmax.x, h->pev->absmax.y, h->pev->absmax.z ));
 	in.reach = def->slashReach;
 	const float a[3] = { eye.x, eye.y, eye.z }, b[3] = { hc.x, hc.y, hc.z };
-	// a hostage Special Force does not lead stands in the line: no swing (H58: it is never hurt by a Rebel)
-	in.friendInLine = tf_bot::HostageInLineOfFire( a, b, pfeet, pheight, np, nullptr, 0.0f );
+	in.friendInLine = tf_bot::HostageInLineOfFire( a, b, pfeet, pheight, np, nullptr, 0.0f );		// np = 0: nothing is spared (H127)
 	const MeleeFireOutput out = DecideMeleeFire( in );
 	m_triggerDown = out.attack;
 	float fwd = 0.0f;
@@ -2327,7 +2301,7 @@ bool CTfBot::GhostHostageMove( CBasePlayer *pl, float dt )
 		g.hostLogAt = now + 0.5f;
 		g.hostHits++;
 		const float rear = tf_ghost_rules::RearOffDeg( g.hostYaw, h->pev->origin.x, h->pev->origin.y, feet.x, feet.y );
-		ALERT( at_console, "TFBOT ghost-hostage slot=%d hostage=%d action=swing dist=%.1f rear=%.0f behind=%d control=led\n", m_index, g.hostEnt, dist / kUnitsPerMeter, rear, tf_ghost_rules::FromBehind( rear ) ? 1 : 0 );
+		ALERT( at_console, "TFBOT ghost-hostage slot=%d hostage=%d action=swing dist=%.1f rear=%.0f behind=%d control=%d\n", m_index, g.hostEnt, dist / kUnitsPerMeter, rear, tf_ghost_rules::FromBehind( rear ) ? 1 : 0, (int)tf_hostage_server::ControlOf( h ));
 	}
 	Send( pl, fwd, 0.0f, 0.0f, ButtonsFor( 0, true, out.attack, false, false, false ), dt );
 	return true;

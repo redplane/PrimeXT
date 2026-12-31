@@ -220,21 +220,8 @@ bool FrozenInFront( float distU, bool targetFacing, float heldS )
 	return distU <= kFreezeM * kUnitsPerMeter && targetFacing && heldS >= kFreezeS;
 }
 
-bool GhostHuntsHostage( bool leaderReachable, bool hostageReachable, bool lastHostage, float zoneDistU )
+bool HostageHuntMayGo( int watchersOfWay )
 {
-	HuntPickIn in = { leaderReachable, hostageReachable, lastHostage, Nan( zoneDistU ) ? 1e9f : zoneDistU };
-	return HunterPick( in ) == HuntPick::Hostage;
-}
-
-bool MayStrikeHostage( tf_hostage_control::Control c )
-{
-	return c == tf_hostage_control::Control::LedBySf;
-}
-
-bool HostageHuntMayGo( int watchersOfWay, float zoneDistU )
-{
-	if( !Nan( zoneDistU ) && zoneDistU <= kHuntZoneShot )
-		return true;
 	return MayStartApproach( watchersOfWay, false );
 }
 

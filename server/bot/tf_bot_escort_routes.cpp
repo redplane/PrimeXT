@@ -230,39 +230,6 @@ int ClusterRoutes( int rep )
 }
 int RoutesReaching( int zone ) { return zone >= 0 && zone < kMaxZones ? g.reaching[zone] : 0; }
 
-bool AmbushPoint( int group, int route, float out[3], int *node, const int *bad, int nbad )
-{
-	if( group < 0 || group >= g.groups || route < 0 || route >= g.group[group].nRoutes )
-		return false;
-	const Route &rt = g.group[group].route[route];
-	// the route without the nodes a hunter could not reach (the distances run over the remaining ones)
-	std::vector<float> pts;
-	std::vector<unsigned char> cover;
-	std::vector<int> idx;
-	for( int i = 0; i < rt.count(); i++ )
-	{
-		bool skip = false;
-		for( int k = 0; k < nbad && bad && !skip; k++ )
-			skip = bad[k] == rt.nodes[i];
-		if( skip )
-			continue;
-		pts.push_back( rt.pts[i * 3] );
-		pts.push_back( rt.pts[i * 3 + 1] );
-		pts.push_back( rt.pts[i * 3 + 2] );
-		cover.push_back( rt.cover[i] );
-		idx.push_back( i );
-	}
-	const int j = tf_bot::AmbushIndex( ( const float ( * )[3] )pts.data(), cover.data(), (int)idx.size());
-	if( j < 0 )
-		return false;
-	const int i = idx[j];
-	for( int a = 0; a < 3; a++ )
-		out[a] = rt.pts[i * 3 + a];
-	if( node )
-		*node = rt.nodes[i];
-	return true;
-}
-
 void Frame( const tf_bot::MissionFacts &f )
 {
 	if( f.round != g.round )
