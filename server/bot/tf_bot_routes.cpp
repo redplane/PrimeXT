@@ -167,7 +167,7 @@ Result Find( int from, int to, const unsigned char *goal, tf_nav::AbilityMask ma
 			const float s1 = tf_bot_flank::SharedTailShare( ct.data(), (int)ct.size(), cl.data(), tails[k].data(), (int)tails[k].size());
 			const float s2 = tf_bot_flank::SharedTailShare( tails[k].data(), (int)tails[k].size(), tailLens[k].data(), ct.data(), (int)ct.size());
 			worst = fmaxf( worst, fmaxf( s1, s2 ));
-			if( !( opt.trimBothEnds ? tf_bot_flank::RoutesDistinctMiddle : tf_bot_flank::RoutesDistinct )( ct.data(), (int)ct.size(), cl.data(), tails[k].data(), (int)tails[k].size(), tailLens[k].data()))
+			if( !( opt.trimBothEnds ? tf_bot_flank::RoutesDistinctMiddle : tf_bot_flank::RoutesDistinct )( ct.data(), (int)ct.size(), cl.data(), tails[k].data(), (int)tails[k].size(), tailLens[k].data(), opt.maxShare ))
 				distinct = false;
 		}
 		const float len = RouteLength( *cand );

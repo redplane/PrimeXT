@@ -28,6 +28,7 @@ const char *HoldWhyName( HoldWhy w )
 	case HoldWhy::Release: return "release";
 	case HoldWhy::Frozen: return "frozen";
 	case HoldWhy::NoGun: return "nogun";
+	case HoldWhy::Ambush: return "ambush";
 	default: return "other";
 	}
 }

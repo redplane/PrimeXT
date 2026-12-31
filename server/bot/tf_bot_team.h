@@ -32,6 +32,17 @@ int HostageHoldZone( int idx );			// P15ct.4 (H87): a Rebel holder: the rescue z
 bool HostageSplitDone( void );			// P15ct.4: the Rebel zone split of this round was made (the bots stand still until it is)
 bool HostageHunter( int idx );			// P15ct.4: a Rebel hunter (ambush on an escort route while no hostage is led, then the chase)
 int HostageHuntGroup( int idx );	// P15ct.4: the escort route (0 based, -1 none) of a hunter's ambush and the hostage group it belongs to
+// P15cx.3 (H141, H143, H155, H158): a Default hostage round: every Rebel bot is an ambusher on a route Special Force take, and a Rebel sighting of a leader near a zone raises an alarm
+bool HostageAmbusher( int idx );		// the bot has an ambush spot this round
+bool HostageAmbushSpot( int idx, Vector &pos, Vector &look, int &route );	// its spot (feet), the point it watches (10 m down the route toward where Special Force come from) and the route index of tf_bot_route_ambush_server
+bool HostageAmbushMode( void );			// this round's Rebel bots ambush (false: the P15cv.5 holders and hunters: a Ghost match, no route, tf_dev_rebel_split 1)
+int HostageAnswerZone( int idx );
+#ifdef TF_DEV_TESTS
+void DevSetAmbushSpot( int idx, const Vector &pos, const Vector &look );	// tf_test_bot_hostage ambush-fire: the bot ambushes here now
+#endif
+int HostageAlarmCount( void );			// this round: the alarms raised
+int HostageAnswerCount( void );			// this round: the answers given (a bot sent to a zone)
+int HostageAnswering( void );			// the ambushers answering an alarm now		// the zone this ambusher answers an alarm for, -1 none
 int EntranceCount( int group );			// P15cq.9 (D9.2): the entrances of a hostage group (the Special Force routes into its 15 m area)
 bool Entrance( int group, int k, Vector &out );
 void SetRouteEntrances( const Vector &objective, const float ( *entrances )[3], int n );	// P15cq.10: the Special Force plan's route entrances (n <= kMaxEntrances) for the hostage group at `objective`

@@ -44,7 +44,7 @@ enum class Event : unsigned char
 {
 	Kill = 0, LuckyKill, Killed, RoundWon, RoundLost, MatchEnd, Greeting, Waiting, WeatherRain, WeatherSnow, WeatherNight, WeatherStorm, ZombieTaunt,
 	// P15co.6: the team plan lines (the "plans" object of the file)
-	PlanFlank, PlanRetreat, PlanRetreatBlind, PlanSpotted, PlanReload, PlanBackup, PlanPlanting, PlanPlanted, PlanDefusing, PlanBombPickup, PlanFollowVip, PlanHighGround, PlanRouteClear, PlanRouteHot,
+	PlanFlank, PlanRetreat, PlanRetreatBlind, PlanSpotted, PlanReload, PlanBackup, PlanPlanting, PlanPlanted, PlanDefusing, PlanBombPickup, PlanFollowVip, PlanHighGround, PlanRouteClear, PlanRouteHot, PlanZoneAlarm,
 	Count
 };
 const char *EventName( Event e );	// the JSON group name: "kill", "lucky-kill", "killed", "round-won", "round-lost", "match-end", "greeting", "waiting", "weather-rain", ...; "" for Count

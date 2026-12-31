@@ -12,8 +12,8 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_bot
 {
-enum class HoldWhy : unsigned char { None = 0, Reaction, Turn, Mode, Burst, Budget, Hostage, Teammate, Leash, Zoom, Tap, Release, Frozen, NoGun, Other, Count };
-const char *HoldWhyName( HoldWhy w );		// "none" "reaction" "turn" "mode" "burst" "budget" "hostage" "teammate" "leash" "zoom" "tap" "release" "frozen" "nogun" "other"
+enum class HoldWhy : unsigned char { None = 0, Reaction, Turn, Mode, Burst, Budget, Hostage, Teammate, Leash, Zoom, Tap, Release, Frozen, NoGun, Other, Ambush, Count };
+const char *HoldWhyName( HoldWhy w );		// "none" "reaction" "turn" "mode" "burst" "budget" "hostage" "teammate" "leash" "zoom" "tap" "release" "frozen" "nogun" "other" "ambush" (P15cx.3: an ambusher holds the shot until the target is inside its weapon's useful range)
 
 struct ContactLog
 {

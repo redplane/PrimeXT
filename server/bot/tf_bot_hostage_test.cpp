@@ -55,6 +55,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_escort.h"
 #include "bot/tf_bot_flank_run.h"
 #include "bot/tf_bot_map.h"
+#include "bot/tf_bot_route_ambush.h"
+#include "bot/tf_bot_route_ambush_server.h"
 #include "nav/tf_nav_world.h"
 #include <string.h>
 #include <stdio.h>
@@ -62,6 +64,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <math.h>
 
 extern cvar_t tf_dev_rebel_old_cvar;		// defined at the end of this file
+extern cvar_t tf_dev_rebel_split_cvar;		// P15cx.3, defined at the end of this file
 int TF_Bot_LeashBackSteps( void );		// tf_bot_hostage_run.cpp (P15cq.11)
 int TF_Bot_LeashFireSteps( void );		// tf_bot_hostage_run.cpp (P15ct.4): the walk-back frames with the trigger held (R4)
 
@@ -89,7 +92,7 @@ void Line( const char *stage, bool ok, const char *fmt, ... )
 	va_start( ap, fmt );
 	vsnprintf( buf, sizeof( buf ), fmt, ap );
 	va_end( ap );
-	ALERT( at_console, "TFBOTHTEST stage=%s %s %s\n", stage, buf, ok ? "ok" : "FAIL" );
+	ALERT( at_console, "TFBOTHTEST stage=%s %s %s t=%.1f\n", stage, buf, ok ? "ok" : "FAIL", gpGlobals->time );
 	if( ok )
 		g_pass++;
 	else
@@ -548,8 +551,8 @@ void HolderShot( void )
 	{
 		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
 		CTfBot *b = tf_bot_manager::Find( i );
-		if( p && b && p->IsAlive() && p->m_tfTeam == tf_teams::Team::Rebel && b->MissionRole() == tf_bot::Role::HoldZone )
-			holder = p;
+		if( p && b && p->IsAlive() && p->m_tfTeam == tf_teams::Team::Rebel && ( b->MissionRole() == tf_bot::Role::HoldZone || b->MissionRole() == tf_bot::Role::Ambush ))
+			holder = p;		// P15cx.3: an ambusher shoots a hostage in sight as well (ambush-hostage)
 	}
 	CBaseEntity *ents[tf_hostage_server::kMaxRecords];
 	const int nh = tf_hostage_server::HostageEntities( ents, tf_hostage_server::kMaxRecords );
@@ -1723,6 +1726,287 @@ void RescueFirstThink( void )
 	}
 }
 
+// ---- P15cx.3 (H141, H143, H155): the Rebel route ambush and the zone alarm ----
+bool FloorAt( const Vector &p, Vector &out )
+{
+	TraceResult tr;
+	UTIL_TraceLine( p + Vector( 0, 0, 40 ), p - Vector( 0, 0, 120 ), ignore_monsters, nullptr, &tr );
+	if( tr.fStartSolid || tr.flFraction >= 1.0f )
+		return false;
+	out = tr.vecEndPos;
+	return true;
+}
+
+// the stage is measured with nobody else in the way: every other bot stands frozen and unhurt until the check
+void Isolate( int keepA, int keepB, bool on )
+{
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !p || !p->IsPlayer() || !tf_bot_manager::Find( i ) || i == keepA || i == keepB )
+			continue;
+		if( on )
+			p->pev->flags |= FL_FROZEN | FL_GODMODE;
+		else
+			p->pev->flags &= ~( FL_FROZEN | FL_GODMODE );
+	}
+}
+
+// ambush-spots: every living Rebel bot has a spot 3-12 m from its route, 15 m or more from every hostage start, outside every zone, seeing under 40 m down the route; no holder, no hunter
+void AmbushSpots( void )
+{
+	int ambushers = 0, holders = 0, hunters = 0, bad = 0, preferred = 0, others = 0;
+	float minRoute = 1e9f, maxRoute = 0.0f, minHost = 1e9f, maxSight = 0.0f;
+	char perRoute[200] = "";
+	int per[tf_bot_route_ambush_server::kMaxRoutes] = {};
+	float hostages[32][3];
+	const int nHost = tf_hostage_server::RecordOrigins( hostages, 32 );
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		CTfBot *b = tf_bot_manager::Find( i );
+		if( !p || !p->IsPlayer() || !p->IsAlive() || !b || p->m_tfTeam != tf_teams::Team::Rebel )
+			continue;
+		Vector pos, look;
+		int route;
+		if( !tf_bot_team::HostageAmbushSpot( i, pos, look, route ))
+		{
+			if( b->MissionRole() == tf_bot::Role::HoldZone && tf_bot_team::HostageAnswerZone( i ) < 0 )
+				holders++;
+			else if( b->MissionRole() == tf_bot::Role::HuntRescue )
+				hunters++;
+			others++;
+			continue;
+		}
+		ambushers++;
+		float pts[tf_bot_escort_routes::kMaxRoutePoints][3];
+		const int n = tf_bot_route_ambush_server::RoutePoints( route, pts, tf_bot_escort_routes::kMaxRoutePoints );
+		const float fp[3] = { pos.x, pos.y, pos.z };
+		const float dr = tf_bot_escort::DistToPolyline( pts, n, fp );
+		float dh = 1e30f;
+		for( int h = 0; h < nHost; h++ )
+		{
+			const float dx = hostages[h][0] - pos.x, dy = hostages[h][1] - pos.y, dz = hostages[h][2] - pos.z;
+			dh = fminf( dh, sqrtf( dx * dx + dy * dy + dz * dz ));
+		}
+		tf_bot_route_ambush_server::Spot sp;
+		const bool have = tf_bot_route_ambush_server::SpotOfSlot( i, sp );
+		const bool inZone = tf_hostage_server::InRescueZone( pos );
+		minRoute = fminf( minRoute, dr );
+		maxRoute = fmaxf( maxRoute, dr );
+		minHost = fminf( minHost, dh );
+		if( have )
+		{
+			maxSight = fmaxf( maxSight, sp.sightU );
+			if( sp.preferred )
+				preferred++;
+		}
+		const float M = 39.37f;
+		if( dr < 3.0f * M - 1.0f || dr > 12.0f * M + 1.0f || dh < 15.0f * M - 1.0f || inZone || !have || sp.sightU >= 40.0f * M )
+			bad++;
+		if( route >= 0 && route < tf_bot_route_ambush_server::kMaxRoutes )
+			per[route]++;
+	}
+	for( int r = 0; r < tf_bot_route_ambush_server::RouteCount() && r < tf_bot_route_ambush_server::kMaxRoutes; r++ )
+		snprintf( perRoute + strlen( perRoute ), sizeof( perRoute ) - strlen( perRoute ), "%sR%d:%d/%d", r ? "," : "", r, per[r], tf_bot_route_ambush_server::UsableSpots( r ));
+	Line( "ambush-spots", ambushers > 0 && bad == 0 && holders == 0 && hunters == 0, "ambushers=%d holders=%d hunters=%d other=%d preferred=%d bad=%d to-route=%.1f..%.1f m min-hostage=%.1f m max-sight=%.1f m routes=%d per-route(ambushers/spots)=%s",
+		ambushers, holders, hunters, others, preferred, bad, minRoute / 39.37f, maxRoute / 39.37f, minHost / 39.37f, maxSight / 39.37f, tf_bot_route_ambush_server::RouteCount(), perRoute );
+}
+
+// ambush-fire far|near|selfdef: a Special Force bot stands frozen (and never hurt) in the open in front of a living ambusher: far = 32 m (beyond every Rebel weapon's useful range: no shot),
+// near = 12 m (inside it: shots), selfdef = 32 m with the ambusher hurtable and the Special Force bot free to shoot (it is hit: the ambusher answers at once). ambush-fire-check prints the shots.
+int g_afRebel = 0, g_afSf = 0, g_afBase = 0;
+char g_afMode[12] = "";
+void AmbushFire( const char *mode )
+{
+	CBasePlayer *rb = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients && !rb; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		CTfBot *b = tf_bot_manager::Find( i );
+		if( p && b && p->IsAlive() && p->m_tfTeam == tf_teams::Team::Rebel && b->MissionRole() == tf_bot::Role::Ambush )
+			rb = p;
+	}
+	CBasePlayer *sf = FirstBot( tf_teams::Team::SpecialForce );
+	if( !rb || !sf )
+	{
+		Line( "ambush-fire", false, "needs a living ambusher and a Special Force bot (ambusher=%d sf=%d)", rb ? 1 : 0, sf ? 1 : 0 );
+		return;
+	}
+	const float M = 39.37f;
+	const float D = ( !strcmp( mode, "near" ) ? 12.0f : 32.0f ) * M;
+	// the ambusher is put (a position only) at the route point of its route that has a clear line of the wanted length: its spot sees only a few metres
+	static Vector spawnFeet[1025];
+	int nStart = 0;
+	spawnFeet[nStart++] = rb->pev->origin + Vector( 0, 0, rb->pev->mins.z );
+	Vector sp, lk;
+	int rt = -1;
+	float pts[tf_bot_escort_routes::kMaxRoutePoints][3];
+	tf_bot_team::HostageAmbushSpot( rb->entindex(), sp, lk, rt );
+	for( int q = 0; q < tf_bot_route_ambush_server::RouteCount(); q++ )		// its own route first, then the others
+	{
+		const int r = ( q == 0 && rt >= 0 ) ? rt : ( q <= rt ? q - 1 : q );
+		const int n = tf_bot_route_ambush_server::RoutePoints( r < 0 ? 0 : r, pts, tf_bot_escort_routes::kMaxRoutePoints );
+		for( int i = 0; i < n && nStart < 1024; i++ )
+			spawnFeet[nStart++] = Vector( pts[i][0], pts[i][1], pts[i][2] );
+	}
+	for( int s = 0; s < nStart; s++ )
+	for( int k = 0; k < 24; k++ )
+	{
+		const Vector feet = spawnFeet[s];
+		const float a = (float)k * 15.0f * 3.14159265f / 180.0f;
+		const Vector dir( cosf( a ), sinf( a ), 0 );
+		Vector at;
+		if( !FloorAt( feet + dir * D, at ) || fabsf( at.z - feet.z ) > 24.0f )
+			continue;
+		if( !ClearLine( feet + Vector( 0, 0, 38 ), at + Vector( 0, 0, 38 )))
+			continue;
+		Place( sf, at, dir * -1.0f );
+		Place( rb, feet, dir );
+		tf_bot_team::DevSetAmbushSpot( rb->entindex(), feet, feet + dir * 400.0f );		// the ambusher watches the line (it would walk back to its own spot otherwise)
+		sf->pev->flags |= FL_FROZEN | FL_GODMODE;
+		Isolate( rb->entindex(), sf->entindex(), true );
+		CTfBot *b = tf_bot_manager::Find( rb->entindex());
+		b->DevSetView( a * 57.2958f );
+		rb->pev->flags |= FL_FROZEN;
+		rb->pev->takedamage = strcmp( mode, "selfdef" ) ? DAMAGE_NO : DAMAGE_YES;
+		g_afRebel = rb->entindex();
+		g_afSf = sf->entindex();
+		g_afBase = b->Tactics().fires;
+		snprintf( g_afMode, sizeof( g_afMode ), "%s", mode );
+		Line( "ambush-fire", true, "mode=%s ambusher=%d sf=%d dist=%.1f m dir=%.0f fires-before=%d", mode, g_afRebel, g_afSf, D / M, a * 57.2958f, g_afBase );
+		return;
+	}
+	Line( "ambush-fire", false, "no clear %.0f m line from the ambusher", D / M );
+}
+
+void AmbushFireCheck( void )
+{
+	CTfBot *b = g_afRebel > 0 ? tf_bot_manager::Find( g_afRebel ) : nullptr;
+	if( !b )
+	{
+		Line( "ambush-fire-check", false, "no ambusher was set up" );
+		return;
+	}
+	const int fires = b->Tactics().fires - g_afBase;
+	const bool farMode = !strcmp( g_afMode, "far" );
+	CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( g_afRebel );
+	if( p )
+		p->pev->takedamage = DAMAGE_YES;
+	Isolate( g_afRebel, g_afSf, false );
+	Line( "ambush-fire-check", farMode ? fires == 0 : fires > 0, "mode=%s fires=%d gate=%d weapon=%s (far: none; near and selfdef: shots)", g_afMode, fires, b->FireGateOn() ? 1 : 0, p && p->m_pActiveItem ? STRING( p->m_pActiveItem->pev->classname ) : "-" );
+}
+
+// zone-alarm [nolead]: an ambusher stands 7 m behind a Special Force bot that is 6-16 m from a rescue zone in the ambusher's sight, a hostage led by the bot (nolead: not led). zone-alarm-check: the alarms and answerers
+float g_zaEndAt = 0.0f;
+int g_zaAlarms = 0, g_zaAnswers = 0, g_zaSf = 0, g_zaRebel = 0, g_zaHostage = 0;
+void ZoneAlarm( bool lead )
+{
+	CBasePlayer *rb = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients && !rb; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		CTfBot *b = tf_bot_manager::Find( i );
+		if( p && b && p->IsAlive() && p->m_tfTeam == tf_teams::Team::Rebel && b->MissionRole() == tf_bot::Role::Ambush )
+			rb = p;
+	}
+	CBasePlayer *sf = FirstBot( tf_teams::Team::SpecialForce );
+	CBaseEntity *ents[tf_hostage_server::kMaxRecords];
+	const int nh = tf_hostage_server::HostageEntities( ents, tf_hostage_server::kMaxRecords );
+	if( !rb || !sf || nh == 0 || tf_hostage_server::ZoneCount() == 0 )
+	{
+		Line( "zone-alarm", false, "needs an ambusher, a Special Force bot, a hostage and a zone (rebel=%d sf=%d hostages=%d zones=%d)", rb ? 1 : 0, sf ? 1 : 0, nh, tf_hostage_server::ZoneCount());
+		return;
+	}
+	const float M = 39.37f;
+	for( int z = 0; z < tf_hostage_server::ZoneCount(); z++ )
+	{
+		Vector zp;
+		if( !tf_hostage_server::ZonePoint( z, zp ) || tf_bot_escort_routes::ZoneRep( z ) != z )
+			continue;
+		for( int k = 0; k < 24; k++ )
+			for( int di = 0; di < 3; di++ )
+			{
+				const float d = ( di == 0 ? 8.0f : ( di == 1 ? 12.0f : 6.0f )) * M;
+				const float a = (float)k * 15.0f * 3.14159265f / 180.0f;
+				const Vector dir( cosf( a ), sinf( a ), 0 );
+				Vector s, r;
+				if( !FloorAt( zp + dir * d, s ) || !FloorAt( zp + dir * ( d + 7.0f * M ), r ) || fabsf( s.z - r.z ) > 24.0f )
+					continue;
+				if( !ClearLine( r + Vector( 0, 0, 38 ), s + Vector( 0, 0, 38 )))
+					continue;
+				Place( sf, s, dir * -1.0f );
+				Place( rb, r, dir * -1.0f );
+				sf->pev->flags |= FL_FROZEN | FL_GODMODE;
+				rb->pev->flags |= FL_FROZEN;
+				rb->pev->takedamage = DAMAGE_NO;
+				Isolate( rb->entindex(), sf->entindex(), true );
+				{
+					// a second Rebel ambusher (the answerer) is put 3 m behind the seer, also frozen and unhurt (it sees nothing: it faces away)
+					for( int i = 1; i <= gpGlobals->maxClients; i++ )
+					{
+						CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+						CTfBot *b = tf_bot_manager::Find( i );
+						if( p && b && p != rb && p->IsAlive() && p->m_tfTeam == tf_teams::Team::Rebel && b->MissionRole() == tf_bot::Role::Ambush )
+							p->pev->flags &= ~( FL_FROZEN );		// the answerers walk
+					}
+				}
+				g_zaSf = sf->entindex();
+				g_zaRebel = rb->entindex();
+				g_zaHostage = ents[0]->entindex();
+				if( CNpcHostage *h = Hostage( ents[0] ))
+					if( lead )
+						h->SetLeader( sf );
+				g_zaAlarms = tf_bot_team::HostageAlarmCount();
+				g_zaAnswers = tf_bot_team::HostageAnswerCount();
+				int rebels = 0;
+				for( int i = 1; i <= gpGlobals->maxClients; i++ )
+				{
+					CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+					if( p && p->IsAlive() && tf_bot_manager::Find( i ) && p->m_tfTeam == tf_teams::Team::Rebel )
+						rebels++;
+				}
+				Line( "zone-alarm", true, "zone=%d leader-leads=%d sf=%d seen-by=%d zone-dist=%.1f m rebels=%d expected-answerers=%d alarms-before=%d", z, lead ? 1 : 0, sf->entindex(), rb->entindex(), d / M, rebels, tf_bot_route_ambush::AlarmAnswerers( rebels ), g_zaAlarms );
+				return;
+			}
+	}
+	Line( "zone-alarm", false, "no open floor near a zone for the ambusher and the Special Force bot" );
+}
+
+void ZoneAlarmCheck( bool expectAlarm )
+{
+	const int alarms = tf_bot_team::HostageAlarmCount() - g_zaAlarms, answers = tf_bot_team::HostageAnswerCount() - g_zaAnswers;
+	CTfBot *rb = g_zaRebel > 0 ? tf_bot_manager::Find( g_zaRebel ) : nullptr;
+	Vector lp;
+	const int seenLeader = rb ? rb->SeenSfLeader( lp ) : -1;
+	Line( "zone-alarm-check", expectAlarm ? ( alarms == 1 && answers >= 1 ) : alarms == 0, "alarms=%d answers=%d answering-now=%d seer=%d sees-leader=%d hostage-state=%d (expected %s)", alarms, answers, tf_bot_team::HostageAnswering(), g_zaRebel, seenLeader, (int)tf_hostage_server::ControlOfIndex( g_zaHostage ), expectAlarm ? "exactly 1 alarm, at least 1 answer, no second alarm inside 15 s" : "no alarm" );
+}
+
+// zone-alarm-end: the Special Force bot is put away from the zone; the answerers return 10 s later (alarm-end line)
+void ZoneAlarmEnd( void )
+{
+	g_zaEndAt = gpGlobals->time;
+	Isolate( 0, 0, false );
+	CBasePlayer *sf = FirstBot( tf_teams::Team::SpecialForce );
+	float h[1][3];
+	if( !sf || tf_hostage_server::RecordOrigins( h, 1 ) < 1 )
+	{
+		Line( "zone-alarm-end", false, "no Special Force bot" );
+		return;
+	}
+	sf->pev->flags &= ~FL_FROZEN;
+	UTIL_SetOrigin( sf, Vector( h[0][0], h[0][1], h[0][2] + 40.0f ));
+	CBasePlayer *rb = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && tf_bot_manager::Find( i ) && p->m_tfTeam == tf_teams::Team::Rebel )
+			p->pev->flags &= ~FL_FROZEN, p->pev->takedamage = DAMAGE_YES;
+		(void)rb;
+	}
+	Line( "zone-alarm-end", true, "the Special Force bot was put at the hostages; answering-now=%d", tf_bot_team::HostageAnswering());
+}
+
 void Cmd_f( void )
 {
 	if( CMD_ARGC() < 2 )
@@ -1764,6 +2048,14 @@ void Cmd_f( void )
 	else if( !strcmp( stage, "return" )) Return();
 	else if( !strcmp( stage, "guard" )) Guard();
 	else if( !strcmp( stage, "holdzone" )) HoldZone( "holdzone" );
+	else if( !strcmp( stage, "ambush-spots" )) AmbushSpots();
+	else if( !strcmp( stage, "ambush-fire" )) AmbushFire( CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "far" );
+	else if( !strcmp( stage, "ambush-fire-check" )) AmbushFireCheck();
+	else if( !strcmp( stage, "ambush-hostage" )) HolderShot();
+	else if( !strcmp( stage, "ambush-hostage-check" )) HolderShotCheck();
+	else if( !strcmp( stage, "zone-alarm" )) ZoneAlarm( !( CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "nolead" )));
+	else if( !strcmp( stage, "zone-alarm-check" )) ZoneAlarmCheck( !( CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "none" )));
+	else if( !strcmp( stage, "zone-alarm-end" )) ZoneAlarmEnd();
 	else if( !strcmp( stage, "escort" )) EscortStage();
 	else if( !strcmp( stage, "rescue-first" )) RescueFirstStart();
 		else if( !strcmp( stage, "hunt" )) HuntStage();
@@ -1860,12 +2152,14 @@ void TF_BotHostageTestFrame( void )
 
 // tf_dev_rebel_old 1: the Rebel bots of a hostage round behave as before P15cq.9 (70 % guards, no hunters, no leash): the "before" of the before / after evidence
 cvar_t tf_dev_rebel_old_cvar = { "tf_dev_rebel_old", "0", 0 };
+cvar_t tf_dev_rebel_split_cvar = { "tf_dev_rebel_split", "0", 0 };		// P15cx.3: 1 = the Rebel bots of a hostage round are the P15cv.5 holders and hunters (the "before" of the ambush evidence and the mode the holder stages run in)
 extern cvar_t tf_dev_sf_old_cvar;		// tf_bot_flank_run.cpp (P15ct.5)
 cvar_t tf_dev_hunt_blind_cvar = { "tf_dev_hunt_blind", "0", 0 };		// P15ct.4b: 1 = a hunter sees no enemy (the hunt-ambush stage measures only its walk)
 
 void TF_Bot_RegisterHostageTest( void )
 {
 	CVAR_REGISTER( &tf_dev_rebel_old_cvar );
+	CVAR_REGISTER( &tf_dev_rebel_split_cvar );
 	CVAR_REGISTER( &tf_dev_hunt_blind_cvar );
 	CVAR_REGISTER( &tf_dev_sf_old_cvar );
 	g_engfuncs.pfnAddServerCommand( "tf_test_bot_hostage", Cmd_f );

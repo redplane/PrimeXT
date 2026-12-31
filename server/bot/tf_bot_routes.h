@@ -55,6 +55,7 @@ struct FindOptions
 	int attempts = 5;
 	bool trimBothEnds = false;
 	int maxKeep = tf_bot_flank::kMaxRoutes;
+	float maxShare = tf_bot_flank::kMaxSharedShare;		// P15cx.3: the shared part of the compared links two routes may have (the hostage search retries with kHostageRelaxedShare when it found one route)
 };
 
 // from `from` to the node `to` (goal == nullptr) or to the nearest node flagged in `goal` (one byte per graph node); mask / base: the walker's abilities and link view (base may be null);

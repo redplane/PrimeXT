@@ -53,7 +53,7 @@ public:
 	tf_bot::Difficulty Difficulty( void ) const { return m_difficulty; }
 	tf_bot::Personality Personality( void ) const { return m_personality; }
 	float RouteCostTo( CBasePlayer *pl, const Vector &point ) { return PathCostTo( pl, point ); }	// P15cq.1: the way to a point in u (99999 = no route); the perception measures a weapon's route with it
-	bool HostagePickupRole( void ) const { return m_role == tf_bot::Role::None || m_role == tf_bot::Role::GuardHostages || m_role == tf_bot::Role::HoldZone; }	// P15cq.1 (D1.8): the roles that may leave to take a weapon
+	bool HostagePickupRole( void ) const { return m_role == tf_bot::Role::None || m_role == tf_bot::Role::GuardHostages || m_role == tf_bot::Role::HoldZone || m_role == tf_bot::Role::Ambush; }	// P15cq.1 (D1.8); P15cx.3: an ambusher may leave its spot for a stronger weapon within 15 m (H141 kept): the roles that may leave to take a weapon
 	const char *TaskName( void ) const;
 	int GoalNode( void ) const { return m_goalNode; }
 	int CampArrivedNode( void ) const { return ( m_campNode >= 0 && m_campArrived == m_campNode ) ? m_campNode : -1; }		// P15cb.3: the camp node the bot stands at, or -1
@@ -153,6 +153,9 @@ public:
 	const Vector &HuntGroupTarget( void ) const { return m_huntTarget; }	// P15cv.5: the place of the known group a hunter walks to
 	int HuntGroupSource( void ) const { return m_huntSource; }
 	float LiveAge( void ) const { return m_hostageLiveAt >= 0.0f ? gpGlobals->time - m_hostageLiveAt : -1.0f; }		// P15ct.4b: seconds since the round went live for this bot (-1 not live yet)
+	int SeenSfLeader( Vector &pos );		// P15cx.3 (H143): the index of a Special Force player this bot sees now (its own sight) who leads at least one hostage (its position in pos), else 0
+	float FightAgo( void ) const { return gpGlobals->time - ( m_lastSeenAt > m_hitAt ? m_lastSeenAt : m_hitAt ); }		// P15cx.3: seconds since this bot saw an enemy or was hit
+	bool FireGateOn( void ) const { return m_fireGate; }		// P15cx.3 (H155): an ambusher (or an answerer of an alarm) holds the shot beyond its weapon's useful range
 	int HoldZoneNow( void ) const { return m_role == tf_bot::Role::HoldZone ? m_hostageGroup : -1; }		// P15ct.4: the zone a holder holds
 	int AimPickNow( void ) const { return m_aimPick; }		// P15ct.4 (R5): see m_aimPick
 	int FlankHopNow( void ) const { return m_flankHop; }		// P15cm.7 (the tests read it)
@@ -489,6 +492,7 @@ public:
 	void TestZombieApplyDrift( int serial );		// the round-start drift for the infected rounds counted so far
 #endif
 	void SetShuttle( int m ) { m_devShuttle = m; }	// P15ct.9 test build: 1 = run forward and back along its view yaw, 2 = the same ducked (crouch-walk); 0 = off
+	void DevSetView( float yaw ) { m_viewYaw = yaw; m_viewPitch = 0.0f; }	// test build (P15cx.3): the bot looks along this yaw now
 	void SetStand( bool s ) { m_stand = s; }	// test build: it sees, aims and fires but never walks	// test build: stand or crouch while paused
 
 private:
@@ -627,6 +631,7 @@ private:
 	void RemoveMissionTasks( void );
 	void MoveStep( CBasePlayer *pl, float dt );
 	void CampStep( CBasePlayer *pl, float dt );
+	void AmbushCampStep( CBasePlayer *pl, float dt );					// P15cx.3: walk to the ambush spot, then watch the route toward where Special Force come from
 	void DropGuardStep( CBasePlayer *pl, float dt );		// P15cf.1: stand in cover with a line of sight to the dropped C4 (tf_bot_mission_run.cpp)
 	int PickGuardSpot( CBasePlayer *pl, const Vector &bomb, bool &los, bool &cover, int &traced );
 	void PlantStep( CBasePlayer *pl, float dt );
@@ -835,6 +840,9 @@ private:
 	int m_leadAppBan = -1;
 	float m_leadAppBanUntil = 0.0f, m_leadAppAt = 0.0f;
 	Vector m_leadPoint = Vector( 0, 0, 0 ), m_hostageCentre = Vector( 0, 0, 0 );
+	Vector m_ambushPos = Vector( 0, 0, 0 ), m_ambushLook = Vector( 0, 0, 0 );		// P15cx.3: the ambush spot (feet) and the point watched
+	bool m_fireGate = false;		// P15cx.3: the fire gate of an ambusher applies this think
+	int m_gateShotEnt = -1;			// P15cx.3: the target whose first shot from the spot was logged
 	EntSet m_mine, m_refusedBy, m_unreachable;
 	// P15cq.9: the Rebel defence
 	int m_huntHostage = 0;

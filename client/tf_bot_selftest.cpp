@@ -56,6 +56,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_flank.h"
 #include "bot/tf_bot_escort.h"
 #include "bot/tf_bot_route_learn.h"
+#include "bot/tf_bot_route_ambush.h"
 #include "bot/tf_bot_shieldcarry.h"
 #include "npc/tf_npc_aim.h"
 #include "weapons/awp.h"
@@ -6730,6 +6731,156 @@ void TestRouteLearn( void )
 	Check( !strcmp( rl::WhyName( rl::Why::Checksum ), "checksum" ) && !strcmp( rl::WhyName( rl::Why::None ), "none" ) && !strcmp( rl::WhyName( (rl::Why)99 ), "?" ), "route learn file: reason names" );
 }
 
+void TestAmbushSpotScore( void )
+{
+	namespace ra = tf_bot_route_ambush;
+	const float M = 39.37f, BIG = 1e30f;
+	auto cand = [&]( float dist, float sight, float host, bool zone, bool cover, float mate ) { ra::SpotCand c = { dist * M, sight * M, host * M, zone, cover, mate >= 1e29f ? BIG : mate * M }; return c; };
+	Check( ra::SpotScore( cand( 3.0f, 10, 20, false, false, 1e30f )) >= 0.0f && ra::SpotScore( cand( 2.99f, 10, 20, false, false, 1e30f )) < 0.0f, "P15cx.3 spot: 3 m from the route is the near edge (2.99 m refused)" );
+	Check( ra::SpotScore( cand( 12.0f, 10, 20, false, false, 1e30f )) >= 0.0f && ra::SpotScore( cand( 12.01f, 10, 20, false, false, 1e30f )) < 0.0f, "P15cx.3 spot: 12 m from the route is the far edge (12.01 m refused)" );
+	Check( ra::SpotScore( cand( 6, 39.99f, 20, false, false, 1e30f )) >= 0.0f && ra::SpotScore( cand( 6, 40.0f, 20, false, false, 1e30f )) < 0.0f, "P15cx.3 spot: a sight of 39.99 m is kept, 40 m is refused (H155)" );
+	Check( ra::SpotScore( cand( 6, 10, 15.0f, false, false, 1e30f )) >= 0.0f && ra::SpotScore( cand( 6, 10, 14.99f, false, false, 1e30f )) < 0.0f, "P15cx.3 spot: 15 m from every hostage start is the keep-away edge (14.99 m refused)" );
+	Check( ra::SpotScore( cand( 6, 10, 20, true, false, 1e30f )) < 0.0f, "P15cx.3 spot: a spot inside a zone is refused" );
+	Check( ra::SpotScore( cand( 6, 10, 20, false, false, 8.0f )) >= 0.0f && ra::SpotScore( cand( 6, 10, 20, false, false, 7.99f )) < 0.0f, "P15cx.3 spot: a mate within 8 m refuses it (8 m kept)" );
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	ra::SpotCand bad = cand( 6, 10, 20, false, false, 1e30f );
+	bad.distToRouteU = nan;
+	ra::SpotCand bad2 = cand( 6, 10, 20, false, false, 1e30f );
+	bad2.sightDownRouteU = nan;
+	ra::SpotCand bad3 = cand( 6, 10, 20, false, false, 1e30f );
+	bad3.toHostageStartU = nan;
+	Check( ra::SpotScore( bad ) < 0.0f && ra::SpotScore( bad2 ) < 0.0f && ra::SpotScore( bad3 ) < 0.0f, "P15cx.3 spot: a NaN input is refused" );
+	// every short-sight spot outscores every 15-40 m spot, over a grid of the other inputs
+	float minShort = 1e9f, maxLong = -1e9f;
+	for( int dist = 3; dist <= 12; dist += 1 )
+		for( int cover = 0; cover < 2; cover++ )
+			for( int sight = 0; sight < 40; sight += 1 )
+			{
+				const float s = ra::SpotScore( cand( (float)dist, (float)sight + ( sight == 15 ? 0.0f : 0.5f ), 20, false, cover != 0, 1e30f ));
+				if( s < 0.0f )
+					continue;
+				if( sight <= 14 || sight == 15 )
+					minShort = fminf( minShort, s );
+				else
+					maxLong = fmaxf( maxLong, s );
+			}
+	Check( minShort > maxLong, "P15cx.3 spot: every spot that sees at most 15 m outscores every spot that sees 15-40 m (H155)" );
+	Check( ra::SpotScore( cand( 6, 10, 20, false, true, 1e30f )) > ra::SpotScore( cand( 6, 10, 20, false, false, 1e30f )), "P15cx.3 spot: a cover node scores more" );
+	Check( ra::SpotScore( cand( 6, 5, 20, false, false, 1e30f )) > ra::SpotScore( cand( 6, 14, 20, false, false, 1e30f )), "P15cx.3 spot: a shorter sight scores more inside the short class" );
+	Check( ra::SpotPreferred( cand( 6, 15.0f, 20, false, false, 1e30f )) && !ra::SpotPreferred( cand( 6, 15.01f, 20, false, false, 1e30f )) && !ra::SpotPreferred( cand( 6, 10, 14, false, false, 1e30f )), "P15cx.3 spot: preferred = usable and a sight of at most 15 m" );
+}
+
+void TestDealAmbushers( void )
+{
+	namespace ra = tf_bot_route_ambush;
+	int per[8];
+	{
+		const float w[3] = { 0.1f, 5.0f, 0.1f };
+		const bool has[3] = { true, true, true };
+		Check( ra::DealAmbushers( w, has, 3, 1, per ) == 1 && per[1] == 1 && per[0] == 0 && per[2] == 0, "P15cx.3 deal: one bot goes to the route Special Force used most" );
+		Check( ra::DealAmbushers( w, has, 3, 3, per ) == 3 && per[0] == 1 && per[1] == 1 && per[2] == 1, "P15cx.3 deal: every route one first when there are bots for all (H158)" );
+		Check( ra::DealAmbushers( w, has, 3, 2, per ) == 2 && per[1] == 1 && per[0] == 1 && per[2] == 0, "P15cx.3 deal: two bots: the used route first, then the lower index of the tie" );
+		Check( ra::DealAmbushers( w, has, 3, 6, per ) == 6 && per[1] >= per[0] && per[1] >= per[2] && per[0] >= 1 && per[2] >= 1, "P15cx.3 deal: the extra bots go to the used route (more ambushers on it)" );
+	}
+	{
+		const float w[4] = { 0, 0, 0, 0 };
+		const bool has[4] = { true, true, true, true };
+		Check( ra::DealAmbushers( w, has, 4, 8, per ) == 8 && per[0] == 2 && per[1] == 2 && per[2] == 2 && per[3] == 2, "P15cx.3 deal: no record (weights 0 count 0.1 each): an even spread" );
+		Check( ra::DealAmbushers( w, has, 4, 5, per ) == 5 && per[0] == 2 && per[1] == 1 && per[2] == 1 && per[3] == 1, "P15cx.3 deal: 5 bots on 4 equal routes: 2,1,1,1 (lower index first)" );
+	}
+	{
+		const float w[3] = { 3.0f, 3.0f, 3.0f };
+		const bool has[3] = { true, false, true };
+		Check( ra::DealAmbushers( w, has, 3, 4, per ) == 4 && per[1] == 0 && per[0] == 2 && per[2] == 2, "P15cx.3 deal: a route with no spot passes its bots on" );
+		const bool none[3] = { false, false, false };
+		Check( ra::DealAmbushers( w, none, 3, 4, per ) == 0 && per[0] == 0, "P15cx.3 deal: no route with a spot: nobody dealt (the bots hunt)" );
+		Check( ra::DealAmbushers( w, has, 3, 0, per ) == 0 && ra::DealAmbushers( w, has, 0, 3, per ) == 0 && ra::DealAmbushers( nullptr, has, 3, 3, per ) == 0, "P15cx.3 deal: no bots, no routes, no weights: 0" );
+	}
+	{
+		const float w[2] = { 10.0f, 1.0f };
+		const bool has[2] = { true, true };
+		Check( ra::DealAmbushers( w, has, 2, 11, per ) == 11 && per[0] > per[1] && per[1] >= 1 && per[0] + per[1] == 11, "P15cx.3 deal: 11 bots on weights 10 : 1 favour the used route" );
+		Check( ra::DealAmbushers( w, has, 2, 1, per ) == 1 && per[0] == 1, "P15cx.3 deal: fewer bots than routes: the most used route is watched first" );
+	}
+}
+
+void TestAmbushFireGate( void )
+{
+	namespace ra = tf_bot_route_ambush;
+	using tf_bot::WeaponKind;
+	const float M = 39.37f;
+	Check( !ra::AmbushHoldsFire( WeaponKind::Shotgun, 15.0f * M, false, false, false ) && ra::AmbushHoldsFire( WeaponKind::Shotgun, 15.01f * M, false, false, false ), "P15cx.3 fire gate: a shotgun fires inside 15 m (the edge), holds beyond" );
+	Check( !ra::AmbushHoldsFire( WeaponKind::Smg, 30.0f * M, false, false, false ) && ra::AmbushHoldsFire( WeaponKind::Smg, 30.01f * M, false, false, false ), "P15cx.3 fire gate: an SMG fires inside 30 m (the edge), holds beyond" );
+	Check( !ra::AmbushHoldsFire( WeaponKind::Pistol, 20.0f * M, false, false, false ) && ra::AmbushHoldsFire( WeaponKind::Pistol, 20.01f * M, false, false, false ), "P15cx.3 fire gate: a pistol fires inside 20 m (the edge), holds beyond" );
+	Check( !ra::AmbushHoldsFire( WeaponKind::Smg, 100.0f * M, true, false, false ) && !ra::AmbushHoldsFire( WeaponKind::Shotgun, 100.0f * M, true, false, false ), "P15cx.3 fire gate: self-defence fires at any range" );
+	Check( !ra::AmbushHoldsFire( WeaponKind::Smg, 100.0f * M, false, true, false ), "P15cx.3 fire gate: a fight that has started is fought on" );
+	Check( !ra::AmbushHoldsFire( WeaponKind::Smg, 100.0f * M, false, false, true ), "P15cx.3 fire gate: a hostage target is never gated (H127)" );
+	Check( !ra::AmbushHoldsFire( WeaponKind::Rifle, 100.0f * M, false, false, false ) && !ra::AmbushHoldsFire( WeaponKind::Sniper, 100.0f * M, false, false, false ) && !ra::AmbushHoldsFire( WeaponKind::Other, 100.0f * M, false, false, false ), "P15cx.3 fire gate: every other kind is never gated" );
+	Check( !ra::AmbushHoldsFire( WeaponKind::Smg, std::numeric_limits<float>::quiet_NaN(), false, false, false ), "P15cx.3 fire gate: a NaN distance does not hold" );
+	Check( fabsf( ra::UsefulRangeU( WeaponKind::Shotgun ) - 15.0f * M ) < 0.01f && fabsf( ra::UsefulRangeU( WeaponKind::Smg ) - 30.0f * M ) < 0.01f && fabsf( ra::UsefulRangeU( WeaponKind::Pistol ) - 20.0f * M ) < 0.01f && ra::UsefulRangeU( WeaponKind::Rifle ) > 1e29f, "P15cx.3 fire gate: the useful ranges" );
+	Check( !strcmp( tf_bot::HoldWhyName( tf_bot::HoldWhy::Ambush ), "ambush" ), "P15cx.3 fire gate: the hold reason is named ambush" );
+}
+
+void TestZoneAlarm( void )
+{
+	namespace ra = tf_bot_route_ambush;
+	const float M = 39.37f;
+	Check( ra::AlarmRaised( true, true, 30.0f * M, 15.0f ), "P15cx.3 alarm: own sight, a leader, 30 m, 15 s: raised (every edge)" );
+	Check( !ra::AlarmRaised( false, true, 10.0f * M, 99.0f ), "P15cx.3 alarm: not seen by the bot's own sight (through a wall): no alarm" );
+	Check( !ra::AlarmRaised( true, false, 10.0f * M, 99.0f ), "P15cx.3 alarm: a Special Force player without a hostage: no alarm" );
+	Check( !ra::AlarmRaised( true, true, 30.01f * M, 99.0f ), "P15cx.3 alarm: 30.01 m from the zone: no alarm" );
+	Check( !ra::AlarmRaised( true, true, 10.0f * M, 14.99f ), "P15cx.3 alarm: 14.99 s after the last alarm of the zone: none" );
+	Check( !ra::AlarmRaised( true, true, std::numeric_limits<float>::quiet_NaN(), 99.0f ) && !ra::AlarmRaised( true, true, 10.0f * M, std::numeric_limits<float>::quiet_NaN()), "P15cx.3 alarm: a NaN input raises none" );
+	Check( ra::AlarmAnswerers( 0 ) == 0 && ra::AlarmAnswerers( -2 ) == 0 && ra::AlarmAnswerers( 1 ) == 1 && ra::AlarmAnswerers( 3 ) == 1 && ra::AlarmAnswerers( 4 ) == 2 && ra::AlarmAnswerers( 9 ) == 2, "P15cx.3 alarm: answerers 0, 1 for 1-3 Rebel bots, 2 from 4 (H143)" );
+	ra::AnswerCand c[5] = { { 50.0f * M, false, false, true }, { 10.0f * M, false, false, true }, { 5.0f * M, true, false, true }, { 20.0f * M, false, true, true }, { 3.0f * M, false, false, false } };
+	int out[4];
+	int n = ra::PickAnswerers( c, 5, 2, out );
+	Check( n == 2 && out[0] == 1 && out[1] == 0, "P15cx.3 alarm: the nearest by route that is not in a fight, not answering and alive (the fighter, the answerer and the dead are skipped)" );
+	n = ra::PickAnswerers( c, 5, 1, out );
+	Check( n == 1 && out[0] == 1, "P15cx.3 alarm: one answerer wanted: the nearest free one" );
+	n = ra::PickAnswerers( c, 5, 4, out );
+	Check( n == 2, "P15cx.3 alarm: fewer free candidates than wanted: only those" );
+	Check( ra::PickAnswerers( c, 0, 2, out ) == 0 && ra::PickAnswerers( c, 5, 0, out ) == 0 && ra::PickAnswerers( nullptr, 5, 2, out ) == 0, "P15cx.3 alarm: no candidates or none wanted: 0" );
+	ra::AnswerCand farC[2] = { { std::numeric_limits<float>::quiet_NaN(), false, false, true }, { 400.0f * M, false, false, true } };
+	n = ra::PickAnswerers( farC, 2, 1, out );
+	Check( n == 1 && out[0] == 1, "P15cx.3 alarm: an unknown (NaN) route length counts as very far" );
+	Check( ra::AlarmStillOn( 9.99f ) && !ra::AlarmStillOn( 10.0f ) && ra::AlarmStillOn( 0.0f ) && !ra::AlarmStillOn( std::numeric_limits<float>::quiet_NaN()), "P15cx.3 alarm: the answerers stay while the escort is there plus 10 s (9.99 s on, 10 s off)" );
+}
+
+void TestRebelAmbusherGoal( void )
+{
+	using namespace tf_bot;
+	Check( RebelHunterGoal( { false, false, false, 2, true, true } ) == RebelGoal::None && RebelHunterGoal( { false, false, false, 0, false, true } ) == RebelGoal::None, "P15cx.3 goal: an ambusher never walks to a known group and never hunts (none)" );
+	Check( RebelHunterGoal( { true, false, false, 2, true, true } ) == RebelGoal::ShootHostage, "P15cx.3 goal: an ambusher shoots a hostage in sight (H127 kept)" );
+	Check( RebelHunterGoal( { false, true, false, 2, true, true } ) == RebelGoal::ShootLeader, "P15cx.3 goal: an ambusher sees a leader: the normal fight" );
+	Check( RebelHunterGoal( { true, true, true, 2, true, true } ) == RebelGoal::None, "P15cx.3 goal: self-defence first for an ambusher" );
+	Check( RebelHunterGoal( { false, false, false, 1, true, false } ) == RebelGoal::KnownGroup, "P15cx.3 goal: a hunter (not an ambusher) still walks to a known group (the old mode)" );
+	Check( IsHostageRole( Role::Ambush ) && !strcmp( RoleName( Role::Ambush ), "ambush" ), "P15cx.3: the Ambush role is a hostage role named ambush" );
+	// the old split rules stay for tf_dev_rebel_split 1 and a Ghost match; a Default round uses DealAmbushers, not holders
+	Check( ZoneHolderCount( 6, 2 ) == 3 && ZoneHolderCount( 1, 4 ) == 1, "P15cx.3: ZoneHolderCount and DealZones keep their rules (the P15cv.5 split of a Ghost match and tf_dev_rebel_split 1)" );
+}
+
+void TestRelaxedShare( void )
+{
+	namespace fl = tf_bot_flank;
+	// the relaxed share of a hostage map that found one route: routes sharing 40 % of the middle are distinct at 50 % and not at 25 %
+	int nodesA[21], nodesB[21];
+	float pts[21][3];
+	for( int i = 0; i < 21; i++ )
+	{
+		nodesA[i] = i;
+		pts[i][0] = (float)i * 100.0f; pts[i][1] = 0.0f; pts[i][2] = 0.0f;
+		nodesB[i] = ( i >= 6 && i <= 10 ) ? 100 + i : i;		// 5 of the 8 middle links differ... the first and last differing nodes make 5 links not shared
+	}
+	fl::Link la[32], lb[32];
+	float lla[32], llb[32];
+	const int na = fl::MiddleLinks( nodesA, pts, 21, la, 32, lla ), nb = fl::MiddleLinks( nodesB, pts, 21, lb, 32, llb );
+	const float share = fl::SharedTailShare( la, na, lla, lb, nb );
+	Check( share > 0.25f && share <= 0.5f, "P15cx.3 relaxed: the test routes share between 25 % and 50 % of the middle" );
+	Check( !fl::RoutesDistinctMiddle( la, na, lla, lb, nb, llb ) && fl::RoutesDistinctMiddle( la, na, lla, lb, nb, llb, fl::kHostageRelaxedShare ), "P15cx.3 relaxed: not distinct at 25 %, distinct at the relaxed 50 % (a hostage map with one route only)" );
+	Check( fl::kHostageRelaxedShare == 0.5f && fl::kMaxSharedShare == 0.25f, "P15cx.3 relaxed: the strict share stays 25 % (the bomb retake never relaxes), the relaxed one is 50 %" );
+}
+
 void TestFlankerPace( void )
 {
 	namespace es = tf_bot_escort;
@@ -7337,6 +7488,12 @@ void BotSelfTest_f( void )
 	TestRouteSide();
 	TestHostageDetour();
 	TestRouteLearn();
+	TestAmbushSpotScore();		// P15cx.3
+	TestDealAmbushers();
+	TestAmbushFireGate();
+	TestZoneAlarm();
+	TestRebelAmbusherGoal();
+	TestRelaxedShare();
 	TestAlongPolyline();
 	TestHostageSkip();
 	TestGhostTargetPick();		// P15cu.6

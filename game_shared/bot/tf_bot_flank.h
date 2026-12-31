@@ -29,6 +29,7 @@ constexpr float kFlankExtraTimeBomb = 5.0f;			// bomb: the flank must still leav
 constexpr float kHopLength = 12.0f * kUnitsPerMeter;		// a flanker walks the second route in hops of about this length (each hop is a short walk the usual way)
 constexpr float kFlankTravelSlack = 1.3f;			// P15cm.7b (H47): a flanker walks about this much longer than the straight run (hops, doors, fights)
 constexpr float kHostageMaxDetour = 4.0f;			// P15cx.2 (H151): in a hostage round the other routes may be up to 4 x route 1 (the bomb retake keeps kMaxDetour)
+constexpr float kHostageRelaxedShare = 0.5f;		// P15cx.3 (H151, H158): a hostage map whose search found only 1 route under the 25 % middle rule (cs_italy: every candidate shared 37-78 %) is searched again allowing 50 %; the bomb retake never relaxes
 constexpr int kMaxCandidates = 5;				// P15cx.2 (H158): up to five candidate routes per hostage group
 constexpr int kMaxRoutes = 3;					// P15cq.10 (H68): up to three routes to the objective
 constexpr float kMaxSharedShare = 0.25f;			// two routes are distinct when their last 15 m share at most this part of the length (both ways)
@@ -46,13 +47,13 @@ bool TailsDistinct( const Link *a, int na, const Link *b, int nb );	// both tail
 // P15cq.10 (H68, D10.2): the length of route a's tail on links that route b's tail also holds, divided by a's tail length (lenA = the length of each of a's na links). 1 when a is empty.
 float SharedTailShare( const Link *a, int na, const float *lenA, const Link *b, int nb );
 // both tails non-empty and the share is at most kMaxSharedShare in both directions (TailsDistinct is the strict case: no shared link at all)
-bool RoutesDistinct( const Link *a, int na, const float *lenA, const Link *b, int nb, const float *lenB );
+bool RoutesDistinct( const Link *a, int na, const float *lenA, const Link *b, int nb, const float *lenB, float maxShare = kMaxSharedShare );	// P15cx.3: maxShare (kHostageRelaxedShare for a hostage map that has one route under the strict rule)
 // a candidate route is kept when it is at most kMaxDetour x route 1 (len <= kMaxDetour * mainLen) and distinct from every route kept so far
 bool KeepRoute( float mainLen, float len, bool distinctFromAllKept, float maxDetour = kMaxDetour );	// P15cx.2: maxDetour (kHostageMaxDetour for the hostage escort routes)
 // P15cx.2 (H158): the links of a route without its first and its last kTailLength (the middle), in route order; the points are node floors, nodes the ids. A route shorter than 2 x kTailLength has none (0 returned).
 int MiddleLinks( const int *nodes, const float ( *points )[3], int n, Link *out, int cap, float *outLen );
 // both middles non-empty and each shares at most kMaxSharedShare of its length with the other (routes may share the way out of the hostage spot and into the zone)
-bool RoutesDistinctMiddle( const Link *a, int na, const float *lenA, const Link *b, int nb, const float *lenB );
+bool RoutesDistinctMiddle( const Link *a, int na, const float *lenA, const Link *b, int nb, const float *lenB, float maxShare = kMaxSharedShare );
 
 enum class PlanKind : unsigned char { None = 0, Flank, Waves, Routes };		// Flank is kept for the name of older log lines; a new plan is Routes or Waves
 struct Split { PlanKind kind; int routes; int wave1; int wave2; };
