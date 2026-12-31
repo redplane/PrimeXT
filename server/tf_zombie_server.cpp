@@ -525,7 +525,14 @@ bool Zombify( CBasePlayer *pl, tf_zombie_class::ClassId c, int startHealth, cons
 	const tf_zombie_class::Def *d = tf_zombie_class::Find( c );
 	if( !g_matchOn || !pl || !d || !Living( pl ) || pl->m_tfTeam == tf_teams::Team::Unassigned )
 		return false;
-	// nothing in hand any more: the reload, the zoom and a pulled pin end with the weapon (RemoveAllItems holsters it first); no weaponbox is dropped (Z15)
+	// P15cw.4 (replaces Z15): a Classic round's conversion drops the primary and the secondary like a death (each its own box with its rounds and his reserve of its type);
+	// grenades, the knife and armour are not dropped. A pin that is out goes back in with the other grenades below (nothing is thrown).
+	if( tf_zombie_rules::DropsWeaponsOnZombify( g_kind, tf_zombie_rules::CauseFromWhy( why )))
+	{
+		const int boxes = pl->TF_DropLoadoutWeapons( why ? why : "" );
+		ALERT( at_console, "TFZOMBIE infect-drop player=%d boxes=%d why=%s\n", pl->entindex(), boxes, why ? why : "" );
+	}
+	// nothing in hand any more: the reload, the zoom and a pulled pin end with the weapon (RemoveAllItems holsters it first); what is left is removed, not dropped
 	pl->RemoveAllItems( FALSE );
 	if( pl->pev->fov != 0.0f || pl->m_iFOV != 0 )
 	{
