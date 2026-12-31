@@ -1110,7 +1110,6 @@ int RadarList( RadarHostage *out, int cap )
 		RadarHostage r;
 		r.ent = ents[i]->entindex();
 		r.origin = ents[i]->pev->origin;
-		r.radarTeam = ControlOf( ents[i] ) == tf_hostage_control::Control::LedBySf ? 2 : 0;	// P15cv.2: until the minimap task (62) sends every living hostage to Special Force, only a led one
 		out[k++] = r;
 	}
 	return k;

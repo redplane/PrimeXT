@@ -17,9 +17,9 @@ constexpr int kFlagTeammate = 1 << 0, kFlagSpotted = 1 << 1, kFlagMonster = 1 <<
 constexpr int kFlagHostage = 1 << 7;
 constexpr int kHostageEntryOtherBits = 0x7F;	// an entry is a hostage only when bit 7 is set and none of these is (a stray bit 7 on a player entry stays ignored)
 bool IsHostageEntry( int flags );
-// P15cq.7 (H75): who is sent a hostage's position. radarTeam: 0 nobody, 1 Rebels, 2 Special Force (tf_hostage_control::RadarTeamFor); clientTeam: tf_teams 1 / 2.
-// Only a living member of the controlling team in a hostage round: the same audience as the teammate markers; dead players, spectators and the other team get nothing.
-bool HostageShownTo( int radarTeam, int clientTeam, bool clientAlive, bool hostageRound );
+// P15cv.4 (H128, replaces H75): who is sent a hostage's position. clientTeam: tf_teams 0 / 1 / 2 (0 = a team-less spectator). Every Special Force player (alive, dead or spectating) and every
+// team-less spectator gets every living hostage, whatever its state (tf_hostage_rules::KnowsHostages); a Rebel (a ghost too), alive or dead, never does; outside a hostage round nobody.
+bool HostageShownTo( int clientTeam, bool hostageRound );
 constexpr int kMaxPlayers = 32;
 constexpr float kInchesPerMeter = 39.37f;	// = tf_grenade::kInchesPerMeter (static_assert in tf_radar.cpp)
 constexpr float kDefaultHearRangeM = 25.0f;	// 984.25 u

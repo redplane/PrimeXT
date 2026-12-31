@@ -130,6 +130,11 @@ bool CanLateSpawn( float secondsIntoLive )
 	return secondsIntoLive < kLateSpawnWindow;
 }
 
+bool MaySpawnLate( bool spectatedSinceLive, bool modeAllowsLateSpawn )
+{
+	return !spectatedSinceLive && modeAllowsLateSpawn;
+}
+
 bool RestartForJoiner( const JoinFacts &f )
 {
 	return f.human && f.live && !CanLateSpawn( f.secondsIntoLive ) && f.humansInRound <= 1;

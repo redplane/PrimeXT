@@ -253,7 +253,7 @@ int CHud :: MsgFunc_TFMode( const char *pszName, int iSize, void *pbuf )
 	END_READ();
 
 	gEngfuncs.Con_DPrintf( "TFMODE client mode=%d\n", m_tfMode );
-	g_MinimapMarkers.SetBombSiteMode( m_tfMode );
+	g_MinimapMarkers.SetModeObjectives( m_tfMode );
 	gEngfuncs.Cvar_Set( tf_vip_rules::kBanCvar, tf_vip_rules::BanContextForMode( m_tfMode ));	// P15ba.4: the loadout screen marks the banned weapons on a VIP round
 	return 1;
 }

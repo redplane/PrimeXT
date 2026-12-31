@@ -61,6 +61,9 @@ constexpr int kDefaultMaxRounds = 9;
 constexpr float kLateSpawnWindow = 20.0f;	// [RGD] ROUND_RESPAWN_TIME
 
 bool CanLateSpawn( float secondsIntoLive );	// < 20 s (negative: a clock jump: still true)
+// P15cv.4 (Q14, H134, human 2026-12-31: "Spectator cannot join the round once the round starts"): in a hostage round a player who was a team-less spectator at any time after the round went
+// Live does not spawn until the next round, whatever the clock says (so he cannot peek at the hostages as a spectator and rejoin); everybody else keeps CanLateSpawn.
+bool MaySpawnLate( bool spectatedSinceLive, bool modeAllowsLateSpawn );	// !spectatedSinceLive && modeAllowsLateSpawn (the mode's own window: JoinsLateRound, by default CanLateSpawn)
 // P15ce.1 (human, 2026-12-22): a human who joins a Live round after the late-spawn window, while at most one human takes part in it, calls the round off instead of waiting for the clock
 // (the host alone with the clock running: the second human would wait up to 2:30). A bot never does. The void round is not counted, has no winner and restarts after kVoidRestartDelay.
 struct JoinFacts { bool human; float secondsIntoLive; bool live; int humansInRound; };	// humansInRound: humans with m_inRound true, the joiner excluded

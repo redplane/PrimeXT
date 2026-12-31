@@ -867,31 +867,87 @@ static void TestShareShotNews( void )
 	}
 }
 
-// P15cq.7 (H75): every radar team x client team x alive x hostage round: only the matching living team member in a hostage round
+// P15cv.4 (H128, replaces P15cq.7's H75): every client team x hostage round: Special Force and a team-less spectator in a hostage round, never a Rebel
 static void TestHostageShownTo( void )
 {
 	using namespace tf_radar_rules;
 	int wrong = 0, shown = 0, combos = 0;
-	for( int rt = -1; rt <= 3; rt++ )
-		for( int ct = -1; ct <= 3; ct++ )
-			for( int alive = 0; alive < 2; alive++ )
-				for( int round = 0; round < 2; round++ )
-				{
-					const bool want = round && alive && ( rt == 1 || rt == 2 ) && rt == ct;
-					const bool got = HostageShownTo( rt, ct, alive != 0, round != 0 );
-					combos++;
-					if( got != want )
-						wrong++;
-					if( got )
-						shown++;
-				}
-	Check( wrong == 0 && combos == 100 && shown == 2, "TestHostageShownTo: of 100 combinations only a living Rebel for Rebels and a living Special Force member for Special Force, in a hostage round" );
-	Check( !HostageShownTo( 0, 1, true, true ) && !HostageShownTo( 0, 2, true, true ), "TestHostageShownTo: nobody controls it (Lost, Escaping alone): nobody is shown it" );
-	Check( HostageShownTo( 1, 1, true, true ) && !HostageShownTo( 1, 2, true, true ), "TestHostageShownTo: Rebel-controlled: the Rebels only" );
-	Check( HostageShownTo( 2, 2, true, true ) && !HostageShownTo( 2, 1, true, true ), "TestHostageShownTo: Special Force-led: Special Force only" );
-	Check( !HostageShownTo( 1, 1, false, true ) && !HostageShownTo( 2, 2, false, true ), "TestHostageShownTo: a dead player is shown none" );
-	Check( !HostageShownTo( 1, 0, true, true ) && !HostageShownTo( 1, 3, true, true ), "TestHostageShownTo: a spectator or unassigned player is shown none" );
-	Check( !HostageShownTo( 1, 1, true, false ) && !HostageShownTo( 2, 2, true, false ), "TestHostageShownTo: outside a hostage round: none" );
+	for( int ct = -1; ct <= 3; ct++ )
+		for( int round = 0; round < 2; round++ )
+		{
+			const bool want = round && ( ct == 2 || ct == 0 );
+			const bool got = HostageShownTo( ct, round != 0 );
+			combos++;
+			if( got != want )
+				wrong++;
+			if( got )
+				shown++;
+		}
+	Check( wrong == 0 && combos == 10 && shown == 2, "TestHostageShownTo: of 10 combinations only Special Force and a team-less spectator, in a hostage round" );
+	Check( HostageShownTo( 2, true ), "TestHostageShownTo: Special Force (alive, dead or spectating: the life state is not an argument) is shown every hostage" );
+	Check( HostageShownTo( 0, true ), "TestHostageShownTo: a team-less spectator is shown every hostage" );
+	Check( !HostageShownTo( 1, true ), "TestHostageShownTo: a Rebel (a ghost too, alive or dead) is never shown one" );
+	Check( !HostageShownTo( 3, true ) && !HostageShownTo( -1, true ), "TestHostageShownTo: an unknown team is shown none" );
+	Check( !HostageShownTo( 2, false ) && !HostageShownTo( 0, false ) && !HostageShownTo( 1, false ), "TestHostageShownTo: outside a hostage round: none" );
+}
+
+// P15cv.4 (C3, D2): the client builds the rescue zones from the entity lump with the server's own rule
+static void TestRescueZoneParse( void )
+{
+	dmodel_t sub[3];
+	sub[0] = TestSubmodel( 0, 0, 0, 1, 1, 1 );
+	sub[1] = TestSubmodel( 100, 200, 0, 300, 400, 64 );
+	sub[2] = TestSubmodel( -50, -50, 0, 50, 50, 10 );
+	using tf_hostage_rules::ZoneKind;
+
+	CMinimapMarkers mm;
+	mm.ParseWorldEntities( "{ \"classname\" \"func_hostage_rescue\" \"model\" \"*1\" } { \"classname\" \"info_hostage_rescue\" \"origin\" \"1000 2000 30\" } "
+		"{ \"classname\" \"info_player_start\" \"origin\" \"5 6 7\" } { \"classname\" \"info_player_start\" \"origin\" \"8 9 10\" }", sub, 3 );
+	mm.SetModeObjectives( 7 );
+	Check( mm.NumRescueZones() == 2 && mm.RescueZones()[0].kind == ZoneKind::Brush && mm.RescueZones()[1].kind == ZoneKind::Point, "TestRescueZoneParse: a brush and a point zone, no fallback while there is a real zone" );
+	Check( Near( mm.RescueZones()[0].mins[0], 100.0f ) && Near( mm.RescueZones()[0].maxs[1], 400.0f ), "TestRescueZoneParse: the brush zone is the bounds of submodel *1" );
+	Check( Near( mm.RescueZones()[1].mins[0], 1000.0f - tf_hostage_rules::kInfoRescueHalfWidth ) && Near( mm.RescueZones()[1].maxs[2], 30.0f + tf_hostage_rules::kInfoRescueHalfHeight ), "TestRescueZoneParse: the point zone is the box round the origin" );
+	for( int m = 0; m <= 9; m++ )
+	{
+		mm.SetModeObjectives( m );
+		const int want = m == 7 ? 2 : 0;
+		if( mm.NumRescueZones() != want || (int)mm.RescueZones().size() != want )
+			Check( false, "TestRescueZoneParse: zones are shown in mode 7 only" );
+	}
+	mm.SetModeObjectives( 7 );
+	Check( mm.NumRescueZones() == 2, "TestRescueZoneParse: back to mode 7 shows them again without a re-parse" );
+
+	mm.ParseWorldEntities( "{ \"classname\" \"info_player_start\" \"origin\" \"5 6 7\" } { \"classname\" \"info_player_start\" \"origin\" \"800 900 10\" }", sub, 3 );
+	Check( mm.NumRescueZones() == 2 && mm.RescueZones()[0].kind == ZoneKind::SpawnFallback && mm.RescueZones()[1].kind == ZoneKind::SpawnFallback, "TestRescueZoneParse: only info_player_start points: a 4 m fallback zone round each" );
+	Check( Near( ( mm.RescueZones()[1].mins[0] + mm.RescueZones()[1].maxs[0] ) * 0.5f, 800.0f ), "TestRescueZoneParse: the fallback zone is centred on its point" );
+
+	mm.ParseWorldEntities( "{ \"classname\" \"func_hostage_rescue\" \"model\" \"*9\" } { \"classname\" \"info_hostage_rescue\" \"origin\" \"1 2\" }", sub, 3 );
+	Check( mm.NumRescueZones() == 0, "TestRescueZoneParse: a brush index out of range and a malformed origin build no zone" );
+	mm.ParseWorldEntities( "{ \"classname\" \"info_hostage_rescue\" \"origin\" \"1 2", sub, 3 );
+	mm.ParseWorldEntities( NULL, sub, 3 );
+	Check( mm.NumRescueZones() == 0, "TestRescueZoneParse: garbage and NULL text build no zone" );
+	mm.Reset();
+	Check( mm.NumRescueZones() == 0, "TestRescueZoneParse: Reset forgets them" );
+}
+
+// P15cv.4: the drawn footprint of each zone kind
+static void TestRescueZoneShape( void )
+{
+	using namespace tf_hostage_rules;
+	Vector2D v[MinimapMath::kMaxZonePolyVerts];
+	const float mn[3] = { 100, 200, 0 }, mx[3] = { 300, 400, 64 };
+	int n = MinimapMath::ZonePolygon( BrushZone( mn, mx ), v, MinimapMath::kMaxZonePolyVerts );
+	Check( n == 4 && Near( v[0].x, 100.0f ) && Near( v[0].y, 200.0f ) && Near( v[2].x, 300.0f ) && Near( v[2].y, 400.0f ), "TestRescueZoneShape: a brush zone is the 4 corners of its box" );
+	const float o[3] = { 1000, 2000, 30 };
+	n = MinimapMath::ZonePolygon( PointZone( o ), v, MinimapMath::kMaxZonePolyVerts );
+	Check( n == 4 && Near( v[0].x, 1000.0f - 64.0f ) && Near( v[2].y, 2000.0f + 64.0f ) && Near( v[2].x - v[0].x, 128.0f ), "TestRescueZoneShape: a point zone is the 128 u square round the point" );
+	n = MinimapMath::ZonePolygon( SpawnZone( o ), v, MinimapMath::kMaxZonePolyVerts );
+	bool round = n == MinimapMath::kRescueCircleSegments;
+	for( int i = 0; i < n && round; i++ )
+		if( fabsf( sqrtf(( v[i].x - 1000.0f ) * ( v[i].x - 1000.0f ) + ( v[i].y - 2000.0f ) * ( v[i].y - 2000.0f )) - kSpawnRescueRadius ) > 0.01f )
+			round = false;
+	Check( round, "TestRescueZoneShape: a fallback zone is a 24-point circle of 4 m (157.5 u) round its point" );
+	Check( MinimapMath::ZonePolygon( SpawnZone( o ), v, 10 ) == 0 && MinimapMath::ZonePolygon( BrushZone( mn, mx ), v, 3 ) == 0 && MinimapMath::ZonePolygon( BrushZone( mn, mx ), nullptr, 8 ) == 0, "TestRescueZoneShape: a buffer too small or none writes nothing" );
 }
 
 // P15cs.3: who a living nemesis tracks: a living human other than himself, in a Zombie match, for a living nemesis only
@@ -1034,7 +1090,9 @@ static void Minimap_SelfTest_f( void )
 	TestNemesisTracking();	// P15cs.3
 	TestNemesisHidden();	// P15cs.3
 	TestTrackedMarker();	// P15cs.3
-	TestHostageShownTo();	// P15cq.7
+	TestHostageShownTo();	// P15cq.7, P15cv.4
+	TestRescueZoneParse();	// P15cv.4
+	TestRescueZoneShape();	// P15cv.4
 	TestHostageMarkerParse();	// P15cq.7
 
 	gEngfuncs.Con_Printf( "tf_minimap_selftest: %d passed, %d failed\n", g_passed, g_failed );

@@ -468,6 +468,15 @@ void TestLateJoin()
 	Check( CanLateSpawn( -1.0f ), "late join: a negative time (a clock jump) spawns" );
 }
 
+// P15cv.4 (Q14, H134): a team-less spectator of a Live hostage round never spawns in it, whatever the clock says
+void TestMaySpawnLate()
+{
+	Check( MaySpawnLate( false, CanLateSpawn( 5.0f )), "spectator rule: a joiner who was never a spectator, 5 s in: spawns" );
+	Check( !MaySpawnLate( false, CanLateSpawn( 25.0f )), "spectator rule: a joiner who was never a spectator, 25 s in: waits (as before)" );
+	Check( !MaySpawnLate( true, CanLateSpawn( 0.0f )) && !MaySpawnLate( true, CanLateSpawn( 19.9f )), "spectator rule: a player who was a spectator in the Live round waits for the next round even inside the 20 s window" );
+	Check( !MaySpawnLate( true, false ) && MaySpawnLate( false, true ), "spectator rule: the mode's own window (Zombie) still decides for everybody else" );
+}
+
 // P15ce.1: a human who joins after the late-spawn window restarts the round while at most one human takes part in it
 void TestRestartForJoiner()
 {
@@ -852,6 +861,7 @@ void TestBombSelfTest_f( void )
 	TestPlantedGhostsDead();	// P15cl.1
 	TestRoundSettings();
 	TestLateJoin();
+	TestMaySpawnLate();	// P15cv.4
 	TestRestartForJoiner();
 	TestPickC4Carrier();
 	TestMissionResultFor();

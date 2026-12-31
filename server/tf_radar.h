@@ -80,6 +80,9 @@ bool IsFlashed( CBasePlayer *pl, float now );		// P15by.1 D8: the afterimage bli
 // P15cs.3 (test build): the entries of the last message to this client (entity, flags, origin as sent); returns how many (at most cap); sentAt = the game time of that message (0 = none yet)
 struct TFRadarDevEntry { int ent; int flags; float org[3]; };
 int TFRadar_DevLastSent( int client, TFRadarDevEntry *out, int cap, float *sentAt );
+int TFRadar_DevHostageLeaks( void );	// P15cv.4: hostage entries the guard dropped for a client that may not have them (never above 0 outside the probe)
+int TFRadar_DevHostageProbeLeaks( void );
+void TFRadar_DevHostageIgnoreRule( bool on );	// the guard probe: the hostage rule is skipped for the next thinks
 int TFRadar_DevLeakCount( void );	// every leak the guard dropped since the map load (a probe counts separately: TFRadar_DevProbeLeaks)
 int TFRadar_DevProbeLeaks( void );
 int TFRadar_DevNemesisShots( void );	// shots of a living nemesis that reached the radar rule (FireBullets)

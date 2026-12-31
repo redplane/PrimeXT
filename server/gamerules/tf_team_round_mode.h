@@ -41,12 +41,14 @@ protected:
 	virtual void OnRoundLive( void ) {}									// P15ba.5: end of GoLive (VIP: the "is the VIP" print again when the freeze was long)
 	virtual void OnRoundEnded( const tf_round_rules::Decision &d ) {}					// EndRound (bomb: the bomb icon goes away)
 	virtual void OnRoundTick( void ) {}									// P15ci.3: every frame of a Live round, after the joiners and before the decision (Zombie: the countdown and the selection)
+	virtual bool SpectatorWaitsForNextRound( void ) const { return false; }				// P15cv.4 (Q14): a player who was team-less after the round went Live waits for the next round (hostage rescue)
 	virtual bool JoinsLateRound( float secondsIntoLive ) const;						// P15ci.3: a player put on a team in a Live round spawns at once (default: the first 20 s; Zombie: until the first zombies are picked)
 	void CheckRoundNow( void );										// P15ci.3: decide the Live round now (an infection ends it in its own frame); no effect outside a Live round
 
 	void EndRoundDev( void ) override;
 	int KillLimitByte( void ) const override;	// the 8th byte of TFRound carries the best-of-N target (N rides in the byte; no HUD text since P15ce.2)
 
+	bool m_spectated[33] = {};	// P15cv.4: a human seen team-less since the round went Live (reset at every Live)
 	bool m_inRound[33] = {};	// takes part in the round (alive, or died in it); a late joiner who waits is not
 
 private:
@@ -58,6 +60,7 @@ private:
 	tf_round_rules::Counts CountRound( void );
 	void GoIdle( void );
 	void GoLive( void );
+	void NoteSpectators( void );			// P15cv.4 (Q14)
 	void HandleJoiners( void );
 	int HumansInRound( int exceptIndex ) const;	// P15ce.1: humans with m_inRound true (a bot is not one), the player exceptIndex excluded
 	void VoidRound( int joiner );			// P15ce.1: the round is called off (no winner, not counted), "Game commencing", the next round starts after kVoidRestartDelay
