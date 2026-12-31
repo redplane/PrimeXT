@@ -62,6 +62,7 @@ static const Glyph kDigitGlyphs[10] = {
 static const Glyph kSpace = { 3, { 0, 0, 0, 0, 0, 0, 0 } };
 static const Glyph kDash = { 5, { 0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00 } };
 static const Glyph kDot = { 5, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C } };
+static const Glyph kSlashGlyph = { 5, { 0x01, 0x02, 0x02, 0x04, 0x08, 0x08, 0x10 } };	// P15cv.3: "/" of the hostage targets (RESCUED 1 / 2)
 static const Glyph kInfinity = { 9, { 0x000, 0x0C6, 0x129, 0x111, 0x129, 0x0C6, 0x000 } };	// P15cr.4: "~" is the infinity mark of a survivor's reserve
 
 const unsigned char kSlashRows[kSlashH] = { 0x1, 0x1, 0x2, 0x2, 0x4, 0x4, 0x8, 0x8 };
@@ -75,6 +76,7 @@ const Glyph *FindGlyph( char c )
 	if( c == '-' ) return &kDash;
 	if( c == '.' ) return &kDot;
 	if( c == '~' ) return &kInfinity;
+	if( c == '/' ) return &kSlashGlyph;
 	return nullptr;
 }
 
@@ -399,7 +401,8 @@ HostageLayout LayoutHostage( const Metrics &m )
 	H.gap = clock.pad;
 	const int labelW = TextWidth( "RESCUED", scale );
 	const int cells = kHostageCells * clock.digitW;
-	const int w = clock.pad + labelW + clock.iconGap + cells + clock.pad;
+	const int suffixW = TextWidth( "/ 99", scale );	// P15cv.3: the target
+	const int w = clock.pad + labelW + clock.iconGap + cells + clock.iconGap + suffixW + clock.pad;
 	const int total = 3 * w + 2 * H.gap;
 	const int x0 = ( m.screenW - total ) / 2;
 	const int y = clock.box.y - Margin( m.screenH ) - clock.box.h;
@@ -411,6 +414,7 @@ HostageLayout LayoutHostage( const Metrics &m )
 		H.frame[i] = Rect{ x, y, w, clock.box.h };
 		H.label[i] = Rect{ x + clock.pad, y + ( clock.box.h - labelH ) / 2, TextWidth( words[i], scale ), labelH };
 		H.field[i] = Rect{ x + clock.pad + labelW + clock.iconGap, y + ( clock.box.h - clock.digitH ) / 2, cells, clock.digitH };
+		H.suffix[i] = Rect{ H.field[i].x + cells + clock.iconGap, H.label[i].y, suffixW, labelH };
 	}
 	return H;
 }

@@ -87,13 +87,16 @@ int g_recordCount = 0;
 tf_hostage_rules::Zone g_zones[kMaxZones];
 int g_zoneCount = 0, g_funcZones = 0, g_infoZones = 0, g_fallbackZones = 0;
 int g_rescued = 0;
-tf_round_rules::HostageKiller g_lastKiller = tf_round_rules::HostageKiller::None;
-int g_lastKillerIndex = 0;
-bool g_lastKilledLed = false;	// P15cq.4 (H60): the last hostage killed was led by a Special Force member at its death
+int g_target = 0;		// P15cv.3 (C2): ceil( N / 2 ) of the round start, kept when a hostage is removed mid-round
+tf_round_rules::HostageFirst g_first = tf_round_rules::HostageFirst::None;	// the first target reached this round (latched)
+bool g_lateLogged = false;
+// P15cv.3 (H129): what each human client was last sent (by slot, keyed by the edict serial so a new player in a slot is a new audience)
+struct SentState { int serial; bool valid; int alive, rescued, dead, target; };
+SentState g_sent[33];
+float g_countsNext = 0.0f;
+int g_sentTotal = 0, g_sentToRebel = 0;
 int g_round = 0;
 tf_hostage_rules::FightLog g_fight;	// P15cm.3
-char g_lastKey[32] = "";	// the name of the last player who killed a hostage this round (latched at the kill, so a killer who left is still known)
-bool g_haveLastKey = false;
 int g_handovers = 0;		// P15ct.7: the hand-overs of this round
 float g_liveAt = -1.0f;		// P15ct.8 (H109): the time the round went Live (-1 = not yet)
 int g_runsStarted = 0, g_runsRescued = 0, g_runsUnsafe = 0, g_runsHid = 0;	// P15ct.8: the zone runs of this round
@@ -119,14 +122,20 @@ bool LiveHostage( CBaseEntity *e )
 	return !h || ( !h->Dying() && !h->Rescued());	// a hostage that is dying counts as dead in the frame it is killed
 }
 
-const char *TeamName( tf_round_rules::HostageKiller k )
+const char *TeamName( int team )
 {
-	switch( k )
-	{
-	case tf_round_rules::HostageKiller::Rebel: return "rebel";
-	case tf_round_rules::HostageKiller::SpecialForce: return "sf";
-	default: return "none";
-	}
+	return team == 1 ? "rebel" : ( team == 2 ? "sf" : ( team == 0 ? "none" : "other" ));
+}
+
+const char *FirstName( tf_round_rules::HostageFirst f )
+{
+	return f == tf_round_rules::HostageFirst::Killed ? "killed" : ( f == tf_round_rules::HostageFirst::Rescued ? "rescued" : "none" );
+}
+
+// the human clients that learn the hostage situation (H129, H132): a real client (not a bot) whose team KnowsHostages
+bool IsHumanClient( CBasePlayer *p )
+{
+	return p && p->IsPlayer() && !FBitSet( p->pev->flags, FL_FAKECLIENT );
 }
 
 void Kv( edict_t *ent, const char *cls, const char *key, const char *value )
@@ -142,14 +151,13 @@ void Kv( edict_t *ent, const char *cls, const char *key, const char *value )
 
 void Clear( void )
 {
-	g_haveLastKey = false;
 	g_recordCount = 0;
 	g_listAt = -1.0f;
 	g_zoneCount = g_funcZones = g_infoZones = g_fallbackZones = 0;
 	g_rescued = 0;
-	g_lastKiller = tf_round_rules::HostageKiller::None;
-	g_lastKillerIndex = 0;
-	g_lastKilledLed = false;
+	g_target = 0;
+	g_first = tf_round_rules::HostageFirst::None;
+	g_lateLogged = false;
 	g_round = 0;
 	g_fight = tf_hostage_rules::FightLog();
 	Turns().Clear();
@@ -248,10 +256,8 @@ int ResetRound( void )
 	}
 	g_rescued = 0;
 	g_listAt = -1.0f;
-	g_lastKiller = tf_round_rules::HostageKiller::None;
-	g_lastKillerIndex = 0;
-	g_lastKilledLed = false;
-	g_haveLastKey = false;
+	g_first = tf_round_rules::HostageFirst::None;	// P15cv.3: a new round, a new race
+	g_lateLogged = false;
 	g_fight = tf_hostage_rules::FightLog();	// the shots of the last round do not frighten the new one
 	Turns().Clear();
 	g_round++;
@@ -282,6 +288,10 @@ int ResetRound( void )
 	g_costCalls = 0;
 #endif
 	g_runsStarted = g_runsRescued = g_runsUnsafe = g_runsHid = 0;
+	g_target = tf_round_rules::HostageTarget( created );	// P15cv.3 (C2): the target of the round, taken at its start
+	ALERT( at_console, "TFHOSTAGE target round=%d hostages=%d target=%d\n", g_round, created, g_target );
+	for( SentState &s : g_sent )
+		s.valid = false;	// every client is sent the new round's counts
 	g_liveAt = -1.0f;
 	if( g_round <= 1 || g_relaxNoHostage == false )
 		ReviewStranding();		// P15cm.7d (H51)
@@ -291,7 +301,7 @@ int ResetRound( void )
 
 tf_round_rules::HostageCounts Counts( void )
 {
-	tf_round_rules::HostageCounts c = { g_recordCount, 0, g_rescued, 0, g_lastKiller, g_lastKilledLed };
+	tf_round_rules::HostageCounts c = { g_recordCount, 0, g_rescued, 0, g_target > 0 ? g_target : tf_round_rules::HostageTarget( g_recordCount ), g_first };
 	CBaseEntity *e = nullptr;
 	while(( e = UTIL_FindEntityByClassname( e, tf_hostage_rules::kClassname )) != nullptr )
 		if( LiveHostage( e ))
@@ -302,45 +312,109 @@ tf_round_rules::HostageCounts Counts( void )
 	return c;
 }
 
-// P15cm.5: the TFHostage message (see tf_hostage_rules::EncodeCounts); the characteristic is never sent (H14)
+// P15cm.5, P15cv.3 (H129): the TFHostage counts message (see tf_hostage_rules::EncodeCounts); the characteristic is never sent (H14). One message per human client that KnowsHostages and whose
+// values or audience changed; a Rebel (a ghost too) is never sent one, and a client that stopped knowing (switched to Rebel) is forgotten, so the counts are sent again when he comes back
+static void SendCountsTo( CBasePlayer *p, const tf_round_rules::HostageCounts &c, bool force )
+{
+	const int idx = p->entindex();
+	if( idx < 1 || idx > 32 )
+		return;
+	SentState &s = g_sent[idx];
+	const int team = (int)p->m_tfTeam;
+	if( !tf_hostage_rules::KnowsHostages( team ))
+	{
+		s.valid = false;
+		return;
+	}
+	const int serial = p->edict()->serialnumber;
+	if( s.serial != serial )
+	{
+		s.serial = serial;
+		s.valid = false;
+	}
+	if( s.valid && !force && s.alive == c.alive && s.rescued == c.rescued && s.dead == c.dead && s.target == c.target )
+		return;
+	const tf_hostage_rules::HudCounts hc = { c.alive, c.rescued, c.dead, c.target };
+	unsigned char buf[tf_hostage_rules::kMsgMaxSize];
+	const int n = tf_hostage_rules::EncodeCounts( hc, buf );
+	MESSAGE_BEGIN( MSG_ONE, gmsgTFHostage, NULL, p->edict() );
+		for( int i = 0; i < n; i++ )
+			WRITE_BYTE( buf[i] );
+	MESSAGE_END();
+	s.valid = true;
+	s.alive = c.alive;
+	s.rescued = c.rescued;
+	s.dead = c.dead;
+	s.target = c.target;
+	g_sentTotal++;
+	if( team == 1 )
+		g_sentToRebel++;	// never happens: KnowsHostages( 1 ) is false (AC4 counter)
+	ALERT( at_console, "TFHOSTAGE sent counts alive=%d rescued=%d dead=%d target=%d to=%d team=%s\n", c.alive, c.rescued, c.dead, c.target, idx, TeamName( team ));
+}
+
 void SendCounts( CBasePlayer *to )
 {
 	if( !gmsgTFHostage )
 		return;
 	const tf_round_rules::HostageCounts c = Counts();
-	const tf_hostage_rules::HudCounts hc = { c.alive, c.rescued, c.dead };
-	unsigned char buf[4];
-	const int n = tf_hostage_rules::EncodeCounts( hc, buf );
-	MESSAGE_BEGIN( to ? MSG_ONE : MSG_ALL, gmsgTFHostage, NULL, to ? to->edict() : NULL );
-		for( int i = 0; i < n; i++ )
-			WRITE_BYTE( buf[i] );
-	MESSAGE_END();
 #ifdef TF_DEV_TESTS
-	if( !to )
-	{
-		g_sentAlive = c.alive;
-		g_sentRescued = c.rescued;
-		g_sentDead = c.dead;
-	}
+	g_sentAlive = c.alive;
+	g_sentRescued = c.rescued;
+	g_sentDead = c.dead;
 #endif
-	ALERT( at_aiconsole, "TFHOSTAGE sent counts alive=%d rescued=%d dead=%d to=%d\n", c.alive, c.rescued, c.dead, to ? to->entindex() : 0 );
+	g_countsNext = gpGlobals->time + 0.25f;
+	if( to )
+	{
+		if( IsHumanClient( to ))
+		{
+			if( to->entindex() >= 1 && to->entindex() <= 32 )
+				g_sent[to->entindex()].valid = false;	// a late joiner (or a forced send): the counts go to him whatever was sent before
+			SendCountsTo( to, c, true );
+		}
+		return;
+	}
+	for( int i = 1; i <= gpGlobals->maxClients && i <= 32; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( IsHumanClient( p ))
+			SendCountsTo( p, c, false );
+	}
+}
+
+void CountsFrame( void )
+{
+	if( !gmsgTFHostage || gpGlobals->time < g_countsNext )
+		return;
+	SendCounts( nullptr );	// at most 4 Hz: only a client whose audience or values changed is sent anything
 }
 
 void SendKilled( int killerIndex )
 {
 	if( !gmsgTFHostage )
 		return;
-	unsigned char buf[4];
+	unsigned char buf[tf_hostage_rules::kMsgMaxSize];
 	const int n = tf_hostage_rules::EncodeKilled( killerIndex, buf );
-	MESSAGE_BEGIN( MSG_ALL, gmsgTFHostage );
-		for( int i = 0; i < n; i++ )
-			WRITE_BYTE( buf[i] );
-	MESSAGE_END();
+	for( int i = 1; i <= gpGlobals->maxClients && i <= 32; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !IsHumanClient( p ))
+			continue;
+		const int team = (int)p->m_tfTeam;
+		if( !tf_hostage_rules::KnowsHostages( team ))
+			continue;	// H132: a Rebel is not sent the kill-feed row of a hostage death
+		MESSAGE_BEGIN( MSG_ONE, gmsgTFHostage, NULL, p->edict() );
+			for( int k = 0; k < n; k++ )
+				WRITE_BYTE( buf[k] );
+		MESSAGE_END();
+		ALERT( at_console, "TFHOSTAGE sent killed killer=%d to=%d team=%s\n", killerIndex, i, TeamName( team ));
+	}
 #ifdef TF_DEV_TESTS
 	g_sentKiller = killerIndex;
 #endif
-	ALERT( at_aiconsole, "TFHOSTAGE sent killed killer=%d\n", killerIndex );
 }
+
+int TargetOf( void ) { return g_target > 0 ? g_target : tf_round_rules::HostageTarget( g_recordCount ); }
+int FirstReached( void ) { return (int)g_first; }
 
 const tf_nav::ILinkCost *HostageLinkCost( void ) { return &g_linkCost; }
 
@@ -877,35 +951,44 @@ int HostageEntities( CBaseEntity **out, int max )
 	return n;
 }
 
+// P15cv.3 (C2): the target event is latched here, in the hostage's own think, so two events of one frame keep their order; the later one is logged
+static void LatchTarget( tf_round_rules::HostageFirst kind, int count )
+{
+	const int target = TargetOf();
+	if( target <= 0 || count < target )
+		return;
+	if( g_first == tf_round_rules::HostageFirst::None )
+	{
+		g_first = kind;
+		ALERT( at_console, "TFHOSTAGE target-reached kind=%s count=%d target=%d\n", FirstName( kind ), count, target );
+	}
+	else if( g_first != kind && !g_lateLogged )
+	{
+		g_lateLogged = true;
+		ALERT( at_console, "TFHOSTAGE target-late kind=%s first=%s\n", FirstName( kind ), FirstName( g_first ));
+	}
+}
+
 void OnKilled( CBaseEntity *hostage, CBaseEntity *attacker )
 {
-	int team = 0, idx = 0;
-	if( attacker && attacker->IsPlayer())
-	{
-		team = (int)( (CBasePlayer *)attacker )->m_tfTeam;
-		idx = attacker->entindex();
-	}
-	g_lastKiller = tf_hostage_rules::KillerOf( team );	// the world, a left player or a non-player attacker: none
-	g_lastKillerIndex = g_lastKiller == tf_round_rules::HostageKiller::None ? 0 : idx;
-	// A player attacker (the grenade's thrower and the C4's planter arrive as the attacker); the world: none. P15cv.2 (C2, H126): no punishment and no memory of who killed a hostage
+	// P15cv.3 (C2, H123, H124): every hostage death counts toward the Rebels' target (a player, a grenade, a fall, the world); the frag goes by the killer's team; no punishment, no memory (P15cv.2)
 	CBasePlayer *killer = attacker && attacker->IsPlayer() ? (CBasePlayer *)attacker : nullptr;
+	const int team = killer ? (int)killer->m_tfTeam : -1;
 	const CNpcHostage *h = dynamic_cast<CNpcHostage *>( hostage );
-	g_haveLastKey = killer && g_lastKiller != tf_round_rules::HostageKiller::None;
-	if( g_haveLastKey )
-		snprintf( g_lastKey, sizeof( g_lastKey ), "%s", STRING( killer->pev->netname ));
-	// the facts taken at the kill (CNpcHostage::Killed, before any state change) decide how the last hostage's death decides the round (task 61 replaces that order)
 	const tf_hostage_control::Control controlAtDeath = h ? h->ControlAtDeath() : tf_hostage_control::Control::Held;
-	g_lastKilledLed = controlAtDeath == tf_hostage_control::Control::LedBySf;
 	if( controlAtDeath == tf_hostage_control::Control::EscapingAlone )
 		g_runsUnsafe++;		// P15ct.8: killed on its way to a zone
 	ALERT( at_console, "TFHOSTAGE death killer=%s team=%d control=%s\n", killer ? STRING( killer->pev->netname ) : "world", team, tf_hostage_control::ControlName( controlAtDeath ));
-	if( killer )
-		killer->AddPoints( -1, TRUE );	// H28: a hostage kill costs 1 frag (the score message goes with it)
+	const int frag = killer ? tf_hostage_rules::HostageFragFor( team ) : 0;
+	if( killer && frag != 0 )
+		killer->AddPoints( frag, TRUE );	// H123: a Rebel +1, a Special Force player -1 (the score message goes with it); the world 0; no kill medal
 	const tf_round_rules::HostageCounts c = Counts();
-	ALERT( at_console, "TFHOSTAGE killed ent=%d attacker=%d team=%s alive=%d rescued=%d dead=%d\n", hostage ? hostage->entindex() : 0, g_lastKillerIndex, TeamName( g_lastKiller ), c.alive, c.rescued, c.dead );
+	ALERT( at_console, "TFHOSTAGE killed ent=%d by=%d team=%s frag=%+d dead=%d/%d alive=%d rescued=%d\n", hostage ? hostage->entindex() : 0, killer ? killer->entindex() : 0, killer ? TeamName( team ) : "world", frag,
+		c.dead, c.target, c.alive, c.rescued );
+	LatchTarget( tf_round_rules::HostageFirst::Killed, c.dead );
 	SendCounts( nullptr );	// P15cm.5
 	if( killer )
-		SendKilled( killer->entindex());	// P15cm.5 (H28): the kill-feed row, to everybody
+		SendKilled( killer->entindex());	// P15cm.5 (H28, H132): the kill-feed row, to Special Force and team-less spectators only
 }
 
 void OnRescued( CBaseEntity *hostage, CBasePlayer *leader )
@@ -913,7 +996,8 @@ void OnRescued( CBaseEntity *hostage, CBasePlayer *leader )
 	g_rescued++;
 	tf_bot_team::OnHostageRescued( hostage ? hostage->entindex() : 0 );	// P15cm.6: the bots' experience of the hostage group it came from
 	const tf_round_rules::HostageCounts c = Counts();
-	ALERT( at_console, "TFHOSTAGE rescued ent=%d leader=%d alive=%d rescued=%d dead=%d\n", hostage ? hostage->entindex() : 0, leader ? leader->entindex() : 0, c.alive, c.rescued, c.dead );
+	ALERT( at_console, "TFHOSTAGE rescued ent=%d leader=%d alive=%d rescued=%d/%d dead=%d\n", hostage ? hostage->entindex() : 0, leader ? leader->entindex() : 0, c.alive, c.rescued, c.target, c.dead );
+	LatchTarget( tf_round_rules::HostageFirst::Rescued, c.rescued );
 #ifdef TF_DEV_TESTS
 	if( leader && FBitSet( leader->pev->flags, FL_FAKECLIENT ))
 		g_botRescues++;
@@ -1056,12 +1140,12 @@ bool DevLastSent( int &alive, int &rescued, int &dead, int &killer )
 	killer = g_sentKiller;
 	return g_sentAlive >= 0;
 }
+int DevSentCount( void ) { return g_sentTotal; }
+int DevSentToRebel( void ) { return g_sentToRebel; }
 float ForcedRoll( void ) { return g_forcedRoll; }
 int FightMarkCount( void ) { return g_fight.count; }
 #endif
 
-int LastKillerIndex( void ) { return g_lastKillerIndex; }
-const char *LastKillerName( void ) { return g_haveLastKey && g_lastKey[0] ? g_lastKey : "someone"; }
 int ZoneCount( void ) { return g_zoneCount; }
 
 bool ZoneCentre( int i, Vector &out )

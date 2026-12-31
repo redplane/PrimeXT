@@ -35,14 +35,18 @@ int RescuedCount( void );
 int BotRescues( void );				// P15cm.6: the hostages a bot led into a zone this map
 #endif			// P15cm.6: the hostages rescued this round
 int ResetRound( void );				// removes the live hostages and their corpses and creates them again from the records; returns the number created
-tf_round_rules::HostageCounts Counts( void );	// total = records; alive = living and not rescued; rescued of this round; dead = the rest; lastKiller latched at the kill
-void OnKilled( CBaseEntity *hostage, CBaseEntity *attacker );	// latches the killer's team and index; logs TFHOSTAGE killed
-void OnRescued( CBaseEntity *hostage, CBasePlayer *leader );	// counts the rescue; logs TFHOSTAGE rescued
+tf_round_rules::HostageCounts Counts( void );	// total = records; alive = living and not rescued; rescued of this round; dead = the rest; target = ceil( N / 2 ) of the round start; first = the first target reached (latched)
+void OnKilled( CBaseEntity *hostage, CBaseEntity *attacker );	// P15cv.3: counts the death (every death counts, H124), latches the Killed target, gives the killer's frag (Rebel +1, Special Force -1, world 0); logs TFHOSTAGE killed
+void OnRescued( CBaseEntity *hostage, CBasePlayer *leader );	// counts the rescue, latches the Rescued target; logs TFHOSTAGE rescued
 bool InRescueZone( const Vector &p );
-void SendCounts( CBasePlayer *to );		// P15cm.5: TFHostage kind 0 (alive, rescued, dead) to one player (nullptr = everybody); ResetRound, OnKilled, OnRescued and a late joiner (SendModeState) call it
-void SendKilled( int killerIndex );		// P15cm.5: TFHostage kind 1 to everybody: the kill-feed row "<killer> killed a hostage" (a player killer only)
-const char *LastKillerName( void );		// P15cm.5: the name of the last player who killed a hostage this round, latched at the kill (a killer who left keeps it); "someone" when none
-int LastKillerIndex( void );			// the player index of the last killer this round (0 = the world); P15cm.4 and P15cm.5 read it
+// P15cv.3 (H129): TFHostage kind 0 (alive, rescued, dead, target) goes to each human client that KnowsHostages (Special Force and a team-less spectator) when its values or its audience changed; a Rebel is never sent one.
+// SendCounts( nullptr ) runs that pass for everybody now (ResetRound, OnKilled, OnRescued); SendCounts( pl ) for one player (a late joiner, SendModeState); CountsFrame runs it at most 4 times a second
+// (a client that switched team, a joiner)
+void SendCounts( CBasePlayer *to );
+void CountsFrame( void );
+void SendKilled( int killerIndex );		// P15cm.5: TFHostage kind 1: the kill-feed row "<killer> killed a hostage" (a player killer only) to each human client that KnowsHostages (H132: never a Rebel)
+int TargetOf( void );				// ceil( N / 2 ) of this round (0 with no hostage)
+int FirstReached( void );			// tf_round_rules::HostageFirst as an int
 int ZoneCount( void );
 int Zones( tf_hostage_rules::Zone *out, int cap );		// P15ct.3: the rescue zones of the map (boxes), at most cap; returns the count
 int RecordOrigins( float ( *out )[3], int cap );		// P15ct.3: the map's hostage records (origins), at most cap; returns the count
@@ -121,6 +125,8 @@ bool HoldSpot( CBaseEntity *hostage, Vector &out );
 void OnRoundBegun( void );					// the mode's OnRoundBegun (after the respawns and the bots' kit); P15cv.2: nothing to do any more (no punishment, no refusal rolls)
 #ifdef TF_DEV_TESTS
 bool DevLastSent( int &alive, int &rescued, int &dead, int &killer );	// P15cm.5: the values of the last TFHostage counts send and the last killer index sent (0 = none yet); false before the first send
+int DevSentCount( void );			// P15cv.3: the per-client counts messages sent this map
+int DevSentToRebel( void );			// P15cv.3 (AC4): the hostage messages (counts or kill-feed) a Rebel client was sent this map: must stay 0
 void SetForcedRoll( float roll );		// tf_dev_hostage_roll: the next call rolls this [0,1) instead of a random number (a negative value = random again)
 float ForcedRoll( void );
 int FightMarkCount( void );

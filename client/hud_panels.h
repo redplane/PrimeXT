@@ -153,6 +153,7 @@ struct HostageLayout
 	Rect frame[3];		// alive, rescued, dead: the clock frame's height, the same width each
 	Rect label[3];		// "ALIVE" / "RESCUED" / "DEAD" in the code font
 	Rect field[3];		// the digit cells
+	Rect suffix[3];		// P15cv.3: "/ n" after the digit cells (the target of RESCUED and DEAD; ALIVE has none)
 	int labelScale, gap;
 };
 HostageLayout LayoutHostage( const Metrics &m );
@@ -232,7 +233,7 @@ void HUD_DrawTdmScorePanel( int sfScore, int rebelScore, int killLimit );	// P15
 void HUD_DrawFfaScorePanel( int ownFrags, int topFrags, int fragLimit, bool localLeads );	// P15y: YOU | frag limit | TOP at the top centre; the own number is gold while the local player leads
 int HUD_ScoreboardTop( void );	// P15y: the y of the first Tab scoreboard row (15, or below the top-centre score display in team deathmatch and free-for-all)
 int HUD_DeathNoticeTop( void );	// P15y: the y of the first death notice (32, or below the top-centre score frames when they would meet)
-void HUD_DrawHostageCounts( int alive, int rescued, int dead );	// P15cm.5: hud_panels::LayoutHostage
+void HUD_DrawHostageCounts( int alive, int rescued, int dead, int target );	// P15cm.5: hud_panels::LayoutHostage
 void HUD_DrawPlayerMarks( const tf_player_marks::List &list, int vipIndex );	// P15ch.1: the squares under the team frames (hud_panels::LayoutMarks)
 void HUD_DrawBombCircle( const hud_style::Rect &circle );	// P15k: the bomb circle, the HP / AMMO box drawing with a corner radius of half the size
 void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int a );
