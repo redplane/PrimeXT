@@ -37,11 +37,12 @@ public:
 	const char *GetGameDescription() const override { return "Tactical Force - Hostage Rescue"; }
 	bool KeepsHostages() const override { return true; }
 
-	// P15ct.3 (H81-H86): in a hostage round on a map with hostages the teams' spawns are reversed: Special Force start at the map's Rebel spawns (beside the hostages), the Rebels at random points near a rescue zone
-	bool Swapped() const { return tf_hostage_server::RecordCount() > 0; }
+	// P15cv.1 (H121, H122; replaces P15ct.3's always-reversed spawns): on a map with hostages Special Force start at their own spawns unless those are too far from the hostages (then at the map's Rebel spawns, beside them),
+	// the Rebels at random points in a band round the rescue zones
+	bool Swapped() const { return tf_hostage_server::RecordCount() > 0; }	// a map with hostages
 	const char *SpawnClassFor( tf_teams::Team t ) const override
 	{
-		return tf_hostage_spawn::SpawnClassFor( Kind(), Swapped(), tf_hostage_spawn_server::Count() > 0, t );
+		return tf_hostage_spawn::SpawnClassFor( Kind(), Swapped(), tf_hostage_spawn_server::Count() > 0, tf_hostage_spawn_server::SfSwapped(), t );
 	}
 	int SpotStart( Team team, int count, int cursor ) override
 	{
@@ -52,8 +53,16 @@ public:
 		tf_hostage_spawn_server::EnsureBuilt();
 		const bool ok = CTeamRoundModeBase::GetPlayerSpawnSpot( pl, spot );
 		if( ok && spot )
-			ALERT( at_aiconsole, "TFHOSTAGE spawn player=%d team=%s source=%s dist-zone=%.1f\n", pl->entindex(), pl->m_tfTeam == Team::Rebel ? "rebel" : "sf", tf_hostage_spawn_server::SpotSourceName( spot ),
-				tf_hostage_spawn_server::ZoneDistanceM( spot->GetAbsOrigin()));
+		{
+			// P15cv.1: where a Rebel starts measured against the band of the step the points were built at (a Special Force start is judged by its class)
+			tf_hostage_spawn::Metrics mt = {};
+			const bool measured = pl->m_tfTeam == Team::Rebel && tf_hostage_spawn_server::Measure( spot->GetAbsOrigin(), mt );
+			ALERT( at_aiconsole, "TFHOSTAGE spawn player=%d team=%s source=%s dist-zone=%.1f swap=%d%s\n", pl->entindex(), pl->m_tfTeam == Team::Rebel ? "rebel" : "sf", tf_hostage_spawn_server::SpotSourceName( spot ),
+				tf_hostage_spawn_server::ZoneDistanceM( spot->GetAbsOrigin()), tf_hostage_spawn_server::SfSwapped() ? 1 : 0, "" );
+			if( measured )
+				ALERT( at_aiconsole, "TFHOSTAGE spawn-band player=%d zone-route=%.1f sf-route=%.1f sf-flat=%.1f hostage=%.1f sight=%d step-fit=%d band-step=%d\n", pl->entindex(), mt.zoneRouteM, mt.sfRouteM, mt.sfFlatM, mt.hostageM,
+					mt.sfSight ? 1 : 0, tf_hostage_spawn::StepOf( mt ), tf_hostage_spawn_server::BandStep());
+		}
 		return ok;
 	}
 

@@ -44,6 +44,20 @@ bool g_built = false;		// built for this map (a hostage map or the swap=0 note)
 bool g_wantedNav = false;	// the build reached the navigation source while no graph was ready
 bool g_rebuilt = false;
 hs::Source g_last = hs::Source::None;
+// P15cv.1 (H121, H122)
+bool g_swapped = true;		// Special Force start at the map's Rebel spawns (the default until the decision is made)
+float g_routeM = -1.0f;		// the average route from Special Force's own spawns to the nearest hostage, metres (-1: none)
+int g_step = 0;			// the band step the Rebel points were chosen at
+float g_keepM = hs::kKeepRouteM;	// the test build can change it (tf_dev_hostage_spawn_keep)
+constexpr int kMaxSf = 48;
+float g_sf[kMaxSf][3];		// the Special Force spawns in use (hull centres)
+int g_nSf = 0;
+bool g_graph = false;		// the route tables below are valid
+float g_zoneD[tf_nav::kMaxNodes], g_sfD[tf_nav::kMaxNodes], g_hostD[tf_nav::kMaxNodes];
+tf_hostage_rules::Zone g_zones[16];
+int g_nZones = 0;
+float g_hosts[tf_hostage_server::kMaxRecords][3];
+int g_nHosts = 0;
 
 const char *MapName( void ) { return gpGlobals && gpGlobals->mapname ? STRING( gpGlobals->mapname ) : ""; }
 
@@ -210,30 +224,198 @@ bool CheckCandidate( const float o[3], const tf_hostage_rules::Zone *zones, int 
 	return true;
 }
 
-struct Reach { bool haveGraph; int goalNode[kMaxZ]; int paths; };
-
-bool AcceptReach( const hs::Cand &c, void *user )
+// ---- P15cv.1: what a candidate point measures against the band ----
+int NodeOf( const float o[3] )
 {
-	Reach &r = *(Reach *)user;
-	if( !r.haveGraph || c.zone < 0 || c.zone >= kMaxZ || r.goalNode[c.zone] < 0 )
-		return true;
-	const Vector feet( c.p.origin[0], c.p.origin[1], c.p.origin[2] - 36.0f );
-	const int node = tf_nav_world::NearestReachableNode( feet, tf_nav::kAbilityPlayerLike, nullptr );	// a hull trace links it to a node within 512 u
-	if( node < 0 )
+	return tf_nav_world::NearestReachableNode( Vector( o[0], o[1], o[2] - 36.0f ), tf_nav::kAbilityPlayerLike, nullptr );
+}
+
+float OffsetToNode( const float o[3], int node )
+{
+	const tf_nav::Node &nd = tf_nav_world::Graph().At( node );
+	const float dx = o[0] - nd.floor.x, dy = o[1] - nd.floor.y, dz = o[2] - 36.0f - nd.floor.z;
+	return sqrtf( dx * dx + dy * dy + dz * dz );
+}
+
+hs::Metrics MeasureAt( const float o[3] )
+{
+	hs::Metrics m;
+	const float M = hs::kUnitsPerMeter;
+	m.zoneRouteM = m.sfRouteM = 1.0e9f;
+	m.sfFlatM = m.hostageM = 1.0e9f;
+	m.sfSight = false;
+	const float flatZone = hs::ZoneDistance( o, g_zones, g_nZones );
+	if( g_graph )
 	{
-		g_gs.rejUnreach++;
-		return false;
+		const int node = NodeOf( o );
+		if( node >= 0 )
+		{
+			const float off = OffsetToNode( o, node );
+			if( g_zoneD[node] < 1.0e8f )
+				m.zoneRouteM = ( g_zoneD[node] + off ) / M;
+			if( g_sfD[node] < 1.0e8f )
+				m.sfRouteM = ( g_sfD[node] + off ) / M;
+		}
+		if( g_nSf == 0 )
+			m.sfRouteM = 1.0e9f;
 	}
-	if( r.paths >= 24 )
-		return true;	// the search budget is spent: accepted on the link alone
-	r.paths++;
-	g_gs.paths++;
-	static tf_nav::Path path;
-	const tf_nav::SearchResult sr = tf_nav_world::FindPath( node, r.goalNode[c.zone], tf_nav::kAbilityPlayerLike, nullptr, gpGlobals->time, path );
-	if( sr == tf_nav::SearchResult::Found || sr == tf_nav::SearchResult::Busy )
-		return true;
-	g_gs.rejUnreach++;
-	return false;
+	else
+	{
+		m.zoneRouteM = flatZone / M;	// no navigation graph: the straight line stands for the route
+		m.sfRouteM = 1.0e9f;
+	}
+	const Vector eye( o[0], o[1], o[2] + 17.0f );
+	for( int i = 0; i < g_nSf; i++ )
+	{
+		const float dx = o[0] - g_sf[i][0], dy = o[1] - g_sf[i][1];
+		const float flat = sqrtf( dx * dx + dy * dy ) / M;
+		if( flat < m.sfFlatM )
+			m.sfFlatM = flat;
+		if( !g_graph )
+			m.sfRouteM = m.sfFlatM;
+		if( !m.sfSight )
+		{
+			TraceResult tr;
+			UTIL_TraceLine( eye, Vector( g_sf[i][0], g_sf[i][1], g_sf[i][2] + 17.0f ), ignore_monsters, nullptr, &tr );
+			m.sfSight = tr.flFraction >= 1.0f;
+		}
+	}
+	for( int i = 0; i < g_nHosts; i++ )
+	{
+		const float dx = o[0] - g_hosts[i][0], dy = o[1] - g_hosts[i][1], dz = o[2] - g_hosts[i][2];
+		const float d = sqrtf( dx * dx + dy * dy + dz * dz ) / M;
+		if( d < m.hostageM )
+			m.hostageM = d;
+	}
+	return m;
+}
+
+// the lowest band step a point fits (kBandSteps: none), Allowed included
+int StepOfPoint( const hs::Point &p )
+{
+	if( !hs::Allowed( p.origin, g_zones, g_nZones, g_hosts, g_nHosts ))
+		return hs::kBandSteps;
+	return hs::StepOf( MeasureAt( p.origin ));
+}
+
+bool AcceptBand( const hs::Cand &c, void *user )
+{
+	return hs::BandOk( hs::BandFor( *(int *)user ), MeasureAt( c.p.origin ));
+}
+
+// the Special Force spawns in use: the map's info_player_start, or (swapped) its info_player_deathmatch
+void CollectSf( bool swapped )
+{
+	g_nSf = 0;
+	CBaseEntity *e = nullptr;
+	while( g_nSf < kMaxSf && ( e = UTIL_FindEntityByClassname( e, tf_teams::SpawnClass( swapped ? tf_teams::Team::Rebel : tf_teams::Team::SpecialForce ))) != nullptr )
+	{
+		if( e->GetAbsOrigin() == g_vecZero )
+			continue;
+		g_sf[g_nSf][0] = e->pev->origin.x; g_sf[g_nSf][1] = e->pev->origin.y; g_sf[g_nSf][2] = e->pev->origin.z;
+		g_nSf++;
+	}
+}
+
+// the route tables of this map (nothing when there is no graph): from the hostages, from the rescue zones and from the Special Force spawns in use
+void BuildTables( bool swapped )
+{
+	g_graph = false;
+	CollectSf( swapped );
+	if( !NavReady())
+		return;
+	g_graph = true;
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	int src[tf_nav::kMaxNodes + 16], ns = 0;
+	for( int i = 0; i < g.Count() && ns < tf_nav::kMaxNodes; i++ )
+	{
+		const tf_nav::Node &nd = g.At( i );
+		const float o[3] = { nd.floor.x, nd.floor.y, nd.floor.z + tf_nav::kStandOffset };
+		if( g.NodeAllowed( i, tf_nav::kAbilityPlayerLike ) && tf_hostage_rules::InsideAny( g_zones, g_nZones, o ))
+			src[ns++] = i;
+	}
+	for( int z = 0; z < g_nZones; z++ )
+	{
+		Vector zp;
+		if( tf_hostage_server::ZonePoint( z, zp ))
+		{
+			const int node = tf_nav_world::NearestReachableNode( zp, tf_nav::kAbilityPlayerLike, nullptr );
+			if( node >= 0 && ns < tf_nav::kMaxNodes + 16 )
+				src[ns++] = node;
+		}
+	}
+	hs::RouteDistances( g, tf_nav::kAbilityPlayerLike, src, ns, g_zoneD, tf_nav::kMaxNodes );
+	ns = 0;
+	for( int i = 0; i < g_nSf; i++ )
+	{
+		const int node = NodeOf( g_sf[i] );
+		if( node >= 0 )
+			src[ns++] = node;
+	}
+	hs::RouteDistances( g, tf_nav::kAbilityPlayerLike, src, ns, g_sfD, tf_nav::kMaxNodes );
+}
+
+// H121: the average route from Special Force's own spawns (info_player_start) to the nearest hostage; false when no spawn has a route
+bool AverageRouteToHostages( float &avgM )
+{
+	if( !NavReady())
+		return false;
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	int src[kMaxH], ns = 0;
+	for( int i = 0; i < g_nHosts && ns < kMaxH; i++ )
+	{
+		const int node = NodeOf( g_hosts[i] );
+		if( node >= 0 )
+			src[ns++] = node;
+	}
+	if( ns == 0 )
+		return false;
+	hs::RouteDistances( g, tf_nav::kAbilityPlayerLike, src, ns, g_hostD, tf_nav::kMaxNodes );
+	double sum = 0.0;
+	int n = 0;
+	CBaseEntity *e = nullptr;
+	while( n < 64 && ( e = UTIL_FindEntityByClassname( e, tf_teams::SpawnClass( tf_teams::Team::SpecialForce ))) != nullptr )
+	{
+		if( e->GetAbsOrigin() == g_vecZero )
+			continue;
+		const float o[3] = { e->pev->origin.x, e->pev->origin.y, e->pev->origin.z };
+		const int node = NodeOf( o );
+		if( node < 0 || g_hostD[node] >= 1.0e8f )
+			continue;
+		sum += ( g_hostD[node] + OffsetToNode( o, node )) / hs::kUnitsPerMeter;
+		n++;
+	}
+	if( n == 0 )
+		return false;
+	avgM = (float)( sum / n );
+	return true;
+}
+
+// appends the points of `in` that fit step s (stepOf[i] <= s), skipping one within the keep gap of a kept point; returns the new count
+int CollectStep( const hs::Point *in, const int *stepOf, int n, int s, hs::Point *out, int have, int cap )
+{
+	for( int i = 0; i < n && have < cap; i++ )
+	{
+		if( stepOf[i] > s )
+			continue;
+		bool close = false;
+		for( int k = 0; k < have && !close; k++ )
+		{
+			const float dx = in[i].origin[0] - out[k].origin[0], dy = in[i].origin[1] - out[k].origin[1];
+			close = dx * dx + dy * dy < hs::kKeepGap * hs::kKeepGap;
+		}
+		if( !close )
+			out[have++] = in[i];
+	}
+	return have;
+}
+
+int CountStep( const int *stepOf, int n, int s )
+{
+	int c = 0;
+	for( int i = 0; i < n; i++ )
+		c += stepOf[i] <= s ? 1 : 0;
+	return c;
 }
 
 int g_zoneOfNode( const float p[3], const tf_hostage_rules::Zone *zones, int nz )
@@ -266,7 +448,8 @@ int BuildCandidates( hs::Cand *out, int cap, const tf_hostage_rules::Zone *zones
 			if(( nd.flags & ( tf_nav::kNodeLadder | tf_nav::kNodeLift )) || ( nd.derived & ( tf_nav::kDerivedInWater | tf_nav::kDerivedNoFloor )))
 				continue;
 			const float o[3] = { nd.floor.x, nd.floor.y, nd.floor.z + tf_nav::kStandOffset };
-			if( !hs::NearZone( o, zones, nz ))
+			const float zr = g_graph && g_zoneD[i] < 1.0e8f ? g_zoneD[i] / hs::kUnitsPerMeter : 1.0e9f;
+			if( !hs::NearZoneWithin( o, zones, nz, hs::BandFor( hs::kBandSteps - 1 ).zoneMaxM * hs::kUnitsPerMeter ) || zr < hs::BandFor( hs::kBandSteps - 1 ).zoneMinM || zr > hs::BandFor( hs::kBandSteps - 1 ).zoneMaxM )
 				continue;
 			Vector fixedOrigin;
 			if( !CheckCandidate( o, zones, nz, hostages, nh, fixedOrigin ))
@@ -283,7 +466,7 @@ int BuildCandidates( hs::Cand *out, int cap, const tf_hostage_rules::Zone *zones
 		for( int k = 0; k < hs::kGenSamples && n < cap; k++ )
 		{
 			float xy[2];
-			hs::SampleRing( seed, zones[z], z, k, xy );
+			hs::SampleRing( seed, zones[z], z, k, xy, hs::BandFor( hs::kBandSteps - 1 ).zoneMaxM * hs::kUnitsPerMeter );
 			g_gs.samples++;
 			TraceResult tr;
 			const Vector top( xy[0], xy[1], zones[z].maxs[2] + hs::kZoneHeight ), bottom( xy[0], xy[1], zones[z].mins[2] - hs::kZoneHeight - 256.0f );
@@ -300,7 +483,7 @@ int BuildCandidates( hs::Cand *out, int cap, const tf_hostage_rules::Zone *zones
 			}
 			const float o[3] = { tr.vecEndPos.x, tr.vecEndPos.y, tr.vecEndPos.z };
 			Vector fixedOrigin;
-			if( !hs::NearZone( o, zones, nz ) || !CheckCandidate( o, zones, nz, hostages, nh, fixedOrigin ))
+			if( !hs::NearZoneWithin( o, zones, nz, hs::BandFor( hs::kBandSteps - 1 ).zoneMaxM * hs::kUnitsPerMeter ) || !CheckCandidate( o, zones, nz, hostages, nh, fixedOrigin ))
 				continue;
 			hs::Cand &c = out[n++];
 			c.p.origin[0] = fixedOrigin.x; c.p.origin[1] = fixedOrigin.y; c.p.origin[2] = fixedOrigin.z;
@@ -399,21 +582,45 @@ void Build( const char *why )
 	RemoveAll();
 	g_last = hs::Source::None;
 	g_wantedNav = false;
+	g_step = 0;
+	g_routeM = -1.0f;
+	g_graph = false;
+	g_nSf = 0;
 	const char *map = MapName();
 	if( tf_hostage_server::RecordCount() == 0 )
 	{
-		ALERT( at_console, "TFHOSTAGE spawns swap=0 map=%s\n", map );
+		g_swapped = false;
+		ALERT( at_console, "TFHOSTAGE spawns swap=0 hostages=0 map=%s\n", map );
 		return;
 	}
-	tf_hostage_rules::Zone zones[kMaxZ];
-	const int nz = tf_hostage_server::Zones( zones, kMaxZ );
-	float hostages[kMaxH][3];
-	const int nh = tf_hostage_server::RecordOrigins( hostages, kMaxH );
-
-	static hs::Point pts[hs::kMaxPoints], cand[256], tmp[256];
-	int have = 0, nFile = 0, nCsdm = 0, nGen = 0, nCt = 0;
-	const char *navSource = NavSourceName();
+	g_nZones = tf_hostage_server::Zones( g_zones, kMaxZ );
+	g_nHosts = tf_hostage_server::RecordOrigins( g_hosts, kMaxH );
+	if( tf_nav_world::Building())
+	{
+		// the decision needs the route graph: until the mesh is ready Special Force are swapped and the Rebels use the map's other spawns (the next EnsureBuilt after it is ready builds again)
+		g_swapped = true;
+		g_wantedNav = true;
+		ALERT( at_console, "TFHOSTAGE spawns swap=1 route=none provisional=1 nav-source=building map=%s%s%s\n", map, why && *why ? " why=" : "", why ? why : "" );
+		return;
+	}
 	const bool navAvail = NavReady();
+	const char *navSource = NavSourceName();
+	// H121: keep Special Force's own spawns unless their average route to the hostages is over the limit (or there is none)
+	float avg = 0.0f;
+	const bool haveRoute = AverageRouteToHostages( avg );
+	g_routeM = haveRoute ? avg : -1.0f;
+	g_swapped = hs::SwapSf( haveRoute, avg, g_keepM );
+	BuildTables( g_swapped );
+	const tf_hostage_rules::Zone *zones = g_zones;
+	const int nz = g_nZones;
+	const float ( *hostages )[3] = g_hosts;
+	const int nh = g_nHosts;
+
+	static hs::Point res[hs::kBandSteps][hs::kMaxPoints], cand[256], csdm[256], tmp[256];
+	static int candStep[256], csdmStep[256];
+	int resN[hs::kBandSteps] = {}, resFile[hs::kBandSteps] = {}, resCsdm[hs::kBandSteps] = {}, resGen[hs::kBandSteps] = {};
+	bool resSave[hs::kBandSteps] = {};
+	const char *resWhy[hs::kBandSteps] = { "", "", "" };
 
 	// our own file: valid when it is ours (generated) and still fits this map, or a hand file
 	hs::Header hdr;
@@ -426,127 +633,145 @@ void Build( const char *why )
 		hand = false;
 	}
 	const unsigned mapCrc = MapCrc(), zonesCrc = hs::ZonesCrc( zones, nz );
-	int nFileValid = 0;
 	int nFileRaw = exists ? PointsOfText( len, hs::Source::ZoneFile, true, cand, 256 ) : 0;
-	nFileValid = exists ? hs::Collect( cand, nFileRaw, true, zones, nz, hostages, nh, tmp, 0, 256 ) : 0;
-	const char *stale = "";
-	bool valid = exists && !hand && hs::GeneratedFileValid( hdr, mapCrc, zonesCrc, navAvail, nFileValid, &stale );
-	if( exists && !hand && valid && g_forceGen )
-	{
-		valid = false;
-		stale = "forced";
-	}
-	// the CSDM points near a zone
-	int csdmRaw = ReadFile( "spawns.cfg", false, hs::Source::ZoneCsdm, tmp, 256 );
-	static hs::Point csdm[256];
-	memcpy( csdm, tmp, sizeof( hs::Point ) * csdmRaw );
-	const int csdmNear = hs::Collect( csdm, csdmRaw, true, zones, nz, hostages, nh, tmp, 0, 256 );
-	const hs::Plan plan = hs::PlanBuild( exists, hand, valid, stale, nFileValid, csdmNear );
-	const char *genWhy = plan.why;
+	for( int i = 0; i < nFileRaw; i++ )
+		candStep[i] = StepOfPoint( cand[i] );
+	// the CSDM points
+	const int csdmRaw = ReadFile( "spawns.cfg", false, hs::Source::ZoneCsdm, csdm, 256 );
+	for( int i = 0; i < csdmRaw; i++ )
+		csdmStep[i] = StepOfPoint( csdm[i] );
 
-	if( plan.useFile )
+	// a valid generated file is used as it is, at the step it was written for
+	const char *stale = "";
+	bool valid = false;
+	int step = 0;
+	if( exists && !hand )
 	{
-		have = hs::Collect( cand, nFileRaw, true, zones, nz, hostages, nh, pts, have, hs::kMaxPoints );
-		nFile = have;
+		const int s0 = hdr.step < 0 ? 0 : ( hdr.step >= hs::kBandSteps ? hs::kBandSteps - 1 : hdr.step );
+		valid = hs::GeneratedFileValid( hdr, mapCrc, zonesCrc, navAvail, CountStep( candStep, nFileRaw, s0 ), &stale, g_swapped ? 1 : 0 );
+		if( valid && g_forceGen )
+		{
+			valid = false;
+			stale = "forced";
+		}
+		if( valid )
+		{
+			step = s0;
+			resN[s0] = CollectStep( cand, candStep, nFileRaw, s0, res[s0], 0, hs::kMaxPoints );
+			resFile[s0] = resN[s0];
+		}
 	}
-	if( plan.useCsdm )
-	{
-		const int before = have;
-		have = hs::Collect( csdm, csdmRaw, true, zones, nz, hostages, nh, pts, have, hs::kMaxPoints );
-		nCsdm = have - before;
-	}
-	bool saved = false;
-	const char *saveWhy = plan.save ? "" : ( plan.why[0] ? plan.why : "none-needed" );
+	bool saved = false, completeHand = false;
+	const char *saveWhy = "none-needed";
 	unsigned seed = 0;
 	double ms = 0.0;
-	bool deferred = false;
-	const bool completeHand = plan.useFile && hand && have < hs::kMinPoints;	// a hand file plus its CSDM points still short (the 64 u rule removed some): completed in memory
-	if(( plan.generate || completeHand ) && have < hs::kGenTarget )
+	int genRuns = 0;
+	static hs::Cand cands[1024 + kMaxZ * hs::kGenSamples];
+	int nc = -1;
+	const char *genWhy = "";
+	if( !valid )
 	{
-		if( tf_nav_world::Building())
+		for( step = 0; step < hs::kBandSteps; step++ )
 		{
-			deferred = true;	// the generator waits for the navigation mesh (the next EnsureBuilt after it is ready builds again)
-			g_wantedNav = true;
-		}
-		else
-		{
-			const auto t0 = std::chrono::steady_clock::now();
-			memset( &g_gs, 0, sizeof( g_gs ));
-			seed = ( completeHand || !strcmp( plan.why, "hand-file" )) ? mapCrc : (unsigned)RANDOM_LONG( 1, 0x7FFFFFFF );
-			static hs::Cand cands[1024 + kMaxZ * hs::kGenSamples];
-			const int nc = BuildCandidates( cands, 1024 + kMaxZ * hs::kGenSamples, zones, nz, hostages, nh, seed );
-			Reach reach = {};
-			reach.haveGraph = navAvail;
-			for( int z = 0; z < nz && z < kMaxZ; z++ )
+			const hs::Plan plan = hs::PlanBuild( exists, hand, false, stale, CountStep( candStep, nFileRaw, step ), CountStep( csdmStep, csdmRaw, step ));
+			int have = 0;
+			if( plan.useFile )
 			{
-				reach.goalNode[z] = -1;
-				Vector zp;
-				if( navAvail && tf_hostage_server::ZonePoint( z, zp ))
-					reach.goalNode[z] = tf_nav_world::NearestReachableNode( zp, tf_nav::kAbilityPlayerLike, nullptr );
+				have = CollectStep( cand, candStep, nFileRaw, step, res[step], have, hs::kMaxPoints );
+				resFile[step] = have;
 			}
-			static hs::Point gen[hs::kGenTarget];
-			const int ng = hs::SelectGenerated( cands, nc, pts, have, nz, hs::kGenTarget, seed, gen, hs::kGenTarget, AcceptReach, &reach );
-			for( int i = 0; i < ng && have < hs::kMaxPoints; i++ )
-				pts[have++] = gen[i];
-			nGen = ng;
-			g_gs.accepted = ng;
-			ms = std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - t0 ).count();
-			g_genCount++;
-			if( plan.save && !g_dryRun )
+			if( plan.useCsdm )
 			{
-				hs::Header out = {};
-				out.present = true; out.version = 1; out.generated = true; out.crcOk = true; out.mapCrc = mapCrc; out.zonesCrc = zonesCrc; out.seed = seed; out.points = have;
-				snprintf( out.nav, sizeof( out.nav ), "%s", navSource );
-				if( have >= hs::kMinPoints )
+				const int before = have;
+				have = CollectStep( csdm, csdmStep, csdmRaw, step, res[step], have, hs::kMaxPoints );
+				resCsdm[step] = have - before;
+			}
+			const bool hc = plan.useFile && hand && have < hs::kMinPoints;	// a hand file plus its CSDM points still short: completed in memory
+			if(( plan.generate || hc ) && have < hs::kGenTarget )
+			{
+				const auto t0 = std::chrono::steady_clock::now();
+				if( nc < 0 )
 				{
-					saved = WriteFile( out, pts, have );
-					saveWhy = saved ? "" : "write-failed";
+					memset( &g_gs, 0, sizeof( g_gs ));
+					seed = ( hc || !strcmp( plan.why, "hand-file" )) ? mapCrc : (unsigned)RANDOM_LONG( 1, 0x7FFFFFFF );
+					nc = BuildCandidates( cands, 1024 + kMaxZ * hs::kGenSamples, zones, nz, hostages, nh, seed );
 				}
-				else
-					saveWhy = "too-few-valid";
+				static hs::Point gen[hs::kGenTarget];
+				const int ng = hs::SelectGenerated( cands, nc, res[step], have, nz, hs::kGenTarget, seed, gen, hs::kGenTarget, AcceptBand, &step );
+				for( int i = 0; i < ng && have < hs::kMaxPoints; i++ )
+					res[step][have++] = gen[i];
+				resGen[step] = ng;
+				genRuns++;
+				ms += std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - t0 ).count();
+				resSave[step] = plan.save;
+				genWhy = hc ? "hand-file" : ( plan.why[0] ? plan.why : "missing" );
+				completeHand = completeHand || hc;
 			}
-			else if( g_dryRun )
-				saveWhy = "dry-run";
-			ALERT( at_console, "TFHOSTAGE spawngen map=%s have=%d target=%d nav-cand=%d samples=%d accepted=%d rej-solid=%d rej-ledge=%d rej-liquid=%d rej-hurt=%d rej-spacing=%d rej-unreachable=%d ms=%.1f seed=%u saved=%s why=%s%s%s\n",
-				map, have - nGen, hs::kGenTarget, g_gs.navCand, g_gs.samples, g_gs.accepted, g_gs.rejSolid, g_gs.rejLedge, g_gs.rejLiquid, g_gs.rejHurt, g_gs.rejSpacing, g_gs.rejUnreach, ms, seed,
-				saved ? g_lastSavedPath : "no", completeHand ? "hand-file" : ( genWhy[0] ? genWhy : "missing" ), saved || !saveWhy[0] ? "" : " no-save=", saved || !saveWhy[0] ? "" : saveWhy );
+			resN[step] = have;
+			resWhy[step] = plan.why;
+			if( have >= hs::kMinPoints )
+				break;
 		}
+		if( step >= hs::kBandSteps )
+			step = hs::ChooseStep( resN );
 	}
-	// the last resort: the map's info_player_start points (not required near the zone)
+	if( genRuns )
+		g_genCount++;
+	g_step = step;
+	hs::Point *pts = res[step];
+	int have = resN[step];
+	const int nFile = resFile[step], nCsdm = resCsdm[step], nGen = resGen[step];
+	if( genRuns )
+	{
+		if( resSave[step] && !g_dryRun )
+		{
+			hs::Header out = {};
+			out.present = true; out.version = hs::kFileVersion; out.generated = true; out.crcOk = true; out.mapCrc = mapCrc; out.zonesCrc = zonesCrc; out.seed = seed; out.points = have;
+			out.step = step; out.swap = g_swapped ? 1 : 0;
+			snprintf( out.nav, sizeof( out.nav ), "%s", navSource );
+			if( have >= hs::kMinPoints )
+			{
+				saved = WriteFile( out, pts, have );
+				saveWhy = saved ? "" : "write-failed";
+			}
+			else
+				saveWhy = "too-few-valid";
+		}
+		else if( g_dryRun )
+			saveWhy = "dry-run";
+		else
+			saveWhy = resWhy[step][0] ? resWhy[step] : "none-needed";
+		ALERT( at_console, "TFHOSTAGE spawngen map=%s have=%d target=%d nav-cand=%d samples=%d accepted=%d rej-solid=%d rej-ledge=%d rej-liquid=%d rej-hurt=%d rej-spacing=%d rej-unreachable=%d ms=%.1f seed=%u step=%d saved=%s why=%s%s%s\n",
+			map, have - nGen, hs::kGenTarget, g_gs.navCand, g_gs.samples, nGen, g_gs.rejSolid, g_gs.rejLedge, g_gs.rejLiquid, g_gs.rejHurt, g_gs.rejSpacing, g_gs.rejUnreach, ms, seed, step,
+			saved ? g_lastSavedPath : "no", genWhy[0] ? genWhy : "missing", saved || !saveWhy[0] ? "" : " no-save=", saved || !saveWhy[0] ? "" : saveWhy );
+	}
+	// the last resort: the map's spawns of the class Special Force do not use (not required in the band)
 	bool inside = false;
-	if( hs::WantMore( have ) && !deferred )
+	int nMap = 0;
+	if( hs::WantMore( have ))
 	{
 		int n = 0;
 		CBaseEntity *e = nullptr;
-		while( n < 256 && ( e = UTIL_FindEntityByClassname( e, tf_teams::SpawnClass( tf_teams::Team::SpecialForce ))) != nullptr )
+		const char *cls = tf_teams::SpawnClass( g_swapped ? tf_teams::Team::SpecialForce : tf_teams::Team::Rebel );
+		const hs::Source src = g_swapped ? hs::Source::CtSpawn : hs::Source::MapSpawn;
+		while( n < 256 && ( e = UTIL_FindEntityByClassname( e, cls )) != nullptr )
 		{
 			if( e->GetAbsOrigin() == g_vecZero )
 				continue;
-			hs::Point &p = cand[n++];
+			hs::Point &p = tmp[n++];
 			p.origin[0] = e->pev->origin.x; p.origin[1] = e->pev->origin.y; p.origin[2] = e->pev->origin.z;
 			p.yaw = e->pev->angles.y; p.hasView = false; p.view[0] = p.view[1] = p.view[2] = 0.0f;
-			p.source = hs::Source::CtSpawn;
+			p.source = src;
 		}
 		const int before = have;
-		have = hs::Collect( cand, n, false, zones, nz, hostages, nh, pts, have, hs::kMaxPoints );
-		if( have == before && have == 0 && n > 0 )	// every CT spawn is inside a zone (the fallback zone of a map with no zone entity): use them anyway, a Rebel in a zone changes nothing
+		have = hs::Collect( tmp, n, false, zones, nz, hostages, nh, pts, have, hs::kMaxPoints );
+		if( have == before && have == 0 && n > 0 )	// every such spawn is inside a zone (the fallback zone of a map with no zone entity): use them anyway, a Rebel in a zone changes nothing
 		{
 			for( int i = 0; i < n && have < hs::kMaxPoints; i++ )
-				pts[have++] = cand[i];
+				pts[have++] = tmp[i];
 			inside = true;
 		}
-		nCt = have - before;
-	}
-	else if( deferred && have == 0 )	// until the mesh is ready the CT spawns serve
-	{
-		CBaseEntity *e = nullptr;
-		while( have < hs::kMaxPoints && ( e = UTIL_FindEntityByClassname( e, tf_teams::SpawnClass( tf_teams::Team::SpecialForce ))) != nullptr )
-		{
-			hs::Point &p = pts[have++];
-			p.origin[0] = e->pev->origin.x; p.origin[1] = e->pev->origin.y; p.origin[2] = e->pev->origin.z;
-			p.yaw = 0; p.hasView = false; p.view[0] = p.view[1] = p.view[2] = 0.0f; p.source = hs::Source::CtSpawn;
-			nCt++;
-		}
+		nMap = have - before;
 	}
 
 	for( int i = 0; i < have; i++ )
@@ -562,9 +787,11 @@ void Build( const char *why )
 		g_ents[g_nEnts++] = e;
 	}
 	g_last = hs::LastSource( pts, have );
-	const char *kind = plan.useFile ? ( hand ? "hand" : "generated" ) : ( saved ? "generated" : "none" );
-	ALERT( at_console, "TFHOSTAGE spawns swap=1 sf=%s rebel=%s points=%d map=%s file=%d csdm=%d gen=%d ct=%d file-kind=%s nav-source=%s%s%s%s\n", tf_teams::SpawnClass( tf_teams::Team::Rebel ),
-		hs::SourceName( g_last ), g_nEnts, map, nFile, nCsdm, nGen, nCt, kind, navSource, inside ? " inside-zone=1" : "", why && *why ? " why=" : "", why ? why : "" );
+	const char *kind = valid ? "generated" : ( exists && hand ? "hand" : ( saved ? "generated" : "none" ));
+	ALERT( at_console, "TFHOSTAGE spawns swap=%d route=%.1f keep=%.0f sf=%s sf-spawns=%d rebel=%s band=%s points=%d map=%s file=%d csdm=%d gen=%d map-spawn=%d file-kind=%s nav-source=%s%s%s%s\n", g_swapped ? 1 : 0,
+		g_routeM, g_keepM, tf_hostage_spawn::SpawnClassFor( tf_game_mode::Mode::HostageRescue, true, true, g_swapped, tf_teams::Team::SpecialForce ), g_nSf, hs::SourceName( g_last ), hs::BandName( step ), g_nEnts, map, nFile, nCsdm, nGen, nMap, kind,
+		navSource, inside ? " inside-zone=1" : "", why && *why ? " why=" : "", why ? why : "" );
+	( void )completeHand;
 }
 
 bool LostPoints( void )
@@ -580,6 +807,12 @@ void Clear( void )
 {
 	RemoveAll();
 	g_built = g_wantedNav = g_rebuilt = false;
+	g_swapped = true;
+	g_step = 0;
+	g_routeM = -1.0f;
+	g_graph = false;
+	g_nSf = 0;
+	g_keepM = hs::kKeepRouteM;
 	g_last = hs::Source::None;
 	g_genCount = 0;
 }
@@ -602,7 +835,21 @@ void EnsureBuilt( void )
 
 const char *SpawnClass( void )
 {
-	return g_nEnts > 0 ? hs::kPointClass : tf_teams::SpawnClass( tf_teams::Team::SpecialForce );
+	return hs::SpawnClassFor( tf_game_mode::Mode::HostageRescue, true, g_nEnts > 0, g_swapped, tf_teams::Team::Rebel );
+}
+
+bool SfSwapped( void ) { return g_swapped; }
+float SfRouteM( void ) { return g_routeM; }
+int BandStep( void ) { return g_step; }
+int SfSpawnCount( void ) { return g_nSf; }
+
+bool Measure( const Vector &o, hs::Metrics &out )
+{
+	if( g_nZones == 0 )
+		return false;
+	const float p[3] = { o.x, o.y, o.z };
+	out = MeasureAt( p );
+	return true;
 }
 
 int Count( void ) { return g_nEnts; }
@@ -723,6 +970,14 @@ void Cmd_Clear_f( void )
 }
 
 void Cmd_Draw_f( void );
+// tf_dev_hostage_spawn_keep <metres>: the route limit of the swap decision (default 60), decided again at once (evidence of the kept and the swapped case on one map)
+void Cmd_Keep_f( void )
+{
+	g_keepM = CMD_ARGC() > 1 ? (float)atof( CMD_ARGV( 1 )) : hs::kKeepRouteM;
+	g_built = true;
+	Build( "keep-changed" );
+}
+
 void Cmd_Save_f( void )
 {
 	LoadEditFromFile();
@@ -739,7 +994,7 @@ void Cmd_Save_f( void )
 		out[i].yaw = g_edit[i].yaw; out[i].hasView = true; out[i].view[0] = g_edit[i].pitch; out[i].view[1] = g_edit[i].yaw; out[i].source = hs::Source::ZoneFile;
 	}
 	hs::Header h = {};
-	h.present = true; h.version = 1; h.generated = false;
+	h.present = true; h.version = hs::kFileVersion; h.generated = false;
 	const bool saved = WriteFile( h, out, g_nEdit );
 	ALERT( at_console, "TFHOSTAGESPAWN save %s points=%d file=%s kind=hand\n", saved ? "ok" : "FAILED", g_nEdit, g_lastSavedPath );
 	if( saved )
@@ -825,7 +1080,7 @@ bool RunGenTestImpl( const char *what )
 		for( int i = 0; i < 3 && i < n1; i++ )
 			three[i] = pts[i];
 		hs::Header h = {};
-		h.present = true; h.version = 1; h.generated = false;
+		h.present = true; h.version = hs::kFileVersion; h.generated = false;
 		WriteFile( h, three, 3 );
 		ReadOwnFile( len, hdr );
 		crcBefore = hs::Crc32( g_fileText, len );
@@ -882,6 +1137,7 @@ void RegisterCommands( void )
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_spawn_clear", Cmd_Clear_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_spawn_save", Cmd_Save_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_spawn_draw", Cmd_Draw_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_spawn_keep", Cmd_Keep_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_spawn_regen", Cmd_Regen_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_spawn_gen_dryrun", Cmd_DryRun_f );
 }

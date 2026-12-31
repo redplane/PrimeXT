@@ -28,6 +28,12 @@ void ApplySpawnView( CBasePlayer *pl, CBaseEntity *spot );	// called by CGameRul
 const char *SpotSourceName( const CBaseEntity *spot );	// the spawn log: zone-file | zone-csdm | zone-gen | ct-spawn | rebel-spawn (a map's info_player_deathmatch) | other
 float ZoneDistanceM( const Vector &p );	// flat distance in metres from p to the nearest rescue zone box (0 inside)
 tf_hostage_spawn::Source LastBuiltSource( void );
+// P15cv.1 (H121, H122): the Special Force decision of this map, the average route that decided it (metres, -1 none), the Rebel band step, the Special Force spawns in use, a point measured against the band
+bool SfSwapped( void );
+float SfRouteM( void );
+int BandStep( void );
+int SfSpawnCount( void );
+bool Measure( const Vector &o, tf_hostage_spawn::Metrics &out );
 
 #ifdef TF_DEV_TESTS
 void RegisterCommands( void );
