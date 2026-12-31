@@ -62,6 +62,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_melee.h"
 #include "weapons/tf_grenade.h"
 #include "weapons/m61.h"
+#include "weapons/tf_grenade_weapon.h"
 #include "weapons/flashbang.h"
 #include "tf_loadout_server.h"
 #include "tf_magazines_server.h"
@@ -1729,6 +1730,149 @@ void TestAmmo( void )
 		ALERT( at_console, "TFZOMBIETEST ammo case=i-bot skipped (no bot)\n" );
 }
 
+// ---- P15cw.4: an infected human drops his weapons ----
+// the weapon boxes within `radius` of a point, newest data of each: weapon class, clip and the packed ammo
+struct BoxInfo { CWeaponBox *box; char cls[40]; int clip; char ammo[24]; int rounds; };
+int BoxesNear( const Vector &at, float radius, BoxInfo *out, int maxOut )
+{
+	int n = 0;
+	for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, "weaponbox" )) != nullptr && n < maxOut; )
+	{
+		if(( e->pev->origin - at ).Length() > radius )
+			continue;
+		CWeaponBox *b = static_cast<CWeaponBox *>( e );
+		BoxInfo &o = out[n];
+		o.box = b;
+		o.cls[0] = o.ammo[0] = 0;
+		o.clip = -1;
+		o.rounds = 0;
+		for( int s = 0; s < MAX_ITEM_TYPES; s++ )
+			if( b->m_rgpPlayerItems[s] )
+			{
+				snprintf( o.cls, sizeof( o.cls ), "%s", STRING( b->m_rgpPlayerItems[s]->pev->classname ));
+				CBasePlayerWeapon *w = (CBasePlayerWeapon *)b->m_rgpPlayerItems[s]->GetWeaponPtr();
+				o.clip = ( w && w->m_pWeaponContext ) ? w->m_pWeaponContext->m_iClip : -1;
+			}
+		for( int a = 0; a < MAX_AMMO_SLOTS; a++ )
+			if( b->m_rgAmmo[a] > 0 && b->m_rgiszAmmo[a] )
+			{
+				snprintf( o.ammo, sizeof( o.ammo ), "%s", STRING( b->m_rgiszAmmo[a] ));
+				o.rounds = b->m_rgAmmo[a];
+			}
+		n++;
+	}
+	return n;
+}
+
+int AllBoxes( void )
+{
+	int n = 0;
+	for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, "weaponbox" )) != nullptr; )
+		n++;
+	return n;
+}
+
+void TestInfectDrop( void )
+{
+	if( !tf_zombie_server::MatchOn() || tf_zombie_server::Phase() != tf_zombie_rules::ZPhase::Live || !tf_zombie_server::RoundLive())
+	{
+		Check( false, "infectdrop: needs a Live Zombie round with the first zombies picked" );
+		return;
+	}
+	const bool classic = tf_zombie_server::RoundKind() == tf_zombie_type::RoundKind::Classic;
+	CBasePlayer *z = ZombieOf( nullptr );
+	CBasePlayer *v = nullptr;	// a real client (a bot has no profile to equip)
+	for( int i = 1; i <= gpGlobals->maxClients && !v; i++ )
+	{
+		CBasePlayer *c = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( c && c->IsPlayer() && c->IsAlive() && !FBitSet( c->pev->flags, FL_FAKECLIENT ) && tf_zombie_server::IsHuman( c ))
+			v = c;
+	}
+	CBasePlayer *other = Human( v, z );
+	if( !z || !v )
+	{
+		Check( false, "infectdrop: needs a living zombie and a living human" );
+		return;
+	}
+	AmmoEquip( v, "m4a1", "hkusp" );
+	{
+		tf_ghost_server::DevGrantScope grant;
+		tf_vip_server::GrantScope pick;
+		v->GiveNamedItem( "weapon_m61" );
+	}
+	// the frag in hand with its pin out (Q11)
+	v->SelectItem( "weapon_m61", tf_weapon_switch::How::Instant );
+	CBasePlayerWeapon *gw = (CBasePlayerWeapon *)( v->m_pActiveItem ? v->m_pActiveItem->GetWeaponPtr() : nullptr );
+	CBaseWeaponContext *gc = gw ? gw->m_pWeaponContext.get() : nullptr;
+	bool pinOut = false;
+	if( gc && gc->UsesGrenadeAnims())
+	{
+		WeaponNetExtra armed;
+		armed.iuser3 = (int)tf_grenade::State::Armed;
+		static_cast<CGrenadeWeaponContext *>( gc )->ReadNetExtra( armed );
+		pinOut = static_cast<CGrenadeWeaponContext *>( gc )->IsPinOut();
+	}
+	const int clipM4 = [&]() { CBaseEntity *m = nullptr; for( int s = 0; s < MAX_ITEM_TYPES; s++ ) for( CBasePlayerItem *it = v->m_rgpPlayerItems[s]; it; it = it->m_pNext ) if( !strcmp( STRING( it->pev->classname ), "weapon_m4a1" )) m = it; CBasePlayerWeapon *w = m ? (CBasePlayerWeapon *)((CBasePlayerItem *)m)->GetWeaponPtr() : nullptr; return w && w->m_pWeaponContext ? w->m_pWeaponContext->m_iClip : -1; }();
+	const int res556 = AmmoReserve( v, "556nato" ), res45 = AmmoReserve( v, "45acp" );
+	const int itemsBefore = CountItems( v ), boxesBefore = AllBoxes(), live = TF_LiveGrenadeCount();
+	ALERT( at_console, "TFZOMBIETEST infectdrop before human=%d items=%d pin-out=%d m4-clip=%d reserve556=%d reserve45=%d boxes=%d classic=%d\n", v->entindex(), itemsBefore, pinOut ? 1 : 0, clipM4, res556, res45, boxesBefore, classic ? 1 : 0 );
+	Check( v->HasNamedPlayerItem( "weapon_m4a1" ) && v->HasNamedPlayerItem( "weapon_hkusp" ) && v->HasNamedPlayerItem( "weapon_m61" ), "infectdrop: the human holds the M4A1, the USP and a frag" );
+	Check( pinOut, "infectdrop: the frag in hand has its pin out" );
+	const Vector at = v->pev->origin;
+	Check( tf_zombie_server::Infect( z, v, false ), "infectdrop: the infection resolves" );
+	BoxInfo box[8];
+	const int n = BoxesNear( at, 64.0f, box, 8 );
+	ALERT( at_console, "TFZOMBIETEST infectdrop after boxes-near=%d boxes-all=%d->%d items=%d live-grenades=%d->%d\n", n, boxesBefore, AllBoxes(), CountItems( v ), live, TF_LiveGrenadeCount());
+	for( int i = 0; i < n; i++ )
+		ALERT( at_console, "TFZOMBIETEST infectdrop box class=%s clip=%d ammo=%s rounds=%d dist=%.0f\n", box[i].cls, box[i].clip, box[i].ammo, box[i].rounds, ( box[i].box->pev->origin - at ).Length());
+	Check( tf_zombie_server::IsZombie( v ) && CountItems( v ) == 1 && v->HasNamedPlayerItem( "weapon_knife" ) && v->pev->armorvalue == 0.0f, "infectdrop: he holds only the knife, armour 0" );
+	Check( TF_LiveGrenadeCount() == live, "infectdrop: no live grenade appeared (the pin went back in, nothing was thrown)" );
+	if( !classic )
+	{
+		Check( n == 0 && AllBoxes() == boxesBefore, "infectdrop: this round is not Classic: nothing dropped" );
+		return;
+	}
+	Check( n == 2 && AllBoxes() == boxesBefore + 2, "infectdrop: two weapon boxes appeared within 64 u of him (and no grenade box)" );
+	const BoxInfo *rifle = nullptr, *pistol = nullptr;
+	for( int i = 0; i < n; i++ )
+	{
+		if( !strcmp( box[i].cls, "weapon_m4a1" )) rifle = &box[i];
+		if( !strcmp( box[i].cls, "weapon_hkusp" )) pistol = &box[i];
+	}
+	Check( rifle && rifle->clip == clipM4 && !strcmp( rifle->ammo, "556nato" ) && rifle->rounds == res556, "infectdrop: the M4A1 box holds its loaded rounds and his 5.56 reserve" );
+	Check( pistol && !strcmp( pistol->ammo, "45acp" ) && pistol->rounds == res45, "infectdrop: the USP box holds its rounds and his .45 ACP reserve" );
+	Check( AmmoReserve( v, "556nato" ) == 0 && AmmoReserve( v, "45acp" ) == 0, "infectdrop: he keeps no ammunition" );
+	// (c) the new zombie takes nothing; a second human takes the rifle
+	if( rifle )
+	{
+		SetBits( rifle->box->pev->flags, FL_ONGROUND );	// a box takes a touch only once it has landed: the stage does not wait for the fall
+		static_cast<CBaseEntity *>( rifle->box )->Touch( v );
+		Check( rifle->box->HasAnyWeapon(), "infectdrop: a zombie touching a box takes nothing" );
+		if( other )
+		{
+			other->RemoveAllItems( FALSE );
+			other->GiveNamedItem( "weapon_knife" );
+			UTIL_SetOrigin( other, rifle->box->pev->origin + Vector( 0, 0, 8 ));
+			rifle->box->m_flDropperNoTakeUntil = 0.0f;
+			static_cast<CBaseEntity *>( rifle->box )->Touch( other );
+			ALERT( at_console, "TFZOMBIETEST infectdrop pickup human=%d has-m4a1=%d reserve556=%d limit556=%d\n", other->entindex(), other->HasNamedPlayerItem( "weapon_m4a1" ) ? 1 : 0, AmmoReserve( other, "556nato" ), AmmoLimit( other, "556nato" ));
+			Check( other->HasNamedPlayerItem( "weapon_m4a1" ), "infectdrop: a second human touching the box gets the M4A1" );
+		}
+		else
+			ALERT( at_console, "TFZOMBIETEST infectdrop pickup skipped (no second human)\n" );
+	}
+	// a conversion that is not a Classic one (the test cause) drops nothing
+	CBasePlayer *t = Human( z, v );
+	if( t && t != other )
+	{
+		AmmoEquip( t, "m4a1", "hkusp" );
+		const int b0 = AllBoxes();
+		tf_zombie_server::Zombify( t, tf_zombie_class::ClassId::Classic, 2500, "test" );
+		Check( AllBoxes() == b0, "infectdrop: a conversion with the test cause drops nothing" );
+		tf_zombie_server::Humanize( t, "test" );
+	}
+}
+
 void Cmd_TestZombie_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1776,6 +1920,8 @@ void Cmd_TestZombie_f( void )
 		TestSprintFx();
 	else if( !strcmp( stage, "ammo" ))
 		TestAmmo();
+	else if( !strcmp( stage, "infectdrop" ))
+		TestInfectDrop();
 	else if( !strcmp( stage, "knocktrace" ))
 		TestKnockTrace();
 	else

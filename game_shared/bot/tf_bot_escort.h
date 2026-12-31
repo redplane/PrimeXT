@@ -56,4 +56,69 @@ struct FetchCand { float routeLen; bool alive; bool hasFollowers; bool sameGroup
 int PickFetcher( const FetchCand *c, int n );
 const char *EscortMoveName( EscortMove m );	// "advance" "hold"
 const char *FlankMoveName( FlankMove m );	// "advance" "wait" "push"
+// ================= P15cx.2 (H135 to H138, H149, H153, H154, H158): rescuers and attackers =================
+constexpr int kLargeTeamFrom = 5;			// H135: 5 or more living Special Force players -> 2 rescuers
+int RescuersWanted( int sfPlayersAlive );		// <= 0 -> 0; 1 to 4 -> 1; 5 or more -> 2
+struct RescueSplit { int botRescuers; int attackers; };
+// players = living Special Force (bots + humans), humanLeaders = humans leading at least one hostage now, bots = living Special Force bots.
+// botRescuers = clamp( RescuersWanted( players ) - humanLeaders, 0, bots ); attackers = bots - botRescuers. A lone bot is the rescuer; with 2 or more players RescuersWanted is below the players, so one player is never a rescuer.
+RescueSplit RescueRoles( int sfPlayersAlive, int humanLeaders, int sfBots );
+// the bot rescuers dealt over the hostage groups: the group with the most living hostages first (ties: the lower index), one rescuer per group while they last, then every extra rescuer to the largest group (H136); returns the dealt count
+int DealRescuers( const int *livingPerGroup, int groups, int rescuers, int *outPerGroup );
+
+constexpr float kChaseOffRouteU = 15.0f * kUnitsPerMeter;	// H137: an attacker chases an enemy at most this far off its route
+constexpr float kAheadOfRescuerU = 15.0f * kUnitsPerMeter;	// H137: on the way back an attacker keeps at least this far ahead of the rescuer ...
+constexpr float kAheadHoldU = 30.0f * kUnitsPerMeter;		// ... and waits when it is farther ahead than this
+constexpr float kRescuerAtZoneU = 10.0f * kUnitsPerMeter;	// H137: the rescuer with followers this near the zone frees the zone holders
+enum class AttackPhase : unsigned char { Sweep = 0, SweepBack, HoldZone, Hunt };
+struct AttackIn
+{
+	bool hostagesNeedRescue;	// some living hostage is not yet rescued and not dead
+	bool routeEndIsZone;		// the end this attacker is walking toward is the zone end
+	bool reachedEnd;		// within kClearEndU of that end
+	float rescuerToZoneU;		// the nearest rescuer with followers: path distance to the zone (< 0 none)
+	float aheadOfRescuerU;		// how far ahead of that rescuer along the route (< 0 unknown)
+};
+// no hostage needs rescue -> Hunt (and Hunt stays); Sweep until its end; at the zone end -> HoldZone, at the hostage end -> SweepBack (the caller then walks toward the zone end);
+// SweepBack at the zone end -> HoldZone; HoldZone -> Hunt when the rescuer with followers is within kRescuerAtZoneU of the zone
+AttackPhase AttackerPhase( const AttackIn &in, AttackPhase previous );
+bool ChaseAllowed( float offRouteU, AttackPhase p );		// Hunt: always; else offRouteU <= kChaseOffRouteU
+bool SweepBackHolds( float aheadOfRescuerU );			// the walk toward the zone waits while the attacker is farther ahead of the rescuer than kAheadHoldU (never when unknown, < 0)
+const char *AttackPhaseName( AttackPhase p );			// "sweep" "sweep-back" "hold-zone" "hunt"; "" out of range
+
+// ---- H149: the route board ----
+constexpr float kClearEndU = 10.0f * kUnitsPerMeter, kWatchRadiusU = 15.0f * kUnitsPerMeter, kClearQuietS = 10.0f;
+enum class RouteState : unsigned char { Unknown = 0, HalfClear, Clear, Unsafe };
+struct RouteFacts { bool reachedZoneEnd; bool reachedMiddle; float sinceRebelNearS; };	// reached = a living attacker came within kClearEndU (latched for the round); sinceRebelNearS = seconds since a Rebel was seen or heard by a Special Force bot within kWatchRadiusU of the route (1e9 never)
+// Unsafe when sinceRebelNearS < kClearQuietS; else Clear when reachedZoneEnd; else HalfClear when reachedMiddle; else Unknown
+RouteState RouteStateFor( const RouteFacts &f );
+const char *RouteStateName( RouteState s );			// "unknown" "half-clear" "clear" "unsafe"
+
+// ---- H138 / H158: the rescuer's route ----
+constexpr float kRescuerWaitMaxS = 20.0f;
+constexpr float kValueTie = 0.05f;				// two routes whose values differ by at most this are equal: the shorter wins
+struct RouteChoiceIn { int n; const RouteState *state; const float *lenU; const float *value; const int *attackersAlive; float waitedS; };	// value may be null (all equal)
+// the best-valued Clear route (a tie within kValueTie: the shorter), else the best HalfClear route the same way, else -1 (wait in cover) while waitedS < kRescuerWaitMaxS, else the route with the most living attackers (ties: shorter); -1 for n <= 0
+int PickRescueRoute( const RouteChoiceIn &in );
+// at a junction with his route Unsafe and another Clear or HalfClear, the rescuer switches
+bool RescuerSwitches( RouteState mine, RouteState other, bool atJunction );
+// a rescuer on a route that is not Clear does not pass the route's middle (until it is Clear or kRescuerWaitMaxS of waiting is spent)
+bool RescuerMayPassMiddle( RouteState mine, float waitedS );
+float DistToPolyline( const float ( *pts )[3], int n, const float p[3] );	// 3D distance to the nearest segment; 1e30 for n < 1
+
+// ---- H153, H154: long halls and long rifles (Default only) ----
+constexpr float kLongHallU = 40.0f * kUnitsPerMeter;		// H153 (human: "At least 40m")
+constexpr float kHallStraightU = 150.0f;				// every route point of the stretch within this of the line between its ends
+constexpr float kHallHoldMaxS = 8.0f;
+bool StraightStretch( const float ( *pts )[3], int from, int to, float maxDevU );	// every point between within maxDevU of the segment pts[from] - pts[to]
+bool IsLongHall( float clearLineU );				// >= kLongHallU
+int LongRifleAttackers( int attackers );			// attackers >= 2 ? max( 1, attackers / 3 ) : 0
+enum class HallMove : unsigned char { Walk = 0, Hold, Leave };
+// a long-rifle attacker: at a hall's near end Hold (scoped) while heldS < kHallHoldMaxS and no other attacker has reached the far end, then Leave; not at a near end: Walk
+HallMove LongRifleHallMove( bool atNearEnd, float heldS, bool otherAtFarEnd );
+const char *HallMoveName( HallMove m );			// "walk" "hold" "leave"
+// may this hostage round give role weapons: Default game play (not a Ghost match), a long hall on a route of the plan, not the old mode
+bool RoleWeaponsApply( bool ghostMatch, bool anyLongHall, bool oldMode );
+// the name of a route for the hint to human teammates: one route -> "main"; else the side of the route's middle seen from the group toward the zone: "left", "middle" (within 4 m of the line) or "right"
+const char *RouteSide( const float groupCentre[3], const float zonePoint[3], const float routeMid[3], int routes );
 }

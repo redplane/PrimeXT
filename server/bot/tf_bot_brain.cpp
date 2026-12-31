@@ -1379,6 +1379,8 @@ void CTfBot::HuntStep( CBasePlayer *pl, float dt )
 			m_huntUntil = now + 2.0f;
 		}
 	}
+	if( m_hostageActive && m_role == Role::Attack && AttackChaseBlocked( m_huntPos ))
+		m_huntUntil = 0.0f;		// P15cx.2 (H137): an attacker does not hunt a place more than 15 m off its route
 	if( now > m_huntUntil || WalkTo( pl, m_huntPos, dt, false ))
 	{
 		m_tasks.Remove( TaskId::HuntEnemy );

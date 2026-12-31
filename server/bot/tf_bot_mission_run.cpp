@@ -519,6 +519,11 @@ void CTfBot::MoveStep( CBasePlayer *pl, float dt )
 		HostageHunterStep( pl, dt );		// P15cq.9 (H65)
 		return;
 	}
+	if( m_hostageActive && m_role == Role::Attack )
+	{
+		AttackStep( pl, dt );		// P15cx.2 (H137)
+		return;
+	}
 	if( m_flankCtl && FlankStep( pl, dt ))
 		return;		// P15cm.7 (H36)
 	if( m_vipActive && ( m_role == Role::VipEscape || m_role == Role::Escort || m_role == Role::Guard ))

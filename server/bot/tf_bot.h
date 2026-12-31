@@ -130,6 +130,8 @@ public:
 	tf_bot::BotClass Class( void ) const { return m_class; }
 	float Preference( void ) const { return m_pref; }
 	void SetClass( tf_bot::BotClass c, float pref ) { m_class = c; m_pref = pref; }
+	void GivePrimaryById( CBasePlayer *pl, int weaponId, const char *why, float rollPref, bool preferred );	// P15cx.2: the removal of the old primary, the give, the select and the log of the roll
+	bool GiveRolePrimary( CBasePlayer *pl, bool longRifle );	// P15cx.2 (H152): the plan's role weapon of an attacker (a sniper / marksman rifle or a rifle)
 	void GiveRolledPrimary( CBasePlayer *pl, const char *why );	// strip the old primary, roll a new one by class and preference, give and select it (tf_bot_loadout_run.cpp)
 	void GiveRolledSecondary( CBasePlayer *pl, const char *why );	// P15bn.1: roll the secondary ({ HK USP, TMP }, the TMP 25 %), swap the HUD-slot-2 item without a drop when it differs, active weapon unchanged (tf_bot_loadout_run.cpp)
 	void GiveShieldKit( CBasePlayer *pl, const char *why );		// P15bb.6: this bot carries the ballistic shield instead of a rolled primary (tf_bot_loadout_run.cpp)
@@ -599,6 +601,19 @@ private:
 	bool FlankStep( CBasePlayer *pl, float dt );
 	CTfBot *CoverLeader( void );					// P15cm.7: the teammate leading followers that this bot covers when it has nothing to rescue
 	void HostageCoverStep( CBasePlayer *pl, float dt );
+	// P15cx.2 (H135 to H138, H154): the Special Force attacker and the rescuer of a hostage round (tf_bot_attack_run.cpp)
+	void AttackDecide( CBasePlayer *pl, float now );					// the 10 Hz phase of an attacker (sweep, sweep back, hold the zone, hunt) and its role
+	void AttackStep( CBasePlayer *pl, float dt );						// the walk of the Attack role: its route, the zone entrances, the long hall holds of a long-rifle attacker
+	bool AttackChaseBlocked( const Vector &target ) const;				// the attacker may not chase a target that far off its route (H137)
+	bool RescueRouteStep( CBasePlayer *pl, float dt );					// a rescuer leading along the route the plan chose; false = no route walk (the zone logic goes on)
+	int AttackPhaseNow( void ) const { return m_attackPhase; }
+	unsigned char m_attackPhase = 0;							// tf_bot_escort::AttackPhase
+	bool m_attackHeadZone = false;
+	int m_attackPlan = -1, m_attackRoute = -1, m_attackGroup = -1;
+	float m_attackBest = -1.0f, m_attackBestAt = 0.0f, m_attackLastAt = -100.0f;
+	float m_attackLogAt = 0.0f, m_hallZoomAt = -100.0f, m_hallHeldSince = -1.0f, m_rescueLogAt = 0.0f, m_rescueWaitStart = -1.0f;
+	unsigned int m_hallDone = 0;
+	int m_attackLastPhaseLogged = -1;
 	// P15cq.9: the Rebel defence of a hostage round (tf_bot_hostage_run.cpp)
 	bool GuardRole( void ) const { return m_role == tf_bot::Role::GuardHostages || m_role == tf_bot::Role::HoldZone || m_flankerPush; }	// P15ct.4: the roles with a guard area (a post, a leash)
 	void HostageHunterStep( CBasePlayer *pl, float dt );					// a hunter walks to the Special Force leader of a rescue, or shoots his hostage when the pick says so

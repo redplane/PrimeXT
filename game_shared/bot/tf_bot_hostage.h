@@ -78,7 +78,7 @@ struct HostageOut { HostageTask task; int targetEnt; int followers; };
 // within callRange of the bot -> Call (the nearest; a hostage that was mine and fled counts first); else the nearest hostage by path (the straight distance when the path is unknown) that is
 // alive, not rescued, not following, not refusing me and not unreachable -> Return when it was mine, else GoTo; none left -> Hunt. A Rebel: None.
 HostageOut DecideHostageTask( const HostageSelfIn &s, const HostageView *h, int n, float callRange );
-inline bool IsHostageRole( Role r ) { return r == Role::Rescue || r == Role::LeadOut || r == Role::GuardHostages || r == Role::HuntRescue || r == Role::HoldZone; }
+inline bool IsHostageRole( Role r ) { return r == Role::Rescue || r == Role::LeadOut || r == Role::GuardHostages || r == Role::HuntRescue || r == Role::HoldZone || r == Role::Attack; }
 int DealGuards( const int *livingPerGroup, int groups, int bots, int *outPerGroup );	// D9.1: bots dealt over the groups by their living hostages: every group with a living hostage gets one first (while bots last), then the group with the most hostages per guard; returns the bots dealt
 bool LeashAllowsChase( float targetDistFromCentre, float myDistFromCentre );	// D9.3: both within kGuardRadius + kGuardLeash
 // D9.2: an entrance of a hostage group: the point of a route (polyline from far to the group's centre) at path distance `ahead` from the centre (the route's start when it is shorter); returns false for an empty route

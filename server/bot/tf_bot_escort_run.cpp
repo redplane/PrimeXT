@@ -326,7 +326,7 @@ void CTfBot::HostageEscortStep( CBasePlayer *pl, float dt )
 {
 	namespace fs = tf_bot_flank_server;
 	using namespace tf_bot_escort;
-	if( !fs::Escorting())
+	if( !fs::Escorting() || fs::Rescuing())		// P15cx.2: a rescuer with nothing to call stands by the leader (HostageCoverStep)
 	{
 		HostageCoverStep( pl, dt );
 		return;

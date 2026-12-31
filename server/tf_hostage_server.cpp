@@ -99,6 +99,10 @@ int g_round = 0;
 tf_hostage_rules::FightLog g_fight;	// P15cm.3
 int g_handovers = 0;		// P15ct.7: the hand-overs of this round
 float g_liveAt = -1.0f;		// P15ct.8 (H109): the time the round went Live (-1 = not yet)
+int g_runsAhead = 0;	// P15cx.1: the runs of this round that started from Led by Special Force
+struct HoldCount { char why[16]; int n; };
+HoldCount g_holds[12];
+int g_holdKinds = 0;
 int g_runsStarted = 0, g_runsRescued = 0, g_runsUnsafe = 0, g_runsHid = 0;	// P15ct.8: the zone runs of this round
 float g_searchTime = -1.0f;	// P15ct.8 (AC9): the zone-run route searches of this server frame
 int g_searchUsed = 0;
@@ -279,15 +283,25 @@ int ResetRound( void )
 		if( ED_SpawnEdict( h->edict()) && !( h->pev->flags & FL_KILLME ))
 			created++;
 	}
-	ALERT( at_console, "TFHOSTAGE round=%d hostages=%d removed=%d created=%d handovers-last-round=%d zone-runs-last-round=%d alone=%d unsafe=%d hid=%d\n", g_round, g_recordCount, removed, created, g_handovers,
-		g_runsStarted, g_runsRescued, g_runsUnsafe, g_runsHid );
+	char holdText[256] = "";
+	for( int i = 0; i < g_holdKinds; i++ )
+	{
+		char one[40];
+		snprintf( one, sizeof( one ), "%s%s:%d", i ? "," : "", g_holds[i].why, g_holds[i].n );
+		strncat( holdText, one, sizeof( holdText ) - strlen( holdText ) - 1 );
+	}
+	if( !g_holdKinds )
+		strcpy( holdText, "none" );
+	ALERT( at_console, "TFHOSTAGE round=%d hostages=%d removed=%d created=%d handovers-last-round=%d zone-runs-last-round=%d alone=%d unsafe=%d hid=%d ahead=%d holds=%s\n", g_round, g_recordCount, removed, created, g_handovers,
+		g_runsStarted, g_runsRescued, g_runsUnsafe, g_runsHid, g_runsAhead, holdText );
 	g_handovers = 0;
 #ifdef TF_DEV_TESTS
 	ALERT( at_console, "TFHOSTAGE zone-run-cost round=%d frame-max=%.0fus call-max=%.0fus avg-call=%.1fus calls=%d\n", g_round, g_costFrameMax, g_costCallMax, g_costCalls ? g_costTotal / g_costCalls : 0.0f, g_costCalls );
 	g_costFrameMax = g_costCallMax = g_costTotal = 0.0f;
 	g_costCalls = 0;
 #endif
-	g_runsStarted = g_runsRescued = g_runsUnsafe = g_runsHid = 0;
+	g_runsStarted = g_runsRescued = g_runsUnsafe = g_runsHid = g_runsAhead = 0;
+	g_holdKinds = 0;
 	g_target = tf_round_rules::HostageTarget( created );	// P15cv.3 (C2): the target of the round, taken at its start
 	ALERT( at_console, "TFHOSTAGE target round=%d hostages=%d target=%d\n", g_round, created, g_target );
 	for( SentState &s : g_sent )
@@ -484,6 +498,20 @@ void NoteRun( RunEvent e )
 	case RunEvent::EndedUnsafe: g_runsUnsafe++; break;
 	case RunEvent::Hid: g_runsHid++; break;
 	}
+}
+void NoteRunAhead( void ) { g_runsAhead++; }
+void NoteHold( const char *why )
+{
+	for( int i = 0; i < g_holdKinds; i++ )
+		if( !strcmp( g_holds[i].why, why ))
+		{
+			g_holds[i].n++;
+			return;
+		}
+	if( g_holdKinds >= 12 )
+		return;
+	snprintf( g_holds[g_holdKinds].why, sizeof( g_holds[0].why ), "%s", why );
+	g_holds[g_holdKinds++].n = 1;
 }
 #ifdef TF_DEV_TESTS
 void NoteRunCost( float us )
@@ -832,30 +860,46 @@ bool HostageNear( const Vector &p, float radius )
 	return false;
 }
 
-bool ZoneSeenFrom( const Vector &eye, float range, int &zone, Vector &point, float &dist )
+int ZonesSeenFrom( const Vector &eye, float range, SeenZone *out, int cap )
 {
-	float bestD = 1e30f;
-	int best = -1;
-	Vector bestPoint;
-	for( int i = 0; i < g_zoneCount; i++ )
+	int n = 0;
+	for( int i = 0; i < g_zoneCount && n < cap; i++ )
 	{
 		const tf_hostage_rules::Zone &z = g_zones[i];
 		const float pt[3] = { eye.x, eye.y, eye.z };
-		float sum = 0.0f;
+		float sum = 0.0f, nearest[3];
 		for( int a = 0; a < 3; a++ )
 		{
-			const float d = pt[a] < z.mins[a] ? z.mins[a] - pt[a] : ( pt[a] > z.maxs[a] ? pt[a] - z.maxs[a] : 0.0f );
+			nearest[a] = pt[a] < z.mins[a] ? z.mins[a] : ( pt[a] > z.maxs[a] ? z.maxs[a] : pt[a] );
+			const float d = pt[a] - nearest[a];
 			sum += d * d;
 		}
 		const float d = sqrtf( sum );
-		if( d > range || d >= bestD )
+		if( d > range )
 			continue;
 		Vector floorPt, centre;
 		if( !ZonePoint( i, floorPt ) || !ZoneCentre( i, centre ))
 			continue;
+		// P15cx.1 (H144): a clear line to any of at most 7 sampled points: the nearest box point and the corners pulled 8 u inside, the rescue point and the middle
+		Vector targets[7];
+		int nt = 0;
+		targets[nt++] = RescuePoint( floorPt );
+		float in[3];
+		for( int a = 0; a < 3; a++ )
+		{
+			const float lo = z.mins[a] + 8.0f, hi = z.maxs[a] - 8.0f;
+			in[a] = lo > hi ? ( z.mins[a] + z.maxs[a] ) * 0.5f : ( nearest[a] < lo ? lo : ( nearest[a] > hi ? hi : nearest[a] ));
+		}
+		targets[nt++] = Vector( in[0], in[1], in[2] );
+		targets[nt++] = centre;
+		const float cx[4] = { z.mins[0] + 8.0f, z.maxs[0] - 8.0f, z.mins[0] + 8.0f, z.maxs[0] - 8.0f };
+		const float cy[4] = { z.mins[1] + 8.0f, z.mins[1] + 8.0f, z.maxs[1] - 8.0f, z.maxs[1] - 8.0f };
+		const float cz = z.maxs[2] - 8.0f > z.mins[2] ? z.maxs[2] - 8.0f : ( z.mins[2] + z.maxs[2] ) * 0.5f;
+		for( int k = 0; k < 4; k++ )
+			if( cx[k] <= z.maxs[0] && cy[k] <= z.maxs[1] && ( k == 0 || cx[k] != cx[0] || cy[k] != cy[0] ))
+				targets[nt++] = Vector( cx[k], cy[k], cz );
 		bool clear = false;
-		const Vector targets[2] = { RescuePoint( floorPt ), centre };	// at most two traces per zone
-		for( int k = 0; k < 2 && !clear; k++ )
+		for( int k = 0; k < nt && k < 7 && !clear; k++ )
 		{
 			TraceResult tr;
 			UTIL_TraceLine( eye, targets[k], ignore_monsters, ignore_glass, nullptr, &tr );
@@ -863,15 +907,30 @@ bool ZoneSeenFrom( const Vector &eye, float range, int &zone, Vector &point, flo
 		}
 		if( !clear )
 			continue;
-		bestD = d;
-		best = i;
-		bestPoint = floorPt;
+		SeenZone sz;
+		sz.zone = i;
+		sz.straightU = d;
+		sz.point = floorPt;
+		int at = n++;
+		while( at > 0 && out[at - 1].straightU > sz.straightU )	// kept sorted by distance
+		{
+			out[at] = out[at - 1];
+			at--;
+		}
+		out[at] = sz;
 	}
-	if( best < 0 )
+	return n;
+}
+
+bool ZoneSeenFrom( const Vector &eye, float range, int &zone, Vector &point, float &dist )
+{
+	SeenZone seen[kMaxZones];
+	const int n = ZonesSeenFrom( eye, range, seen, kMaxZones );
+	if( n <= 0 )
 		return false;
-	zone = best;
-	point = bestPoint;
-	dist = bestD;
+	zone = seen[0].zone;
+	point = seen[0].point;
+	dist = seen[0].straightU;
 	return true;
 }
 

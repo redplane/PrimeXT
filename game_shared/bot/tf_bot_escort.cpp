@@ -227,4 +227,266 @@ const char *FlankMoveName( FlankMove m )
 	}
 	return "advance";
 }
+// ================= P15cx.2 =================
+int RescuersWanted( int players )
+{
+	if( players <= 0 )
+		return 0;
+	return players >= kLargeTeamFrom ? 2 : 1;
+}
+
+RescueSplit RescueRoles( int players, int humanLeaders, int bots )
+{
+	RescueSplit r = { 0, 0 };
+	if( bots <= 0 )
+		return r;
+	int want = RescuersWanted( players ) - ( humanLeaders > 0 ? humanLeaders : 0 );
+	if( want < 0 )
+		want = 0;
+	if( want > bots )
+		want = bots;
+	r.botRescuers = want;
+	r.attackers = bots - want;
+	return r;
+}
+
+int DealRescuers( const int *living, int groups, int rescuers, int *out )
+{
+	if( !out || groups <= 0 )
+		return 0;
+	for( int i = 0; i < groups; i++ )
+		out[i] = 0;
+	if( !living || rescuers <= 0 )
+		return 0;
+	int order[64];
+	if( groups > 64 )
+		groups = 64;
+	for( int i = 0; i < groups; i++ )
+		order[i] = i;
+	for( int a = 0; a < groups; a++ )		// the group with the most living hostages first, ties to the lower index
+		for( int b = a + 1; b < groups; b++ )
+			if( living[order[b]] > living[order[a]] || ( living[order[b]] == living[order[a]] && order[b] < order[a] ))
+			{
+				const int t = order[a];
+				order[a] = order[b];
+				order[b] = t;
+			}
+	int dealt = 0;
+	for( int i = 0; i < groups && dealt < rescuers; i++ )
+	{
+		if( living[order[i]] <= 0 )
+			continue;
+		out[order[i]] = 1;
+		dealt++;
+	}
+	if( dealt == 0 )		// no group has a living hostage: the first group takes the rescuers
+	{
+		out[order[0]] = 1;
+		dealt = 1;
+	}
+	while( dealt < rescuers )
+	{
+		out[order[0]]++;
+		dealt++;
+	}
+	return dealt;
+}
+
+AttackPhase AttackerPhase( const AttackIn &in, AttackPhase previous )
+{
+	if( !in.hostagesNeedRescue || previous == AttackPhase::Hunt )
+		return AttackPhase::Hunt;
+	switch( previous )
+	{
+	case AttackPhase::Sweep:
+		if( !in.reachedEnd )
+			return AttackPhase::Sweep;
+		return in.routeEndIsZone ? AttackPhase::HoldZone : AttackPhase::SweepBack;
+	case AttackPhase::SweepBack:
+		return in.reachedEnd && in.routeEndIsZone ? AttackPhase::HoldZone : AttackPhase::SweepBack;
+	case AttackPhase::HoldZone:
+		return in.rescuerToZoneU >= 0.0f && in.rescuerToZoneU <= kRescuerAtZoneU ? AttackPhase::Hunt : AttackPhase::HoldZone;
+	default: break;
+	}
+	return AttackPhase::Hunt;
+}
+
+bool ChaseAllowed( float offRouteU, AttackPhase p )
+{
+	if( p == AttackPhase::Hunt )
+		return true;
+	return offRouteU <= kChaseOffRouteU;
+}
+
+bool SweepBackHolds( float ahead ) { return ahead >= 0.0f && ahead > kAheadHoldU; }
+
+const char *AttackPhaseName( AttackPhase p )
+{
+	switch( p )
+	{
+	case AttackPhase::Sweep: return "sweep";
+	case AttackPhase::SweepBack: return "sweep-back";
+	case AttackPhase::HoldZone: return "hold-zone";
+	case AttackPhase::Hunt: return "hunt";
+	default: break;
+	}
+	return "";
+}
+
+RouteState RouteStateFor( const RouteFacts &f )
+{
+	if( f.sinceRebelNearS < kClearQuietS )
+		return RouteState::Unsafe;
+	if( f.reachedZoneEnd )
+		return RouteState::Clear;
+	if( f.reachedMiddle )
+		return RouteState::HalfClear;
+	return RouteState::Unknown;
+}
+
+const char *RouteStateName( RouteState s )
+{
+	switch( s )
+	{
+	case RouteState::HalfClear: return "half-clear";
+	case RouteState::Clear: return "clear";
+	case RouteState::Unsafe: return "unsafe";
+	default: break;
+	}
+	return "unknown";
+}
+
+namespace
+{
+// the best of the routes with this state: highest value, a tie within kValueTie goes to the shorter; -1 none
+int BestOf( const RouteChoiceIn &in, RouteState want )
+{
+	int best = -1;
+	for( int i = 0; i < in.n; i++ )
+	{
+		if( in.state[i] != want )
+			continue;
+		if( best < 0 )
+		{
+			best = i;
+			continue;
+		}
+		const float vi = in.value ? in.value[i] : 0.0f, vb = in.value ? in.value[best] : 0.0f;
+		const float li = in.lenU ? in.lenU[i] : 0.0f, lb = in.lenU ? in.lenU[best] : 0.0f;
+		if( vi > vb + kValueTie || ( fabsf( vi - vb ) <= kValueTie && li < lb ))
+			best = i;
+	}
+	return best;
+}
+}
+
+int PickRescueRoute( const RouteChoiceIn &in )
+{
+	if( in.n <= 0 || !in.state )
+		return -1;
+	int pick = BestOf( in, RouteState::Clear );
+	if( pick >= 0 )
+		return pick;
+	pick = BestOf( in, RouteState::HalfClear );
+	if( pick >= 0 )
+		return pick;
+	if( in.waitedS < kRescuerWaitMaxS )
+		return -1;
+	int best = 0;
+	for( int i = 1; i < in.n; i++ )
+	{
+		const int ai = in.attackersAlive ? in.attackersAlive[i] : 0, ab = in.attackersAlive ? in.attackersAlive[best] : 0;
+		const float li = in.lenU ? in.lenU[i] : 0.0f, lb = in.lenU ? in.lenU[best] : 0.0f;
+		if( ai > ab || ( ai == ab && li < lb ))
+			best = i;
+	}
+	return best;
+}
+
+bool RescuerSwitches( RouteState mine, RouteState other, bool atJunction )
+{
+	return atJunction && mine == RouteState::Unsafe && ( other == RouteState::Clear || other == RouteState::HalfClear );
+}
+
+bool RescuerMayPassMiddle( RouteState mine, float waitedS )
+{
+	return mine == RouteState::Clear || waitedS >= kRescuerWaitMaxS;
+}
+
+float DistToPolyline( const float ( *pts )[3], int n, const float p[3] )
+{
+	if( !pts || !p || n < 1 )
+		return 1e30f;
+	float best = 1e30f;
+	for( int i = 0; i < n; i++ )
+	{
+		float t;
+		const float *b = pts[i + 1 < n ? i + 1 : i];
+		const float d2 = Seg( pts[i], b, p, t );
+		if( d2 < best )
+			best = d2;
+	}
+	return sqrtf( best );
+}
+
+bool StraightStretch( const float ( *pts )[3], int from, int to, float maxDev )
+{
+	if( !pts || from < 0 || to < from )
+		return false;
+	for( int i = from; i <= to; i++ )
+	{
+		float t;
+		if( sqrtf( Seg( pts[from], pts[to], pts[i], t )) > maxDev )
+			return false;
+	}
+	return true;
+}
+
+bool IsLongHall( float clearLineU ) { return clearLineU >= kLongHallU; }
+
+int LongRifleAttackers( int attackers )
+{
+	if( attackers < 2 )
+		return 0;
+	const int n = attackers / 3;
+	return n < 1 ? 1 : n;
+}
+
+HallMove LongRifleHallMove( bool atNearEnd, float heldS, bool otherAtFarEnd )
+{
+	if( !atNearEnd )
+		return HallMove::Walk;
+	if( heldS < kHallHoldMaxS && !otherAtFarEnd )
+		return HallMove::Hold;
+	return HallMove::Leave;
+}
+
+const char *HallMoveName( HallMove m )
+{
+	switch( m )
+	{
+	case HallMove::Hold: return "hold";
+	case HallMove::Leave: return "leave";
+	default: break;
+	}
+	return "walk";
+}
+
+bool RoleWeaponsApply( bool ghostMatch, bool anyLongHall, bool oldMode )
+{
+	return !ghostMatch && anyLongHall && !oldMode;
+}
+
+const char *RouteSide( const float g[3], const float z[3], const float m[3], int routes )
+{
+	if( routes <= 1 )
+		return "main";
+	const float dx = z[0] - g[0], dy = z[1] - g[1], len = sqrtf( dx * dx + dy * dy );
+	if( len < 1.0f )
+		return "middle";
+	const float side = ( dx * ( m[1] - g[1] ) - dy * ( m[0] - g[0] )) / len;		// > 0: to the left of the way from the group to the zone
+	if( fabsf( side ) <= 4.0f * kUnitsPerMeter )
+		return "middle";
+	return side > 0.0f ? "left" : "right";
+}
 }

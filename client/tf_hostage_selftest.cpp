@@ -664,30 +664,32 @@ void TestLostPlan( void )
 	Check( RunLengthOk( kCowardRunMin ) && RunLengthOk( kCowardRunMax ) && RunLengthOk( 12.0f * 39.37f ) && !RunLengthOk( kCowardRunMin - 1.0f ) && !RunLengthOk( kCowardRunMax + 1.0f ) && !RunLengthOk( 0.0f ), "P15cq.5 RunLengthOk: 8 to 20 m, edges inside" );
 }
 
-// P15ct.8 (H105): the route reach and the quiet window per trait (replaces the P15cq.6 line-of-sight reach, TestSeesZone)
-void TestRunReach( void )
+// P15cx.1 (H144, H145): the sight reach (50 m, every trait alike), the route cap (75 m) and the quiet window per trait (replaces TestRunReach)
+void TestSeeReach( void )
 {
 	using namespace tf_hostage_lost;
 	using tf_hostage_rules::Trait;
 	const float m = 39.37f;
-	Check( fabsf( RunReach( Trait::Brave ) - 80.0f * m ) < 0.01f && fabsf( RunReach( Trait::Neutral ) - 50.0f * m ) < 0.01f && fabsf( RunReach( Trait::Coward ) - 30.0f * m ) < 0.01f, "P15ct.8 RunReach: 80 m brave, 50 m neutral, 30 m coward" );
-	Check( fabsf( RunReach( (Trait)9 ) - 50.0f * m ) < 0.01f && fabsf( RunReach( (Trait)-1 ) - 50.0f * m ) < 0.01f, "P15ct.8 RunReach: an out-of-range trait runs like a neutral (50 m)" );
+	Check( ZoneInReach( true, 0.0f ) && ZoneInReach( true, 50.0f * m ) && !ZoneInReach( true, 50.01f * m ), "P15cx.1 ZoneInReach: in sight from 0 to exactly 50 m, not at 50.01 m (H144)" );
+	Check( !ZoneInReach( false, 10.0f * m ) && !ZoneInReach( true, -1.0f ) && !ZoneInReach( true, NAN ), "P15cx.1 ZoneInReach: no sight, a negative distance or NaN is out" );
+	Check( RouteWithinCap( 0.0f ) && RouteWithinCap( 75.0f * m ) && !RouteWithinCap( 75.01f * m ) && !RouteWithinCap( -1.0f ) && !RouteWithinCap( NAN ), "P15cx.1 RouteWithinCap: 0 to exactly 75 m; 75.01 m, no route (-1) and NaN are out (H144)" );
 	Check( QuietWindow( Trait::Brave ) == 3.0f && QuietWindow( Trait::Neutral ) == 5.0f && QuietWindow( Trait::Coward ) == 8.0f, "P15ct.8 QuietWindow: 3 s brave, 5 s neutral, 8 s coward" );
 	Check( QuietWindow( (Trait)9 ) == 5.0f, "P15ct.8 QuietWindow: an out-of-range trait waits 5 s" );
-	Check( fabsf( kQuietRadius - 15.0f * m ) < 0.01f && fabsf( kRebelHeard - 8.0f * m ) < 0.01f && fabsf( kRouteRebelRadius - 10.0f * m ) < 0.01f && fabsf( kZoneRebelRadius - 12.0f * m ) < 0.01f && fabsf( kWaitForSf - 20.0f * m ) < 0.01f
-		&& kRoundStartHold == 10.0f && fabsf( kRunRebelSeen - 15.0f * m ) < 0.01f && fabsf( kRouteSampleStep - 2.0f * m ) < 0.01f, "P15ct.8: the distances (15, 8, 10, 12, 20, 15 m, a sample every 2 m) and the 10 s round-start hold" );
+	Check( fabsf( kSeeReach - 50.0f * m ) < 0.01f && fabsf( kRouteCap - 75.0f * m ) < 0.01f && fabsf( kRejoinRadius - 10.0f * m ) < 0.01f, "P15cx.1: 50 m sight, 75 m route cap, 10 m rejoin" );
+	Check( fabsf( kQuietRadius - 15.0f * m ) < 0.01f && fabsf( kRebelHeard - 8.0f * m ) < 0.01f && fabsf( kRouteRebelRadius - 10.0f * m ) < 0.01f && fabsf( kRunRebelSeen - 15.0f * m ) < 0.01f && fabsf( kRouteSampleStep - 2.0f * m ) < 0.01f,
+		"P15cx.1: the distances (15, 8, 10, 15 m, a sample every 2 m)" );
 }
 
-// P15ct.8 (H107): Safe and UnsafeWhy
+// P15cx.1 (H147): Safe and UnsafeWhy
 void TestSafe( void )
 {
 	using namespace tf_hostage_lost;
 	using tf_hostage_rules::Trait;
 	const float m = 39.37f;
 	const float never = 1e9f;
-	const SafetyIn calm = { never, never, 1e9f, false, false };
+	const SafetyIn calm = { never, never, 1e9f, false };
 	for( Trait t : { Trait::Brave, Trait::Neutral, Trait::Coward } )
-		Check( Safe( t, calm ) && UnsafeWhy( t, calm ) == nullptr, "P15ct.8 Safe: nothing seen, heard or fought: safe" );
+		Check( Safe( t, calm ) && UnsafeWhy( t, calm ) == nullptr, "P15cx.1 Safe: nothing seen, heard or fought: safe" );
 	for( Trait t : { Trait::Brave, Trait::Neutral, Trait::Coward } )
 	{
 		const float w = QuietWindow( t );
@@ -699,93 +701,123 @@ void TestSafe( void )
 		c.nearestRebel = 8.0f * m;
 		SafetyIn d = calm;
 		d.routeWatched = true;
-		SafetyIn e = calm;
-		e.zoneHeld = true;
-		Check( !Safe( t, a ) && !strcmp( UnsafeWhy( t, a ), "fight" ), "P15ct.8 Safe: a fight inside the quiet window is not safe (fight)" );
-		Check( !Safe( t, b ) && !strcmp( UnsafeWhy( t, b ), "rebel-seen" ), "P15ct.8 Safe: a Rebel seen inside the window is not safe (rebel-seen)" );
-		Check( !Safe( t, c ) && !strcmp( UnsafeWhy( t, c ), "rebel-near" ), "P15ct.8 Safe: a Rebel at 8 m is not safe (rebel-near)" );
-		Check( !Safe( t, d ) && !strcmp( UnsafeWhy( t, d ), "route" ), "P15ct.8 Safe: a watched route is not safe (route)" );
-		Check( !Safe( t, e ) && !strcmp( UnsafeWhy( t, e ), "zone" ), "P15ct.8 Safe: a held zone is not safe (zone)" );
+		Check( !Safe( t, a ) && !strcmp( UnsafeWhy( t, a ), "fight" ), "P15cx.1 Safe: a fight inside the quiet window is not safe (fight)" );
+		Check( !Safe( t, b ) && !strcmp( UnsafeWhy( t, b ), "rebel-seen" ), "P15cx.1 Safe: a Rebel seen inside the window is not safe (rebel-seen)" );
+		Check( !Safe( t, c ) && !strcmp( UnsafeWhy( t, c ), "rebel-near" ), "P15cx.1 Safe: a Rebel at 8 m is not safe (rebel-near)" );
+		Check( !Safe( t, d ) && !strcmp( UnsafeWhy( t, d ), "route" ), "P15cx.1 Safe: a watched route is not safe (route)" );
 		SafetyIn f = calm;
 		f.sinceFight = w;
 		f.sinceRebelSeen = w;
 		f.nearestRebel = 8.01f * m;
-		Check( Safe( t, f ), "P15ct.8 Safe: the window exactly met and a Rebel at 8.01 m is safe (the edges)" );
-		SafetyIn all = { 0.0f, 0.0f, 0.0f, true, true };
-		Check( !strcmp( UnsafeWhy( t, all ), "fight" ), "P15ct.8 UnsafeWhy: everything failing names the fight first" );
+		Check( Safe( t, f ), "P15cx.1 Safe: the window exactly met and a Rebel at 8.01 m is safe (the edges)" );
+		SafetyIn all = { 0.0f, 0.0f, 0.0f, true };
+		Check( !strcmp( UnsafeWhy( t, all ), "fight" ), "P15cx.1 UnsafeWhy: everything failing names the fight first" );
 		all.sinceFight = never;
-		Check( !strcmp( UnsafeWhy( t, all ), "rebel-seen" ), "P15ct.8 UnsafeWhy: then the Rebel seen" );
+		Check( !strcmp( UnsafeWhy( t, all ), "rebel-seen" ), "P15cx.1 UnsafeWhy: then the Rebel seen" );
 		all.sinceRebelSeen = never;
-		Check( !strcmp( UnsafeWhy( t, all ), "rebel-near" ), "P15ct.8 UnsafeWhy: then the Rebel near" );
+		Check( !strcmp( UnsafeWhy( t, all ), "rebel-near" ), "P15cx.1 UnsafeWhy: then the Rebel near" );
 		all.nearestRebel = never;
-		Check( !strcmp( UnsafeWhy( t, all ), "route" ), "P15ct.8 UnsafeWhy: then the route" );
-		all.routeWatched = false;
-		Check( !strcmp( UnsafeWhy( t, all ), "zone" ), "P15ct.8 UnsafeWhy: then the zone" );
+		Check( !strcmp( UnsafeWhy( t, all ), "route" ), "P15cx.1 UnsafeWhy: then the route" );
 	}
 	// the windows differ by trait: 4 s of quiet is enough for a brave (3 s), not for a coward (8 s)
 	SafetyIn four = calm;
 	four.sinceFight = 4.0f;
-	Check( Safe( Trait::Brave, four ) && !Safe( Trait::Coward, four ) && !Safe( Trait::Neutral, four ) && Safe( Trait::Neutral, { 5.0f, never, 1e9f, false, false } ), "P15ct.8 Safe: the window is per trait (3 / 5 / 8 s)" );
-	Check( Safe( (Trait)9, { 5.0f, 5.0f, 1e9f, false, false } ) && !Safe( (Trait)9, four ), "P15ct.8 Safe: an out-of-range trait uses the 5 s window" );
+	Check( Safe( Trait::Brave, four ) && !Safe( Trait::Coward, four ) && !Safe( Trait::Neutral, four ) && Safe( Trait::Neutral, { 5.0f, never, 1e9f, false } ), "P15cx.1 Safe: the window is per trait (3 / 5 / 8 s)" );
+	Check( Safe( (Trait)9, { 5.0f, 5.0f, 1e9f, false } ) && !Safe( (Trait)9, four ), "P15cx.1 Safe: an out-of-range trait uses the 5 s window" );
 }
 
-// P15ct.8 (H105, H106, H109): who may start a zone run
+// P15cx.1 (H144 to H147): who may start a zone run, and why not
 void TestMayRun( void )
 {
 	using namespace tf_hostage_lost;
 	using tf_hostage_control::Control;
 	using tf_hostage_rules::Trait;
 	const float m = 39.37f;
-	for( Trait t : { Trait::Brave, Trait::Neutral, Trait::Coward } )
+	for( Trait t : { Trait::Brave, Trait::Neutral, Trait::Coward, (Trait)9 } )
 	{
-		const float reach = RunReach( t );
-		const RunIn ok = { t, Control::Held, false, false, false, 60.0f, reach - 1.0f, true };
-		Check( MayRun( ok ), "P15ct.8 MayRun: a Held hostage with a safe route inside its reach runs" );
-		RunIn lost = ok;
-		lost.control = Control::Lost;
-		Check( MayRun( lost ), "P15ct.8 MayRun: a Lost hostage runs too" );
-		RunIn edge = ok;
-		edge.routeLen = reach;
-		Check( MayRun( edge ), "P15ct.8 MayRun: a route exactly at the reach runs" );
-		edge.routeLen = reach + 0.01f * m;
-		Check( !MayRun( edge ), "P15ct.8 MayRun: a route 0.01 m over the reach does not" );
-		RunIn zero = ok;
-		zero.routeLen = 0.0f;
-		Check( MayRun( zero ), "P15ct.8 MayRun: a route of length 0 (it stands in the zone goal) runs" );
-		RunIn none = ok;
-		none.routeLen = -1.0f;
-		Check( !MayRun( none ), "P15ct.8 MayRun: no route (-1) does not" );
-		bool refused = true;
-		for( Control c : { Control::LedBySf, Control::EscapingAlone, Control::Rescued, Control::Dead } )
+		const RunIn ok = { t, Control::Held, false, false, true, 50.0f * m, 75.0f * m, true };
+		Check( MayRun( ok ) && HoldWhyFor( ok, nullptr ) == HoldWhy::None, "P15cx.1 MayRun: a Held hostage that sees a zone at exactly 50 m, a 75 m route, safe, runs (the same for every trait, H145)" );
+		for( Control c : { Control::Lost, Control::LedBySf } )
 		{
 			RunIn x = ok;
 			x.control = c;
-			refused = refused && !MayRun( x );
-			x.following = true;
-			refused = refused && !MayRun( x );
+			Check( MayRun( x ), "P15cx.1 MayRun: a Lost hostage and one led by Special Force (H146) run too" );
 		}
-		Check( refused, "P15ct.8 MayRun: going home, led by a Rebel, led by Special Force (following or stopped by its rescuer), escaping alone, rescued or dead never run" );
-		RunIn f = ok;
-		f.following = true;
-		Check( !MayRun( f ), "P15ct.8 MayRun: a hostage that follows somebody does not run" );
+		bool refused = true;
+		for( Control c : { Control::EscapingAlone, Control::Rescued, Control::Dead, Control::Count, (Control)99 } )
+		{
+			RunIn x = ok;
+			x.control = c;
+			refused = refused && !MayRun( x ) && HoldWhyFor( x, nullptr ) == HoldWhy::Control;
+		}
+		Check( refused, "P15cx.1 MayRun: escaping alone, rescued, dead or out of range never run (control)" );
+		RunIn cw = ok;
+		cw.cowerWalking = true;
+		Check( HoldWhyFor( cw, nullptr ) == HoldWhy::Control, "P15cx.1 MayRun: a hostage still walking to its cover does not start (control)" );
 		RunIn bl = ok;
 		bl.blinded = true;
-		Check( !MayRun( bl ), "P15ct.8 MayRun: a blinded hostage does not run" );
-		RunIn sf = ok;
-		sf.sfSeenNear = true;
-		Check( !MayRun( sf ), "P15ct.8 MayRun: not while a Special Force member it sees is within 20 m" );
-		RunIn early = ok;
-		early.liveFor = 9.9f;
-		Check( !MayRun( early ), "P15ct.8 MayRun: not in the first 10 s of the Live phase (9.9 s)" );
-		early.liveFor = 10.0f;
-		Check( MayRun( early ), "P15ct.8 MayRun: at 10.0 s it may" );
+		Check( HoldWhyFor( bl, nullptr ) == HoldWhy::Blinded, "P15cx.1 MayRun: a blinded hostage does not run (blinded)" );
+		RunIn ns = ok;
+		ns.lineOfSight = false;
+		Check( HoldWhyFor( ns, nullptr ) == HoldWhy::NotSeen && !MayRun( ns ), "P15cx.1 MayRun: a zone 50 m away behind a wall is not run to (not-seen, AC3)" );
+		RunIn tooFar = ok;
+		tooFar.straightU = 50.01f * m;
+		Check( HoldWhyFor( tooFar, nullptr ) == HoldWhy::Far, "P15cx.1 MayRun: a zone in sight at 50.01 m is too far (far, AC4)" );
+		RunIn nr = ok;
+		nr.routeU = -1.0f;
+		Check( HoldWhyFor( nr, nullptr ) == HoldWhy::NoRoute, "P15cx.1 MayRun: no hostage route (no-route, AC5)" );
+		nr.routeU = NAN;
+		Check( HoldWhyFor( nr, nullptr ) == HoldWhy::NoRoute, "P15cx.1 MayRun: a NaN route is no route" );
+		RunIn rl = ok;
+		rl.routeU = 75.01f * m;
+		Check( HoldWhyFor( rl, nullptr ) == HoldWhy::RouteLong, "P15cx.1 MayRun: a route of 75.01 m is too long (route-long, AC5)" );
+		RunIn zero = ok;
+		zero.routeU = 0.0f;
+		zero.straightU = 0.0f;
+		Check( MayRun( zero ), "P15cx.1 MayRun: standing in the zone (0 m, route 0) runs" );
 		RunIn unsafe = ok;
 		unsafe.safe = false;
-		Check( !MayRun( unsafe ), "P15ct.8 MayRun: not when it is not safe" );
+		Check( HoldWhyFor( unsafe, nullptr ) == HoldWhy::Fight && !MayRun( unsafe ), "P15cx.1 MayRun: not safe with no reason given is a fight" );
+		Check( HoldWhyFor( unsafe, "fight" ) == HoldWhy::Fight && HoldWhyFor( unsafe, "rebel-seen" ) == HoldWhy::RebelSeen && HoldWhyFor( unsafe, "rebel-near" ) == HoldWhy::RebelNear && HoldWhyFor( unsafe, "route" ) == HoldWhy::Route,
+			"P15cx.1 HoldWhyFor: the unsafe reason is passed through (AC6)" );
 	}
-	Check( MayRun( { (Trait)9, Control::Held, false, false, false, 60.0f, 50.0f * m, true } ) && !MayRun( { (Trait)9, Control::Held, false, false, false, 60.0f, 50.1f * m, true } ), "P15ct.8 MayRun: an out-of-range trait has the neutral reach (50 m)" );
-	Check( MayRun( { Trait::Brave, Control::Held, false, false, false, 60.0f, 79.0f * m, true } ) && !MayRun( { Trait::Neutral, Control::Held, false, false, false, 60.0f, 79.0f * m, true } ) && !MayRun( { Trait::Coward, Control::Held, false, false, false, 60.0f, 40.0f * m, true } ),
-		"P15ct.8 MayRun: the reach differs by trait (a 79 m route: brave yes, neutral no; a 40 m route: coward no)" );
+	// AC7: a Special Force member near and the first 10 s of Live no longer hold: there is no input for them
+	const RunIn sf = { Trait::Neutral, Control::Held, false, false, true, 30.0f * m, 40.0f * m, true };
+	Check( MayRun( sf ), "P15cx.1 MayRun: nothing but sight, distance, route, control and safety decides (AC7: no Special Force or round-start hold)" );
+	// the order of the reasons: control, blinded, not-seen, far, no-route, route-long, then the safety reason
+	RunIn all = { Trait::Brave, Control::Dead, true, true, false, 99.0f * m, -1.0f, false };
+	Check( HoldWhyFor( all, "route" ) == HoldWhy::Control, "P15cx.1 HoldWhyFor: control first" );
+	all.control = Control::Held;
+	all.cowerWalking = false;
+	Check( HoldWhyFor( all, "route" ) == HoldWhy::Blinded, "P15cx.1 HoldWhyFor: then blinded" );
+	all.blinded = false;
+	Check( HoldWhyFor( all, "route" ) == HoldWhy::NotSeen, "P15cx.1 HoldWhyFor: then not-seen" );
+	all.lineOfSight = true;
+	Check( HoldWhyFor( all, "route" ) == HoldWhy::Far, "P15cx.1 HoldWhyFor: then far" );
+	all.straightU = 10.0f * m;
+	Check( HoldWhyFor( all, "route" ) == HoldWhy::NoRoute, "P15cx.1 HoldWhyFor: then no-route" );
+	all.routeU = 99.0f * m;
+	Check( HoldWhyFor( all, "route" ) == HoldWhy::RouteLong, "P15cx.1 HoldWhyFor: then route-long" );
+	all.routeU = 10.0f * m;
+	Check( HoldWhyFor( all, "route" ) == HoldWhy::Route, "P15cx.1 HoldWhyFor: then the safety reason" );
+	const char *want[] = { "", "control", "blinded", "not-seen", "far", "no-route", "route-long", "fight", "rebel-seen", "rebel-near", "route" };
+	bool names = true;
+	for( int i = 0; i < (int)HoldWhy::Count; i++ )
+		names = names && !strcmp( HoldWhyName( (HoldWhy)i ), want[i] );
+	Check( names && HoldWhyName( HoldWhy::Count )[0] == 0 && HoldWhyName( (HoldWhy)200 )[0] == 0, "P15cx.1 HoldWhyName: every reason has its name, empty out of range" );
+}
+
+// P15cx.1 (H146): what a run-ahead does when it ends without the rescue, and who gets the frag
+void TestAfterRunAhead( void )
+{
+	using namespace tf_hostage_lost;
+	const float m = 39.37f;
+	Check( AfterRunAheadFor( true, 10.0f * m, true ) == AfterRunAhead::Rejoin && AfterRunAheadFor( true, 0.0f, true ) == AfterRunAhead::Rejoin, "P15cx.1 AfterRunAheadFor: a living Special Force leader within 10 m in sight: rejoin" );
+	Check( AfterRunAheadFor( true, 10.01f * m, true ) == AfterRunAhead::Lost, "P15cx.1 AfterRunAheadFor: 10.01 m: Lost" );
+	Check( AfterRunAheadFor( true, 5.0f * m, false ) == AfterRunAhead::Lost, "P15cx.1 AfterRunAheadFor: not in sight: Lost" );
+	Check( AfterRunAheadFor( false, 5.0f * m, true ) == AfterRunAhead::Lost, "P15cx.1 AfterRunAheadFor: dead or no longer Special Force: Lost" );
+	Check( AfterRunAheadFor( true, -1.0f, true ) == AfterRunAhead::Lost, "P15cx.1 AfterRunAheadFor: a negative distance is Lost" );
+	Check( RunAheadFragTo( true, true ) && !RunAheadFragTo( false, true ) && !RunAheadFragTo( true, false ) && !RunAheadFragTo( false, false ), "P15cx.1 RunAheadFragTo: only a connected player still on Special Force (alive or dead)" );
 }
 
 // P15ct.8 (H108): the reaction on the way, every combination of its four inputs
@@ -859,6 +891,7 @@ void TestHostageControl( void )
 	exp[(int)H][(int)Event::ZoneRunStart] = E;
 	exp[(int)L][(int)Event::ZoneRunStart] = E;
 	exp[(int)E][(int)Event::ZoneRunEnd] = H;
+	exp[(int)S][(int)Event::RunAhead] = E;	// P15cx.1 (H146)
 	bool all = true;
 	int bad = 0;
 	for( int c = 0; c < nc; c++ )
@@ -878,7 +911,7 @@ void TestHostageControl( void )
 			const Control to = Transition( (Control)c, (Event)e );
 			noRemoved = noRemoved && ( to == H || to == S || to == L || to == E || to == X || to == D );
 		}
-	Check( noRemoved && (int)Control::Count == 6 && (int)Event::Count == 9, "P15cv.2 Transition: the state list is Held, Led by Special Force, Lost, Escaping alone, Rescued, Dead and no event leads outside it (H125)" );
+	Check( noRemoved && (int)Control::Count == 6 && (int)Event::Count == 10, "P15cv.2 Transition: the state list is Held, Led by Special Force, Lost, Escaping alone, Rescued, Dead and no event leads outside it (H125)" );
 	Check( Transition( Control::LedBySf, Event::StoppedBySf ) == Control::LedBySf, "P15cq.3 Transition: the Special Force leader's stop leaves it his (H59)" );
 	Check( Transition( Control::Lost, Event::LeaderDied ) == Control::Lost && Transition( Control::Held, Event::LeaderLeft ) == Control::Held, "P15cv.2 Transition: a leader event changes only a Led by Special Force hostage (a Held or Lost hostage stays)" );
 	Check( Transition( Control::Rescued, Event::Killed ) == Control::Rescued && Transition( Control::Dead, Event::Rescued ) == Control::Dead && Transition( Control::Dead, Event::SfFollow ) == Control::Dead, "P15cq.3 Transition: Rescued and Dead end a hostage" );
@@ -911,6 +944,30 @@ void TestHostageControl( void )
 	Check( lost.now == Control::Lost, "P15cq.3 Apply: a run end with no run changes nothing" );
 	Apply( lost, Event::Killed, 0, 6.0f );
 	Check( lost.now == Control::Dead && lost.leader == 0, "P15cq.3 Apply: Killed" );
+	// P15cx.1 (H146): a hostage led by Special Force runs ahead to a zone it saw
+	ControlState ra;
+	Apply( ra, Event::SfFollow, 5, 1.0f );
+	Apply( ra, Event::RunAhead, 0, 2.0f );
+	Check( ra.now == Control::EscapingAlone && ra.beforeRun == Control::LedBySf && ra.runAheadLeader == 5 && ra.leader == 0, "P15cx.1 Apply: a run-ahead keeps the leader it left and the state it came from" );
+	Apply( ra, Event::ZoneRunEnd, 0, 3.0f );
+	Check( ra.now == Control::Lost && ra.runAheadLeader == 5, "P15cx.1 Apply: a run-ahead that ends without the rescue is Lost (the server rejoins the leader)" );
+	Apply( ra, Event::SfFollow, 5, 4.0f );
+	Check( ra.now == Control::LedBySf && ra.runAheadLeader == 0 && ra.leader == 5, "P15cx.1 Apply: a Special Force follow clears the run-ahead leader" );
+	Apply( ra, Event::RunAhead, 0, 5.0f );
+	Apply( ra, Event::Rescued, 0, 6.0f );
+	Check( ra.now == Control::Rescued && ra.runAheadLeader == 0, "P15cx.1 Apply: Rescued clears the run-ahead leader" );
+	ControlState rb;
+	Apply( rb, Event::SfFollow, 6, 1.0f );
+	Apply( rb, Event::RunAhead, 0, 2.0f );
+	Apply( rb, Event::Killed, 0, 3.0f );
+	ControlState rc;
+	Apply( rc, Event::SfFollow, 6, 1.0f );
+	Apply( rc, Event::RunAhead, 0, 2.0f );
+	Apply( rc, Event::RoundStart, 0, 3.0f );
+	Check( rb.runAheadLeader == 0 && rc.runAheadLeader == 0 && rc.now == Control::Held, "P15cx.1 Apply: Killed and RoundStart clear the run-ahead leader" );
+	ControlState rd;
+	Apply( rd, Event::RunAhead, 0, 1.0f );
+	Check( rd.now == Control::Held && rd.runAheadLeader == 0, "P15cx.1 Apply: a run-ahead from any other state changes nothing" );
 
 	// the queries, for every state
 	bool queries = true;
@@ -927,7 +984,7 @@ void TestHostageControl( void )
 		names = names && ControlName( (Control)c )[0] != 0;
 	for( int e = 0; e < ne; e++ )
 		names = names && EventName( (Event)e )[0] != 0;
-	Check( names && !strcmp( ControlName( Control::LedBySf ), "led-sf" ) && !strcmp( ControlName( Control::EscapingAlone ), "escaping" ) && !strcmp( EventName( Event::StoppedBySf ), "stopped-sf" ), "P15cq.3 ControlName / EventName: every value has a name" );
+	Check( names && !strcmp( ControlName( Control::LedBySf ), "led-sf" ) && !strcmp( ControlName( Control::EscapingAlone ), "escaping" ) && !strcmp( EventName( Event::StoppedBySf ), "stopped-sf" ) && !strcmp( EventName( Event::RunAhead ), "run-ahead" ), "P15cq.3 ControlName / EventName: every value has a name" );
 	Check( ControlName( Control::Count )[0] == 0 && ControlName( (Control)200 )[0] == 0 && EventName( Event::Count )[0] == 0 && EventName( (Event)200 )[0] == 0, "P15cq.3 names: out of range is empty" );
 }
 
@@ -1783,9 +1840,10 @@ static void HostageSelfTest_f( void )
 	TestDeathAndFlinchRoles();
 	TestHostageControl();
 	TestLostPlan();
-	TestRunReach();
+	TestSeeReach();
 	TestSafe();
 	TestMayRun();
+	TestAfterRunAhead();
 	TestRunReaction();
 	TestZoneRunReaction();
 	TestDecideCall();

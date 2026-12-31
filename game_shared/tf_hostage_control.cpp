@@ -34,6 +34,8 @@ Control Transition( Control from, Event e )
 		return ( from == Control::Held || from == Control::Lost ) ? Control::EscapingAlone : from;
 	case Event::ZoneRunEnd:
 		return from == Control::EscapingAlone ? Control::Held : from;	// Apply restores Lost when it was Lost before the run
+	case Event::RunAhead:	// P15cx.1, H146: a hostage led by Special Force that sees a zone runs in alone
+		return from == Control::LedBySf ? Control::EscapingAlone : from;
 	case Event::Rescued:
 		return Living( from ) ? Control::Rescued : from;
 	case Event::Killed:
@@ -49,8 +51,15 @@ void Apply( ControlState &s, Event e, int leader, float now )
 	Control to = Transition( before, e );
 	if( e == Event::ZoneRunStart && to == Control::EscapingAlone && before != Control::EscapingAlone )
 		s.beforeRun = before;
+	if( e == Event::RunAhead && to == Control::EscapingAlone && before == Control::LedBySf )
+	{
+		s.beforeRun = before;
+		s.runAheadLeader = s.leader;
+	}
 	if( e == Event::ZoneRunEnd && before == Control::EscapingAlone )
-		to = s.beforeRun == Control::Lost ? Control::Lost : Control::Held;
+		to = s.beforeRun == Control::LedBySf ? Control::Lost : ( s.beforeRun == Control::Lost ? Control::Lost : Control::Held );
+	if( e == Event::RoundStart || e == Event::SfFollow || e == Event::Rescued || e == Event::Killed )
+		s.runAheadLeader = 0;
 	s.now = to;
 	if( to == Control::LedBySf )
 	{
@@ -94,6 +103,7 @@ const char *EventName( Event e )
 	case Event::ZoneRunEnd: return "zone-run-end";
 	case Event::Rescued: return "rescued";
 	case Event::Killed: return "killed";
+	case Event::RunAhead: return "run-ahead";
 	default: return "";
 	}
 }

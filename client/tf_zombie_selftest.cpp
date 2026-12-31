@@ -724,6 +724,25 @@ void TestInfectsOnHit( void )
 	Check( infects == 1 && onlyAllTrue, "InfectsOnHit: of the 8 combinations of the three inputs only all-true infects (armour and hit group are not inputs)" );
 }
 
+void TestDropsOnZombify( void )
+{
+	using tf_zombie_rules::ZombifyCause;
+	using tf_zombie_rules::DropsWeaponsOnZombify;
+	using tf_zombie_type::RoundKind;
+	Check( DropsWeaponsOnZombify( RoundKind::Classic, ZombifyCause::Infect ), "DropsWeaponsOnZombify: Classic + Infect drops" );
+	Check( DropsWeaponsOnZombify( RoundKind::Classic, ZombifyCause::First ), "DropsWeaponsOnZombify: Classic + First drops (Q9)" );
+	Check( !DropsWeaponsOnZombify( RoundKind::Classic, ZombifyCause::Test ) && !DropsWeaponsOnZombify( RoundKind::Classic, ZombifyCause::SurvivorRound ) && !DropsWeaponsOnZombify( RoundKind::Classic, ZombifyCause::Nemesis ), "DropsWeaponsOnZombify: Classic + Test / SurvivorRound / Nemesis does not" );
+	bool anyOther = false;
+	for( int c = 0; c < 5; c++ )
+	{
+		anyOther = anyOther || DropsWeaponsOnZombify( RoundKind::Survivor, (ZombifyCause)c ) || DropsWeaponsOnZombify( RoundKind::Nemesis, (ZombifyCause)c );
+	}
+	Check( !anyOther, "DropsWeaponsOnZombify: a Survivor or Nemesis round never drops, whatever the cause" );
+	Check( tf_zombie_rules::CauseFromWhy( "first" ) == ZombifyCause::First && tf_zombie_rules::CauseFromWhy( "infect" ) == ZombifyCause::Infect
+		&& tf_zombie_rules::CauseFromWhy( "survivor-round" ) == ZombifyCause::SurvivorRound && tf_zombie_rules::CauseFromWhy( "nemesis" ) == ZombifyCause::Nemesis, "CauseFromWhy: the four callers' texts" );
+	Check( tf_zombie_rules::CauseFromWhy( "test" ) == ZombifyCause::Test && tf_zombie_rules::CauseFromWhy( "" ) == ZombifyCause::Test && tf_zombie_rules::CauseFromWhy( nullptr ) == ZombifyCause::Test, "CauseFromWhy: test, empty and null are Test" );
+}
+
 void TestHumanDamageHurtsZombie( void )
 {
 	using tf_damage_kind::Kind;
@@ -1180,6 +1199,7 @@ void ZombieSelfTest_f( void )
 	TestZombieSpeed();
 	TestSkillClock();
 	TestSkillText();
+	TestDropsOnZombify();
 	TestCountdownSound();
 	TestRoundSounds();
 	TestFirstZombieCount();

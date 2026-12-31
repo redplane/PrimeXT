@@ -25,39 +25,47 @@ LostPlan LostPlanFor( tf_hostage_rules::Trait t );			// Coward -> RandomRuns; Ne
 const char *LostPlanName( LostPlan p );					// "cover" "runs"; "" out of range
 bool RunLengthOk( float pathLen );					// kCowardRunMin <= pathLen <= kCowardRunMax (edges inside)
 
-// P15ct.8 (H105 to H109): a hostage that follows nobody runs to a rescue zone when the way is safe (replaces the P15cq.6 line-of-sight reach, H73)
+// P15cx.1 (H144 to H147): a hostage that SEES a rescue zone within 50 m runs to it when it is safe (replaces the P15ct.8 route reach, H105 to H109)
 constexpr float kScatterMin = 5.0f * 39.37f, kScatterMax = 10.0f * 39.37f, kTowardShooterChance = 0.25f;	// a scared coward's random spots, and the chance a pick leans toward the shooter
-constexpr float kRunReachBrave = 80.0f * 39.37f, kRunReachNeutral = 50.0f * 39.37f, kRunReachCoward = 30.0f * 39.37f;	// H105: the hostage route to a zone, by trait
-float RunReach( tf_hostage_rules::Trait t );				// Brave 80 m, Neutral 50 m, Coward 30 m; out of range 50 m
-constexpr float kQuietRadius = 15.0f * 39.37f, kQuietBrave = 3.0f, kQuietNeutral = 5.0f, kQuietCoward = 8.0f;	// H107 (a): no shot, impact or blast within 15 m for 3 / 5 / 8 s
-constexpr float kRebelHeard = 8.0f * 39.37f, kRouteRebelRadius = 10.0f * 39.37f, kZoneRebelRadius = 12.0f * 39.37f, kRouteSampleStep = 2.0f * 39.37f;	// H107 (b), (c), (d)
-constexpr float kWaitForSf = 20.0f * 39.37f, kRoundStartHold = 10.0f, kRunRebelSeen = 15.0f * 39.37f;	// H106, H109, H108
+constexpr float kSeeReach = 50.0f * 39.37f;				// H144: straight line from its eyes to the nearest point of the zone (every trait alike, H145)
+constexpr float kRouteCap = 75.0f * 39.37f;				// H144: the hostage route to that zone
+constexpr float kRejoinRadius = 10.0f * 39.37f;				// H146: a run-ahead that ends without the rescue goes back to its leader when he is this near and in sight
+constexpr float kQuietRadius = 15.0f * 39.37f, kQuietBrave = 3.0f, kQuietNeutral = 5.0f, kQuietCoward = 8.0f;	// H147: no shot, impact or blast within 15 m for 3 / 5 / 8 s
+constexpr float kRebelHeard = 8.0f * 39.37f, kRouteRebelRadius = 10.0f * 39.37f, kRouteSampleStep = 2.0f * 39.37f, kRunRebelSeen = 15.0f * 39.37f;	// H147, H108
 float QuietWindow( tf_hostage_rules::Trait t );				// 3 / 5 / 8 s; out of range 5 s
+bool ZoneInReach( bool lineOfSight, float straightU );			// lineOfSight && 0 <= straightU <= kSeeReach (NaN false)
+bool RouteWithinCap( float routeU );					// 0 <= routeU <= kRouteCap (< 0 = no route, NaN false)
 struct SafetyIn
 {
 	float sinceFight;	// seconds since the last shot, impact or blast within kQuietRadius (a large number = never)
 	float sinceRebelSeen;	// seconds since it last saw a living Rebel (the H9 rule: line of sight, 25 m, a ghost is never seen)
 	float nearestRebel;	// u, any living Rebel (ghosts included)
-	bool routeWatched;	// (c) a living Rebel within kRouteRebelRadius of a route sample with a line of sight to it
-	bool zoneHeld;		// (d) a living Rebel within kZoneRebelRadius of the zone goal with a line of sight to it
+	bool routeWatched;	// a living Rebel within kRouteRebelRadius of a route sample (the route ends in the zone) with a line of sight to it
 };
-// sinceFight >= the trait's window, sinceRebelSeen >= the window, nearestRebel > kRebelHeard (8.01 m is safe), no watched route, no held zone
+// sinceFight >= the trait's window, sinceRebelSeen >= the window, nearestRebel > kRebelHeard (8.01 m is safe), no watched route
 bool Safe( tf_hostage_rules::Trait t, const SafetyIn &s );
-// the first failing check in the order "fight" "rebel-seen" "rebel-near" "route" "zone"; nullptr when safe
+// the first failing check in the order "fight" "rebel-seen" "rebel-near" "route"; nullptr when safe
 const char *UnsafeWhy( tf_hostage_rules::Trait t, const SafetyIn &s );
 struct RunIn
 {
 	tf_hostage_rules::Trait trait;
-	tf_hostage_control::Control control;
-	bool following, blinded;
-	bool sfSeenNear;	// a living Special Force member it sees within kWaitForSf
-	float liveFor;		// seconds since the round went Live
-	float routeLen;		// the hostage route to the nearest reachable zone goal (u); < 0 = none
-	bool safe;		// Safe( ... )
+	tf_hostage_control::Control control;	// Held, Lost or Led by Special Force may run; Escaping alone, Rescued, Dead never
+	bool cowerWalking;			// a coward on its way to cover does not start yet
+	bool blinded;
+	bool lineOfSight;			// a clear line from its eyes to a sampled point of the zone
+	float straightU;			// eyes to the nearest point of the zone (u)
+	float routeU;				// the hostage route to the zone (u); < 0 = none
+	bool safe;				// Safe( ... )
 };
-// H105, H106, H109: control Held or Lost (cowering too), following nobody, not blinded, no Special Force member seen near, liveFor >= kRoundStartHold, 0 <= routeLen <= RunReach( trait ), safe.
-// A hostage led by Special Force (following or stopped by its rescuer), escaping alone, rescued or dead never runs (the control state says it)
-bool MayRun( const RunIn &in );
+enum class HoldWhy : unsigned char { None = 0, Control, Blinded, NotSeen, Far, NoRoute, RouteLong, Fight, RebelSeen, RebelNear, Route, Count };
+// the first reason in the enum order; the safety reason is `unsafeWhy` (UnsafeWhy's text) when !in.safe ("fight" when null); None = may run
+HoldWhy HoldWhyFor( const RunIn &in, const char *unsafeWhy );
+bool MayRun( const RunIn &in );						// HoldWhyFor( in, nullptr ) == None
+const char *HoldWhyName( HoldWhy w );					// "" "control" "blinded" "not-seen" "far" "no-route" "route-long" "fight" "rebel-seen" "rebel-near" "route"; "" out of range
+// H146: a run that started from Led by Special Force and ended without the rescue
+enum class AfterRunAhead : unsigned char { Rejoin = 0, Lost };
+AfterRunAhead AfterRunAheadFor( bool leaderAliveSf, float leaderDistU, bool leaderSeen );	// Rejoin when alive on Special Force, within kRejoinRadius (edge inside) and in sight; else Lost
+bool RunAheadFragTo( bool leaderConnected, bool leaderOnSf );		// H146: the rescue frag goes to the leader it left while he is connected and on Special Force
 enum class ZoneRunReaction : unsigned char { Continue = 0, TakeCover, CowardScatter };
 // no fight near the hostage or the zone: Continue; a fight: a brave or neutral takes cover, a coward scatters
 ZoneRunReaction ZoneRunReactionFor( tf_hostage_rules::Trait t, bool fightNearSelf, bool fightNearZone );

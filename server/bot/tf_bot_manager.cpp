@@ -27,6 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_perception.h"
 #include "bot/tf_bot_map.h"
 #include "bot/tf_bot_team.h"
+#include "bot/tf_bot_route_learn_server.h"
 #include "bot/tf_bot_flank_run.h"
 #include "bot/tf_bot_cover_board.h"
 #include "bot/tf_bot_shieldcarry.h"
@@ -957,6 +958,7 @@ void tf_bot_manager::LevelStart( void )
 	tf_bot_map::LevelInit();		// phase C: the bomb sites of the map
 	tf_bot_team::Reset();
 	tf_bot_flank_server::Reset();		// P15cm.7
+	tf_bot_route_learn_server::Reset();		// P15cx.2 (H158): the route record of the map is loaded when the plan first needs it
 	tf_bot_zombie_server::LevelStart();		// P15ci.5
 	tf_bot_chat_server::LevelStart();		// P15co.5: the lines file, every bot forgotten
 	tf_bot_cover::Reset();		// P15bb.7
@@ -976,6 +978,7 @@ void tf_bot_manager::LevelStart( void )
 
 void tf_bot_manager::LevelEnd( void )
 {
+	tf_bot_route_learn_server::LevelShutdown();		// P15cx.2 (H158): the route record is written at the map end when it changed
 	for( int i = 0; i < 33; i++ )
 		Remove( i );
 	// P15ca.21: the humans of this level are expected back; the pending list is cleared here (not at the next start) so the ClientConnect the engine makes for each returning client survives

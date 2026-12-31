@@ -149,7 +149,7 @@ private:
 	bool ZoneRunning( void ) const { return m_zrPhase != ZrPhase::Off && m_control.now == tf_hostage_control::Control::EscapingAlone; }
 	bool ServiceZoneRun( float now );				// true = the zone run handled the movement of this think
 	bool TryStartZoneRun( float now );				// P15ct.8 (H105 to H109): eligible (Held or Lost, cowering too, not following, not blinded), safe, a hostage route to a zone within its reach: starts (ZoneRunStart)
-	bool PlanZoneRoute( const Vector &feet, float now, float maxStraight, ZonePlan &out );	// the shortest hostage route from feet to the goal of a zone within maxStraight (a straight line to its box); true = found (out.ok, out.len in u)
+	bool PlanZoneRoute( const Vector &feet, float now, float maxStraight, ZonePlan &out, unsigned zoneMask = ~0u );	// the shortest hostage route from feet to the goal of a zone within maxStraight (a straight line to its box) and in zoneMask (bit i = zone i, P15cx.1); true = found (out.ok, out.len in u)
 	bool RebelsWatch( const Vector *pts, int n, float radius, int maxTraces ) const;	// H107 (c), (d): a living Rebel (ghosts too) within radius of one of the points with a line of sight to it (more than maxTraces to make: true)
 	float NearestRebelDist( Vector &pos ) const;			// H107 (b): the nearest living Rebel (ghosts too), feet to feet; 1e9 and pos unchanged with none
 	void BuildRoute( const tf_nav::Path &p, const Vector &feet, ZonePlan &out );	// the hostage route as points every 2 m; out.len = its length
@@ -208,6 +208,8 @@ private:
 	char m_lastVoiceFile[64] = {};
 	EHANDLE m_hLeader;
 	tf_hostage_control::ControlState m_control;			// P15cq.3 (not saved: a hostage is created again at every round start, a load keeps it Held)
+	EHANDLE m_hRunAheadLeader;					// P15cx.1 (H146): the Special Force leader this hostage left to run to a zone it saw (his frag when it is rescued)
+	bool m_zrNoRouteLogged = false;					// P15cx.1: "hold why=no-route" is logged once per round
 	EHANDLE m_hCtlLeader;						// the player the control state names (it outlives a stop of a Special Force leader, H59)
 	Vector m_holdSpot;						// where the map placed it (D3.7)
 	int m_bFollowing = 0, m_bPaused = 0, m_bCowering = 0, m_bHasCover = 0;
@@ -242,7 +244,7 @@ private:
 	Vector m_zrGoal, m_zrPoint, m_zrFight, m_zrScatterGoal, m_zrShooter, m_zrLast[6];
 	bool m_zrInside = true, m_zrScatterSet = false, m_zrToward = false;
 	// P15ct.8 (not saved): what it saw, and the route of the run
-	float m_lastRebelSeen = -1000.0f, m_lastRebelSeenNear = -1000.0f, m_lastSfNear = -1000.0f, m_zrNextSearch = 0.0f, m_zrHoldLog = -1000.0f, m_zrWatchAt = -1000.0f, m_zrHoldStart = 0.0f;
+	float m_lastRebelSeen = -1000.0f, m_lastRebelSeenNear = -1000.0f, m_zrNextSearch = 0.0f, m_zrHoldLog = -1000.0f, m_zrWatchAt = -1000.0f, m_zrHoldStart = 0.0f;
 	bool m_zrWatched = false;
 	mutable int m_zrWatcher = 0;
 	mutable float m_zrWatcherDist = 0.0f;			// the Rebel RebelsWatch found last (player index, his distance to the point), for the hold log
@@ -321,8 +323,9 @@ public:
 	int DevSeqVariantCount( tf_hostage_rules::Seq r ) const { return m_seqVarN[(int)r]; }
 	int DevZonePhase( void ) const { return (int)m_zrPhase; }		// P15cq.6: 0 off, 1 run, 2 cover pick, 3 cover go, 4 cover hold, 5 scatter
 	bool DevZoneRunning( void ) const { return ZoneRunning(); }
+	int DevRunAheadLeader( void ) const { return m_control.runAheadLeader; }	// P15cx.1: the Special Force leader a run-ahead left (entity index, 0 none)
 	const char *DevHoldWhy( void ) const { return m_zrHoldWhy; }	// P15ct.8: the last "hold why=" reason ("" none)
-	void DevHoldClear( void ) { m_zrHoldWhy = ""; m_zrPlan.ok = false; m_zrNextSearch = 0.0f; m_zrHoldLog = -1000.0f; m_lastRebelSeen = m_lastRebelSeenNear = m_lastSfNear = -1000.0f; }	// a test put it somewhere else: nothing it saw before counts
+	void DevHoldClear( void ) { m_zrHoldWhy = ""; m_zrPlan.ok = false; m_zrNextSearch = 0.0f; m_zrHoldLog = -1000.0f; m_lastRebelSeen = m_lastRebelSeenNear = -1000.0f; }	// a test put it somewhere else: nothing it saw before counts
 	bool DevPlanRoute( const Vector &feet, ZonePlan &out ) { return PlanZoneRoute( feet, gpGlobals->time, 1e9f, out ); }
 	bool DevRouteHeld( void ) { m_zrWatchAt = -1000.0f; return RouteHeld( gpGlobals->time ); }
 	float DevLastRebelSeenAgo( void ) const { return gpGlobals->time - m_lastRebelSeen; }

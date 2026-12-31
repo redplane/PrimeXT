@@ -11,10 +11,12 @@ the Free Software Foundation, either version 3 of the License, or
 #include "extdll.h"
 #include "util.h"
 #include "bot/tf_bot_flank.h"
+#include "bot/tf_bot_escort.h"
+#include "bot/tf_bot_escort_routes.h"
 
 namespace tf_bot_flank_server
 {
-enum class Role : unsigned char { None = 0, Route, Wave1, Wave2, Leader, Escort, Flanker };	// P15ct.5: Leader, Escort and Flanker are the roles of the escort plan of a hostage round
+enum class Role : unsigned char { None = 0, Route, Wave1, Wave2, Leader, Escort, Flanker, Rescuer, Attacker };	// P15ct.5: Leader, Escort and Flanker are the roles of the escort plan of a hostage round
 const char *RoleName( Role r );
 enum class Objective : unsigned char { None = 0, Hostages, Bomb, Escort };	// P15ct.5: Escort = a hostage round (the plan goes from the hostages to the zone); Hostages = the P15cq.10 routes to the hostages (only with tf_dev_rebel_old / tf_dev_sf_old)
 
@@ -47,12 +49,30 @@ int LeaderOf( int group );		// the Special Force bot that leads most of the grou
 bool CallerFor( int slot, int &group );	// the bot is the caller (no followers yet) of a group
 int FetchFor( int slot );		// the hostage entity this bot was told to fetch (call and lead), 0 none
 int CoverFor( int slot );		// the hostage entity that runs alone to a zone and this bot covers (H112), 0 none
+// ---- P15cx.2 (H135 to H138, H149 to H154, H158): the rescue plan (rescuers and attackers) of a hostage round ----
+bool RescueOn( void );			// the rescue plan is the Special Force plan of a hostage round (the real game always; the test build unless tf_dev_sf_old 1 or tf_dev_sf_escort 1)
+bool Rescuing( void );			// a rescue plan is held and has not ended
+bool IsRescuer( int slot );
+int AttackGroupOf( int slot );		// the hostage group of the route an attacker sweeps, -1 none (Hunt from the start)
+int AttackRouteOf( int slot );		// the candidate route (0 based, tf_bot_escort_routes) an attacker sweeps, -1 none
+bool SweepToZone( int slot );		// the attacker starts at the hostage end and sweeps toward the zone (false: it starts at the zone end)
+bool HostagesNeedRescue( void );	// some living hostage is not rescued yet (false: every Special Force bot hunts)
+bool LongRifle( int slot );		// the attacker was given a sniper or marksman rifle for the long halls
+int RescuerRoute( int slot );		// a rescuer's chosen candidate route (>= 0), -1 = wait in cover (none clear yet), -2 = not a rescuer or no route to choose
+float RescuerWaited( int slot );	// the seconds this rescuer has waited for a clear route
+tf_bot_escort::RouteState RouteStateOf( int group, int route );
+float RescuerToZone( int group );	// the nearest rescuer with followers of that group: his straight distance to the zone (-1 none)
+bool RescuerAlong( int group, int route, float &along );		// a rescuer with followers within 10 m of that route: his progress along it (u from the hostage end)
+const char *RoleNameOf( int slot );	// "rescuer" "attacker" "leader" ... for the log lines
 #ifdef TF_DEV_TESTS
 bool SfOld( void );			// tf_dev_sf_old 1: the Special Force bots of a hostage round play as before P15ct.5 (the "before" of the before / after evidence)
 #endif
 #ifdef TF_DEV_TESTS
 void DevForcePush( tf_bot_flank::PushWhy why );	// tf_test_bot_flank
-void DevForgetPlan( void );				// the next Frame makes a new plan
+void DevForgetPlan( void );
+void DevSeedRecord( int group, int cand, float used, float rescued, float lost );	// tf_dev_route_learn_seed: the record of a candidate route (the plan of the next round reads it)
+void DevPrintRecords( void );		// tf_dev_route_learn_print: every candidate's record, value and score
+bool DevRoute( int slot, int &group, int &cand );				// the next Frame makes a new plan
 void DevDraw( void );					// tf_dev_bot_flank_draw: the routes as beams to the host
 #endif
 }
