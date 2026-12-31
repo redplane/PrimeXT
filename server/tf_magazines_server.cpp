@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "player.h"
 #include "weapons.h"
 #include "tf_magazines_server.h"
+#include "tf_zombie_server.h"
 #include "weapons/tf_magazines.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_ammo.h"
@@ -57,6 +58,8 @@ void ResetLimits( CBasePlayer *pl )
 	pl->m_tfMagLoadoutTypes = 0;
 	for( int i = 0; i < MAX_AMMO_SLOTS; i++ )
 		pl->m_tfMagBought[i] = 0;
+	for( int i = 0; i < MAX_AMMO_SLOTS; i++ )
+		pl->m_tfMagGuns[i] = 0;
 	pl->m_tfMagEquipping = false;
 	pl->m_tfMagLimited = false;
 	pl->m_tfMagNextCapLog = 0.0f;
@@ -89,6 +92,11 @@ EquipScope::~EquipScope()
 		m_pl->m_tfMagEquipping = m_was;
 }
 
+static tf_magazines::Context ZombieContext( void )
+{
+	return tf_zombie_server::MatchOn() ? tf_magazines::Context::Zombie : tf_magazines::Context::Normal;
+}
+
 int GiveSpare( CBasePlayer *pl, const char *classname )
 {
 	if( !Limited( pl ))
@@ -97,12 +105,19 @@ int GiveSpare( CBasePlayer *pl, const char *classname )
 	int idx = -1, wid = -1;
 	if( !row || !TypeOf( classname, &idx, &wid ))
 		return 0;
-	const int mags = tf_magazines::SpareAtSpawn( row->kind );
-	int limit = pl->m_tfAmmoLimit[idx] + mags * row->magazine;
+	// P15cw.2: the guns' spare of the type (the bought packs are given after the guns), raised to the Zombie floor in a Zombie match
+	const tf_magazines::Context ctx = ZombieContext();
+	const int bought = pl->m_tfMagBought[idx];
+	const int fromGuns = pl->m_tfMagGuns[idx];
+	const int spare = tf_magazines::TypeSpareAfter( ctx, fromGuns, classname );
+	int limit = bought + spare;
 	if( limit > tf_magazines::kMaxReserve )
 		limit = tf_magazines::kMaxReserve;
 	const int added = limit - pl->m_tfAmmoLimit[idx];
+	if( ctx == tf_magazines::Context::Zombie && spare > fromGuns + tf_magazines::SpareAtSpawn( row->kind ) * row->magazine )
+		ALERT( at_console, "TFMAG zombie-floor player=%d type=%s guns=%d spare=%d\n", pl->entindex(), CBaseWeaponContext::AmmoInfoArray[idx].pszName, fromGuns, spare );
 	pl->m_tfAmmoLimit[idx] = limit;
+	pl->m_tfMagGuns[idx] = fromGuns + tf_magazines::SpareAtSpawn( row->kind ) * row->magazine;
 	int reserve = pl->m_rgAmmo[idx] + added;
 	pl->m_rgAmmo[idx] = reserve > limit ? limit : reserve;
 	if( wid >= 0 && wid < 64 )
@@ -176,15 +191,22 @@ void BeforeNewGun( CBasePlayer *pl, int weaponId )
 	if( pl->m_tfMagLoadoutTypes & Bit( idx ))
 		return;			// his loadout gave this ammo type
 	const int old = pl->m_tfAmmoLimit[idx];
-	int limit = old + tf_magazines::SpareRounds( e->classname );
+	// P15cw.2: the raise is the type's spare with this gun (no gun spare before: the limit holds only bought packs), at least the Zombie floor in a Zombie match
+	const tf_magazines::Context ctx = ZombieContext();
+	const int bought = pl->m_tfMagBought[idx];
+	int limit = bought + tf_magazines::TypeSpareAfter( ctx, pl->m_tfMagGuns[idx], e->classname );
+	if( limit < old )
+		limit = old;
 	if( limit > tf_magazines::kMaxReserve )
 		limit = tf_magazines::kMaxReserve;
 	pl->m_tfAmmoLimit[idx] = limit;
+	pl->m_tfMagGuns[idx] += tf_magazines::SpareRounds( e->classname );
 	ALERT( at_console, "TFMAG raise player=%d weapon=%s type=%s limit=%d->%d\n", pl->entindex(), e->classname, CBaseWeaponContext::AmmoInfoArray[idx].pszName, old, limit );
 }
 
 void OnGunRemoved( CBasePlayer *pl, const char *classname )
 {
+	// Only the hostage penalty calls this, which never runs in a Zombie match: the normal spare is subtracted (P15cw.2: no Zombie floor to undo).
 	if( !Limited( pl ))
 		return;
 	const tf_magazines::Row *row = tf_magazines::Find( classname );

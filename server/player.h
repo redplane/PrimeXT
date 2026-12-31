@@ -212,6 +212,7 @@ public:
 
 	// P15cr.2: a human's carry limit per ammo type (-1 = the type's maxCarry: bots, grenades), set by tf_magazines_server; not saved, reset at Spawn
 	int		m_tfAmmoLimit[MAX_AMMO_SLOTS];
+	int		m_tfMagGuns[MAX_AMMO_SLOTS] = {};	// P15cw.2: the normal spare of the guns counted so far per ammo type (before the Zombie floor), cleared by ResetLimits
 	int		m_tfMagBought[MAX_AMMO_SLOTS] = {};	// P15cu.7: the pack rounds bought per ammo type this life (inside m_tfAmmoLimit; set by Equip, cleared by ResetLimits)
 	unsigned long long m_tfMagCounted = 0;		// bit = weapon id that has added to a limit this life
 	unsigned long long m_tfMagLoadoutTypes = 0;	// bit = ammo index his loadout gave (a gun of another type raises the limit when picked up)
