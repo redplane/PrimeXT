@@ -12,6 +12,7 @@ tf_zombie_test.cpp - Tactical Force P15ci.1: tf_test_zombie (test build only)
   tf_test_zombie flash|frag [zombie [thrower]]: (P15ci.3) a human's grenade at 2 m of a zombie: the damage, armour, push, blind; a human 2 m from the blast takes none
   tf_test_zombie skill arm|check|low [n]: (P15ci.4) arm presses the skill of a Ready zombie (Started, nothing paid, P15cr.1); check (any time later) reads the clock against the time since: Active and 275 u/s up to 10 s,
                            250 u/s and a refused press in the cooldown, Ready from 30 s; low: a press at 1 HP starts the sprint (P15cr.1: no NoHealth), the health stays and the press is not a hurt
+  tf_test_zombie ammo:    (P15cw.2) the spare rounds of a human at spawn in a Zombie match: floors 90 (5.56, 7.62x39, 7.62 NATO), 120 (9x19), 56 (12-gauge), packs on top, a pick-up, a bot
   tf_test_zombie knock [zombie [human]]: (P15ci.8) a human's bullet, frag, flashbang and fall damage on a zombie of a Live round: the shove, the cap, the stagger key, the 0.75 s interval
   tf_test_zombie knock check [n]: the stagger key is off again (0.25 s or more after knock)
   tf_test_zombie chase [runs]: (P15cp.4) armed until a Live round has a zombie and a human: the human (a frozen, godded shooter) stands still; the zombie is put 25 m away on flat open ground and hunts him;
@@ -56,6 +57,11 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m61.h"
 #include "weapons/flashbang.h"
 #include "tf_loadout_server.h"
+#include "tf_magazines_server.h"
+#include "weapons/tf_magazines.h"
+#include "weapons/tf_ammo.h"
+#include "weapons/tf_ammo_packs.h"
+#include "tf_loadout_choice.h"
 #include "tf_round_rules.h"
 #include "tf_knockback.h"
 #include "nav/tf_nav_world.h"
@@ -1377,6 +1383,99 @@ void TestBody( void )
 	tf_zombie_server::Humanize( p, "test" );
 }
 
+// ---- P15cw.2: the spare rounds of a human in a Zombie match ----
+int AmmoReserve( CBasePlayer *p, const char *ammo ) { const int i = CBasePlayer::GetAmmoIndex( ammo ); return i >= 0 ? p->m_rgAmmo[i] : -1; }
+int AmmoLimit( CBasePlayer *p, const char *ammo ) { const int i = CBasePlayer::GetAmmoIndex( ammo ); return i >= 0 ? p->m_tfAmmoLimit[i] : -2; }
+
+void AmmoEquip( CBasePlayer *p, const char *prim, const char *sec, const char *ammoType = nullptr, int packs = 0 )
+{
+	int pk[tf_ammo_packs::kTypes] = {};
+	const int t = ammoType ? tf_ammo_packs::IndexOf( ammoType ) : -1;
+	if( t >= 0 )
+		pk[t] = packs;
+	char tok[16];
+	tf_ammo_packs::EncodeToken( pk, tok, sizeof( tok ));
+	char wire[96];
+	snprintf( wire, sizeof( wire ), "5,%s,%s,knife,,,,,,%s", prim, sec, tok );
+	char *info = g_engfuncs.pfnGetInfoKeyBuffer( p->edict());
+	if( info )
+		g_engfuncs.pfnSetClientKeyValue( p->entindex(), info, (char *)tf_loadout_choice::kUserInfoKey, wire );
+	tf_loadout_server::OnUserInfo( p, wire, "test" );
+	p->m_flTfLastApply = -1000.0f;
+	tf_loadout_server::Equip( p, "test" );
+}
+
+void AmmoCase( const char *name, bool ok )
+{
+	Check( ok, name );
+	ALERT( at_console, "TFZOMBIETEST ammo case=%s %s\n", name, ok ? "PASS" : "FAIL" );
+}
+
+void TestAmmo( void )
+{
+	const bool on = tf_zombie_server::MatchOn();
+	ALERT( at_console, "TFZOMBIETEST ammo matchOn=%d\n", on ? 1 : 0 );
+	CBasePlayer *p = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients && !p; i++ )
+	{
+		CBasePlayer *c = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( c && c->IsPlayer() && c->IsAlive() && !FBitSet( c->pev->flags, FL_FAKECLIENT ) && ( !on || tf_zombie_server::IsHuman( c )))
+			p = c;
+	}
+	if( !p )
+	{
+		Check( false, "ammo: a living human is needed" );
+		return;
+	}
+	// the expected numbers: Zombie floors, or today's numbers outside a Zombie match (the same stage shows both)
+	const int r556 = on ? 90 : 60, r9 = on ? 120 : 100, g12 = on ? 56 : 24;
+	p->RemoveAllItems( FALSE );
+	AmmoEquip( p, "m4a1", "glock18" );
+	AmmoCase( "a-m4a1-glock", AmmoReserve( p, "556nato" ) == r556 && AmmoLimit( p, "556nato" ) == r556 && AmmoReserve( p, "9mm" ) == r9 && AmmoLimit( p, "9mm" ) == r9 );
+	AmmoEquip( p, "ak47", "elite" );
+	AmmoCase( "b-ak47-elite", AmmoReserve( p, "762x39" ) == r556 && AmmoReserve( p, "9mm" ) == ( on ? 120 : 75 ));
+	AmmoEquip( p, "galil", "tmp" );
+	AmmoCase( "c-galil-tmp", AmmoReserve( p, "556nato" ) == ( on ? 90 : 70 ) && AmmoReserve( p, "9mm" ) == ( on ? 120 : 90 ));
+	AmmoEquip( p, "mp5navy", "glock18" );
+	AmmoCase( "d-mp5-glock", AmmoReserve( p, "9mm" ) == 190 && AmmoLimit( p, "9mm" ) == 190 );
+	AmmoEquip( p, "aug", "hkusp" );
+	AmmoCase( "e-aug-usp", AmmoReserve( p, "556nato" ) == r556 && AmmoReserve( p, "45acp" ) == 60 );
+	AmmoEquip( p, "scout", "hkusp" );
+	AmmoCase( "f-scout-usp", AmmoReserve( p, "762nato" ) == ( on ? 90 : 20 ));
+	AmmoEquip( p, "m3", "serbu" );
+	AmmoCase( "f2a-m3-serbu", AmmoReserve( p, "12gauge" ) == ( on ? 56 : 39 ) && AmmoLimit( p, "12gauge" ) == ( on ? 56 : 39 ));
+	AmmoEquip( p, "xm1014", "hkusp" );
+	AmmoCase( "f2b-xm1014-usp", AmmoReserve( p, "12gauge" ) == ( on ? 56 : 21 ));
+	AmmoEquip( p, "m3", "hkusp", "12gauge", 1 );
+	AmmoCase( "f2c-m3-1pack", AmmoReserve( p, "12gauge" ) == g12 + 8 && AmmoLimit( p, "12gauge" ) == g12 + 8 );
+	AmmoEquip( p, "m4a1", "hkusp", "556nato", 2 );
+	AmmoCase( "g-m4a1-2packs", AmmoReserve( p, "556nato" ) == r556 + 60 && AmmoLimit( p, "556nato" ) == r556 + 60 );
+	AmmoEquip( p, "mp7", "hkusp" );	// a type the Zombie rule does not change (4.6x30: 90)
+	AmmoCase( "unchanged-mp7", AmmoReserve( p, "46x30" ) == 90 && AmmoReserve( p, "45acp" ) == 60 );
+	AmmoEquip( p, "mac10", "hkusp" );	// .45 ACP: MAC-10 3 x 30 = 90 plus USP 5 x 12 = 60
+	AmmoCase( "unchanged-mac10-usp", AmmoReserve( p, "45acp" ) == 150 );
+	AmmoEquip( p, "", "hkusp" );
+	p->GiveNamedItem( "weapon_m4a1" );	// a gun of a type his loadout did not give: the limit rises to the floor
+	AmmoCase( "h-pickup-m4a1", AmmoLimit( p, "556nato" ) == r556 );
+	ALERT( at_console, "TFZOMBIETEST ammo h limit556=%d reserve556=%d hasM4=%d\n", AmmoLimit( p, "556nato" ), AmmoReserve( p, "556nato" ), p->HasNamedPlayerItem( "weapon_m4a1" ) ? 1 : 0 );
+	CBasePlayer *bot = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients && !bot; i++ )
+	{
+		CBasePlayer *c = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( c && c->IsPlayer() && FBitSet( c->pev->flags, FL_FAKECLIENT ))
+			bot = c;
+	}
+	if( bot )
+	{
+		const tf_ammo::AmmoType *a = tf_ammo::ByName( "45acp" );
+		const int ci = CBasePlayer::GetAmmoIndex( "45acp" );
+		AmmoCase( "i-bot-unchanged", a && !tf_magazines_server::Limited( bot ) && ci >= 0 && bot->m_tfAmmoLimit[ci] == -1 && tf_magazines_server::CapFor( bot, ci, a->maxCarry ) == a->maxCarry );	// a bot has no limit: the type's own carry
+		ALERT( at_console, "TFZOMBIETEST ammo i bot=%d alive=%d limited=%d reserve45=%d max=%d\n", bot->entindex(), bot->IsAlive() ? 1 : 0, tf_magazines_server::Limited( bot ) ? 1 : 0, ci >= 0 ? bot->m_rgAmmo[ci] : -9, a ? a->maxCarry : -9 );
+	}
+	else
+		ALERT( at_console, "TFZOMBIETEST ammo case=i-bot skipped (no bot)\n" );
+}
+
 void Cmd_TestZombie_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1420,11 +1519,13 @@ void Cmd_TestZombie_f( void )
 		TestBlink();
 	else if( !strcmp( stage, "sprintfx" ))
 		TestSprintFx();
+	else if( !strcmp( stage, "ammo" ))
+		TestAmmo();
 	else if( !strcmp( stage, "knocktrace" ))
 		TestKnockTrace();
 	else
 	{
-		ALERT( at_console, "usage: tf_test_zombie <match|look|zombify|speed|heal|skill|round|infect|damage|flash|frag|knock|chase|regen|blink|sprintfx>\n" );
+		ALERT( at_console, "usage: tf_test_zombie <match|look|zombify|speed|heal|skill|round|infect|damage|flash|frag|knock|chase|regen|blink|sprintfx|ammo>\n" );
 		return;
 	}
 	ALERT( at_console, "tf_test_zombie: %d passed, %d failed\n", g_passed, g_failed );

@@ -1575,10 +1575,52 @@ void TestPackCardRules( void )
 	Check( !strcmp( t, "M4A1 - 2 spare magazines" ), "P15cu.8 cards: no packs of its type: \"M4A1 - 2 spare magazines\"" );
 }
 
+// ---- P15cw.2: the spare rounds of a human in a Zombie match ----
+
+void TestZombieSpareRounds( void )
+{
+	using namespace tf_magazines;
+	const Context Z = Context::Zombie, N = Context::Normal;
+	Check( SpareFloor( Z, "556nato" ) == 90 && SpareFloor( Z, "762x39" ) == 90 && SpareFloor( Z, "762nato" ) == 90 && SpareFloor( Z, "9mm" ) == 120 && SpareFloor( Z, "12gauge" ) == 56,
+		"P15cw.2 floors: Zombie 5.56 / 7.62x39 / 7.62 NATO 90, 9x19 120, 12-gauge 56" );
+	const char *others[] = { "45acp", "57mm", "46x30", "338mag", "357sig", "50ae", "357mag" };
+	bool zero = true;
+	for( const char *o : others )
+		zero = zero && SpareFloor( Z, o ) == 0;
+	Check( zero && SpareFloor( Z, nullptr ) == 0 && SpareFloor( Z, "" ) == 0, "P15cw.2 floors: every other ammo type and null have no floor" );
+	const char *types[] = { "556nato", "762x39", "762nato", "9mm", "12gauge", "45acp", "338mag" };
+	zero = true;
+	for( const char *o : types )
+		zero = zero && SpareFloor( N, o ) == 0;
+	Check( zero && SpareFloor( N, nullptr ) == 0, "P15cw.2 floors: the Normal context has no floor" );
+	const char *r90[] = { "weapon_m4a1", "weapon_famasg2", "weapon_sg552", "weapon_galil", "weapon_aug", "weapon_ar10", "weapon_ak47", "weapon_scout", "weapon_dragunov" };
+	bool ok = true;
+	for( const char *c : r90 )
+		ok = ok && TypeSpareAfter( Z, 0, c ) == 90;
+	Check( ok, "P15cw.2 spare: every 5.56, 7.62x39 and 7.62 NATO gun gets 90 (the Galil 90, not 70 or 105)" );
+	const char *r120[] = { "weapon_glock18", "weapon_elite", "weapon_mp5navy", "weapon_tmp" };
+	ok = true;
+	for( const char *c : r120 )
+		ok = ok && TypeSpareAfter( Z, 0, c ) == 120;
+	Check( ok, "P15cw.2 spare: every 9x19 gun gets 120" );
+	Check( TypeSpareAfter( Z, 0, "weapon_m3" ) == 56 && TypeSpareAfter( Z, 0, "weapon_xm1014" ) == 56 && TypeSpareAfter( Z, 0, "weapon_serbu" ) == 56
+		&& TypeSpareAfter( Z, 24, "weapon_serbu" ) == 56, "P15cw.2 spare: every 12-gauge gun gets 56 (M3 then Serbu 24 + 15 = 39 < 56)" );
+	Check( TypeSpareAfter( Z, 0, "weapon_hkusp" ) == 60 && TypeSpareAfter( Z, 0, "weapon_p90" ) == 150 && TypeSpareAfter( Z, 0, "weapon_mp7" ) == 90 && TypeSpareAfter( Z, 0, "weapon_awp" ) == 20,
+		"P15cw.2 spare: USP 60, P90 150, MP7 90, AWP 20 unchanged" );
+	Check( TypeSpareAfter( Z, 100, "weapon_mp5navy" ) == 190 && TypeSpareAfter( Z, 90, "weapon_glock18" ) == 190, "P15cw.2 spare: Glock then MP5 and MP5 then Glock keep 190 (the sum is above the floor)" );
+	ok = true;
+	for( int i = 0; i < RowCount(); i++ )
+		ok = ok && TypeSpareAfter( N, 0, RowAt( i ).classname ) == SpareRounds( RowAt( i ).classname );
+	Check( ok && TypeSpareAfter( N, SpareRounds( "weapon_hkusp" ), "weapon_ump45" ) == 135, "P15cw.2 spare: Normal equals SpareRounds for every row and USP + UMP-45 = 135" );
+	Check( TypeSpareAfter( Z, 950, "weapon_m4a1" ) == kMaxReserve && TypeSpareAfter( N, 990, "weapon_ak47" ) == kMaxReserve, "P15cw.2 spare: clamped at 999" );
+	Check( TypeSpareAfter( Z, 7, "weapon_knife" ) == 7 && TypeSpareAfter( N, 7, nullptr ) == 7 && TypeSpareAfter( Z, 0, "weapon_nothere" ) == 0, "P15cw.2 spare: a class not in the table returns what the guns gave" );
+}
+
 void LoadoutSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
 	TestMagazineTable();
+	TestZombieSpareRounds();
 	TestMagazineTableCoversGuns();
 	TestMagazineSizesAgree();
 	TestAmmoCap();
