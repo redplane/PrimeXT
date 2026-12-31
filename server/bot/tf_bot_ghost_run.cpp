@@ -446,7 +446,7 @@ fire:
 	if(( KindOf( wclass ) == WeaponKind::Rifle || KindOf( wclass ) == WeaponKind::Marksman ) && gunCtx && tf_trigger::IsSupported( gunCtx->TriggerModeDef(), tf_trigger::kSemi ))
 		modeOk = WantTriggerMode( pl, tf_trigger::kSemi, now, true );		// P15cf.4: a weapon with a semi-auto mode checks in it
 	bool attack = false;
-	const bool ready = now >= s.nextShotAt && inCone && modeOk && !tf_bot_perception::FriendInLine( pl, view, dist );
+	const bool ready = now >= s.nextShotAt && inCone && modeOk && !tf_bot_perception::FriendInLine( pl, view, dist, 0.3f );		// P15cv.6: AimShot below uses 0.3 s on target
 	if( ready && !m_triggerDown && ( !g.pressed || now - g.pressAt >= kPressRetry ))
 	{
 		attack = true;

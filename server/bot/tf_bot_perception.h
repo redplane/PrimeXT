@@ -31,7 +31,7 @@ SightResult SeeCheck( CBasePlayer *viewer, CBaseEntity *target, bool priority );
 void StartFrame( void );							// P15ct.1: once per server frame: the trace budget window, the TFBOT trace-budget line
 bool Sees( CBasePlayer *viewer, CBaseEntity *target );	// view cone (tf_bot_fov) + a clear trace to the head, chest or feet
 bool HostageInMeleeLine( CBasePlayer *bot, const Vector &aimDir, float reachU );	// P15cu.6b: a hostage this bot must not hurt (the knife, H58 / H63) within reachU of its eye along aimDir: the swing is held
-bool HostageInLine( CBasePlayer *shooter, const Vector &aimDir, float dist );	// P15cm.6: a hostage body in the line of fire (a hostage round only); FriendInLine includes it, so every shot of every bot is held
+bool HostageInLine( CBasePlayer *shooter, const Vector &aimDir, float dist, float timeOnTarget = 2.0f );	// timeOnTarget: the seconds on the target the shot's aim cone is read at (P15cv.6: a ghost check shot has 0.3)	// P15cm.6: a hostage body in the line of fire (a hostage round only); FriendInLine includes it, so every shot of every bot is held
 int HostageHoldFor( CBasePlayer *shooter, float now );
 // P15ct.4 (R5): the aim cone (half angle, degrees) a bot's shot has at that distance after timeOnTarget seconds on the target (its difficulty and weapon); a shooter that is no bot: 1.15
 float AimConeFor( CBasePlayer *shooter, float dist, float timeOnTarget, bool targetCrouched );
@@ -44,7 +44,7 @@ int HostageRebelPasses( void );	// P15cm.6b: shots a Rebel bot took with a hosta
 #ifdef TF_DEV_TESTS
 int HostageHolds( void );							// P15cm.6: how many shots the line-of-fire rule held (the self-test stages)
 #endif			// the hostage (entity index) the last held shot of this shooter was held for (0 none): the log line
-bool FriendInLine( CBasePlayer *shooter, const Vector &aimDir, float dist );	// a teammate within the 16 u capsule along the aim
+bool FriendInLine( CBasePlayer *shooter, const Vector &aimDir, float dist, float timeOnTarget = 2.0f );	// a teammate within the 16 u capsule along the aim
 // phase D: the weapons lying within radius (straight line) that fit HUD slot `slot` and are not of class skipClass: boxes (dropped weapons with rounds) and armouries, nearest first
 struct WeaponSpot { int ent; Vector pos; char classname[32]; };
 int FindWeaponsInReach( CBasePlayer *pl, int slot, const char *skipClass, float radius, WeaponSpot *out, int max );

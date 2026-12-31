@@ -4247,6 +4247,21 @@ void TestGhostSfHitCut( void )
 		const float s1 = DiscInRectShare( kAimRefRange * tanf( GhostSfAimConeDeg( 32.0f, d, false ) * kPi / 180.0f ), hw, hh );
 		Check( fabsf( s1 - 0.70f ) < 0.01f, "ghost sf cut: and 70 % of them with the cut" );
 	}
+	// P15cv.6: a Special Force bot's hold-fire margin reads the cone its shot at a ghost really has (cs_office, task 63: a MAC-10 check shot, accuracy 24 %, cone 4.12 deg, hit the hostage it led at 214 u)
+	{
+		const float d = 292.0f, reach = d + kHostageBeyondTarget;
+		const float plain = BotAimConeDeg( 24.0f, false ), real = GhostSfAimConeDeg( GhostAimAccuracy( 24.0f ), d, false );
+		const float hold = GhostSfHoldConeDeg( plain, 24.0f, d, false );
+		Check( hold >= real - 0.0001f && hold >= plain, "P15cv.6 hold cone: the hold-fire cone is at least the ghost cone and the plain cone" );
+		Check( GhostSfHoldConeDeg( 90.0f, 24.0f, d, false ) == 90.0f && GhostSfHoldConeDeg( NAN, 24.0f, d, false ) == real, "P15cv.6 hold cone: a wider plain cone is kept; a NaN plain cone gives the ghost cone" );
+		// a hostage whose body is just outside the plain margin but inside the ghost cone: the old rule fired, the new one holds
+		const float mPlain = HostageAimMargin( reach, plain ), mHold = HostageAimMargin( reach, hold );
+		const float y = kHostageBodyRadius + 0.5f * ( mPlain + mHold );
+		const float feet[1][3] = { { 214.0f, y, -36.0f } }, hgt[1] = { 72.0f };
+		const float muz[3] = { 0.0f, 0.0f, 0.0f }, tgt[3] = { reach, 0.0f, 0.0f };
+		Check( mHold > mPlain, "P15cv.6 hold cone: the ghost cone widens the margin" );
+		Check( !HostageInLineOfFire( muz, tgt, feet, hgt, 1, nullptr, mPlain ) && HostageInLineOfFire( muz, tgt, feet, hgt, 1, nullptr, mHold ), "P15cv.6 hold cone: that hostage was missed by the plain margin and is held by the ghost one" );
+	}
 }
 
 void TestCheckShots( void )
