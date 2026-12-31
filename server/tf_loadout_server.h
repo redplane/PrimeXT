@@ -50,9 +50,6 @@ void Give( CBasePlayer *pl, const tf_loadout_choice::Loadout &l, const char *why
 CBasePlayerItem *TF_GiveLoadoutItem( CBasePlayer *pl, const char *classname );	// the given item, or nullptr (the entity is removed)
 void ApplyArmour( CBasePlayer *pl, tf_loadout_choice::ArmorKind k );			// P15bv.2: armour 100 (capped) and its kind, or 0 and None; also used for the bots (tf_bot_manager)
 void TopUpReserve( CBasePlayer *pl, const char *classname );				// P15ba.3: the reserve of the weapon's ammo type up to its max carry (P15cr.2: a human gets the spare magazines of the gun and the same carry limit, a bot the full carry)
-// P15cm.4 (H34): the last-hostage killer's penalty: what he carries becomes tf_hostage_memory::PenaltyLoadout of it (no primary, no grenade, the secondary or the HK USP, the melee), the
-// ammo of what went is taken, the best kept weapon is put in hand when the active one went. The C4 and items with no catalogue row stay. Returns how many items were removed; keptOut gets the class names kept.
-int ApplyHostagePenalty( CBasePlayer *pl, char *keptOut, int keptSize );
 // P15as.5: the rule of the map being played (fy_ / aim_ -> melee only; the test build cvar tf_dev_melee_only overrides it); logs "TFLOADOUT map-rule" once per map
 tf_map_loadout::MapRule CurrentMapRule( void );
 void OnRestore( CBasePlayer *pl );						// level change / save load: no spawn point until the next spawn

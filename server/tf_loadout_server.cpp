@@ -28,7 +28,6 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_ghost_server.h"
 #include "tf_zombie_server.h"
 #include "tf_server_switch.h"
-#include "tf_hostage_memory.h"
 #include "tf_chat_server.h"
 #include "tf_magazines_server.h"
 #include "weapons/tf_ammo_packs.h"
@@ -531,107 +530,6 @@ void Equip( CBasePlayer *pl, const char *why )
 		hadBomb ? 1 : 0, mapEquip, given[0] ? given : "none", ArmorKindName( armor ), (int)pl->pev->armorvalue, pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none",
 		tf_game_mode::Name( g_pGameRules->Mode()->Kind()), g_pGameRules->IsMultiplayer() ? 0 : 1, tf_map_loadout::RuleName( mapRule ), ghost ? 1 : 0 );
 	PrintNotices( pl );
-}
-
-int ApplyHostagePenalty( CBasePlayer *pl, char *keptOut, int keptSize )
-{
-	if( keptOut && keptSize > 0 )
-		keptOut[0] = 0;
-	if( !pl )
-		return 0;
-	PlayerState &st = pl->m_tfLoadout;
-	// what he carries, by catalogue row (an item with no row, or the C4, is not touched)
-	Loadout cur = {};
-	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
-		for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
-		{
-			const Choice *c = it->TF_IsBomb() ? nullptr : FindByClassname( STRING( it->pev->classname ));
-			if( c && c->slot != Slot::Armor && !cur.slot[(int)c->slot] )
-			{
-				cur.slot[(int)c->slot] = c;
-				cur.count[(int)c->slot] = 1;
-			}
-		}
-	Loadout want = cur;
-	tf_hostage_memory::PenaltyLoadout( want );
-	const bool giveAllowed = CurrentMapRule() == tf_map_loadout::MapRule::FullLoadout;
-
-	pl->TF_CancelPendingSwitch( "loadout", false );
-	pl->TF_DropKeyCancel( "hostage-penalty" );
-	int removed = 0;
-	char gone[MAX_AMMO_SLOTS][32] = {};
-	int nGone = 0;
-	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
-	{
-		CBasePlayerItem *it = pl->m_rgpPlayerItems[t];
-		while( it )
-		{
-			CBasePlayerItem *next = it->m_pNext;
-			const Choice *c = it->TF_IsBomb() ? nullptr : FindByClassname( STRING( it->pev->classname ));
-			if( c && c->slot != Slot::Armor && want.slot[(int)c->slot] != c )
-			{
-				if( it == pl->m_pActiveItem )
-				{
-					pl->ResetAutoaim();
-					it->Holster();		// a pin-out grenade becomes safe, never released live here
-					pl->m_pActiveItem = nullptr;
-				}
-				if( it == pl->m_pLastItem )
-					pl->m_pLastItem = nullptr;
-				const char *a = CBaseWeaponContext::ItemInfoArray[it->iWeaponID()].pszAmmo1;
-				if( a && nGone < MAX_AMMO_SLOTS )
-					snprintf( gone[nGone++], sizeof( gone[0] ), "%s", a );
-				tf_magazines_server::OnGunRemoved( pl, STRING( it->pev->classname ));	// P15cr.2: its spare magazines leave the carry limit (P15cu.7: the bought pack rounds stay)
-				RemoveOne( pl, it );
-				removed++;
-			}
-			it = next;
-		}
-	}
-	// the ammo of what went, unless a kept weapon uses the same type
-	for( int g = 0; g < nGone; g++ )
-	{
-		bool shared = false;
-		for( int t = 0; t < MAX_ITEM_TYPES && !shared; t++ )
-			for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it && !shared; it = it->m_pNext )
-			{
-				const char *a = CBaseWeaponContext::ItemInfoArray[it->iWeaponID()].pszAmmo1;
-				shared = a && !strcmp( a, gone[g] );
-			}
-		const int idx = CBasePlayer::GetAmmoIndex( gone[g] );
-		if( !shared && idx >= 0 )
-		{
-			if( tf_magazines_server::Limited( pl ))
-				tf_magazines_server::ClampToLimit( pl, idx );	// P15cu.7: a human keeps the rounds he bought (the limit holds them); the rest left with the gun
-			else
-				pl->m_rgAmmo[idx] = 0;
-		}
-	}
-	const Choice *sec = want.slot[(int)Slot::Secondary];
-	if( giveAllowed && sec && !FindItem( pl, sec->classname ))
-	{
-		tf_magazines_server::EquipScope magScope( pl );
-		if( TF_GiveLoadoutItem( pl, sec->classname ))
-			TopUpReserve( pl, sec->classname );
-	}
-	if( !pl->m_pActiveItem )
-	{
-		int weights[kSlotCount];
-		for( int s = 0; s < kSlotCount; s++ )
-			weights[s] = ( s != (int)Slot::Armor && want.slot[s] && FindItem( pl, want.slot[s]->classname )) ? WeightOf( want.slot[s]->classname ) : -1;
-		const int pick = PickInHand( weights );
-		if( pick >= 0 )
-			pl->SelectItem( want.slot[pick]->classname, tf_weapon_switch::How::Instant );
-	}
-	if( keptOut && keptSize > 0 )
-		for( int t = 0; t < MAX_ITEM_TYPES; t++ )
-			for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
-			{
-				if( keptOut[0] )
-					strncat( keptOut, ",", keptSize - strlen( keptOut ) - 1 );
-				strncat( keptOut, STRING( it->pev->classname ), keptSize - strlen( keptOut ) - 1 );
-			}
-	return removed;
 }
 
 void PlayerSpawn( CBasePlayer *pl, bool keepCarried )

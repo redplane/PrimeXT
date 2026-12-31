@@ -16,7 +16,6 @@ namespace tf_hostage_hp
 LedTeam LedTeamOf( int control, bool following )
 {
 	if( !following ) return LedTeam::None;
-	if( control == (int)tf_hostage_control::Control::LedByRebel ) return LedTeam::Rebels;
 	if( control == (int)tf_hostage_control::Control::LedBySf ) return LedTeam::SpecialForce;
 	return LedTeam::None;
 }

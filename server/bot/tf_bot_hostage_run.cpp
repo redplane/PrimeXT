@@ -140,7 +140,7 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 		m_moveCap = 0.0f;
 		m_hostagePathAt = -100.0f;
 		m_gotoEnt = 0;
-		m_huntLeader = m_huntHostage = m_strayEnt = m_strayPhase = 0;
+		m_huntLeader = m_huntHostage = 0;
 		m_huntPick = HuntPick::None;
 		m_guardWatchValid = false;
 		m_ambushValid = m_ambushArrived = false;
@@ -225,8 +225,6 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 			m_huntLeader = hunt;
 			m_huntPhase = tf_bot::HunterPhaseFor( hunt );
 			m_huntPick = HuntPick::None;
-			m_strayEnt = 0;
-			m_strayPhase = 0;
 			m_moveCap = 0.0f;
 			m_follower.Clear();
 			if( ambushKey != m_ambushKey )
@@ -244,55 +242,6 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 		}
 		if( haveCentre )
 			m_hostageCentre = centre;
-		// H79 (P15ct.4, H88): a hunter with no enemy in sight takes a Lost or Escaping-alone hostage it sees within its ambush area + 20 m home
-		auto scanStray = [&]( const Vector &area )
-		{
-			if( m_strayEnt != 0 || m_pc.seenCount != 0 || now - m_lastSeenAt < kStrayQuietS || now - m_strayAt < 1.0f )
-				return;
-			m_strayAt = now;
-			CBaseEntity *ents[tf_hostage_server::kMaxRecords];
-			const int nh = tf_hostage_server::HostageEntitiesFrame( ents, tf_hostage_server::kMaxRecords );
-			int best = 0;
-			float bd = 1e30f;
-			for( int i = 0; i < nh; i++ )
-			{
-				const tf_hostage_control::Control c = tf_hostage_server::ControlOf( ents[i] );
-				if( c != tf_hostage_control::Control::Lost && c != tf_hostage_control::Control::EscapingAlone )
-					continue;
-				CNpcHostage *h = dynamic_cast<CNpcHostage *>( ents[i] );
-				if( !h )
-					continue;
-				if(( HostageFeet( h ) - area ).Length2D() > kGuardRadius + kStrayReach )
-					continue;
-				TraceResult tr;
-				UTIL_TraceLine( pl->EyePosition(), ( h->pev->absmin + h->pev->absmax ) * 0.5f, ignore_monsters, ignore_glass, pl->edict(), &tr );
-				if( tr.flFraction < 0.99f )
-					continue;		// not in sight
-				bool taken = false;
-				for( int b = 1; b <= gpGlobals->maxClients && !taken; b++ )
-				{
-					CTfBot *mate = b != m_index ? tf_bot_manager::Find( b ) : nullptr;
-					taken = mate && mate->StrayEnt() == ents[i]->entindex();
-				}
-				const float d = ( HostageFeet( h ) - Feet( pl )).Length();
-				if( !taken && d < bd )
-				{
-					bd = d;
-					best = ents[i]->entindex();
-				}
-			}
-			if( best )
-			{
-				m_strayEnt = best;
-				m_strayPhase = 0;
-				m_strayWaitSince = -1.0f;
-				m_strayStartAt = now;
-				m_callEnt = 0;
-				m_callFails = 0;
-				m_callJudgeAt = 0.0f;
-				ALERT( at_console, "TFBOTH stray slot=%d ent=%d fetch dist=%.0f\n", m_index, best, bd );
-			}
-		};
 		if( want == Role::HuntRescue )
 		{
 			if( hunt > 0 )
@@ -304,7 +253,6 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 			{
 				if( !m_ambushValid )
 					ChooseAmbush( pl, hgroup, hroute );
-				scanStray( m_ambushPos );
 			}
 			RemoveMissionTasks();
 			m_tasks.Push( TaskStack::Make( TaskId::MoveToPosition ));
@@ -312,10 +260,8 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 		}
 		if( want == Role::HoldZone || want == Role::GuardHostages )
 		{
-			if( want == Role::GuardHostages )
-				scanStray( centre );		// the pre-P15ct.4 guard (tf_dev_rebel_old only): H79 by any guard
 			RemoveMissionTasks();
-			m_tasks.Push( TaskStack::Make( m_strayEnt ? TaskId::MoveToPosition : TaskId::Camp ));
+			m_tasks.Push( TaskStack::Make( TaskId::Camp ));
 		}
 		return;
 	}
@@ -1042,7 +988,6 @@ namespace
 {
 constexpr float kHuntShootRange = 1800.0f;		// u: a hunter shoots a hostage within this
 constexpr float kHuntArriveDist = 3.0f * 39.37f;	// a hunter stops within this of a leader it does not see
-constexpr float kStrayGiveUpS = 90.0f;			// a stray trip that does not end by itself is given up after this
 }
 
 // the 10 Hz pick of a hunter: the Special Force leader, or the hostage he leads (tf_bot::HunterPick)
@@ -1166,11 +1111,8 @@ void CTfBot::HostageHunterStep( CBasePlayer *pl, float dt )
 	const float now = gpGlobals->time;
 	if( m_huntLeader <= 0 )
 	{
-		// P15ct.4: no hostage is led by Special Force: a stray trip (H88) or the walk to, and the wait at, the ambush point
-		if( m_strayEnt )
-			GuardStrayMove( pl, dt );
-		else
-			HunterAmbushStep( pl, dt );
+		// P15ct.4: no hostage is led by Special Force: the walk to, and the wait at, the ambush point (P15cv.2 H125: no stray trip any more, the Rebels cannot lead a hostage)
+		HunterAmbushStep( pl, dt );
 		return;
 	}
 	if( m_huntPick == HuntPick::Hostage && HostageShootStep( pl, dt ))
@@ -1345,67 +1287,6 @@ void CTfBot::HunterAmbushStep( CBasePlayer *pl, float dt )
 	Vector centre;
 	if( tf_bot_team::HostageGroupCentre( m_hostageGroup, centre ))
 		Look( pl, centre + Vector( 0, 0, 36.0f ), dt, 0.5f );
-	Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
-}
-
-// H79: the guard's trip to a stray: call it (Use within 2 m, the Rebel lead of P15cq.3), lead it to its hold spot (walking when it lags), done when it is Held again
-void CTfBot::GuardStrayMove( CBasePlayer *pl, float dt )
-{
-	const float now = gpGlobals->time;
-	auto done = [&]( const char *why )
-	{
-		ALERT( at_console, "TFBOTH stray slot=%d ent=%d home why=%s\n", m_index, m_strayEnt, why );
-		m_strayEnt = 0;
-		m_strayPhase = 0;
-		m_moveCap = 0.0f;
-		m_leadWalking = false;
-		m_hostageTask = HostageTask::None;
-	};
-	CNpcHostage *h = HostageByIndex( m_strayEnt );
-	if( !h || now - m_strayStartAt > kStrayGiveUpS )
-	{
-		done( !h ? "gone" : "timeout" );
-		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
-		return;
-	}
-	const tf_hostage_control::Control c = h->ControlNow();
-	const Vector feet = Feet( pl );
-	if( c == tf_hostage_control::Control::LedByRebel && h->Leader() == pl )
-	{
-		if( m_strayPhase != 1 )
-		{
-			m_strayPhase = 1;
-			m_strayWaitSince = -1.0f;
-			ALERT( at_console, "TFBOTH stray slot=%d ent=%d lead\n", m_index, m_strayEnt );
-		}
-		const float lag = ( HostageFeet( h ) - feet ).Length();
-		m_leadWalking = LeaderWalking( lag, m_leadWalking );
-		m_moveCap = m_leadWalking ? tf_speed::kMinMaxSpeed : 0.0f;
-		if( lag > kLeadWaitLag )
-		{
-			if( m_strayWaitSince < 0.0f )
-				m_strayWaitSince = now;
-			const LagIn in = { lag, false, false, kMaxTurnBacks, now - m_strayWaitSince };
-			if( LeaderLagAction( in ) == LagAction::Wait )
-			{
-				Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
-				return;
-			}
-		}
-		else
-			m_strayWaitSince = -1.0f;
-		const Vector spot = h->HoldSpot();
-		WalkTo( pl, spot, dt, ( spot - feet ).Length2D() < 160.0f, ( spot - feet ).Length2D() >= 160.0f );
-		return;
-	}
-	if( c == tf_hostage_control::Control::Lost || c == tf_hostage_control::Control::EscapingAlone )
-	{
-		m_hostageEnt = m_strayEnt;
-		m_hostageTask = HostageTask::Call;
-		HostageCallStep( pl, dt );
-		return;
-	}
-	done( c == tf_hostage_control::Control::Held || c == tf_hostage_control::Control::GoingHome ? "held" : "taken" );
 	Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
 }
 

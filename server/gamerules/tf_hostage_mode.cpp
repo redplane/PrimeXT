@@ -57,14 +57,14 @@ public:
 		return ok;
 	}
 
-	// P15cm.7b (H48), P15cq.1 (H54-H56): the loadout of a Rebel holds only secondaries, shotguns, sub machine guns, the knife, the shield and the frag; Special Force carries no frag (humans and bots, spawn)
+	// P15cm.7b (H48), P15cq.1 (H54-H56): the loadout of a Rebel holds only secondaries, shotguns, sub machine guns, the knife and the shield, no grenade (P15cv.2 H131); Special Force carries everything, the frag too (H133)
 	bool WeaponBanned( const CBasePlayer *pl, int weaponId ) const override
 	{
 		if( CTeamRoundModeBase::WeaponBanned( pl, weaponId ))	// a Ghost match's own rule
 			return true;
 		return HostageVerdictBans( pl, weaponId, tf_hostage_ban::Use::Loadout );
 	}
-	// P15cq.1 (H56): a Rebel picks up any weapon (the Ghost rule still applies); Special Force may not pick up a frag
+	// P15cq.1 (H56): a Rebel picks up any weapon but the frag (the Ghost rule still applies); Special Force picks up anything (P15cv.2 H131, H133)
 	bool PickupBanned( const CBasePlayer *pl, int weaponId ) const override
 	{
 		if( CTeamRoundModeBase::WeaponBanned( pl, weaponId ))
@@ -157,7 +157,6 @@ protected:
 
 	void OnRoundTick( void ) override
 	{
-		tf_hostage_server::TellTick();	// P15cq.11
 	}
 
 	void OnRoundLive( void ) override

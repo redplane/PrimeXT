@@ -305,6 +305,27 @@ bool CTfBot::SolveAim( CBasePlayer *pl, GrenadeKind k, const Vector &landing, fl
 	return true;
 }
 
+// P15cm.6 (H37), P15cq.9 (H63), P15cv.2 (H133): a frag lands where a hostage would stand in the blast (the grenade's blast radius plus the safety margin, measured from the planned landing point):
+// a Special Force bot holds for every hostage; a Special Force-led hostage limits a Rebel's throw no more. nh = the hostages that count
+bool CTfBot::HostageInFragBlast( CBasePlayer *pl, const Vector &landing, int &nh ) const
+{
+	const bool rebel = pl->m_tfTeam == tf_teams::Team::Rebel;
+	tf_bot::HostageView hv[tf_hostage_server::kMaxRecords];
+	const int all = tf_hostage_server::Snapshot( hv, tf_hostage_server::kMaxRecords, nullptr );
+	float feet[tf_hostage_server::kMaxRecords][3];
+	nh = 0;
+	for( int i = 0; i < all; i++ )
+	{
+		if( !tf_bot::HoldsFireFor( rebel, tf_hostage_server::ControlOfIndex( hv[i].ent )))
+			continue;
+		for( int a = 0; a < 3; a++ )
+			feet[nh][a] = hv[i].pos[a];
+		nh++;
+	}
+	const float land[3] = { landing.x, landing.y, landing.z };
+	return tf_bot::HostageNearBlast( land, feet, nh, DefOfKind( GrenadeKind::Frag ).blastRadius + kFragSafetyMargin );
+}
+
 // ---- the safety (D3, D4): nothing the throw does may hurt or blind the bot or a teammate ----
 bool CTfBot::ThrowSafe( CBasePlayer *pl, GrenadeKind k, const Vector &landing, const char *&why ) const
 {
@@ -339,29 +360,15 @@ bool CTfBot::ThrowSafe( CBasePlayer *pl, GrenadeKind k, const Vector &landing, c
 	}
 	if( k == GrenadeKind::Frag && tf_mode::Active() && tf_mode::Active()->KeepsHostages())
 	{
-		// P15cm.6 (H37), P15cq.9 (H63): no frag where a hostage would stand in the blast, except a hostage a Rebel's enemy leads (Special Force-led: it does not limit the throw)
-		const bool rebel = pl->m_tfTeam == tf_teams::Team::Rebel;
-		tf_bot::HostageView hv[tf_hostage_server::kMaxRecords];
-		const int all = tf_hostage_server::Snapshot( hv, tf_hostage_server::kMaxRecords, nullptr );
-		float feet[tf_hostage_server::kMaxRecords][3];
 		int nh = 0;
-		for( int i = 0; i < all; i++ )
-		{
-			if( !tf_bot::HoldsFireFor( rebel, tf_hostage_server::ControlOfIndex( hv[i].ent )))
-				continue;
-			for( int a = 0; a < 3; a++ )
-				feet[nh][a] = hv[i].pos[a];
-			nh++;
-		}
-		const float land[3] = { landing.x, landing.y, landing.z };
-		if( tf_bot::HostageNearBlast( land, feet, nh, d.blastRadius ))
+		if( HostageInFragBlast( pl, landing, nh ))
 		{
 			why = "hostage-in-radius";
 			static float s_hostLogAt = -100.0f;
 			if( gpGlobals->time - s_hostLogAt >= 1.0f )
 			{
 				s_hostLogAt = gpGlobals->time;
-				ALERT( at_console, "TFBOTH holdfrag slot=%d radius=%.0f hostages=%d\n", m_index, d.blastRadius, nh );
+				ALERT( at_console, "TFBOTH holdfrag slot=%d radius=%.0f hostages=%d\n", m_index, DefOfKind( GrenadeKind::Frag ).blastRadius, nh );
 			}
 			return false;
 		}

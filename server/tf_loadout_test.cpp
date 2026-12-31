@@ -500,21 +500,6 @@ bool RunPackStage( CBasePlayer *pl, const char *stage, Result &r )
 		r.Check( Do( pl, "3,m4a1,hkusp,knife,,,,,", &v ) == ApplyResult::Applied && Reserve( pl, "weapon_m4a1" ) == 60 && LimitOf( pl, "weapon_m4a1" ) == 60, UTIL_VarArgs( "changing back left the M4A1 at %d / %d, not 60 / 60", Reserve( pl, "weapon_m4a1" ), LimitOf( pl, "weapon_m4a1" )));
 		ALERT( at_console, "TFLOADOUT packs-test stage=packs-apply pass=%d\n", r.ok ? 1 : 0 );
 	}
-	else if( !strcmp( stage, "packs-penalty" ))	// D7.10
-	{
-		Fresh( pl, PackWire( "ak47", "glock18", "knife", 3, 1 ));	// 5 + 2 + 1 = 8
-		char kept[256];
-		ApplyHostagePenalty( pl, kept, sizeof( kept ));
-		const int ak = CBasePlayer::GetAmmoIndex( "762x39" );
-		r.Check( !Has( pl, "weapon_ak47" ) && Has( pl, "weapon_glock18" ), "the penalty did not remove the AK-47 and keep the Glock 18" );
-		r.Check( pl->m_rgAmmo[ak] == 30 && pl->m_tfAmmoLimit[ak] == 30, UTIL_VarArgs( "the removed AK-47 left reserve %d limit %d, not the 30 bought rounds", pl->m_rgAmmo[ak], pl->m_tfAmmoLimit[ak] ));
-		r.Check( Reserve( pl, "weapon_glock18" ) == 100, UTIL_VarArgs( "the Glock 18 reserve is %d, not 100", Reserve( pl, "weapon_glock18" )));
-		Fresh( pl, "3,ak47,glock18,knife,,,,," );
-		ApplyHostagePenalty( pl, kept, sizeof( kept ));
-		r.Check( pl->m_rgAmmo[ak] == 0 && pl->m_tfAmmoLimit[ak] == 0, UTIL_VarArgs( "with no pack the removed AK-47 left reserve %d limit %d, not 0 / 0", pl->m_rgAmmo[ak], pl->m_tfAmmoLimit[ak] ));
-		ALERT( at_console, "TFLOADOUT packs-test stage=packs-penalty pass=%d\n", r.ok ? 1 : 0 );
-		Fresh( pl, "3,ak47,glock18,knife,,,,," );
-	}
 	else if( !strcmp( stage, "packs-vip" ))	// AC10
 	{
 		SetWire( pl, PackWire( "", "", "knife", 4, 2 ));
@@ -554,7 +539,7 @@ void Cmd_f( void )
 	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_loadout <client#> <full|beretta|p228|partial|empty|strip|shared|serbu|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots|gren-count|gren-max|gren-old-wire|gren-bad-count|gren-pickup-human|gren-melee-map|gren-vip|gren-bot|budget-ok|budget-over-kick|budget-connect-refuse|budget-bot|draw-after-last-grenade|draw-after-retire-pending|draw-after-drop|no-force-own-switch|no-force-spawn|scope-nesting|change-during-draw|change-same-primary|change-to-knife-only|change-refused|change-same|mags-spawn|mags-shared|mags-limit|mags-pickup|mags-bot|mags-cleared|mags-penalty|mags-vip|mags-wide|mags-hud-ak|mags-hud-shared|mags-hud-wide|packs-spawn|packs-shared|packs-nogun|packs-cleared-melee|packs-cleared-ban|packs-death|packs-old-wire|packs-budget|packs-apply|packs-penalty|packs-vip|packs-bots|packs-hud-bought|packs-hud-wide>\n" );
+		ALERT( at_console, "usage: tf_test_loadout <client#> <full|beretta|p228|partial|empty|strip|shared|serbu|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots|gren-count|gren-max|gren-old-wire|gren-bad-count|gren-pickup-human|gren-melee-map|gren-vip|gren-bot|budget-ok|budget-over-kick|budget-connect-refuse|budget-bot|draw-after-last-grenade|draw-after-retire-pending|draw-after-drop|no-force-own-switch|no-force-spawn|scope-nesting|change-during-draw|change-same-primary|change-to-knife-only|change-refused|change-same|mags-spawn|mags-shared|mags-limit|mags-pickup|mags-bot|mags-cleared|mags-vip|mags-wide|mags-hud-ak|mags-hud-shared|mags-hud-wide|packs-spawn|packs-shared|packs-nogun|packs-cleared-melee|packs-cleared-ban|packs-death|packs-old-wire|packs-budget|packs-apply|packs-vip|packs-bots|packs-hud-bought|packs-hud-wide>\n" );
 		return;
 	}
 	CBasePlayer *pl = Client( 1 );
@@ -1622,21 +1607,6 @@ void Cmd_f( void )
 		r.Check( zero, "a melee-only life has a carry limit above 0" );
 		Fresh( pl, "3,ak47,glock18,knife,,,,," );
 		ALERT( at_console, "TFLOADOUT mags-test stage=mags-cleared pass=%d\n", r.ok ? 1 : 0 );
-	}
-	else if( !strcmp( stage, "mags-penalty" ))
-	{
-		Fresh( pl, "3,ak47,glock18,knife,,,,," );
-		char kept[256];
-		const int removed = ApplyHostagePenalty( pl, kept, sizeof( kept ));
-		const int ak = CBasePlayer::GetAmmoIndex( "762x39" );
-		r.Check( removed >= 1 && !Has( pl, "weapon_ak47" ) && Has( pl, "weapon_glock18" ), "the penalty did not remove the AK-47 and keep the Glock 18" );
-		r.Check( pl->m_rgAmmo[ak] == 0 && pl->m_tfAmmoLimit[ak] == 0, UTIL_VarArgs( "the removed AK-47 left reserve %d limit %d", pl->m_rgAmmo[ak], pl->m_tfAmmoLimit[ak] ));
-		r.Check( Reserve( pl, "weapon_glock18" ) == 100, UTIL_VarArgs( "the Glock 18 reserve is %d, not 100", Reserve( pl, "weapon_glock18" )));
-		Fresh( pl, "3,ump45,,knife,,,,," );	// no secondary: the penalty gives the HK USP with its 60 on top of the UMP-45's 75 until the UMP-45 goes
-		ApplyHostagePenalty( pl, kept, sizeof( kept ));
-		r.Check( Has( pl, "weapon_hkusp" ) && !Has( pl, "weapon_ump45" ) && Reserve( pl, "weapon_hkusp" ) == 60 && LimitOf( pl, "weapon_hkusp" ) == 60, UTIL_VarArgs( "penalty USP reserve %d limit %d, not 60 / 60", Reserve( pl, "weapon_hkusp" ), LimitOf( pl, "weapon_hkusp" )));
-		ALERT( at_console, "TFLOADOUT mags-test stage=mags-penalty pass=%d\n", r.ok ? 1 : 0 );
-		Fresh( pl, "3,ak47,glock18,knife,,,,," );
 	}
 	else if( !strcmp( stage, "mags-vip" ))
 	{

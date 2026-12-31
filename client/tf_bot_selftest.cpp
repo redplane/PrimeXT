@@ -2307,18 +2307,35 @@ void TestBotGrenadeGive( void )
 }
 
 // P15cf.6 (D6.4): a Rebel bot of a Ghost match gets no frag and exactly 1 flashbang
-void TestBotGrenadeCountsHostage( void )		// P15cq.1: a Rebel bot of a hostage round gets the frag and no flashbang, a Special Force bot the flashbang and no frag
+void TestBotGrenadeCountsHostage( void )		// P15cv.2 (H131, H133): a Rebel bot of a hostage round gets no grenade (a ghost bot his flashbang), a Special Force bot the frag and the flashbang
 {
 	const int none[2] = { 0, 0 }, max[2] = { 2, 2 };
-	GrenadeCounts c = BotGrenadeCounts( false, false, false, none, max, false, true );
-	Check( c.frag == 2 && c.flash == 0, "hostage grenades: the Rebel bot gets 2 frags and no flashbang" );
-	c = BotGrenadeCounts( true, false, false, none, max, false, false );
-	Check( c.frag == 0 && c.flash == 2, "hostage grenades: the Special Force bot gets 2 flashbangs and no frag" );
+	GrenadeCounts c = BotGrenadeCounts( true, false, false, none, max, false, true );
+	Check( c.frag == 0 && c.flash == 0, "hostage grenades: the Rebel bot gets no frag and no flashbang (H131)" );
+	c = BotGrenadeCounts( true, false, false, none, max, true, true );
+	Check( c.frag == 0 && c.flash == 1, "hostage grenades: a ghost bot gets exactly 1 flashbang and no frag (P15cu.3)" );
+	c = BotGrenadeCounts( false, false, false, none, max, false, false );
+	Check( c.frag == 2 && c.flash == 2, "hostage grenades: the Special Force bot gets 2 frags and 2 flashbangs (H133)" );
 	const int heldFlash[2] = { 0, 1 };
-	c = BotGrenadeCounts( false, false, false, heldFlash, max, false, true );
-	Check( c.frag == 2 && c.flash == 1, "hostage grenades: a flashbang the Rebel bot holds is not topped up (the spawn clears it)" );
-	c = BotGrenadeCounts( true, true, false, none, max, false, true );
+	c = BotGrenadeCounts( true, false, false, heldFlash, max, false, true );
+	Check( c.frag == 0 && c.flash == 1, "hostage grenades: a flashbang the Rebel bot holds is not topped up (the spawn clears it)" );
+	c = BotGrenadeCounts( false, true, false, none, max, false, false );
 	Check( c.frag == 0 && c.flash == 0, "hostage grenades: melee only keeps both at 0" );
+}
+
+// P15cv.2 (H133, D4): a Special Force bot never throws a frag whose blast (the radius plus the safety margin) would reach a hostage at the planned landing point
+void TestGrenadeHostageBlast( void )
+{
+	const float radius = 5.0f * 39.37f;
+	const float reach = radius + kFragSafetyMargin;
+	const float land[3] = { 0, 0, 0 };
+	float inside[1][3] = { { reach - 1.0f, 0, 0 } };
+	float outside[1][3] = { { reach + 1.0f, 0, 0 } };
+	Check( HostageNearBlast( land, inside, 1, reach ), "P15cv.2 frag near a hostage: a hostage 1 u inside radius + margin holds the throw" );
+	Check( !HostageNearBlast( land, outside, 1, reach ), "P15cv.2 frag near a hostage: a hostage 1 u outside radius + margin does not" );
+	Check( HostageNearBlast( land, outside, 1, reach + 2.0f ) && !HostageNearBlast( land, inside, 0, reach ), "P15cv.2 frag near a hostage: the radius is the limit, no hostage never holds" );
+	float one[1][3] = { { radius + 10.0f, 0, 0 } };
+	Check( !HostageNearBlast( land, one, 1, radius ) && HostageNearBlast( land, one, 1, reach ), "P15cv.2 frag near a hostage: a hostage in the margin only is held by radius + margin, not by the radius alone" );
 }
 
 void TestBotGrenadeCountsGhost( void )
@@ -4670,7 +4687,7 @@ void TestGhostHostageHunt( void )
 	Check( !GhostHuntsHostage( false, false, true, 0.0f ), "hostage hunt: a hostage it cannot reach is never the pick" );
 	Check( !GhostHuntsHostage( false, true, false, std::numeric_limits<float>::quiet_NaN() ), "hostage hunt: a NaN zone distance counts as far" );
 	Check( MayStrikeHostage( Control::LedBySf ), "hostage strike: led by Special Force -> may" );
-	Check( !MayStrikeHostage( Control::Held ) && !MayStrikeHostage( Control::GoingHome ) && !MayStrikeHostage( Control::LedByRebel ) && !MayStrikeHostage( Control::Lost )
+	Check( !MayStrikeHostage( Control::Held ) && !MayStrikeHostage( Control::Lost )
 		&& !MayStrikeHostage( Control::EscapingAlone ) && !MayStrikeHostage( Control::Rescued ) && !MayStrikeHostage( Control::Dead ), "hostage strike: every other state is protected" );
 	Check( HostageHuntMayGo( 0, 100.0f * M ) && HostageHuntMayGo( 1, 100.0f * M ), "hostage group wait: 0 and 1 watchers -> go" );
 	Check( !HostageHuntMayGo( 2, 100.0f * M ) && !HostageHuntMayGo( 4, 6.0f * M ), "hostage group wait: 2 watchers wait, 6 m from the zone too" );
@@ -5755,7 +5772,7 @@ void TestHostageLineOfFire( void )
 	{
 		// P15cq.9 (H63, D9.6): replaces the P15cm.6b rule: a Special Force shooter holds for every hostage, a Rebel for every one that is not led by Special Force
 		using namespace tf_hostage_control;
-		const Control all[] = { Control::Held, Control::GoingHome, Control::LedByRebel, Control::LedBySf, Control::Lost, Control::EscapingAlone };
+		const Control all[] = { Control::Held, Control::LedBySf, Control::Lost, Control::EscapingAlone };
 		bool sfAll = true, rebelOk = true, protectsOk = true;
 		for( Control c : all )
 		{
@@ -5765,7 +5782,7 @@ void TestHostageLineOfFire( void )
 			protectsOk = protectsOk && RebelProtects( c ) == expect;
 		}
 		Check( sfAll, "P15cq.9 D9.6: a Special Force shooter holds fire for a hostage in every state" );
-		Check( rebelOk && protectsOk, "P15cq.9 D9.6: a Rebel holds fire and frags for Held, Going home, Led by a Rebel, Lost and Escaping alone, and not for a Special Force-led hostage" );
+		Check( rebelOk && protectsOk, "P15cq.9 D9.6: a Rebel holds fire and frags for Held, Lost and Escaping alone, and not for a Special Force-led hostage" );
 		Check( !RebelProtects( Control::Rescued ) && !RebelProtects( Control::Dead ) && !HoldsFireFor( true, Control::Dead ) && !HoldsFireFor( false, Control::Rescued ), "P15cq.9 D9.6: a rescued or dead hostage protects nothing" );
 	}
 	const float muzzle[3] = { 0, 0, 64 }, target[3] = { 1000, 0, 64 };
@@ -6324,7 +6341,7 @@ void TestRescueFirst( void )
 {
 	namespace es = tf_bot_escort;
 	using C = tf_hostage_control::Control;
-	Check( es::NeedsRescue( C::Held ) && es::NeedsRescue( C::GoingHome ) && es::NeedsRescue( C::LedByRebel ) && es::NeedsRescue( C::Lost ) && es::NeedsRescue( C::EscapingAlone ), "rescue first: Held, Going home, Led by a Rebel, Lost, Escaping alone need rescue" );
+	Check( es::NeedsRescue( C::Held ) && es::NeedsRescue( C::Lost ) && es::NeedsRescue( C::EscapingAlone ), "rescue first: Held, Lost, Escaping alone need rescue" );
 	Check( !es::NeedsRescue( C::LedBySf ) && !es::NeedsRescue( C::Rescued ) && !es::NeedsRescue( C::Dead ), "rescue first: Led by Special Force, Rescued and Dead do not" );
 	es::FetchCand c[4] = { { 500.0f, true, false, false, false }, { 900.0f, true, false, true, true }, { 100.0f, true, true, true, true }, { 50.0f, false, false, true, true } };
 	Check( es::PickFetcher( c, 4 ) == 1, "fetcher: a same-group escort beats a nearer bot of another group; a bot with followers and a dead one are skipped" );
@@ -6793,6 +6810,7 @@ void BotSelfTest_f( void )
 	TestBotGrenadeGive();
 	TestBotGrenadeCountsGhost();
 	TestBotGrenadeCountsHostage();
+	TestGrenadeHostageBlast();
 	TestBotGrenadeCarry();
 	TestBotShieldParts();
 	TestBotShieldThroughWeapons();

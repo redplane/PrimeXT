@@ -42,9 +42,6 @@ constexpr float kHostageAimMargin = 0.02f, kHostageAimMarginMax = 24.0f;	// the 
 constexpr int kMaxHostageGroups = 4;						// the target tables hold kMaxSites (4) targets
 constexpr float kGuardRadius = 15.0f * kHostageUnitsPerMeter;	// P15cq.9 (H64): a Rebel guard holds a camp or cover spot within 15 m of its group
 constexpr float kGuardLeash = 8.0f * kHostageUnitsPerMeter;	// a guard follows a seen enemy at most this far beyond its guard area
-constexpr float kStrayReach = 20.0f * kHostageUnitsPerMeter;	// H79: a guard takes a Lost / Escaping-alone hostage home when it sees one within its area plus this
-constexpr float kStrayUse = 2.0f * kHostageUnitsPerMeter;	// the Use press range of the Rebel lead (H76)
-constexpr float kStrayQuietS = 3.0f;				// no enemy seen for this long before a guard leaves its post for a stray
 constexpr float kHuntMaxS = 45.0f;				// H65: a hunter returns to guarding after this long
 constexpr float kHuntCooldownS = 30.0f;				// a hunter that timed out is not picked again for this long
 constexpr float kHuntZoneShot = 5.0f * kHostageUnitsPerMeter;	// H78: a hunter shoots the hostage when it is within this of a rescue zone and the leader cannot be shot

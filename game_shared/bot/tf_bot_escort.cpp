@@ -181,8 +181,6 @@ bool NeedsRescue( tf_hostage_control::Control c )
 	switch( c )
 	{
 	case Control::Held:
-	case Control::GoingHome:
-	case Control::LedByRebel:
 	case Control::Lost:
 	case Control::EscapingAlone:
 		return true;
