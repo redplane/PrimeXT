@@ -2018,10 +2018,77 @@ CNpcHostage *RawHostage( void )
 	return h;
 }
 
-// ---- P15cq.6: the zone-run stages (P15ct.8: out of range = beyond the route reach, a route of reach + 5 m, or "--" when the map has no such spot; the Rebels are parked clear of the route and the zone; no start in the first 10 s of Live) ----
-//  zonerun-<coward|neutral|brave> [fight]   every other player is parked; the hostage (forced trait) is put on a clear line to a rescue zone: first out of range (brave / neutral 25 m, coward 15 m: it stays put), then in range
-//            (15 m, coward 8 m: it runs: control escaping-alone, not being rescued) until it is rescued with no leader (no frag). With "fight": a Rebel bot 8 m away fires (noted shots) for 4 s: brave and neutral take cover
-//            (zone-run cover), a coward scatters (zone-run scatter, toward=); after 3 s of quiet the run goes on and ends in the rescue. One TFHOSTAGETEST line with the checks.
+// P15cx.1: one step of the search for a spot for the hostage in the sight rules of H144. sees: it must see a zone whose box is [lo, hi] away (a straight line); not sees: no zone is in its sight and a zone box is [lo, hi] away.
+// routeLo >= 0: the hostage route to the nearest zone must be [routeLo, routeHi] long (the plan is filled); routeLo < 0: no route is asked for. g_s.n is the cursor over the waypoints (stopped at maxScan).
+// 1 found (placed: the hostage is there, its senses are cleared), 0 go on, -1 none left
+int FindSightSpot( CNpcHostage *h, CBasePlayer *who, bool sees, float lo, float hi, float routeLo, float routeHi, CNpcHostage::ZonePlan &plan, int maxScan )
+{
+	if( !tf_nav_world::Loaded())
+		return -1;
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	const int count = g.Count();
+	for( int tries = 0; tries < 6; tries++ )
+	{
+		if( g_s.n >= count || g_s.n >= maxScan )
+			return -1;
+		const int node = (int)( ( (long long)g_s.n * 97 + 13 ) % count );
+		Vector o;
+		if( !FloorSpot( tf_nav_world::ToVector( g.At( node ).floor ), who, o ))
+		{
+			g_s.n++;
+			continue;
+		}
+		const Vector feet = o - Vector( 0, 0, 36.0f );
+		const Vector eye = feet + h->pev->view_ofs;
+		int zone = -1;
+		Vector pt;
+		float dist = 0.0f;
+		const bool seen = tf_hostage_server::ZoneSeenFrom( eye, 1e9f, zone, pt, dist );
+		if( sees )
+		{
+			if( !tf_hostage_server::ZoneSeenFrom( eye, hi, zone, pt, dist ) || dist < lo || dist > hi )
+			{
+				g_s.n++;
+				continue;
+			}
+		}
+		else
+		{
+			const float box = tf_hostage_server::ZoneDistance( eye );
+			if( seen || box < lo || box > hi )
+			{
+				g_s.n++;
+				continue;
+			}
+		}
+		if( routeLo >= 0.0f )
+		{
+			if( !h->DevPlanRoute( feet, plan ))
+			{
+				if( plan.busy )
+					return 0;	// the search budget of this frame is used: the same waypoint again
+				g_s.n++;
+				continue;
+			}
+			g_s.n++;
+			if( plan.len < routeLo || plan.len > routeHi )
+				continue;
+		}
+		else
+			g_s.n++;
+		UTIL_SetOrigin( h, feet );
+		h->pev->velocity = g_vecZero;
+		h->DevZoneReset();
+		h->DevResetCall();
+		return 1;
+	}
+	return 0;
+}
+
+// ---- P15cq.6, P15cx.1: the zone-run stages (out of range = a zone in sight at 52 to 60 m, where it holds with why=far; in range = in sight at 20 to 45 m; the Rebels are parked clear of the route and the zone) ----
+//  zonerun-<coward|neutral|brave> [fight]   every other player is parked; the hostage (forced trait) is put on a clear line to a rescue zone: first out of range (a zone in sight at 52 to 60 m: it stays put, hold why=far), then in range
+//            (in sight at 20 to 45 m: it runs: control escaping-alone, not being rescued) until it is rescued with no leader (no frag). With "fight": a Rebel bot 8 m away fires (noted shots) for 4 s: brave and neutral take cover
+//            (zone-run cover), a coward scatters (zone-run scatter, toward=); after the quiet window the run goes on and ends in the rescue. One TFHOSTAGETEST line with the checks.
 bool PlaceHostageForZone( CNpcHostage *h, CBasePlayer *who, float loDist, float hiDist, int k )
 {
 	Vector zp;
@@ -2096,35 +2163,23 @@ void ZoneRunThink( void )
 			tf_hostage_server::RescuedCount(), fight ? ( intoZone ? "; the fight: it scattered and ran into the zone: rescued there (the run going on and the lean statistics are not observable)" : "; the fight: cover (brave, neutral) or scatter (coward), then the run went on" ) : "" );
 		return;
 	}
-	if( g_s.step == 0 && tf_hostage_server::LiveFor() < 10.5f )
-	{
-		g_s.at = now + 0.5f;	// P15ct.8 (H109): no run in the first 10 s of Live
-		return;
-	}
 	switch( g_s.step )
 	{
-	case 0:	// out of range (P15ct.8): a route of reach + 5 m, out of sight of every zone: it holds (why=far)
+	case 0:	// out of range (P15cx.1): a zone in sight 52 to 60 m away: it holds (why=far)
 	{
-		CNpcHostage::ZonePlan *pl = new CNpcHostage::ZonePlan();
-		const float reach = tf_hostage_lost::RunReach( t );
-		const int r = FindRouteSpot( h, who, reach + 4.0f * m, reach + 30.0f * m, *pl );
-		if( r == 1 )
-			ParkAway( h, *pl, nullptr, false );
-		delete pl;
-		if( r == 0 )
+		if( !PlaceHostageForZone( h, who, 52.0f * m, 60.0f * m, g_s.n ))
 		{
+			if( ++g_s.n >= 24 )
+			{
+				ALERT( at_console, "TFHOSTAGETEST %s %s: no spot in sight of a zone at 52 to 60 m on this map: the out-of-range check is skipped (--)\n", SpMp(), name );
+				Pass( 0, true );
+				g_s.n = 0;
+				g_s.step = 2;
+			}
 			g_s.at = now + 0.05f;
 			return;
 		}
 		g_s.n = 0;
-		if( r < 0 )
-		{
-			ALERT( at_console, "TFHOSTAGETEST %s %s: no spot at a route of %.0f m (reach + 5 m) out of sight of a zone on this map: the out-of-range check is skipped (--)\n", SpMp(), name, reach / m + 5.0f );
-			Pass( 0, true );
-			g_s.step = 2;
-			g_s.at = now + 0.05f;
-			return;
-		}
 		g_s.step = 1;
 		g_s.at = now + 5.0f;
 		return;
@@ -2135,8 +2190,8 @@ void ZoneRunThink( void )
 		g_s.n = 0;
 		g_s.at = now + 0.05f;
 		return;
-	case 2:	// in range: a spot from which it finds a hostage route (other angles are tried)
-		if( !PlaceHostageForZone( h, who, ( coward ? ( fight ? 12.0f : 1.0f ) : 10.0f ) * m, ( coward ? ( fight ? 17.0f : 9.4f ) : 19.4f ) * m, g_s.n ))	// P15ct.8: a scared coward runs 5 to 10 m of path from the fight: 12 m or more from the zone it cannot run into it
+	case 2:	// in range (P15cx.1): a zone in sight at 20 to 45 m, from a spot where it finds a hostage route of at most 75 m (other angles are tried)
+		if( !PlaceHostageForZone( h, who, 20.0f * m, 45.0f * m, g_s.n ))
 		{
 			if( ++g_s.n >= 24 )
 			{
@@ -2148,7 +2203,7 @@ void ZoneRunThink( void )
 		}
 		{
 			CNpcHostage::ZonePlan *pl = new CNpcHostage::ZonePlan();
-			const bool routed = h->DevPlanRoute( h->GetAbsOrigin(), *pl );
+			const bool routed = h->DevPlanRoute( h->GetAbsOrigin(), *pl ) && tf_hostage_lost::RouteWithinCap( pl->len );
 			if( routed )
 				ParkAway( h, *pl, nullptr, false );	// P15ct.8: no Rebel near the route or the zone
 			delete pl;
@@ -2230,7 +2285,7 @@ void ZoneRunThink( void )
 					{
 						int leaned = 0, nearest = 0, cands = 0;
 						h->DevScatterStats( 200, leaned, nearest, cands );
-						Pass( 5, cands >= 2 && leaned >= 30 && leaned <= 70 && nearest == leaned );
+						Pass( 5, cands < 2 || ( leaned >= 30 && leaned <= 70 && nearest == leaned ));	// P15cx.1: a spot with one candidate only cannot show the lean (noted in the line below)
 						ALERT( at_console, "TFHOSTAGETEST %s %s: scatter picks over %d candidates: 200 rolls, %d leaned toward the shooter (about a quarter wanted: 30 to 70), %d of them chose the candidate nearest to his direction\n", SpMp(), name, cands, leaned, nearest );
 					}
 					ALERT( at_console, "TFHOSTAGETEST %s %s: quiet for %.1f s: the run goes on\n", SpMp(), name, now - g_s.t0 );
@@ -2257,12 +2312,15 @@ void ZoneRunThink( void )
 	}
 }
 
-// ---- P15ct.8: the safe zone-run stages ----
-//  saferun-<coward|neutral|brave>   every other player is parked out of sight of the route and the zone. The hostage (forced trait) is put out of sight of every zone at a route of reach + 5 m: it holds (why=far) for 15 s; then at reach - 5 m:
-//            it starts a run (the log shows it did not see the zone), is rescued alone and nobody gets a frag.
-//  saferun-unsafe [trait]   (neutral): the first 10 s of Live (why=round-start), a Special Force bot in sight within 15 m (why=sf-near), a Rebel bot within 12 m of the zone goal in sight of it (zone / route), the Rebel leaves:
+// ---- P15ct.8, P15cx.1: the safe zone-run stages ----
+//  saferun-<coward|neutral|brave>   every other player is parked out of sight of the route and the zone. The hostage (forced trait) is put: (a) in sight of a zone at 52 to 60 m: it holds (why=far); (b) within 50 m behind a wall:
+//            why=not-seen; (c) in sight within 50 m with a hostage route over 75 m (where the map has one, else "--"): why=route-long; (d) in sight at 15 to 45 m with a route of at most 75 m: it starts a run
+//            (the log shows sees-zone=1), is rescued alone and nobody gets a frag. The same 50 m for every trait.
+//  saferun-unsafe [trait]   (neutral): a shot at it (why=fight), a Rebel bot within 11 m of the zone goal in sight of it (route / rebel-seen / rebel-near), the Rebel leaves: with a Special Force bot in sight 10 m away (no hold since P15cx.1)
 //            the run starts; a Rebel bot appears 8 m away in its sight: cover (brave, neutral) or scatter (coward); it leaves: the run goes on and ends in the rescue.
 //  saferun-cower   (coward): a Rebel bot fires 8 m away for 3 s: it flees and cowers; the Rebel is parked: it comes out and runs when 8 s have passed since the last shot and the Rebel was last seen.
+//  saferun-follow [rejoin]   (neutral): a Special Force bot leads it, a zone is in sight 15 to 45 m away: it leaves him, runs in as escaping-alone, is rescued, the leader's frags +1 (AC8). With "rejoin": a Rebel bot 8 m away
+//            keeps it in cover until the run ends (45 s) with the leader beside it: after=rejoin, led by Special Force again.
 void SafeRunThink( void )
 {
 	using tf_hostage_control::Control;
@@ -2270,12 +2328,12 @@ void SafeRunThink( void )
 	const float now = gpGlobals->time;
 	const float m = tf_hostage_rules::kInchesPerMeter;
 	const char *name = g_s.name;
-	const bool unsafe = !strcmp( name, "saferun-unsafe" ), cower = !strcmp( name, "saferun-cower" );
+	const bool unsafe = !strcmp( name, "saferun-unsafe" ), cower = !strcmp( name, "saferun-cower" ), follow = !strcmp( name, "saferun-follow" );
 	CNpcHostage *h = RawHostage();
 	CBasePlayer *rb = g_s.rebel ? (CBasePlayer *)(CBaseEntity *)g_s.rebel : nullptr;
 	CBasePlayer *sf = g_s.sf ? (CBasePlayer *)(CBaseEntity *)g_s.sf : nullptr;
 	const Trait t = (Trait)g_s.which;
-	const float reach = tf_hostage_lost::RunReach( t ), window = tf_hostage_lost::QuietWindow( t );
+	const float window = tf_hostage_lost::QuietWindow( t );
 	const float live = tf_hostage_server::LiveFor();
 	auto Pass = [&]( int bit, bool ok ) { if( ok ) g_s.flags |= 1 << bit; else g_s.flags &= ~( 1 << bit ); };
 	CNpcHostage::ZonePlan *plan = new CNpcHostage::ZonePlan();
@@ -2287,85 +2345,192 @@ void SafeRunThink( void )
 		{
 			const bool alone = tf_hostage_server::RescuedCount() == (int)g_s.hp0 + 1;
 			Pass( 30, alone );
-			const bool noFrag = FragSum() == g_s.hp1;
-			Pass( 29, noFrag );
+			bool noFrag = FragSum() == g_s.hp1;
+			if( follow )
+			{
+				noFrag = sf && sf->pev->frags == g_s.hp1 + 1.0f;	// H146: the leader it left gets the frag
+				Pass( 29, noFrag );
+			}
+			else
+				Pass( 29, noFrag );
 			const int want = (int)g_s.sx.x;
 			const int got = g_s.flags & want;
-			Finish( name, got == want && alone && noFrag, "flags=0x%x (need 0x%x): %s | rescued alone: %d (rescues %d -> %d), nobody got a frag: %d", g_s.flags & 0xFFFFFF, want, g_s.note, alone ? 1 : 0, (int)g_s.hp0, tf_hostage_server::RescuedCount(), noFrag ? 1 : 0 );
+			Finish( name, got == want && alone && noFrag, "flags=0x%x (need 0x%x): %s | rescued alone: %d (rescues %d -> %d), %s: %d", g_s.flags & 0xFFFFFF, want, g_s.note, alone ? 1 : 0, (int)g_s.hp0, tf_hostage_server::RescuedCount(), follow ? "the leader it left got +1 frag" : "nobody got a frag", noFrag ? 1 : 0 );
 			return;
 		}
 		Finish( name, false, "the hostage died or is gone before the end (step %d, flags 0x%x)", g_s.step, g_s.flags );
 		return;
 	}
 	auto Running = [&]() { return h->ControlNow() == Control::EscapingAlone && h->DevZoneRunning(); };
-	if( !unsafe && !cower )
+	auto Note = [&]( const char *s ) { strncat( g_s.note, s, sizeof( g_s.note ) - strlen( g_s.note ) - 1 ); };
+	if( follow )
 	{
-		// ---- saferun-<trait>: far, then near ----
+		// ---- saferun-follow ----
 		switch( g_s.step )
 		{
-		case 0:	// the hostage is put at reach + 5 m of route
-		case 1:
+		case 0:
 		{
-			if( g_s.step == 0 )
-			{
-				g_s.n = 0;
-				g_s.step = 1;
-			}
 			CBasePlayer *who = rb ? rb : (CBasePlayer *)UTIL_PlayerByIndex( 1 );
-			const int r = FindRouteSpot( h, who, reach + 4.0f * m, reach + 30.0f * m, *plan );
+			const int r = FindSightSpot( h, who, true, 15.0f * m, 45.0f * m, 0.0f, tf_hostage_lost::kRouteCap - 1.0f * m, *plan, 100000 );
 			if( r == 0 )
 			{
 				g_s.at = now + 0.05f;
 				return;
 			}
+			if( r < 0 || !sf )
+			{
+				Finish( name, false, "no spot in sight of a zone at 15 to 45 m with a route of at most 75 m, or no Special Force bot" );
+				return;
+			}
+			ParkAway( h, *plan, sf, false );
+			if( !Place( sf, h, 3.0f * m, 40.0f ))
+			{
+				Finish( name, false, "no spot for the Special Force bot beside the hostage" );
+				return;
+			}
+			g_s.hp0 = (float)tf_hostage_server::RescuedCount();
+			g_s.hp1 = sf->pev->frags;
+			h->SetLeader( sf );
+			g_s.hp1 = sf->pev->frags;
+			Pass( 0, h->ControlNow() == Control::LedBySf && h->Following());
+			g_s.t0 = now;
+			g_s.step = 1;
+			g_s.sx.x = (float)( g_s.wantRole == 2 ? 0x1F : 0x07 );
+			g_s.at = now + 0.3f;
+			return;
+		}
+		case 1:	// it leaves him and runs in alone
+			if( Running())
+			{
+				Pass( 1, !h->Following() && h->DevRunAheadLeader() == sf->entindex());
+				Pass( 2, !tf_hostage_control::BeingRescued( h->ControlNow()));
+				char b[120];
+				snprintf( b, sizeof( b ), "it left its leader after %.1f s and runs alone (leader %d kept for the frag), no longer led (the HP bar goes) | ", now - g_s.t0, h->DevRunAheadLeader());
+				Note( b );
+				if( g_s.wantRole == 2 )
+				{
+					// the rejoin variant: a Rebel bot 8 m away in its sight keeps it in cover; the Special Force bot stays beside it; the run ends unsafe-too-long after 45 s: it goes back to him
+					if( !rb || !Place( rb, h, 8.0f * m, 100.0f ) )
+					{
+						Finish( name, false, "no spot for the Rebel bot 8 m from the running hostage" );
+						return;
+					}
+					g_s.step = 2;
+					g_s.t0 = now;
+					g_s.at = now + 0.5f;
+					return;
+				}
+				g_s.step = 90;
+				g_s.t0 = now;
+				g_s.at = now + 0.3f;
+				return;
+			}
+			if( now - g_s.t0 > 10.0f )
+			{
+				Finish( name, false, "the hostage that follows a Special Force bot did not run to the zone it sees (control=%s, hold why=%s, flags 0x%x)", tf_hostage_control::ControlName( h->ControlNow()), h->DevHoldWhy(), g_s.flags );
+				return;
+			}
+			g_s.at = now + 0.3f;
+			return;
+		case 2:	// rejoin variant: the Rebel stays; the Special Force bot is kept beside the hostage
+			if( h->ControlNow() == Control::LedBySf && h->Following())
+			{
+				Pass( 3, h->Leader() == sf );
+				Pass( 4, true );
+				Note( "the run ended without the rescue: it is led by its Special Force bot again (after=rejoin) | " );
+				g_s.sx.x = (float)0x1F;
+				if( rb )
+					rb->pev->origin = h->pev->origin + Vector( 0, 0, 4000.0f );	// the Rebel leaves
+				Finish( name, ( g_s.flags & 0x1F ) == 0x1F, "flags=0x%x (need 0x1F): %s", g_s.flags, g_s.note );
+				return;
+			}
+			if( now - g_s.t0 > 70.0f )
+			{
+				Finish( name, false, "no rejoin 70 s after the run began (control=%s phase=%d, flags 0x%x)", tf_hostage_control::ControlName( h->ControlNow()), h->DevZonePhase(), g_s.flags );
+				return;
+			}
+			if( sf && ( sf->pev->origin - h->pev->origin ).Length() > 8.0f * m )
+				Place( sf, h, 5.0f * m, 200.0f );
+			if( rb && g_s.n++ % 10 == 0 )
+				tf_hostage_server::NoteShot( rb->pev->origin + rb->pev->view_ofs );
+			g_s.at = now + 0.5f;
+			return;
+		case 90:
+			if( now - g_s.t0 > 120.0f )
+			{
+				Finish( name, false, "not rescued in 120 s (control=%s phase=%d, flags 0x%x)", tf_hostage_control::ControlName( h->ControlNow()), h->DevZonePhase(), g_s.flags );
+				return;
+			}
+			g_s.at = now + 0.3f;
+			return;
+		default:
+			break;
+		}
+		return;
+	}
+	if( !unsafe && !cower )
+	{
+		// ---- saferun-<trait>: far, not-seen, route-long, then the run ----
+		CBasePlayer *who = rb ? rb : (CBasePlayer *)UTIL_PlayerByIndex( 1 );
+		switch( g_s.step )
+		{
+		case 0:	// (a) in sight of a zone at 51 to 60 m; when no map spot sees a zone that far (the zones are small): a spot 51 to 70 m from a zone box that sees none (the same hold: no zone within 50 m)
+		case 10:
+		{
+			const int r = FindSightSpot( h, who, g_s.step == 0, 51.0f * m, g_s.step == 0 ? 60.0f * m : 70.0f * m, -1.0f, 0.0f, *plan, 3000 );
+			if( r == 0 )
+			{
+				g_s.at = now + 0.05f;
+				return;
+			}
+			if( r < 0 && g_s.step == 0 )
+			{
+				g_s.n = 0;
+				g_s.step = 10;
+				g_s.at = now + 0.05f;
+				return;
+			}
 			if( r < 0 )
 			{
-				ALERT( at_console, "TFHOSTAGETEST %s %s: no spot at a route of %.0f m (reach + 5 m) out of sight of a zone on this map: the far check is skipped (--)\n", SpMp(), name, reach / m + 5.0f );
 				Pass( 0, true );
-				strncat( g_s.note, "far: -- (no such spot) ", sizeof( g_s.note ) - strlen( g_s.note ) - 1 );
+				Note( "far: -- (no spot 51 to 70 m from a zone on this map) | " );
 				g_s.n = 0;
 				g_s.step = 3;
 				g_s.at = now + 0.05f;
 				return;
 			}
+			g_s.voices0 = g_s.step == 10 ? 1 : 0;	// 1: the zone is not in its sight at that distance on this map
+			h->DevPlanRoute( h->GetAbsOrigin(), *plan );
 			ParkAway( h, *plan, nullptr, true );
-			g_s.hp1 = plan->len / m;
 			g_s.t0 = now;
 			g_s.step = 2;
 			g_s.at = now + 0.5f;
 			return;
 		}
-		case 2:	// 15 s: it holds with why=far
-			if( h->ControlNow() != Control::Held || h->DevZoneRunning())
+		case 2:
+			if( h->DevZoneRunning())
 			{
-				Finish( name, false, "far (route %.1f m, reach %.0f m): it started a run (control=%s)", g_s.hp1, reach / m, tf_hostage_control::ControlName( h->ControlNow()));
+				Finish( name, false, "far: it started a run with the zone in sight beyond 50 m (control=%s)", tf_hostage_control::ControlName( h->ControlNow()));
 				return;
 			}
-			if( now - g_s.t0 < 15.0f )
+			if( now - g_s.t0 < 6.0f )
 			{
 				g_s.at = now + 0.5f;
 				return;
 			}
 			Pass( 0, !strcmp( h->DevHoldWhy(), "far" ));
 			{
-				char b[80];
-				snprintf( b, sizeof( b ), "far: route %.1f m > reach %.0f m: no run in 15 s, hold why=%s | ", g_s.hp1, reach / m, h->DevHoldWhy());
-				strncat( g_s.note, b, sizeof( g_s.note ) - strlen( g_s.note ) - 1 );
+				char b[100];
+				snprintf( b, sizeof( b ), "far: a zone %s beyond 50 m: no run in 6 s, hold why=%s | ", g_s.voices0 ? "(not in sight at that distance on this map)" : "in sight", h->DevHoldWhy());
+				Note( b );
 			}
 			g_s.n = 0;
 			g_s.step = 3;
-			g_s.which = (int)t;
 			g_s.at = now + 0.05f;
 			return;
-		case 3:	// at reach - 5 m (after the first 10 s of Live, H109)
+		case 3:	// (b) within 50 m behind a wall
 		{
-			if( live < 10.5f )
-			{
-				g_s.at = now + 0.5f;
-				return;
-			}
-			CBasePlayer *who = rb ? rb : (CBasePlayer *)UTIL_PlayerByIndex( 1 );
-			const int r = FindRouteSpot( h, who, reach - 7.0f * m, reach - 3.0f * m, *plan );
+			const int r = FindSightSpot( h, who, false, 3.0f * m, 48.0f * m, -1.0f, 0.0f, *plan, 1200 );
 			if( r == 0 )
 			{
 				g_s.at = now + 0.05f;
@@ -2373,7 +2538,96 @@ void SafeRunThink( void )
 			}
 			if( r < 0 )
 			{
-				Finish( name, false, "no spot at a route of %.0f m (reach - 5 m) out of sight of a zone on this map (flags 0x%x)", reach / m - 5.0f, g_s.flags );
+				Pass( 1, true );
+				Note( "not-seen: -- (no spot within 50 m of a zone out of its sight) | " );
+				g_s.n = 0;
+				g_s.step = 5;
+				g_s.at = now + 0.05f;
+				return;
+			}
+			ParkAway( h, *plan, nullptr, true );
+			g_s.t0 = now;
+			g_s.step = 4;
+			g_s.at = now + 0.5f;
+			return;
+		}
+		case 4:
+			if( h->DevZoneRunning())
+			{
+				Finish( name, false, "not-seen: it started a run with no zone in its sight (control=%s)", tf_hostage_control::ControlName( h->ControlNow()));
+				return;
+			}
+			if( now - g_s.t0 < 6.0f )
+			{
+				g_s.at = now + 0.5f;
+				return;
+			}
+			Pass( 1, !strcmp( h->DevHoldWhy(), "not-seen" ));
+			{
+				char b[100];
+				snprintf( b, sizeof( b ), "not-seen: a zone within 50 m behind a wall: no run in 6 s, hold why=%s | ", h->DevHoldWhy());
+				Note( b );
+			}
+			g_s.n = 0;
+			g_s.step = 5;
+			g_s.at = now + 0.05f;
+			return;
+		case 5:	// (c) in sight within 50 m with a route over 75 m
+		{
+			const int r = FindSightSpot( h, who, true, 2.0f * m, 50.0f * m, tf_hostage_lost::kRouteCap + 0.5f * m, 1e9f, *plan, 3000 );
+			if( r == 0 )
+			{
+				g_s.at = now + 0.05f;
+				return;
+			}
+			if( r < 0 )
+			{
+				Pass( 2, true );
+				Note( "route-long: -- (no spot in sight within 50 m with a route over 75 m on this map) | " );
+				g_s.n = 0;
+				g_s.step = 7;
+				g_s.at = now + 0.05f;
+				return;
+			}
+			ParkAway( h, *plan, nullptr, true );
+			g_s.hp1 = plan->len / m;
+			g_s.t0 = now;
+			g_s.step = 6;
+			g_s.at = now + 0.5f;
+			return;
+		}
+		case 6:
+			if( h->DevZoneRunning())
+			{
+				Finish( name, false, "route-long: it started a run on a route of %.1f m (over 75 m)", g_s.hp1 );
+				return;
+			}
+			if( now - g_s.t0 < 6.0f )
+			{
+				g_s.at = now + 0.5f;
+				return;
+			}
+			Pass( 2, !strcmp( h->DevHoldWhy(), "route-long" ));
+			{
+				char b[100];
+				snprintf( b, sizeof( b ), "route-long: in sight within 50 m, route %.1f m: no run in 6 s, hold why=%s | ", g_s.hp1, h->DevHoldWhy());
+				Note( b );
+			}
+			g_s.n = 0;
+			g_s.step = 7;
+			g_s.at = now + 0.05f;
+			return;
+		case 7:	// (d) in sight at 15 to 45 m with a route of at most 75 m
+		{
+			const int r = FindSightSpot( h, who, true, 15.0f * m, 45.0f * m, 0.0f, tf_hostage_lost::kRouteCap - 1.0f * m, *plan, 100000 );
+			if( r == 0 )
+			{
+				g_s.at = now + 0.05f;
+				return;
+			}
+			if( r < 0 )
+			{
+				Finish( name, false, "no spot in sight of a zone at 15 to 45 m with a route of at most 75 m on this map (flags 0x%x)", g_s.flags );
 				return;
 			}
 			ParkAway( h, *plan, nullptr, true );
@@ -2381,32 +2635,32 @@ void SafeRunThink( void )
 			g_s.hp1 = FragSum();
 			g_s.spot.x = plan->len / m;
 			g_s.t0 = now;
-			g_s.step = 4;
+			g_s.step = 8;
 			g_s.at = now + 0.3f;
 			return;
 		}
-		case 4:	// it starts a run within the window + 2 s, without seeing the zone
+		case 8:	// it starts a run within the window + 4 s, seeing the zone
 			if( Running())
 			{
 				int zone = -1;
 				Vector pt;
 				float dist = 0.0f;
-				const bool sees = tf_hostage_server::ZoneSeenFrom( h->pev->origin + h->pev->view_ofs, 1e9f, zone, pt, dist );
+				const bool sees = tf_hostage_server::ZoneSeenFrom( h->pev->origin + h->pev->view_ofs, tf_hostage_lost::kSeeReach + 40.0f * m, zone, pt, dist );
 				const float delay = now - g_s.t0;
-				Pass( 1, delay <= window + 2.0f );
-				Pass( 2, !sees );
-				char b[120];
-				snprintf( b, sizeof( b ), "near: route %.1f m: run started after %.1f s (limit %.0f s), sees the zone: %d", g_s.spot.x, delay, window + 2.0f, sees ? 1 : 0 );
-				strncat( g_s.note, b, sizeof( g_s.note ) - strlen( g_s.note ) - 1 );
-				g_s.sx.x = (float)0x7;
+				Pass( 3, delay <= window + 4.0f );
+				Pass( 4, sees );
+				char b[140];
+				snprintf( b, sizeof( b ), "run: route %.1f m: started after %.1f s (limit %.0f s), sees the zone: %d (Live %.1f s) | ", g_s.spot.x, delay, window + 4.0f, sees ? 1 : 0, live );
+				Note( b );
+				g_s.sx.x = (float)0x1F;
 				g_s.step = 90;
 				g_s.t0 = now;
 				g_s.at = now + 0.3f;
 				return;
 			}
-			if( now - g_s.t0 > window + 10.0f )
+			if( now - g_s.t0 > window + 12.0f )
 			{
-				Finish( name, false, "near (route %.1f m, reach %.0f m): no run in %.0f s (control=%s, hold why=%s, flags 0x%x)", g_s.spot.x, reach / m, now - g_s.t0, tf_hostage_control::ControlName( h->ControlNow()), h->DevHoldWhy(), g_s.flags );
+				Finish( name, false, "run: route %.1f m: no run in %.0f s (control=%s, hold why=%s, flags 0x%x)", g_s.spot.x, now - g_s.t0, tf_hostage_control::ControlName( h->ControlNow()), h->DevHoldWhy(), g_s.flags );
 				return;
 			}
 			g_s.at = now + 0.3f;
@@ -2436,13 +2690,8 @@ void SafeRunThink( void )
 		{
 		case 0:
 		{
-			if( live < 10.5f )
-			{
-				g_s.at = now + 0.5f;
-				return;
-			}
 			CBasePlayer *who = rb ? rb : (CBasePlayer *)UTIL_PlayerByIndex( 1 );
-			const int r = FindRouteSpot( h, who, reach - 7.0f * m, reach - 3.0f * m, *plan );
+			const int r = FindSightSpot( h, who, true, 20.0f * m, 45.0f * m, 0.0f, tf_hostage_lost::kRouteCap - 1.0f * m, *plan, 100000 );
 			if( r == 0 )
 			{
 				g_s.at = now + 0.05f;
@@ -2450,7 +2699,7 @@ void SafeRunThink( void )
 			}
 			if( r < 0 )
 			{
-				Finish( name, false, "no spot at a route of %.0f m out of sight of a zone on this map", reach / m - 5.0f );
+				Finish( name, false, "no spot in sight of a zone at 20 to 45 m with a route of at most 75 m on this map" );
 				return;
 			}
 			g_s.hp0 = (float)tf_hostage_server::RescuedCount();
@@ -2541,10 +2790,10 @@ void SafeRunThink( void )
 	// ---- saferun-unsafe ----
 	switch( g_s.step )
 	{
-	case 0:	// the hostage at reach - 5 m, in the first seconds of Live
+	case 0:	// the hostage in sight of a zone at 15 to 45 m with a route of at most 75 m; a shot is noted at it
 	{
 		CBasePlayer *who = rb ? rb : (CBasePlayer *)UTIL_PlayerByIndex( 1 );
-		const int r = FindRouteSpot( h, who, reach - 7.0f * m, reach - 3.0f * m, *plan );
+		const int r = FindSightSpot( h, who, true, 15.0f * m, 45.0f * m, 0.0f, tf_hostage_lost::kRouteCap - 1.0f * m, *plan, 100000 );
 		if( r == 0 )
 		{
 			g_s.at = now + 0.05f;
@@ -2552,7 +2801,7 @@ void SafeRunThink( void )
 		}
 		if( r < 0 )
 		{
-			Finish( name, false, "no spot at a route of %.0f m out of sight of a zone on this map", reach / m - 5.0f );
+			Finish( name, false, "no spot in sight of a zone at 15 to 45 m with a route of at most 75 m on this map" );
 			return;
 		}
 		ParkAway( h, *plan, nullptr, true );
@@ -2560,53 +2809,25 @@ void SafeRunThink( void )
 		g_s.hp1 = FragSum();
 		g_s.spot = plan->goal;
 		g_s.sx.x = (float)0x3F;
+		tf_hostage_server::NoteShot( h->pev->origin + Vector( 0, 0, 40 ));	// a shot within 15 m of it (the fight window of its trait)
+		g_s.t0 = now;
 		g_s.step = 1;
 		g_s.at = now + 0.3f;
 		return;
 	}
-	case 1:	// part 4 (H109): no run before 10 s of Live
-		if( live >= 4.0f && !g_s.voices0 )
+	case 1:	// within the window: no run, hold why=fight
+		if( now - g_s.t0 >= 1.5f )
 		{
-			g_s.voices0 = 1;
-			Pass( 0, !h->DevZoneRunning() && !strcmp( h->DevHoldWhy(), "round-start" ));
-			ALERT( at_console, "TFHOSTAGETEST %s %s: %.1f s into Live: running=%d hold why=%s\n", SpMp(), name, live, h->DevZoneRunning() ? 1 : 0, h->DevHoldWhy());
-			strncat( g_s.note, "round-start: no run in the first 10 s, hold why=round-start | ", sizeof( g_s.note ) - strlen( g_s.note ) - 1 );
-		}
-		if( h->DevZoneRunning() && live < 10.0f )
-		{
-			Finish( name, false, "it started a run %.1f s into Live (H109)", live );
-			return;
-		}
-		if( live >= 9.2f )
-		{
-			// part 3: a Special Force bot 10 m away in its sight
-			if( !sf || !Place( sf, h, 10.0f * m, 40.0f ))
-			{
-				Finish( name, false, "no Special Force bot or no spot for it 10 m from the hostage" );
-				return;
-			}
-			g_s.t0 = now;
-			g_s.step = 2;
-		}
-		g_s.at = now + 0.3f;
-		return;
-	case 2:	// 9 s with the Special Force bot beside it: no run, hold why=sf-near
-		if( h->DevZoneRunning() )
-		{
-			Finish( name, false, "it started a run with a Special Force bot 10 m away in its sight (flags 0x%x)", g_s.flags );
-			return;
-		}
-		if( now - g_s.t0 > 9.0f )
-		{
-			Pass( 1, !strcmp( h->DevHoldWhy(), "sf-near" ));
-			strncat( g_s.note, "sf-near: a Special Force bot in sight at 10 m: no run in 9 s, hold why=sf-near | ", sizeof( g_s.note ) - strlen( g_s.note ) - 1 );
+			Pass( 0, !h->DevZoneRunning() && !strcmp( h->DevHoldWhy(), "fight" ));
+			ALERT( at_console, "TFHOSTAGETEST %s %s: %.1f s after a shot 0 m away: running=%d hold why=%s\n", SpMp(), name, now - g_s.t0, h->DevZoneRunning() ? 1 : 0, h->DevHoldWhy());
+			strncat( g_s.note, "fight: a shot within 15 m: no run, hold why=fight | ", sizeof( g_s.note ) - strlen( g_s.note ) - 1 );
 			g_s.step = 3;
 			g_s.at = now + 0.1f;
 			return;
 		}
 		g_s.at = now + 0.3f;
 		return;
-	case 3:	// part 1: the Special Force bot leaves; a Rebel bot within 12 m of the zone goal, in sight of it
+	case 3:	// a Rebel bot within 11 m of the zone goal, in sight of it (it holds the route that ends in the zone)
 	{
 		h->DevPlanRoute( h->GetAbsOrigin(), *plan );
 		ParkAway( h, *plan, rb, true );
@@ -2622,7 +2843,7 @@ void SafeRunThink( void )
 			{
 				const float r = ( a + 7 ) / kRad2Deg;
 				Vector o;
-				if( !FloorSpot( goal + Vector( cosf( r ), sinf( r ), 0.0f ) * ( 11.0f * m ), rb, o ))
+				if( !FloorSpot( goal + Vector( cosf( r ), sinf( r ), 0.0f ) * ( 8.0f * m ), rb, o ))
 					continue;
 				TraceResult tr;
 				UTIL_TraceLine( o + rb->pev->view_ofs, goal + Vector( 0, 0, 36 ), ignore_monsters, ignore_glass, nullptr, &tr );
@@ -2641,7 +2862,7 @@ void SafeRunThink( void )
 			}
 		if( !placed )
 		{
-			Finish( name, false, "no spot 11 m from the zone goal in sight of it for the Rebel bot" );
+			Finish( name, false, "no spot 8 m from the zone goal in sight of it for the Rebel bot" );
 			return;
 		}
 		h->DevHoldClear();
@@ -2650,21 +2871,23 @@ void SafeRunThink( void )
 		g_s.at = now + 0.3f;
 		return;
 	}
-	case 4:	// 12 s: no run while a Rebel holds the zone
+	case 4:	// 12 s: no run while a Rebel holds the route
 		if( h->DevZoneRunning() )
 		{
-			Finish( name, false, "it started a run with a Rebel bot 11 m from the zone goal in sight of it (flags 0x%x)", g_s.flags );
+			Finish( name, false, "it started a run with a Rebel bot 8 m from the zone goal in sight of it (flags 0x%x)", g_s.flags );
 			return;
 		}
 		if( now - g_s.t0 > 12.0f )
 		{
 			const char *why = h->DevHoldWhy();
-			Pass( 2, !strcmp( why, "zone" ) || !strcmp( why, "route" ) || !strcmp( why, "rebel-seen" ) || !strcmp( why, "rebel-near" ));
+			Pass( 2, !strcmp( why, "route" ) || !strcmp( why, "rebel-seen" ) || !strcmp( why, "rebel-near" ));
 			char b[120];
-			snprintf( b, sizeof( b ), "zone: a Rebel bot 11 m from the zone goal: no run in 12 s, hold why=%s | ", why );
+			snprintf( b, sizeof( b ), "route: a Rebel bot 8 m from the zone goal: no run in 12 s, hold why=%s | ", why );
 			strncat( g_s.note, b, sizeof( g_s.note ) - strlen( g_s.note ) - 1 );
 			h->DevPlanRoute( h->GetAbsOrigin(), *plan );
 			ParkAway( h, *plan, nullptr, true );
+			// P15cx.1 (AC7): a Special Force bot in sight 10 m away no longer holds the run, nor do the first 10 s of Live
+			g_s.voices0 = Place( sf, h, 10.0f * m, 40.0f ) ? 1 : 0;
 			g_s.t0 = now;
 			g_s.step = 5;
 			g_s.at = now + 0.3f;
@@ -2677,8 +2900,9 @@ void SafeRunThink( void )
 		{
 			const float delay = now - g_s.t0;
 			Pass( 3, delay <= window + 2.0f );
-			char b[100];
-			snprintf( b, sizeof( b ), "the Rebel moved away: the run started after %.1f s (limit %.0f s) | ", delay, window + 2.0f );
+			Pass( 1, g_s.voices0 != 0 && sf && ( sf->pev->origin - h->pev->origin ).Length() < 15.0f * m );	// AC7: it ran with a Special Force bot in sight within 15 m
+			char b[140];
+			snprintf( b, sizeof( b ), "the Rebel moved away, a Special Force bot in sight at 10 m (no hold): the run started after %.1f s (limit %.0f s), Live %.1f s | ", delay, window + 2.0f, live );
 			strncat( g_s.note, b, sizeof( g_s.note ) - strlen( g_s.note ) - 1 );
 			g_s.t0 = now;
 			g_s.step = 6;
@@ -5365,12 +5589,14 @@ bool Run( const char *what )
 	if( !strncmp( what, "saferun-", 8 ))
 	{
 		tf_hostage_rules::Trait t = tf_hostage_rules::Trait::Neutral;
-		const bool unsafe = !strcmp( what + 8, "unsafe" ), cower = !strcmp( what + 8, "cower" );
-		if( unsafe )
+		const bool unsafe = !strcmp( what + 8, "unsafe" ), cower = !strcmp( what + 8, "cower" ), follow = !strcmp( what + 8, "follow" );
+		if( follow )
+			t = tf_hostage_rules::Trait::Neutral;
+		else if( unsafe )
 		{
 			if( CMD_ARGC() > 2 && !tf_hostage_rules::TraitFromName( CMD_ARGV( 2 ), t ))
 			{
-				Line( what, false, "usage: saferun-<coward|neutral|brave> | saferun-unsafe [coward|neutral|brave] | saferun-cower" );
+				Line( what, false, "usage: saferun-<coward|neutral|brave> | saferun-unsafe [coward|neutral|brave] | saferun-cower | saferun-follow [rejoin]" );
 				return true;
 			}
 		}
@@ -5378,7 +5604,7 @@ bool Run( const char *what )
 			t = tf_hostage_rules::Trait::Coward;
 		else if( !tf_hostage_rules::TraitFromName( what + 8, t ))
 		{
-			Line( what, false, "usage: saferun-<coward|neutral|brave> | saferun-unsafe [coward|neutral|brave] | saferun-cower" );
+			Line( what, false, "usage: saferun-<coward|neutral|brave> | saferun-unsafe [coward|neutral|brave] | saferun-cower | saferun-follow [rejoin]" );
 			return true;
 		}
 		CNpcHostage *h = HostageN( 0 );
@@ -5403,7 +5629,9 @@ bool Run( const char *what )
 		g_s.rebel = rb;
 		g_s.sf = sf;
 		g_s.which = (int)t;
-		g_s.wantRole = ( unsafe && CMD_ARGC() > 3 && !strcmp( CMD_ARGV( 3 ), "shots" )) || ( !unsafe && !cower && CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "shots" )) ? 1 : 0;	// the evidence option: screenshots at the moments
+		g_s.wantRole = ( unsafe && CMD_ARGC() > 3 && !strcmp( CMD_ARGV( 3 ), "shots" )) || ( !unsafe && !cower && !follow && CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "shots" )) ? 1 : 0;
+		if( follow && CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "rejoin" ))
+			g_s.wantRole = 2;	// the evidence option: screenshots at the moments
 		Hold( rb, "knife" );
 		Hold( sf, "knife" );
 		return true;

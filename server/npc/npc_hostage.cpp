@@ -368,6 +368,7 @@ void CNpcHostage::SetLeader( CBaseEntity *leader )
 	if( m_bFollowing )
 		EndFollowStats( leader ? "re-set" : "cleared" );
 	m_hLeader = leader;
+	m_hRunAheadLeader = nullptr;
 	m_bFollowing = leader ? 1 : 0;
 	m_bPaused = 0;
 	m_bCowering = 0;
@@ -448,12 +449,25 @@ void CNpcHostage::Rescue( void )
 	RaiseControl( tf_hostage_control::Event::Rescued );
 	CBaseEntity *leader = m_hLeader;
 	CBasePlayer *player = leader && leader->IsPlayer() ? (CBasePlayer *)leader : nullptr;
+	bool runAhead = false;
+	if( !player && alone )
+	{
+		// P15cx.1 (H146): it ran in from Led by Special Force: the leader it left still gets the frag while he is connected and on Special Force (alive or dead)
+		CBaseEntity *ral = m_hRunAheadLeader;
+		CBasePlayer *rp = ral && ral->IsPlayer() ? (CBasePlayer *)ral : nullptr;
+		if( rp && tf_hostage_lost::RunAheadFragTo(( rp->pev->flags & ( FL_CLIENT | FL_FAKECLIENT )) != 0, rp->m_tfTeam == tf_teams::Team::SpecialForce ))
+		{
+			player = rp;
+			runAhead = true;
+		}
+	}
+	m_hRunAheadLeader = nullptr;
 	m_hLeader = nullptr;
 	m_bFollowing = m_bPaused = 0;
 	if( player )
 		player->AddPoints( 1, TRUE );	// H28: +1 frag for the leader (the score message goes with it)
 	Say( tf_hostage_rules::Voice::Rescued, true );
-	ALERT( at_console, "TFHOSTAGE rescue ent=%d leader=%d trait=%s frag=%d%s\n", entindex(), player ? player->entindex() : 0, tf_hostage_rules::TraitName( m_trait ), player ? 1 : 0, alone ? " why=zone-run" : "" );
+	ALERT( at_console, "TFHOSTAGE rescue ent=%d leader=%d trait=%s frag=%d%s%s\n", entindex(), player ? player->entindex() : 0, tf_hostage_rules::TraitName( m_trait ), player ? 1 : 0, alone ? " why=zone-run" : "", runAhead ? " run-ahead=1" : "" );
 	if( alone )
 	{
 		tf_hostage_server::NoteRun( tf_hostage_server::RunEvent::RescuedAlone );
@@ -591,15 +605,13 @@ void CNpcHostage::SenseTick( float now )
 			scaredByAim = true;
 		if( los && !tf_ghost_server::IsGhost( pl ))
 		{
-			// P15ct.8 (H106, H107): what it sees for its zone run: a living Rebel (the H9 rule: line of sight, 25 m, never a ghost) and a Special Force member within 20 m
+			// P15ct.8 (H147): what it sees for its zone run: a living Rebel (the H9 rule: line of sight, 25 m, never a ghost)
 			if( pl->m_tfTeam == tf_teams::Team::Rebel && dist <= kSeeRange )
 			{
 				m_lastRebelSeen = now;
 				if( dist <= tf_hostage_lost::kRunRebelSeen )
 					m_lastRebelSeenNear = now;
 			}
-			else if( pl->m_tfTeam == tf_teams::Team::SpecialForce && dist <= tf_hostage_lost::kWaitForSf )
-				m_lastSfNear = now;
 		}
 		if( m_bFollowing || m_bCowering )
 			continue;	// it follows or hides: no wave for a member it sees
@@ -1811,7 +1823,7 @@ int ChooseScatter( const Vector &feet, const Vector *cands, int n, const Vector 
 }
 
 // P15ct.8 (H105): the shortest hostage route from `feet` to the goal node of a zone whose box is within maxStraight (a straight line); out.len is the length of the route as points (u), out.pts the points
-bool CNpcHostage::PlanZoneRoute( const Vector &feet, float now, float maxStraight, ZonePlan &out )
+bool CNpcHostage::PlanZoneRoute( const Vector &feet, float now, float maxStraight, ZonePlan &out, unsigned zoneMask )
 {
 	out.zone = out.node = -1;
 	out.n = 0;
@@ -1827,6 +1839,8 @@ bool CNpcHostage::PlanZoneRoute( const Vector &feet, float now, float maxStraigh
 	float bestCost = 1e30f;
 	for( int z = 0; z < nz && !out.busy; z++ )
 	{
+		if( z < 32 && !( zoneMask & ( 1u << z )))
+			continue;
 		const float pt[3] = { feet.x, feet.y, feet.z };
 		float sum = 0.0f;
 		for( int a = 0; a < 3; a++ )
@@ -1870,45 +1884,60 @@ bool CNpcHostage::PlanZoneRoute( const Vector &feet, float now, float maxStraigh
 	return out.ok;
 }
 
-// P15ct.8 (H105 to H109): eligible = Held or Lost (a cowering one too), following nobody, not blinded. Every 1 s the cheap facts are looked at (the round is 10 s Live, no Special Force member seen within 20 m, a quiet window with no
-// fight within 15 m, no Rebel seen or within 8 m); only then a route search (at most one per hostage every 2 s, two per frame in all): the shortest hostage route to a zone goal within its reach, then the route and the zone must be free of Rebels
+// P15cx.1 (H144 to H147): eligible = Held, Lost (a cowering one too) or Led by Special Force (following, H146), not blinded. Every 1 s the cheap facts are looked at: a zone box within 50 m (a straight line to its nearest point) that a line
+// from its eyes reaches, a quiet window with no fight within 15 m, no Rebel seen or within 8 m; only then a route search (at most one per hostage every 2 s, two per frame in all): the shortest hostage route to the goal of a seen zone,
+// at most 75 m, with no Rebel watching it (the route ends in the zone). From Led by Special Force it leaves its leader (RunAhead) and runs in alone.
 bool CNpcHostage::TryStartZoneRun( float now )
 {
 	using namespace tf_hostage_lost;
 	using tf_hostage_control::Control;
 	const Control c = m_control.now;
-	if( !tf_hostage_server::ZoneRunOn() || ( c != Control::Held && c != Control::Lost ) || m_bFollowing || Blinded() || now < m_zrNextCheck || tf_hostage_server::ZoneCount() <= 0 || !tf_nav_world::Loaded())
+	if( !tf_hostage_server::ZoneRunOn() || ( c != Control::Held && c != Control::Lost && c != Control::LedBySf ) || ( c == Control::LedBySf && !m_bFollowing ) || Blinded() || now < m_zrNextCheck || tf_hostage_server::ZoneCount() <= 0 || !tf_nav_world::Loaded())
 		return false;
 	if( m_bCowering && m_coverPhase != 3 )
 		return false;	// still on its way to its hiding place
 	m_zrNextCheck = now + kZoneCheckGap;
 	const Vector centre = ( pev->absmin + pev->absmax ) * 0.5f;
 	const Vector feet = FeetPos();
-	const float live = tf_hostage_server::LiveFor();
-	const bool sfNear = now - m_lastSfNear < 0.5f;
+	const Vector eye = pev->origin + pev->view_ofs;
+	tf_hostage_server::SeenZone seen[16];
+	const int ns = tf_hostage_server::ZonesSeenFrom( eye, kSeeReach, seen, 16 );
+	if( ns <= 0 )
+	{
+		// a zone box within 50 m that it does not see: not-seen; none within 50 m: far
+		tf_hostage_rules::Zone zones[16];
+		const int nz = tf_hostage_server::Zones( zones, 16 );
+		bool within = false;
+		for( int z = 0; z < nz && !within; z++ )
+		{
+			float sum = 0.0f;
+			const float pt[3] = { eye.x, eye.y, eye.z };
+			for( int a = 0; a < 3; a++ )
+			{
+				const float d = pt[a] < zones[z].mins[a] ? zones[z].mins[a] - pt[a] : ( pt[a] > zones[z].maxs[a] ? pt[a] - zones[z].maxs[a] : 0.0f );
+				sum += d * d;
+			}
+			within = sqrtf( sum ) <= kSeeReach;
+		}
+		ZoneHold( within ? "not-seen" : "far", -1.0f, now );
+		return false;
+	}
+	unsigned mask = 0;
+	for( int i = 0; i < ns; i++ )
+		if( seen[i].zone < 32 )
+			mask |= 1u << seen[i].zone;
 	SafetyIn s;
 	s.sinceFight = tf_hostage_server::SinceFight( centre, kQuietRadius );
 	s.sinceRebelSeen = now - m_lastRebelSeen;
 	Vector rebelPos;
 	s.nearestRebel = NearestRebelDist( rebelPos );
-	s.routeWatched = s.zoneHeld = false;
-	if( live < kRoundStartHold )
-	{
-		ZoneHold( "round-start", -1.0f, now );
-		return false;
-	}
-	if( sfNear )
-	{
-		ZoneHold( "sf-near", -1.0f, now );
-		return false;
-	}
+	s.routeWatched = false;
 	if( const char *why = UnsafeWhy( m_trait, s ))
 	{
 		ZoneHold( why, -1.0f, now );
 		return false;
 	}
-	const float reach = RunReach( m_trait );
-	if( m_zrPlan.ok && ( now >= m_zrNextSearch || ( feet - m_zrPlanFeet ).Length() > 80.0f ))
+	if( m_zrPlan.ok && ( now >= m_zrNextSearch || ( feet - m_zrPlanFeet ).Length() > 80.0f || m_zrPlan.zone < 0 || m_zrPlan.zone >= 32 || !( mask & ( 1u << m_zrPlan.zone ))))
 		m_zrPlan.ok = false;		// the route is kept for 2 s while it stays where it is
 	if( !m_zrPlan.ok )
 	{
@@ -1921,16 +1950,11 @@ bool CNpcHostage::TryStartZoneRun( float now )
 		}
 		m_zrNextSearch = now + 2.0f;
 		m_zrPlanFeet = feet;
-		PlanZoneRoute( feet, now, reach, m_zrPlan );
+		PlanZoneRoute( feet, now, 1e9f, m_zrPlan, mask );
 		if( m_zrPlan.busy )
 		{
 			m_zrNextSearch = now;	// the search budget of this frame is used: ask again at the next think
 			m_zrNextCheck = now;
-			return false;
-		}
-		if( !m_zrPlan.anyNear )
-		{
-			ZoneHold( "far", -1.0f, now );
 			return false;
 		}
 		if( !m_zrPlan.ok )
@@ -1938,29 +1962,48 @@ bool CNpcHostage::TryStartZoneRun( float now )
 			ZoneHold( "no-route", -1.0f, now );
 			return false;
 		}
-		if( m_zrPlan.len > reach )
+		if( !RouteWithinCap( m_zrPlan.len ))
 		{
-			ZoneHold( "far", m_zrPlan.len, now );
+			ZoneHold( "route-long", m_zrPlan.len, now );
 			m_zrPlan.ok = false;
 			return false;
 		}
 	}
 	const float len = m_zrPlan.len;
+	float seenDist = 0.0f;
+	for( int i = 0; i < ns; i++ )
+		if( seen[i].zone == m_zrPlan.zone )
+			seenDist = seen[i].straightU;
 	s.sinceFight = fminf( s.sinceFight, tf_hostage_server::SinceFight( m_zrPlan.goal, kQuietRadius ));
 	s.routeWatched = RebelsWatch( m_zrPlan.pts, m_zrPlan.n, kRouteRebelRadius, 8 );
-	s.zoneHeld = !s.routeWatched && RebelsWatch( &m_zrPlan.goal, 1, kZoneRebelRadius, 4 );
 	if( const char *why = UnsafeWhy( m_trait, s ))
 	{
 		ZoneHold( why, len, now );
 		return false;
 	}
-	const RunIn in = { m_trait, c, false, Blinded(), sfNear, live, len, true };
+	const RunIn in = { m_trait, c, false, Blinded(), true, seenDist, len, true };
 	if( !MayRun( in ))
 	{
-		ZoneHold( "far", len, now );
+		ZoneHold( HoldWhyName( HoldWhyFor( in, nullptr )), len, now );
 		return false;
 	}
-	RaiseControl( tf_hostage_control::Event::ZoneRunStart );
+	const bool fromLed = c == Control::LedBySf;
+	int leaderIdx = 0;
+	if( fromLed )
+	{
+		// H146: it leaves the Special Force player it follows: no stop voice, no lock for him; the rescue frag goes to him
+		CBaseEntity *l = m_hLeader;
+		leaderIdx = l ? l->entindex() : 0;
+		StopFollowing( "run-ahead" );
+		m_hRunAheadLeader = l;
+		RaiseControl( tf_hostage_control::Event::RunAhead );
+		tf_hostage_server::NoteRunAhead();
+	}
+	else
+	{
+		m_hRunAheadLeader = nullptr;
+		RaiseControl( tf_hostage_control::Event::ZoneRunStart );
+	}
 	if( m_control.now != Control::EscapingAlone )
 		return false;
 	m_zrPhase = ZrPhase::Run;
@@ -1982,23 +2025,26 @@ bool CNpcHostage::TryStartZoneRun( float now )
 	m_bHasCover = 0;
 	m_calmedAt = now;
 	tf_hostage_server::NoteRun( tf_hostage_server::RunEvent::Started );
-	int seenZone = -1;
-	Vector seenPoint;
-	float seenDist = 0.0f;
-	const bool sees = tf_hostage_server::ZoneSeenFrom( pev->origin + pev->view_ofs, 1e9f, seenZone, seenPoint, seenDist );
 	const float safeFor = fminf( 999.0f, fminf( s.sinceFight, s.sinceRebelSeen ));
-	ALERT( at_console, "TFHOSTAGE zone-run ent=%d trait=%s zone=%d len=%.0f start (from %s) goal=(%.0f %.0f %.0f) inside=%d safe-for=%.1f sees-zone=%d\n", entindex(), tf_hostage_rules::TraitName( m_trait ), m_zrZone, len / tf_hostage_rules::kInchesPerMeter,
-		tf_hostage_control::ControlName( m_control.beforeRun ), m_zrGoal.x, m_zrGoal.y, m_zrGoal.z, m_zrInside ? 1 : 0, safeFor, sees ? 1 : 0 );
+	ALERT( at_console, "TFHOSTAGE zone-run ent=%d trait=%s zone=%d len=%.0f start (from %s) goal=(%.0f %.0f %.0f) inside=%d safe-for=%.1f sees-zone=1 dist=%.1f leader=%d\n", entindex(), tf_hostage_rules::TraitName( m_trait ), m_zrZone, len / tf_hostage_rules::kInchesPerMeter,
+		fromLed ? "led-sf" : tf_hostage_control::ControlName( m_control.beforeRun ), m_zrGoal.x, m_zrGoal.y, m_zrGoal.z, m_zrInside ? 1 : 0, safeFor, seenDist / tf_hostage_rules::kInchesPerMeter, leaderIdx );
 	return true;
 }
 
 void CNpcHostage::ZoneHold( const char *why, float len, float now )
 {
 	m_zrHoldWhy = why;
-	if( now - m_zrHoldLog < 10.0f )
+	tf_hostage_server::NoteHold( why );
+	if( !strcmp( why, "no-route" ))
+	{
+		if( m_zrNoRouteLogged )
+			return;		// a hostage with no route to any zone it sees is logged once per round
+		m_zrNoRouteLogged = true;
+	}
+	else if( now - m_zrHoldLog < 10.0f )
 		return;
 	m_zrHoldLog = now;
-	const bool watch = !strcmp( why, "route" ) || !strcmp( why, "zone" );
+	const bool watch = !strcmp( why, "route" );
 	ALERT( at_console, "TFHOSTAGE zone-run ent=%d trait=%s hold why=%s len=%.0f", entindex(), tf_hostage_rules::TraitName( m_trait ), why, len < 0.0f ? -1.0f : len / tf_hostage_rules::kInchesPerMeter );
 	if( watch )
 		ALERT( at_console, " by=%d at=%.0fm", m_zrWatcher, m_zrWatcherDist / tf_hostage_rules::kInchesPerMeter );
@@ -2097,7 +2143,7 @@ void CNpcHostage::BuildRoute( const tf_nav::Path &p, const Vector &feet, ZonePla
 		out.pts[out.n++] = prev;
 }
 
-// H107 (c), (d) for the rest of the route and the zone goal; cached for 0.5 s
+// H147 for the rest of the route (it ends in the zone); cached for 0.5 s
 bool CNpcHostage::RouteHeld( float now )
 {
 	if( now - m_zrWatchAt < 0.5f )
@@ -2106,12 +2152,7 @@ bool CNpcHostage::RouteHeld( float now )
 	const Vector feet = FeetPos();
 	while( m_zrRouteAt + 1 < m_zrPlan.n && ( m_zrPlan.pts[m_zrRouteAt + 1] - feet ).Length() <= ( m_zrPlan.pts[m_zrRouteAt] - feet ).Length())
 		m_zrRouteAt++;
-	bool held = m_zrPlan.n > m_zrRouteAt && RebelsWatch( m_zrPlan.pts + m_zrRouteAt, m_zrPlan.n - m_zrRouteAt, tf_hostage_lost::kRouteRebelRadius, 8 );
-	if( !held )
-	{
-		const Vector goal = m_zrGoal;
-		held = RebelsWatch( &goal, 1, tf_hostage_lost::kZoneRebelRadius, 4 );
-	}
+	const bool held = m_zrPlan.n > m_zrRouteAt && RebelsWatch( m_zrPlan.pts + m_zrRouteAt, m_zrPlan.n - m_zrRouteAt, tf_hostage_lost::kRouteRebelRadius, 8 );	// the route ends in the zone (H147)
 	m_zrWatched = held;
 	return held;
 }
@@ -2151,7 +2192,27 @@ void CNpcHostage::DriveDirect( float now, const Vector &tgt )
 
 void CNpcHostage::EndZoneRun( const char *why, float retryIn )
 {
-	ALERT( at_console, "TFHOSTAGE zone-run ent=%d trait=%s zone=%d end why=%s\n", entindex(), tf_hostage_rules::TraitName( m_trait ), m_zrZone, why );
+	using tf_hostage_control::Control;
+	// P15cx.1 (H146): a run that started from Led by Special Force and ends without the rescue goes back to its leader when he is alive on Special Force, within 10 m and in sight; else it is Lost
+	const bool ahead = m_control.now == Control::EscapingAlone && m_control.beforeRun == Control::LedBySf;
+	CBaseEntity *aheadLeader = ahead ? (CBaseEntity *)m_hRunAheadLeader : nullptr;
+	bool rejoin = false;
+	if( ahead )
+	{
+		CBasePlayer *lp = aheadLeader && aheadLeader->IsPlayer() ? (CBasePlayer *)aheadLeader : nullptr;
+		const bool alive = lp && lp->IsAlive() && lp->m_tfTeam == tf_teams::Team::SpecialForce && !( lp->m_afPhysicsFlags & PFLAG_OBSERVER );
+		float dist = 1e9f;
+		bool seen = false;
+		if( alive )
+		{
+			dist = ( lp->pev->origin - pev->origin ).Length();
+			TraceResult tr;
+			UTIL_TraceLine( pev->origin + pev->view_ofs, lp->pev->origin + lp->pev->view_ofs, ignore_monsters, ignore_glass, edict(), &tr );
+			seen = tr.flFraction >= 1.0f;
+		}
+		rejoin = tf_hostage_lost::AfterRunAheadFor( alive, dist, seen ) == tf_hostage_lost::AfterRunAhead::Rejoin;
+	}
+	ALERT( at_console, "TFHOSTAGE zone-run ent=%d trait=%s zone=%d end why=%s%s\n", entindex(), tf_hostage_rules::TraitName( m_trait ), m_zrZone, why, ahead ? ( rejoin ? " after=rejoin" : " after=lost" ) : "" );
 	m_zrPhase = ZrPhase::Off;
 	tf_hostage_server::NoteRun( tf_hostage_server::RunEvent::EndedUnsafe );	// a run that does not end in the rescue
 	m_zrPlan.ok = false;
@@ -2162,6 +2223,10 @@ void CNpcHostage::EndZoneRun( const char *why, float retryIn )
 	m_lostSpotSet = false;
 	MoveTo( tf_hostage_rules::FollowMove::Stand, GetAbsOrigin());
 	RaiseControl( tf_hostage_control::Event::ZoneRunEnd );
+	if( ahead && rejoin && aheadLeader )
+		SetLeader( aheadLeader );	// the strict follow goes on with no roll, as the hand-over does
+	if( ahead && rejoin )
+		ALERT( at_console, "TFHOSTAGE zone-run ent=%d rejoin leader=%d\n", entindex(), aheadLeader ? aheadLeader->entindex() : 0 );
 }
 
 // a coward: reachable nodes with a path of 5 to 10 m from where it stands; at most kCowardTriesPerThink candidates per think. True = it has enough to pick from
@@ -2282,7 +2347,6 @@ bool CNpcHostage::ServiceZoneRun( float now )
 		s.sinceRebelSeen = now - m_lastRebelSeen;
 		s.nearestRebel = NearestRebelDist( rp );
 		s.routeWatched = held;
-		s.zoneHeld = false;
 		react = Safe( m_trait, s ) ? ZoneRunReaction::Continue : ( m_trait == tf_hostage_rules::Trait::Coward ? ZoneRunReaction::CowardScatter : ZoneRunReaction::TakeCover );
 	}
 	Vector mark = nearSelf ? markSelf : markZone;
@@ -2476,7 +2540,7 @@ bool CNpcHostage::ServiceZoneRun( float now )
 			if( m_zrBadN < 6 )
 				m_zrBad[m_zrBadN++] = m_zrPlan.node;
 			ZonePlan np;
-			const bool again = m_zrBadN < 6 && PlanZoneRoute( FeetPos(), now, 1e9f, np ) && np.len <= tf_hostage_lost::RunReach( m_trait ) * 1.5f;
+			const bool again = m_zrBadN < 6 && PlanZoneRoute( FeetPos(), now, 1e9f, np ) && np.len <= tf_hostage_lost::kRouteCap * 1.5f;
 			ALERT( at_console, "TFHOSTAGE zone-run ent=%d trait=%s zone=%d walk-in blocked at=(%.0f %.0f %.0f) goal=(%.0f %.0f %.0f) %s\n", entindex(), TraitName( m_trait ), m_zrZone, pev->origin.x, pev->origin.y, pev->origin.z, m_zrGoal.x, m_zrGoal.y, m_zrGoal.z,
 				again ? "another goal" : "no other goal" );
 			if( !again )
@@ -2823,6 +2887,8 @@ void CNpcHostage::ServiceMove( float now )
 	}
 	if( ServiceBodyYield( now ))
 		return;
+	if( m_bFollowing )
+		TryStartZoneRun( now );	// P15cx.1 (H146): a following hostage that sees a zone within 50 m and is safe leaves its leader and runs in
 	if( !m_bFollowing && ServiceZoneRun( now ))
 		return;	// P15cq.6
 	if( !m_bFollowing && m_control.now == tf_hostage_control::Control::Lost )

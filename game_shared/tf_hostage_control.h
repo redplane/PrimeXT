@@ -14,15 +14,16 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_hostage_control
 {
 enum class Control : unsigned char { Held = 0, LedBySf, Lost, EscapingAlone, Rescued, Dead, Count };
-enum class Event : unsigned char { RoundStart = 0, SfFollow, LeaderDied, LeaderLeft, StoppedBySf, ZoneRunStart, ZoneRunEnd, Rescued, Killed, Count };
+enum class Event : unsigned char { RoundStart = 0, SfFollow, LeaderDied, LeaderLeft, StoppedBySf, ZoneRunStart, ZoneRunEnd, Rescued, Killed, RunAhead, Count };
 
 // leader: the player entity index (0 = none); beforeRun: the state a zone run returns to (D3.3)
-struct ControlState { Control now = Control::Held; Control beforeRun = Control::Held; int leader = 0; float since = 0.0f; };
+// runAheadLeader (P15cx.1, H146): the leader a Led by Special Force hostage left when it ran ahead to a zone it saw (0 = none)
+struct ControlState { Control now = Control::Held; Control beforeRun = Control::Held; int leader = 0; float since = 0.0f; int runAheadLeader = 0; };
 
 Control Transition( Control from, Event e );		// the whole table; a pair that is not listed keeps `from`
 void Apply( ControlState &s, Event e, int leader, float now );	// Transition + the leader (kept only by LedBySf) + the run memory + `since`; a changed state only moves `since`
 bool BeingRescued( Control c );				// H57: LedBySf only
 bool RescuableInZone( Control c );			// LedBySf or EscapingAlone
 const char *ControlName( Control c );			// "held" "led-sf" "lost" "escaping" "rescued" "dead"; "" out of range
-const char *EventName( Event e );			// "round-start" "sf-follow" "leader-died" "leader-left" "stopped-sf" "zone-run-start" "zone-run-end" "rescued" "killed"; "" out of range
+const char *EventName( Event e );			// "round-start" "sf-follow" "leader-died" "leader-left" "stopped-sf" "zone-run-start" "zone-run-end" "rescued" "killed" "run-ahead"; "" out of range
 }
