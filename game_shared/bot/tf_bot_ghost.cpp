@@ -105,6 +105,12 @@ float GhostSfAimConeDeg( float accuracyPct, float distU, bool targetCrouched )
 	return deg > capDeg ? capDeg : deg;
 }
 
+float GhostSfHoldConeDeg( float normalConeDeg, float accuracyPct, float distU, bool targetCrouched )
+{
+	const float ghost = GhostSfAimConeDeg( GhostAimAccuracy( accuracyPct ), distU, targetCrouched );
+	return !( normalConeDeg == normalConeDeg ) || ghost > normalConeDeg ? ghost : normalConeDeg;
+}
+
 int CheckShots( WeaponKind k, float roll )
 {
 	if( k == WeaponKind::Shotgun )

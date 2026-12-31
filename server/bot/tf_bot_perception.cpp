@@ -33,6 +33,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_ghost_probe.h"
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_aim.h"
+#include "bot/tf_bot_ghost.h"
 #include "bot/tf_bot_shieldcarry.h"
 #include "entities/armoury_entity.h"
 #include <string.h>
@@ -392,8 +393,12 @@ float tf_bot_perception::AimConeFor( CBasePlayer *shooter, float dist, float tim
 	if( !b )
 		return 1.15f;
 	const int wid = shooter->m_pActiveItem ? shooter->m_pActiveItem->iWeaponID() : 0;
-	( void )dist;
-	return tf_bot::BotAimConeDeg( tf_bot::BotAimAccuracy( b->Difficulty(), wid, timeOnTarget ), targetCrouched );
+	const float acc = tf_bot::BotAimAccuracy( b->Difficulty(), wid, timeOnTarget );
+	const float cone = tf_bot::BotAimConeDeg( acc, targetCrouched );
+	// P15cv.6: a Special Force bot in a Ghost match shoots at a ghost (the only enemy): its real shot cone is the wider ghost cone (CTfBot::AimShot), so the hold-fire margin uses it too
+	if( tf_ghost_server::MatchOn() && shooter->m_tfTeam == tf_teams::Team::SpecialForce )
+		return tf_bot::GhostSfHoldConeDeg( cone, acc, dist, targetCrouched );
+	return cone;
 }
 
 namespace
@@ -437,7 +442,7 @@ bool tf_bot_perception::HostageInMeleeLine( CBasePlayer *bot, const Vector &aimD
 	return tf_bot::HostageInLineOfFire( m, t, feet, height, nk, nullptr, 8.0f );
 }
 
-bool tf_bot_perception::HostageInLine( CBasePlayer *shooter, const Vector &aimDir, float dist )
+bool tf_bot_perception::HostageInLine( CBasePlayer *shooter, const Vector &aimDir, float dist, float timeOnTarget )
 {
 	float feet[tf_hostage_server::kMaxRecords][3], height[tf_hostage_server::kMaxRecords];
 	int entOf[tf_hostage_server::kMaxRecords], nh = 0;
@@ -449,7 +454,7 @@ bool tf_bot_perception::HostageInLine( CBasePlayer *shooter, const Vector &aimDi
 	const float reach = dist + tf_bot::kHostageBeyondTarget;	// a shot that misses the target flies on: a hostage standing just behind him is in the line too
 	const Vector end = eye + aimDir * reach;
 	const float m[3] = { eye.x, eye.y, eye.z }, t[3] = { end.x, end.y, end.z };
-	const float margin = tf_bot::HostageAimMargin( reach, AimConeFor( shooter, dist, 2.0f, false ));
+	const float margin = tf_bot::HostageAimMargin( reach, AimConeFor( shooter, dist, timeOnTarget, false ));
 	int which = -1;
 	if( !tf_bot::HostageInLineOfFire( m, t, feet, height, nk, &which, margin ))
 	{
@@ -543,11 +548,11 @@ bool tf_bot_perception::TeammateInLine( CBasePlayer *shooter, const Vector &aimD
 	return false;
 }
 
-bool tf_bot_perception::FriendInLine( CBasePlayer *shooter, const Vector &aimDir, float dist )
+bool tf_bot_perception::FriendInLine( CBasePlayer *shooter, const Vector &aimDir, float dist, float timeOnTarget )
 {
 	if( !shooter || !g_pGameRules )
 		return false;
-	if( HostageInLine( shooter, aimDir, dist ))
+	if( HostageInLine( shooter, aimDir, dist, timeOnTarget ))
 		return true;
 	return TeammateInLine( shooter, aimDir, dist );
 }
