@@ -130,6 +130,7 @@ void CTeamRoundModeBase::RoundThink( void )
 			GoIdle();
 			break;
 		}
+		NoteSpectators();
 		HandleJoiners();
 		if( m_phase == Phase::Live )
 			OnRoundTick();
@@ -186,11 +187,28 @@ void CTeamRoundModeBase::GoLive( void )
 	m_phase = Phase::Live;
 	g_roundFrozen = false;
 	m_liveStart = gpGlobals->time;
+	for( int i = 0; i < 33; i++ )
+		m_spectated[i] = false;	// P15cv.4: a spectator before the round goes Live is not held back; one after it is
 	m_liveEnd = m_liveStart + tf_round_rules::RoundMinutes( mp_roundtime_cvar.value, tf_game_mode::DefaultRoundMinutes( Kind())) * 60.0f;
 	ALERT( at_console, "TFROUND live round=%d clock=%.0f t=%.1f\n", m_round, m_liveEnd - m_liveStart, gpGlobals->time );
 	SendMission( nullptr, tf_mission_result::Result::None );	// P15h: the plugin's Round_Start: the image of the last round goes
 	SendRound( nullptr );
 	OnRoundLive();
+}
+
+// P15cv.4 (Q14, H134): a human who is team-less at any time after the round went Live is remembered; if he is put on a team later he waits for the next round (hostage rescue only)
+void CTeamRoundModeBase::NoteSpectators( void )
+{
+	if( !SpectatorWaitsForNextRound())
+		return;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !p || !p->IsPlayer() || FBitSet( p->pev->flags, FL_FAKECLIENT ) || p->m_tfTeam != Team::Unassigned || m_spectated[i] )
+			continue;
+		m_spectated[i] = true;
+		ALERT( at_console, "TFROUND spectator player=%d into=%.1f (he will not join this round)\n", i, gpGlobals->time - m_liveStart );
+	}
 }
 
 // a player put on a team since the last frame: in the first 20 s of a Live round he is in, later he waits for the next round
@@ -205,7 +223,8 @@ void CTeamRoundModeBase::HandleJoiners( void )
 		if( !p || !p->IsPlayer() || p->m_tfTeam == Team::Unassigned )
 			continue;
 		const float into = gpGlobals->time - m_liveStart;
-		if( JoinsLateRound( into ))
+		const bool spectated = SpectatorWaitsForNextRound() && m_spectated[i];
+		if( tf_round_rules::MaySpawnLate( spectated, JoinsLateRound( into )))
 		{
 			m_inRound[i] = true;
 			ALERT( at_console, "TFROUND late-join player=%d into=%.1f spawn=1\n", i, into );
@@ -213,13 +232,13 @@ void CTeamRoundModeBase::HandleJoiners( void )
 		}
 		// P15ce.1: the second human of a round played by one human (with or without bots) restarts it instead of waiting for the clock; the restart takes every other joiner in
 		const tf_round_rules::JoinFacts facts = { !FBitSet( p->pev->flags, FL_FAKECLIENT ), into, m_phase == Phase::Live, HumansInRound( i ) };
-		if( tf_round_rules::RestartForJoiner( facts ))
+		if( !spectated && tf_round_rules::RestartForJoiner( facts ))
 		{
 			VoidRound( i );
 			return;
 		}
 		m_inRound[i] = false;
-		ALERT( at_console, "TFROUND late-join player=%d into=%.1f spawn=0 (waits for the next round)\n", i, into );
+		ALERT( at_console, "TFROUND late-join player=%d into=%.1f spawn=0 (%s)\n", i, into, spectated ? "was a spectator in this round: waits for the next round" : "waits for the next round" );
 		if( p->IsAlive())
 		{
 			const float frags = p->pev->frags;

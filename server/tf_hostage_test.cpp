@@ -1457,16 +1457,17 @@ bool ControlFarSpot( CNpcHostage *h, float dist, CBasePlayer *who, Vector &out )
 
 const char *ControlName( CNpcHostage *h ) { return h ? tf_hostage_control::ControlName( h->ControlNow()) : "gone"; }
 
-// P15cq.7 (H75, D7.3): the hostage on the minimap of each team in every control state. The one human host is the receiver: it is switched to a team, the radar is left to send
-// (5 Hz), and the entity indexes of the last list sent to him are read back (the message as written, not a rule call). g_s.step = state * 2 + team (0 Rebel, 1 Special Force); g_s.n counts the failed reads.
+// P15cq.7, P15cv.4 (H128, D1): the hostage on the minimap of each team in every control state. The one human host is the receiver: it is switched to a team, the radar is left to send
+// (5 Hz), and the entity indexes of the last list sent to him are read back (the message as written, not a rule call). g_s.step = state * 3 + team (0 Rebel, 1 Special Force, 2 none = a
+// team-less spectator); g_s.n counts the failed reads. Every living hostage is shown to Special Force and to the spectator in every state, to a Rebel never; then the leak guard probe.
 struct RadarRow { const char *label; tf_hostage_control::Control want, alt; bool rebelSees, sfSees; };	// alt: another state the same row may already have moved to (a going-home hostage at its hold spot is Held at once)
 const RadarRow kRadarRows[] = {
-	{ "held",                 tf_hostage_control::Control::Held, tf_hostage_control::Control::Held, false, false },
+	{ "held",                 tf_hostage_control::Control::Held, tf_hostage_control::Control::Held, false, true },
 	{ "led-by-special-force", tf_hostage_control::Control::LedBySf, tf_hostage_control::Control::LedBySf, false, true },
-	{ "lost",                 tf_hostage_control::Control::Lost, tf_hostage_control::Control::Lost, false, false },
-	{ "held-again",           tf_hostage_control::Control::Held, tf_hostage_control::Control::Held, false, false },
-	{ "escaping-alone",       tf_hostage_control::Control::EscapingAlone, tf_hostage_control::Control::EscapingAlone, false, false },
-	{ "zone-run-ended",       tf_hostage_control::Control::Held, tf_hostage_control::Control::Held, false, false },
+	{ "lost",                 tf_hostage_control::Control::Lost, tf_hostage_control::Control::Lost, false, true },
+	{ "held-again",           tf_hostage_control::Control::Held, tf_hostage_control::Control::Held, false, true },
+	{ "escaping-alone",       tf_hostage_control::Control::EscapingAlone, tf_hostage_control::Control::EscapingAlone, false, true },
+	{ "zone-run-ended",       tf_hostage_control::Control::Held, tf_hostage_control::Control::Held, false, true },
 };
 constexpr int kRadarRowCount = (int)( sizeof( kRadarRows ) / sizeof( kRadarRows[0] ));
 
@@ -1495,10 +1496,10 @@ void RadarThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 		Finish( name, false, "the human host, the Rebel bot or the Special Force bot is gone" );
 		return;
 	}
-	const int total = kRadarRowCount * 2;
+	const int total = kRadarRowCount * 3;
 	if( g_s.step < total )
 	{
-		const int row = g_s.step / 2, side = g_s.step % 2;
+		const int row = g_s.step / 3, side = g_s.step % 3;
 		const RadarRow &r = kRadarRows[row];
 		if( !h && row < kRadarRowCount )
 		{
@@ -1509,7 +1510,7 @@ void RadarThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 		{
 			if( side == 0 )
 				ApplyRadarRow( row, h, sf, rb );
-			host->m_tfTeam = side == 0 ? tf_teams::Team::Rebel : tf_teams::Team::SpecialForce;
+			host->m_tfTeam = side == 0 ? tf_teams::Team::Rebel : ( side == 1 ? tf_teams::Team::SpecialForce : tf_teams::Team::Unassigned );
 			g_s.hp0 = gpGlobals->time;
 			g_s.at = gpGlobals->time + 0.45f;
 			return;
@@ -1526,20 +1527,48 @@ void RadarThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 		const bool ok = fresh && has == want && ( h->ControlNow() == r.want || h->ControlNow() == r.alt );
 		if( !ok )
 			g_s.n++;
-		Line( "radar-step", ok, "%s: client %d is %s, hostage %d control=%s: %d hostage entr%s sent%s, this hostage %s (wanted %s)", r.label, host->entindex(), side == 0 ? "Rebel" : "Special Force", h->entindex(),
+		Line( "radar-step", ok, "%s: client %d is %s, hostage %d control=%s: %d hostage entr%s sent%s, this hostage %s (wanted %s)", r.label, host->entindex(), side == 0 ? "Rebel" : ( side == 1 ? "Special Force" : "a team-less spectator" ), h->entindex(),
 			tf_hostage_control::ControlName( h->ControlNow()), n, n == 1 ? "y" : "ies", fresh ? "" : " (no fresh list!)", has ? "SHOWN" : "not shown", want ? "shown" : "not shown" );
 		g_s.hp0 = 0.0f;
 		g_s.step++;
 		g_s.at = gpGlobals->time + 0.05f;
 		return;
 	}
-	if( g_s.step == total )	// the end: the hostage is killed: removed from every minimap
+	if( g_s.step == total )	// the leak guard probe: the rule is skipped for a Rebel client; the guard must drop every hostage entry and count it as a probe leak, never as a real leak
+	{
+		static int probeBase = 0, realBase = 0;
+		if( g_s.hp0 == 0.0f )
+		{
+			host->m_tfTeam = tf_teams::Team::Rebel;
+			probeBase = TFRadar_DevHostageProbeLeaks();
+			realBase = TFRadar_DevHostageLeaks();
+			TFRadar_DevHostageIgnoreRule( true );
+			g_s.hp0 = gpGlobals->time;
+			g_s.at = gpGlobals->time + 0.6f;
+			return;
+		}
+		int pe[tf_hostage_server::kMaxRecords];
+		float pat = 0.0f;
+		const int pn = TFRadar_DevLastHostages( host->entindex(), pe, tf_hostage_server::kMaxRecords, &pat );
+		TFRadar_DevHostageIgnoreRule( false );
+		const int dropped = TFRadar_DevHostageProbeLeaks() - probeBase, real = TFRadar_DevHostageLeaks() - realBase;
+		const bool pok = pn == 0 && dropped > 0 && real == 0 && pat > g_s.hp0;
+		if( !pok )
+			g_s.n++;
+		Line( "radar-step", pok, "leak guard probe: a Rebel client with the rule skipped: %d hostage entries sent, the guard dropped %d (probe), %d real leaks", pn, dropped, real );
+		g_s.hp0 = 0.0f;
+		g_s.step++;
+		g_s.at = gpGlobals->time + 0.05f;
+		return;
+	}
+	if( g_s.step == total + 1 )	// the end: the hostage is killed: removed from every minimap
 	{
 		if( !h )
 		{
 			Finish( name, false, "the hostage is gone before the kill step" );
 			return;
 		}
+		host->m_tfTeam = tf_teams::Team::SpecialForce;
 		h->TakeDamage( rb->pev, rb->pev, 10000.0f, DMG_BULLET );
 		g_s.step++;
 		g_s.at = gpGlobals->time + 0.8f;
@@ -1554,7 +1583,7 @@ void RadarThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 		if( ents[i] == eh )
 			has = true;
 	Line( "radar-step", !has && sentAt > 0.0f, "killed: the dead hostage %d is %s on the minimap (%d hostage entries sent)", eh, has ? "SHOWN" : "not shown", n );
-	Finish( name, g_s.n == 0 && !has, "%d of %d rows wrong (each control state, a Rebel and a Special Force receiver, then the kill)", g_s.n + ( has ? 1 : 0 ), total + 1 );
+	Finish( name, g_s.n == 0 && !has && TFRadar_DevHostageLeaks() == 0, "%d of %d rows wrong (each control state to a Rebel, a Special Force and a team-less spectator receiver, the leak guard probe, then the kill); real leaks=%d", g_s.n + ( has ? 1 : 0 ), total + 2, TFRadar_DevHostageLeaks());
 }
 
 // P15cu.1 (H115 to H118): the hostage health bar. The one human host is the receiver; it is switched to each team in turn (Rebel, Special Force, none = a pure spectator), the server is left to send

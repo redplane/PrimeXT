@@ -136,6 +136,31 @@ float RingProfileAlpha( float distFromOuterPx, int borderPx, float opacity )
 	return opacity * ( f < 1.0f ? f : 1.0f );
 }
 
+int ZonePolygon( const tf_hostage_rules::Zone &z, Vector2D *out, int cap )
+{
+	if( !out )
+		return 0;
+	if( z.kind == tf_hostage_rules::ZoneKind::SpawnFallback )
+	{
+		if( cap < kRescueCircleSegments )
+			return 0;
+		const float cx = ( z.mins[0] + z.maxs[0] ) * 0.5f, cy = ( z.mins[1] + z.maxs[1] ) * 0.5f;
+		for( int i = 0; i < kRescueCircleSegments; i++ )
+		{
+			const float a = (float)i / (float)kRescueCircleSegments * 2.0f * (float)M_PI;
+			out[i] = Vector2D( cx + cosf( a ) * tf_hostage_rules::kSpawnRescueRadius, cy + sinf( a ) * tf_hostage_rules::kSpawnRescueRadius );
+		}
+		return kRescueCircleSegments;
+	}
+	if( cap < 4 )
+		return 0;
+	out[0] = Vector2D( z.mins[0], z.mins[1] );
+	out[1] = Vector2D( z.maxs[0], z.mins[1] );
+	out[2] = Vector2D( z.maxs[0], z.maxs[1] );
+	out[3] = Vector2D( z.mins[0], z.maxs[1] );
+	return 4;
+}
+
 } // namespace MinimapMath
 
 /*
@@ -237,10 +262,14 @@ CMinimapMarkers g_MinimapMarkers;
 
 =============================================================================
 */
-void CMinimapMarkers::SetBombSiteMode( int mode )
+void CMinimapMarkers::SetModeObjectives( int mode )
 {
 	m_showBombSites = ( mode == 1 );	// tf_game_mode::Mode::BombDefuse (game_shared is not part of the client's radar code)
 	m_showBombRadar = m_showBombSites;
+	const bool zones = ( mode == 7 );	// tf_game_mode::Mode::HostageRescue (P15cv.4): the rescue zones are on every player's minimap
+	if( zones != m_showRescueZones )
+		gEngfuncs.Con_DPrintf( "TFMINIMAP rescue zones %s count=%d brush=%d point=%d fallback=%d\n", zones ? "shown" : "hidden", (int)m_zones.size(), m_zoneBrush, m_zonePoint, m_zoneFallback );
+	m_showRescueZones = zones;
 	RefreshVisible( true );
 }
 
@@ -269,15 +298,23 @@ void CMinimapMarkers::Reset( void )
 	m_radar.clear();
 	m_loggedBombKind = -1;
 	m_loggedHostages = -1;
+	m_zones.clear();
+	m_zoneBrush = m_zonePoint = m_zoneFallback = 0;
 }
 
 void CMinimapMarkers::ParseWorldEntities( const char *entities, const dmodel_t *submodels, int numSubmodels )
 {
 	m_objectives.clear();
 	m_visible.clear();
+	m_zones.clear();
+	m_zoneBrush = m_zonePoint = m_zoneFallback = 0;
 
 	if( !entities )
 		return;
+
+	// P15cv.4: the rescue zones, with the server's own rule (the same BuildZones: brush and point zones, else 4 m round every info_player_start)
+	std::vector<tf_hostage_rules::Zone> brushAndPoint;
+	std::vector<float> spawns;
 
 	const char *p = entities;
 	LumpEntity ent;
@@ -299,6 +336,35 @@ void CMinimapMarkers::ParseWorldEntities( const char *entities, const dmodel_t *
 				continue;
 			m.origin = ( mins + maxs ) * 0.5f;
 		}
+		else if( !Q_stricmp( classname, "func_hostage_rescue" ))
+		{
+			Vector mins, maxs;
+			if( SubmodelBounds( Find( ent, "model" ), submodels, numSubmodels, mins, maxs ))
+			{
+				const float mn[3] = { mins.x, mins.y, mins.z }, mx[3] = { maxs.x, maxs.y, maxs.z };
+				brushAndPoint.push_back( tf_hostage_rules::BrushZone( mn, mx ));
+			}
+			continue;
+		}
+		else if( !Q_stricmp( classname, "info_hostage_rescue" ))
+		{
+			Vector o;
+			if( ParseVector( Find( ent, "origin" ), o ))
+			{
+				const float f[3] = { o.x, o.y, o.z };
+				brushAndPoint.push_back( tf_hostage_rules::PointZone( f ));
+			}
+			continue;
+		}
+		else if( !Q_stricmp( classname, "info_player_start" ))
+		{
+			Vector o;
+			if( ParseVector( Find( ent, "origin" ), o ))
+			{
+				spawns.push_back( o.x ); spawns.push_back( o.y ); spawns.push_back( o.z );
+			}
+			continue;
+		}
 		else if( !Q_stricmp( classname, "info_bomb_target" ) || !Q_stricmp( classname, "info_tf_objective" ))
 		{
 			if( !ParseVector( Find( ent, "origin" ), m.origin ))
@@ -316,6 +382,19 @@ void CMinimapMarkers::ParseWorldEntities( const char *entities, const dmodel_t *
 
 		m.isBombSite = Q_stricmp( classname, "info_tf_objective" ) != 0;	// the two bomb classes
 		m_objectives.push_back( m );
+	}
+	// the zones: the server's own rule on the same entities
+	enum { kMaxZones = 64 };
+	tf_hostage_rules::Zone built[kMaxZones];
+	const int nSp = Q_min( (int)( spawns.size() / 3 ), (int)kMaxZones );
+	const int nBp = Q_min( (int)brushAndPoint.size(), (int)kMaxZones );
+	const int n = tf_hostage_rules::BuildZones( brushAndPoint.data(), nBp, nSp ? (const float ( * )[3])spawns.data() : nullptr, nSp, built, kMaxZones );
+	m_zones.assign( built, built + n );
+	for( int i = 0; i < n; i++ )
+	{
+		if( built[i].kind == tf_hostage_rules::ZoneKind::Brush ) m_zoneBrush++;
+		else if( built[i].kind == tf_hostage_rules::ZoneKind::Point ) m_zonePoint++;
+		else m_zoneFallback++;
 	}
 	RefreshVisible( false );
 }

@@ -8,6 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 
 #include "tf_radar_rules.h"
+#include "tf_hostage_rules.h"
 
 namespace tf_radar_rules
 {
@@ -45,13 +46,9 @@ bool IsHostageEntry( int flags )
 	return ( flags & kFlagHostage ) != 0 && ( flags & kHostageEntryOtherBits ) == 0;
 }
 
-bool HostageShownTo( int radarTeam, int clientTeam, bool clientAlive, bool hostageRound )
+bool HostageShownTo( int clientTeam, bool hostageRound )
 {
-	if( !hostageRound || !clientAlive )
-		return false;
-	if( radarTeam < 1 || radarTeam > 2 || clientTeam < 1 || clientTeam > 2 )
-		return false;
-	return radarTeam == clientTeam;
+	return hostageRound && tf_hostage_rules::KnowsHostages( clientTeam );
 }
 
 Relation RelationOf( int teamA, int teamB )

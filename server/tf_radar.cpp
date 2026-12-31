@@ -96,6 +96,8 @@ static void WriteEntry( int entindex, int flags, const Vector &pos )
 static tf_hostage_server::RadarHostage g_radarHostages[tf_hostage_server::kMaxRecords];
 static int g_numRadarHostages = 0;
 static bool g_hostageRound = false;
+static int g_hostageLeaks = 0, g_hostageProbeLeaks = 0;
+static bool g_devHostageIgnoreRule = false;	// test build only: the guard probe (never set in the real game)
 static std::vector<int> g_hostageShown[TFRADAR_MAX_PLAYERS + 1];
 
 static int g_lastBombState[TFRADAR_MAX_PLAYERS + 1];	// per client: -1 no bomb exists, 0 it exists and the client got no entry, else the BombKind sent (log on change)
@@ -518,20 +520,46 @@ void CTFRadar::SendTo( CBasePlayer *client, const std::vector<CBaseEntity *> &te
 
 	tf_radar_order::Order( order, TFRADAR_MAX_ENTRIES );
 
-	// P15cq.7 (H75, D7.3, D7.4): the hostages this player's team controls, after the players and the bomb (the first to go at the entry limit). The position of a hostage
-	// is added only here, only for a living member of the controlling team: no other team's message ever holds it (anti-wallhack).
+	// P15cv.4 (H128, replaces P15cq.7's H75): every living hostage, whatever its state, for every Special Force player (alive, dead or spectating) and every team-less spectator, after the
+	// players and the bomb (the first to go at the entry limit). A human-named exception to the anti-wallhack rule, like the nemesis radar: positions only, through walls; a Rebel's
+	// message never holds a hostage position (the guard below drops and logs it as a leak: this line must never appear).
 	{
 		std::vector<int> now;
+		const bool shownToClient = tf_radar_rules::HostageShownTo( team, g_hostageRound );
 		for( int i = 0; i < g_numRadarHostages; i++ )
 		{
 			const tf_hostage_server::RadarHostage &h = g_radarHostages[i];
-			if( !tf_radar_rules::HostageShownTo( h.radarTeam, team, alive, g_hostageRound ) || (int)order.size() >= TFRADAR_MAX_ENTRIES )
+			const bool ignoreRule = g_devHostageIgnoreRule;	// the guard probe: the rule is skipped so that the guard has something to drop
+			if( !( shownToClient || ignoreRule ) || (int)order.size() >= TFRADAR_MAX_ENTRIES )
 				continue;
 			Entry e = { h.ent, TFRADAR_FLAG_HOSTAGE, h.origin };
 			entries.push_back( e );
 			tf_radar_order::Item it = { ( h.origin - client->pev->origin ).Length(), false, (int)entries.size() - 1 };
 			order.push_back( it );
 			now.push_back( h.ent );
+		}
+		// the leak guard (the nemesis pattern): the one place hostage entries are finally kept; a client that fails the rule loses them and the drop is logged once per (client, hostage)
+		if( !shownToClient )
+		{
+			std::vector<tf_radar_order::Item> kept;
+			for( size_t i = 0; i < order.size(); i++ )
+			{
+				const Entry &e = entries[order[i].id];
+				if( !tf_radar_rules::IsHostageEntry( e.flags ))
+				{
+					kept.push_back( order[i] );
+					continue;
+				}
+				if( g_probing || g_devHostageIgnoreRule )
+					g_hostageProbeLeaks++;
+				else
+				{
+					g_hostageLeaks++;
+					ALERT( at_aiconsole, "TFRADARHOSTAGE leak client=%d team=%d ent=%d\n", self, team, e.entindex );
+				}
+			}
+			order = kept;
+			now.clear();
 		}
 		if( self >= 1 && self <= TFRADAR_MAX_PLAYERS )
 		{
@@ -928,6 +956,9 @@ int TFRadar_DevLastSent( int client, TFRadarDevEntry *out, int cap, float *sentA
 }
 
 int TFRadar_DevLeakCount( void ) { return g_leakCount; }
+int TFRadar_DevHostageLeaks( void ) { return g_hostageLeaks; }
+int TFRadar_DevHostageProbeLeaks( void ) { return g_hostageProbeLeaks; }
+void TFRadar_DevHostageIgnoreRule( bool on ) { g_devHostageIgnoreRule = on; }
 int TFRadar_DevNemesisShots( void ) { return g_nemesisShots; }
 int TFRadar_DevProbeLeaks( void ) { return g_probeLeaks; }
 
@@ -1019,14 +1050,14 @@ static void Cmd_TestRadarAudit_f( void )
 			const SentEntry &e = sent[i];
 			if( tf_radar_rules::IsHostageEntry( e.flags ))
 			{
-				// P15cq.7: a hostage entry is a living hostage of the controlling team's own radar only (anti-wallhack)
+				// P15cv.4 (H128): a hostage entry is a living hostage, in the radar of a Special Force player or a team-less spectator only (alive or not)
 				hostageEntries++;
 				CBaseEntity *he = e.entindex > gpGlobals->maxClients ? CBaseEntity::Instance( INDEXENT( e.entindex )) : nullptr;
 				bool known = false;
 				for( int k = 0; k < g_numRadarHostages; k++ )
-					if( g_radarHostages[k].ent == e.entindex && tf_radar_rules::HostageShownTo( g_radarHostages[k].radarTeam, team, rc->IsAlive(), g_hostageRound ))
+					if( g_radarHostages[k].ent == e.entindex && tf_radar_rules::HostageShownTo( team, g_hostageRound ))
 						known = true;
-				if( !he || !he->IsAlive() || !rc->IsAlive() || !g_hostageRound || e.flags != TFRADAR_FLAG_HOSTAGE || !known )
+				if( !he || !he->IsAlive() || !g_hostageRound || e.flags != TFRADAR_FLAG_HOSTAGE || !known )
 					okHostages = false;
 				continue;
 			}

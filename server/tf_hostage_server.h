@@ -55,8 +55,8 @@ bool ZoneSeenFrom( const Vector &eye, float range, int &zone, Vector &point, flo
 // P15cq.6 (D6.3): the waypoint a hostage runs to for the zone: a node just inside it in the hostage graph of fromNode, else an approach node of that zone (the walk goes on to the zone's middle); false = none
 bool ZoneGoalNode( int zone, int fromNode, float now, int &node, bool &inside, const int *skip = nullptr, int nSkip = 0 );	// P15ct.8: skip = nodes not to pick (a goal whose last stretch was walked in vain)
 bool ZoneCentre( int i, Vector &out );		// the middle of zone i (tests)
-struct RadarHostage { int ent; Vector origin; int radarTeam; };	// P15cq.7 (H75): radarTeam 0 nobody, 1 Rebels, 2 Special Force
-int RadarList( RadarHostage *out, int cap );			// P15cq.7: every living, not rescued hostage with its entity index, origin and controlling team (once per radar think)
+struct RadarHostage { int ent; Vector origin; };	// P15cv.4 (H128): no controlling team any more; the audience is tf_radar_rules::HostageShownTo
+int RadarList( RadarHostage *out, int cap );			// P15cq.7, P15cv.4: every living, not rescued hostage (whatever its state) with its entity index and origin (once per radar think)
 int HostageEntities( CBaseEntity **out, int max );	// the living hostage_entity entities (not dead, not rescued)
 // P15ct.7 (H96 to H104): the strict follow. StrictFollowOn: always true in the real game; the test-build cvar tf_dev_hostage_strict (default 1, 0 = the follow of before this task) for the before / after evidence
 bool StrictFollowOn( void );

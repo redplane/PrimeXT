@@ -36,6 +36,7 @@ public:
 	tf_game_mode::Mode Kind() const override { return tf_game_mode::Mode::HostageRescue; }
 	const char *GetGameDescription() const override { return "Tactical Force - Hostage Rescue"; }
 	bool KeepsHostages() const override { return true; }
+	bool SpectatorWaitsForNextRound( void ) const override { return true; }	// P15cv.4 (Q14, H134): a team-less spectator of a Live round cannot join it
 
 	// P15cv.1 (H121, H122; replaces P15ct.3's always-reversed spawns): on a map with hostages Special Force start at their own spawns unless those are too far from the hostages (then at the map's Rebel spawns, beside them),
 	// the Rebels at random points in a band round the rescue zones
@@ -203,6 +204,10 @@ public:
 	float m_fragBefore = 0.0f;
 	void RunStage( const char *what );
 	void TestThink( void );
+	// P15cv.4 (Q14, H134): the stage `spectator`: the human host becomes a team-less spectator in a Live round, is put on a team at once, must not spawn (at 5 s into the round the old 20 s window would have
+	// let him in), and spawns in the next round
+	struct SpecStage { int step; float at; int slot; int round; float into; } m_spec = {};
+	void SpectatorStep( void );
 	void Report( const char *stage, bool ok, const char *fmt = "", ... );
 	void ClockOut( void ) { DevSetClock( 1.0f ); }
 	void SetStage( const char *what ) { strncpy( m_stageName, what, sizeof( m_stageName ) - 1 ); }
@@ -240,6 +245,8 @@ void CHostageMode::TestThink( void )
 {
 	tf_hostage_test::Think();
 	TF_BotHostageTestFrame();
+	if( m_spec.step > 0 && gpGlobals->time >= m_spec.at )
+		SpectatorStep();
 	if( !m_pend.stage || gpGlobals->time < m_pend.at )
 		return;
 	if( m_pend.kind == 0 )
@@ -287,9 +294,102 @@ void CHostageMode::TestThink( void )
 	m_pend.stage = nullptr;
 }
 
+void CHostageMode::SpectatorStep( void )
+{
+	CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( m_spec.slot );
+	if( !p || !p->IsPlayer() )
+	{
+		Report( "spectator", false, "the host is gone" );
+		m_spec.step = 0;
+		return;
+	}
+	if( m_spec.step == 1 )		// the host has been team-less for a moment: the mode must have noted him
+	{
+		const bool noted = m_spectated[m_spec.slot];
+		const bool asked = RequestTeam( p, 1, "dev-spectator" );	// jointeam: accepted
+		Report( "spectator-noted", noted && asked && m_phase == Phase::Live, "host %d team-less in a Live round (%.1f s in): noted=%d jointeam accepted=%d", m_spec.slot, gpGlobals->time - m_liveStart, noted ? 1 : 0, asked ? 1 : 0 );
+		m_spec.step = 2;
+		m_spec.at = gpGlobals->time + 0.5f;
+	}
+	else if( m_spec.step == 2 )	// he is on a team now, within the first 20 s: he must still be out of the round, and dead (not spawned)
+	{
+		const bool waits = !m_inRound[m_spec.slot] && !p->IsAlive() && p->m_tfTeam == Team::Rebel;
+		Report( "spectator-waits", waits && m_phase == Phase::Live && m_round == m_spec.round, "host %d on team %d, %.1f s into the round (inside the 20 s window): inRound=%d alive=%d", m_spec.slot, (int)p->m_tfTeam,
+			gpGlobals->time - m_liveStart, m_inRound[m_spec.slot] ? 1 : 0, p->IsAlive() ? 1 : 0 );
+		DevEndRound();	// the next round takes him in
+		m_spec.step = 3;
+		m_spec.at = gpGlobals->time + 0.5f;
+		m_spec.into = gpGlobals->time;
+	}
+	else	// step 3: wait for the next round (any round after the first)
+	{
+		const bool next = m_round > m_spec.round && m_phase != Phase::Ended;
+		if( !next && gpGlobals->time - m_spec.into < 40.0f )
+		{
+			m_spec.at = gpGlobals->time + 0.5f;
+			return;
+		}
+		Report( "spectator-next", next && m_inRound[m_spec.slot] && p->IsAlive() && !m_spectated[m_spec.slot], "round %d -> %d: host inRound=%d alive=%d spectated-flag=%d", m_spec.round, m_round, m_inRound[m_spec.slot] ? 1 : 0, p->IsAlive() ? 1 : 0,
+			m_spectated[m_spec.slot] ? 1 : 0 );
+		m_spec.step = 0;
+	}
+}
+
 void CHostageMode::RunStage( const char *what )
 {
 	const tf_round_rules::HostageCounts h = tf_hostage_server::Counts();
+	if( !strcmp( what, "zone-put" ))
+	{
+		// P15cv.4 (screenshots): zone-put [n] puts the first human next to the centre of rescue zone n (default 0), for a minimap shot of the zone shape
+		const int zi = CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 0;
+		Vector c;
+		CBasePlayer *host = nullptr;
+		for( int i = 1; i <= gpGlobals->maxClients && i < 33 && !host; i++ )
+		{
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( p && p->IsPlayer() && !FBitSet( p->pev->flags, FL_FAKECLIENT ))
+				host = p;
+		}
+		const bool ok = host && tf_hostage_server::ZoneCentre( zi, c );
+		if( ok )
+		{
+			UTIL_SetOrigin( host, c + Vector( 0, 0, 24 ));
+			host->pev->velocity = g_vecZero;
+		}
+		Report( "zone-put", ok, "zone %d of %d: host %d at (%.0f %.0f %.0f)", zi, tf_hostage_server::ZoneCount(), host ? host->entindex() : 0, ok ? c.x : 0.0f, ok ? c.y : 0.0f, ok ? c.z : 0.0f );
+		return;
+	}
+	if( !strcmp( what, "spectator" ))
+	{
+		CBasePlayer *host = nullptr;
+		for( int i = 1; i <= gpGlobals->maxClients && i < 33 && !host; i++ )
+		{
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( p && p->IsPlayer() && !FBitSet( p->pev->flags, FL_FAKECLIENT ) && p->m_tfTeam != Team::Unassigned )
+				host = p;
+		}
+		const float into = gpGlobals->time - m_liveStart;
+		if( !host || m_phase != Phase::Live || into >= tf_round_rules::kLateSpawnWindow - 5.0f )
+		{
+			Report( "spectator", false, "needs a human on a team in a Live round less than 15 s old (host=%d phase=%d into=%.1f): run tf_dev_round_restart, then the stage", host ? host->entindex() : 0, (int)m_phase, into );
+			return;
+		}
+		m_spec.slot = host->entindex();
+		m_spec.round = m_round;
+		if( host->IsAlive())
+		{
+			const float frags = host->pev->frags;
+			const int deaths = host->m_iDeaths;
+			host->pev->health = 0;
+			host->Killed( host->pev, GIB_NEVER );
+			host->pev->frags = frags;
+			host->m_iDeaths = deaths;
+		}
+		host->m_tfTeam = Team::Unassigned;	// he switches to spectator mid-round
+		m_spec.step = 1;
+		m_spec.at = gpGlobals->time + 2.5f;	// long enough for a screenshot of the team-less spectator's minimap
+		return;
+	}
 	if( !strcmp( what, "status" ))
 	{
 		ALERT( at_console, "TFHOSTAGETEST %s status: ok mode=hostage-rescue round=%d phase=%d zones=%d hostages=%d alive=%d rescued=%d dead=%d\n", SpMp(), m_round, (int)m_phase, tf_hostage_server::ZoneCount(),

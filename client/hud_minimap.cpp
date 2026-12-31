@@ -476,6 +476,114 @@ int CHudMinimap::VidInit( void )
 	return 1;
 }
 
+// P15cv.4 (C3): the rescue zones: a green outline (2 px) and a 20 % fill in the zone's real shape, clipped to the disc. The shape is turned to disc offsets (y up) with the same
+// WorldToDisc as every other marker, the fill is clipped by Sutherland-Hodgman against a 32-sided polygon just inside the rim, each outline edge by the same half-planes.
+static void ClipHalfPlane( const std::vector<Vector2D> &in, std::vector<Vector2D> &out, const Vector2D &n, float d )
+{
+	out.clear();
+	for( size_t i = 0; i < in.size(); i++ )
+	{
+		const Vector2D &a = in[i], &b = in[( i + 1 ) % in.size()];
+		const float da = n.x * a.x + n.y * a.y - d, db = n.x * b.x + n.y * b.y - d;
+		if( da <= 0.0f )
+			out.push_back( a );
+		if(( da < 0.0f && db > 0.0f ) || ( da > 0.0f && db < 0.0f ))
+		{
+			const float t = da / ( da - db );
+			out.push_back( Vector2D( a.x + ( b.x - a.x ) * t, a.y + ( b.y - a.y ) * t ));
+		}
+	}
+}
+
+static bool ClipSegment( Vector2D &a, Vector2D &b, float clipR )
+{
+	const int sides = 32;
+	const float d = clipR * cosf( (float)M_PI / sides );
+	float t0 = 0.0f, t1 = 1.0f;
+	const Vector2D dir( b.x - a.x, b.y - a.y );
+	for( int i = 0; i < sides; i++ )
+	{
+		const float ang = ( (float)i + 0.5f ) / sides * 2.0f * (float)M_PI;
+		const Vector2D n( cosf( ang ), sinf( ang ));
+		const float da = n.x * a.x + n.y * a.y - d, dd = n.x * dir.x + n.y * dir.y;
+		if( fabsf( dd ) < 1e-6f )
+		{
+			if( da > 0.0f )
+				return false;
+			continue;
+		}
+		const float t = -da / dd;
+		if( dd > 0.0f ) { if( t < t1 ) t1 = t; }
+		else if( t > t0 ) t0 = t;
+		if( t0 > t1 )
+			return false;
+	}
+	const Vector2D a0 = a;
+	a = Vector2D( a0.x + dir.x * t0, a0.y + dir.y * t0 );
+	b = Vector2D( a0.x + dir.x * t1, a0.y + dir.y * t1 );
+	return true;
+}
+
+static void Tri_Line( float x0, float y0, float x1, float y1, float width, float cr, float cg, float cb, float ca )
+{
+	const float dx = x1 - x0, dy = y1 - y0, len = sqrtf( dx * dx + dy * dy );
+	if( len < 0.01f )
+		return;
+	const float nx = -dy / len * width * 0.5f, ny = dx / len * width * 0.5f;
+	gEngfuncs.pTriAPI->Color4f( cr, cg, cb, ca );
+	gEngfuncs.pTriAPI->Begin( TRI_QUADS );
+	Tri_Vertex( x0 + nx, y0 + ny );
+	Tri_Vertex( x1 + nx, y1 + ny );
+	Tri_Vertex( x1 - nx, y1 - ny );
+	Tri_Vertex( x0 - nx, y0 - ny );
+	gEngfuncs.pTriAPI->End();
+}
+
+static void DrawRescueZones( float cx, float cy, float R, const Vector2D &playerXY, float theta, float zoom )
+{
+	const std::vector<tf_hostage_rules::Zone> &zones = g_MinimapMarkers.RescueZones();
+	if( zones.empty())
+		return;
+	const float clipR = R - 1.0f;
+	const float *rgb = MinimapMath::kRescueZoneRgb;
+	Tri_BindWhite();
+	for( size_t zi = 0; zi < zones.size(); zi++ )
+	{
+		Vector2D world[MinimapMath::kMaxZonePolyVerts];
+		const int n = MinimapMath::ZonePolygon( zones[zi], world, MinimapMath::kMaxZonePolyVerts );
+		if( n < 3 )
+			continue;
+		std::vector<Vector2D> poly, a, b;
+		for( int i = 0; i < n; i++ )
+			poly.push_back( MinimapMath::WorldToDisc( world[i], playerXY, theta, zoom, R ));
+		// the fill
+		a = poly;
+		const int sides = 32;
+		const float d = clipR * cosf( (float)M_PI / sides );
+		for( int i = 0; i < sides && !a.empty(); i++ )
+		{
+			const float ang = ( (float)i + 0.5f ) / sides * 2.0f * (float)M_PI;
+			ClipHalfPlane( a, b, Vector2D( cosf( ang ), sinf( ang )), d );
+			a.swap( b );
+		}
+		if( a.size() >= 3 )
+		{
+			gEngfuncs.pTriAPI->Color4f( rgb[0], rgb[1], rgb[2], MinimapMath::kRescueZoneFill );
+			gEngfuncs.pTriAPI->Begin( TRI_TRIANGLE_FAN );
+			for( size_t i = 0; i < a.size(); i++ )
+				Tri_Vertex( cx + a[i].x, cy - a[i].y );
+			gEngfuncs.pTriAPI->End();
+		}
+		// the outline
+		for( int i = 0; i < n; i++ )
+		{
+			Vector2D p0 = poly[i], p1 = poly[( i + 1 ) % n];
+			if( ClipSegment( p0, p1, clipR ))
+				Tri_Line( cx + p0.x, cy - p0.y, cx + p1.x, cy - p1.y, MinimapMath::kRescueZoneLinePx, rgb[0], rgb[1], rgb[2], 1.0f );
+		}
+	}
+}
+
 void CHudMinimap::Reset( void )
 {
 }
@@ -606,6 +714,9 @@ static int Minimap_DrawImpl( void )
 
 	// P14u: one translucent ring, grey ramp 200 -> 128 at 45 % (no rim ticks, no outline, no bevel)
 	Tri_GradientRing( L, ringRamp, ringOpacity, bgR / 255.0f, bgG / 255.0f, bgB / 255.0f );
+
+	// P15cv.4: the rescue zones (both teams, spectators), under the markers
+	DrawRescueZones( cx, cy, R, playerXY, theta, zoom );
 
 	// markers: teammates (blue dots), enemies heard firing, or spotted NPCs (red diamonds), objectives (lettered badges).
 	// Out of range teammates and objectives are pinned to the rim, enemies are not (P15cs.3: except the humans a living nemesis tracks).

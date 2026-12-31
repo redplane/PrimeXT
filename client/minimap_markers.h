@@ -17,6 +17,7 @@ GNU General Public License for more details.
 
 #include "gl_minimap.h"
 #include "hud_style.h"
+#include "tf_hostage_rules.h"
 
 // pure helper maths: world north = +Y, east = +X, bearing 0 = north, 90 = east
 namespace MinimapMath
@@ -46,6 +47,15 @@ namespace MinimapMath
 	constexpr float	kEnemyRgb[3] = { 0.95f, 0.18f, 0.15f };
 	// P15cq.7 (H75): a hostage is a light-yellow square with a white outline and a dark figure: team neutral, unlike the blue dot, the red diamond and the red-orange C4 square
 	constexpr float	kHostageRgb[3] = { 1.0f, 0.92f, 0.45f };
+	// P15cv.4 (C3): a rescue zone is a green outlined area in its real shape (2 px outline, 20 % fill of the same green), drawn under the markers
+	constexpr float	kRescueZoneRgb[3] = { 60.0f / 255.0f, 220.0f / 255.0f, 90.0f / 255.0f };
+	constexpr float	kRescueZoneFill = 0.20f;
+	constexpr float	kRescueZoneLinePx = 2.0f;
+	constexpr int	kRescueCircleSegments = 24;
+	constexpr int	kMaxZonePolyVerts = 24;
+	// the XY footprint of a zone in world units, counter-clockwise: Brush and Point = the 4 corners of its box, SpawnFallback = a circle of kSpawnRescueRadius round the box centre
+	// (kRescueCircleSegments points). Returns the number of points written (0 for a bad argument).
+	int		ZonePolygon( const tf_hostage_rules::Zone &z, Vector2D *out, int cap );
 	constexpr int	kRadarBgR = 10, kRadarBgG = 15, kRadarBgB = 23;	// = the compose shader VOID_COLOR
 	constexpr int	kRadarBgAlpha = 255;		// opaque
 
@@ -96,7 +106,11 @@ public:
 	// P15b (design 3.5): bomb sites are returned only in bomb defuse. mode = the TFMode wire value (tf_game_mode::Mode, 1 = bomb defuse).
 	// A fresh object shows them (the world parse and its tests); the HUD hides them until the server says bomb defuse.
 	// Applied at read time: no re-parse, the letters of the kept badges do not change.
-	void SetBombSiteMode( int mode );
+	void SetBombSiteMode( int mode ) { SetModeObjectives( mode ); }	// the P15b name, kept
+	// P15cv.4: the mode also decides the rescue zones: shown in hostage rescue (mode 7) for both teams and spectators, hidden in every other mode
+	void SetModeObjectives( int mode );
+	const std::vector<tf_hostage_rules::Zone> &RescueZones() const { return m_showRescueZones ? m_zones : m_noZones; }
+	int  NumRescueZones() const { return m_showRescueZones ? (int)m_zones.size() : 0; }
 	int  NumObjectives() const { return (int)m_visible.size(); }
 	int  NumRadar() const { return (int)m_radar.size(); }
 	const std::vector<MinimapMarker> &Objectives() const { return m_visible; }
@@ -108,6 +122,9 @@ private:
 	int m_loggedPlayers = -1;	// P15by.1: teammates * 1000 + enemies of the last logged list
 	bool m_showBombSites = true;
 	bool m_showBombRadar = false;
+	bool m_showRescueZones = false;
+	int m_zoneBrush = 0, m_zonePoint = 0, m_zoneFallback = 0;
+	std::vector<tf_hostage_rules::Zone> m_zones, m_noZones;	// P15cv.4: built from the entity lump with the server's own rule (tf_hostage_rules::BuildZones)
 	struct RadarEntry { int entindex; int flags; Vector origin; };
 	std::vector<MinimapMarker> m_objectives;	// every parsed objective, in lump order
 	std::vector<MinimapMarker> m_visible;		// m_objectives after the bomb-site mode filter
