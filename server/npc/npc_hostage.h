@@ -59,6 +59,7 @@ public:
 	float LeaderDist( void );					// P15cm.6b: its feet to its leader's feet (0 with no leader)
 	// P15ct.7 (H96 to H104): the strict follow. TrailLag = how far behind its place it is along its rescuer's trail (u, 0 when not following or ahead of its place); FileOrderNow = its place in the file (0 = first)
 	float TrailLag( void ) const { return m_bFollowing && m_followLag > 0.0f ? m_followLag : 0.0f; }
+	bool FollowSettled( void ) const { return m_bFollowing && m_followSettled != 0; }	// P15ct.10: it has been within 1.5 m of its place since it started (a hostage still walking up to the file does not set his pace)
 	tf_hostage_follow::Mode FollowMode( void ) const { return m_followMode; }
 	int FileOrderNow( void );
 	double FollowKey( void ) const { return m_followKey; }
@@ -134,6 +135,8 @@ private:
 	void ServiceStrict( float now, CBaseEntity *l, const Vector &lf, const Vector &me );	// the strict follow of this think: stand, walk straight or along the trail, or the graph fallback
 	void NoteTrail( float now, CBaseEntity *l, const Vector &lf );	// every think while it follows: the rescuer's position into the trail, his speed, the lag statistics
 	bool StraightClear( const Vector &to, bool allowLeap = false );	// a straight walk to `to` the hull takes: nothing in the way, floor under the line (steps up to 18 u); allowLeap: `to` may lie up to 210 u below the edge it walks to (it steps off) or up to 46 u above a step it hops onto
+	void ProbeStuck( const Vector &lf );				// P15ct.10 (debug level 1): what stands around a hostage whose ladder has reached its last rung
+	bool TryRejoin( float now, int placeIdx, const Vector &me, const char *why );		// P15ct.10: the last rung of the stuck ladder: back to the nearest trail point further on that a straight walk (a leap included) reaches
 	bool TrailLeap( const Vector &to );				// the trail goes down a ledge or up a step the walk cannot take: it steps off or hops onto it toward the landing point (the walk of a hostage stops at an edge)
 	void DriveTrail( float now, float dt, float speed, int placeIdx, bool direct );	// walks along the trail (or straight to its place point) toward its place at `speed`
 	void BeginFollowStats( float now );
@@ -230,6 +233,8 @@ private:
 	Vector m_leaderPrev, m_progressPos;
 	float m_progressAt = 0.0f, m_graphAheadUntil = 0.0f, m_nextShortcut = 0.0f, m_directVetoUntil = 0.0f, m_graphSince = -1.0f, m_linkHoldUntil = 0.0f, m_progressD = 0.0f, m_leaderMovedAt = -100.0f;
 	int m_catchUp = 0, m_recoverLogged = 0, m_trailDuck = 0, m_trailRun = 0, m_followSettled = 0;
+	int m_stuckRound = 0, m_rejoinIdx = -1, m_fsRejoin = 0;		// P15ct.10 (not saved): the rounds of the stuck ladder since it last made progress, the trail point it last rejoined at, the rejoins of this follow
+	float m_rejoinBanUntil = 0.0f, m_forceTrailUntil = 0.0f;
 	Vector m_graphGoalHold;
 	float m_handoverUntil = 0.0f;
 	int m_handoverFrom = 0;

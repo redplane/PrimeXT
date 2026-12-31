@@ -437,6 +437,12 @@ namespace
 Vector g_leadFinal;			// P15cm.9: the last stretch off the graph (a zone with no node inside: the leader walks from the approach node to a spot in the box)
 bool g_leadHasFinal = false;
 int g_leadRoute[1024], g_leadCount = 0, g_leadIdx = 0;	// the lead stage: the walkable route (the hostage's own ability) the leader walks node by node
+Vector g_leadPutAt;			// P15ct.10: `tf_test_hostage lead put <x> <y> <z> <waypoint>`: when the leader reaches that waypoint the hostage is put at the floor point (a place the hostage once stalled at)
+int g_leadPutWp = -1;
+Vector g_leadStillAt;			// P15ct.10: the longest time the hostage stood still (less than 16 u in that time) while it was more than 1 m behind its place
+float g_leadStillSince = 0.0f, g_leadStillMax = 0.0f;
+bool g_leadStillOn = false, g_leadPutUsed = false;
+float g_leadDoneAt = -1.0f, g_leadPushAt = 0.0f;		// P15ct.10: when the leader's route ended; the last push toward the zone's middle
 struct Cam { bool on = false; int n = 0; float dist = 220.0f, yaw = 40.0f, height = 90.0f; } g_cam;
 
 void UpdateCamera( void )
@@ -4897,6 +4903,24 @@ void Think( void )
 					sf->pev->velocity = Vector( d.x / flat * 147.5f, d.y / flat * 147.5f, 0.0f );
 				}
 			}
+			if( lh )
+			{
+				const bool behind = lh->TrailLag() > tf_hostage_rules::kInchesPerMeter;
+				if( !behind || ( lh->pev->origin - g_leadStillAt ).Length() >= 16.0f || !g_leadStillOn )
+				{
+					g_leadStillAt = lh->pev->origin;
+					g_leadStillSince = now;
+					g_leadStillOn = true;
+				}
+				else if( now - g_leadStillSince > g_leadStillMax )
+					g_leadStillMax = now - g_leadStillSince;
+			}
+			if( g_leadPutWp >= 0 && g_leadIdx >= g_leadPutWp && lh )
+			{
+				const bool put = PutHostage( lh, g_leadPutAt );
+				ALERT( at_console, "TFHOSTAGETEST lead put: the hostage is put at (%.0f %.0f %.0f): %s\n", g_leadPutAt.x, g_leadPutAt.y, g_leadPutAt.z, put ? "ok" : "no room" );
+				g_leadPutWp = -1;
+			}
 			if( g_leadIdx < g_leadCount )
 			{
 				// the leader walks the route at a man's run (147.5 u/s), node by node, as a human would lead: no bot AI, the bot is paused
@@ -4923,6 +4947,26 @@ void Think( void )
 				if( g_leadIdx >= g_leadCount )
 					sf->pev->velocity = g_vecZero;
 			}
+			if( g_leadIdx >= g_leadCount && !g_leadHasFinal )
+			{
+				// P15ct.10: the route ended (the last spot of the route can be at the edge of a rescue zone box that is smaller than the file: the first follower stands 1.5 m behind him): after 5 s with nobody rescued he walks on
+				// toward the zone's middle 24 u a second, as a bot does (kZoneStandDist, 28 u), so the file ends inside the box
+				if( g_leadDoneAt < 0.0f )
+					g_leadDoneAt = now;
+				Vector zc;
+				if( now - g_leadDoneAt >= 5.0f && now >= g_leadPushAt && tf_hostage_server::ZoneCentre( 0, zc ))
+				{
+					g_leadPushAt = now + 1.0f;
+					Vector d( zc.x - sf->pev->origin.x, zc.y - sf->pev->origin.y, 0.0f );
+					const float len = d.Length();
+					if( len > 28.0f )
+					{
+						const float step = fminf( 24.0f, len - 28.0f );
+						UTIL_SetOrigin( sf, sf->pev->origin + d * ( step / len ));
+						ALERT( at_console, "TFHOSTAGETEST lead: the leader walks on toward the zone's middle (%.0f u left)\n", len - step );
+					}
+				}
+			}
 			if( now - g_s.hp1 >= 5.0f )
 			{
 				g_s.hp1 = now;
@@ -4933,7 +4977,9 @@ void Think( void )
 			return;
 		}
 		const tf_round_rules::HostageCounts c = tf_hostage_server::Counts();
-		Finish( name, rescued && sf->pev->frags >= g_s.hp0 + 1.0f, "rescued=%d after %.1f s, the leader's frags %.0f -> %.0f, rescued-count=%d alive=%d", rescued ? 1 : 0, now - g_s.t0, g_s.hp0, sf->pev->frags, c.rescued, c.alive );
+		// P15ct.10: a hostage put at a place it once stalled at (lead put ...) must never stand still for more than 6 s while it is behind its place (the ladder starts a new attempt every 3 s)
+		const bool stillOk = !g_leadPutUsed || ( g_leadPutWp == -1 && g_leadStillMax <= 6.0f );
+		Finish( name, rescued && sf->pev->frags >= g_s.hp0 + 1.0f && stillOk, "rescued=%d after %.1f s, the leader's frags %.0f -> %.0f, rescued-count=%d alive=%d, longest still behind its place %.1f s (limit 6 s)", rescued ? 1 : 0, now - g_s.t0, g_s.hp0, sf->pev->frags, c.rescued, c.alive, g_leadStillMax );
 		if( rescued )
 		{
 			// the other hostages of the map are sent to the zone by their own leader (the rescue of every hostage ends the round): the same frame-by-frame rule, shortened for the test
@@ -6170,6 +6216,18 @@ bool Run( const char *what )
 		}
 		if( lead )
 			h = LeadCandidate( h );
+		g_leadPutWp = -1;
+		g_leadStillMax = 0.0f;
+		g_leadStillOn = false;
+		g_leadPutUsed = false;
+		g_leadDoneAt = -1.0f;
+		g_leadPushAt = 0.0f;
+		if( lead && CMD_ARGC() >= 7 && !strcmp( CMD_ARGV( 2 ), "put" ))
+		{
+			g_leadPutAt = Vector( (float)atof( CMD_ARGV( 3 )), (float)atof( CMD_ARGV( 4 )), (float)atof( CMD_ARGV( 5 )));
+			g_leadPutWp = atoi( CMD_ARGV( 6 ));
+			g_leadPutUsed = true;
+		}
 		Prepare();
 		CBasePlayer *sf = BotOfTeam( tf_teams::Team::SpecialForce ), *rb = BotOfTeam( tf_teams::Team::Rebel ), *sf2 = nullptr, *host = nullptr;
 		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )

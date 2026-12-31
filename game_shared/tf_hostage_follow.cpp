@@ -227,6 +227,21 @@ bool RunGait( float speed )
 	return speed > tf_speed::kRunThreshold;
 }
 
+bool RejoinEligible( float dist, float flat, float dz, bool air, bool banned, float reach, float maxDrop, float maxRise )
+{
+	return !air && !banned && flat >= kRejoinMinFlat && dist <= reach && dz >= -maxDrop && dz <= maxRise;
+}
+
+float RejoinReach( int round )
+{
+	return round < 2 ? kRejoinReach : kRejoinWideReach;
+}
+
+bool RejoinBanned( int idx, int bannedIdx, float now, float bannedUntil )
+{
+	return bannedIdx >= 0 && now < bannedUntil && idx >= bannedIdx - 2 && idx <= bannedIdx + 2;
+}
+
 Recover RecoverStep( float stalledFor )
 {
 	if( stalledFor < kStallTime )
