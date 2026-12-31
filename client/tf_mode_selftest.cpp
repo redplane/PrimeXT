@@ -515,16 +515,16 @@ void TestHostageSpawnGenerate( void )
 	const float M = hs::kUnitsPerMeter;
 	// header round trip, missing header = hand, unknown version and malformed crc = stale
 	{ hs::Header h = {};
-	  h.present = true; h.version = 1; h.generated = true; h.crcOk = true; h.mapCrc = 0xDEADBEEFu; h.zonesCrc = 0x0123ABCDu; h.seed = 4242; h.points = 12;
+	  h.present = true; h.version = hs::kFileVersion; h.generated = true; h.crcOk = true; h.mapCrc = 0xDEADBEEFu; h.zonesCrc = 0x0123ABCDu; h.seed = 4242; h.points = 12; h.step = 2; h.swap = 1;
 	  strcpy( h.nav, "waypoints" );
 	  char line[256];
 	  const int n = hs::FormatHeader( h, line, sizeof( line ));
 	  hs::Header r;
-	  Check( n > 0 && hs::ParseHeader( line, n, r ) && r.present && r.version == 1 && r.generated && r.crcOk && r.mapCrc == 0xDEADBEEFu && r.zonesCrc == 0x0123ABCDu && !strcmp( r.nav, "waypoints" ) && r.seed == 4242 && r.points == 12,
+	  Check( n > 0 && hs::ParseHeader( line, n, r ) && r.present && r.version == hs::kFileVersion && r.generated && r.crcOk && r.mapCrc == 0xDEADBEEFu && r.zonesCrc == 0x0123ABCDu && !strcmp( r.nav, "waypoints" ) && r.seed == 4242 && r.points == 12 && r.step == 2 && r.swap == 1,
 		"HostageSpawn header: a generated header round-trips" );
 	  Check( hs::FormatHeader( h, line, 10 ) == 0, "HostageSpawn header: a too small buffer writes nothing" );
 	  hs::Header hand = {};
-	  hand.present = true; hand.version = 1;
+	  hand.present = true; hand.version = hs::kFileVersion;
 	  const int nh = hs::FormatHeader( hand, line, sizeof( line ));
 	  Check( nh > 0 && hs::ParseHeader( line, nh, r ) && r.present && !r.generated, "HostageSpawn header: a hand header parses as hand" );
 	  const char *none = "100 200 36 0 90 0 1 0 90 0" "\n";
@@ -538,19 +538,22 @@ void TestHostageSpawnGenerate( void )
 	  Check( hs::ParseHeader( nocrc, (int)strlen( nocrc ), r ) && !r.crcOk, "HostageSpawn header: a missing crc is flagged" ); }
 	// validity: every branch
 	{ hs::Header h = {};
-	  h.present = true; h.version = 1; h.generated = true; h.crcOk = true; h.mapCrc = 7; h.zonesCrc = 9; strcpy( h.nav, "mesh" );
+	  h.present = true; h.version = hs::kFileVersion; h.generated = true; h.crcOk = true; h.mapCrc = 7; h.zonesCrc = 9; strcpy( h.nav, "mesh" );
 	  const char *why = nullptr;
 	  Check( hs::GeneratedFileValid( h, 7, 9, true, 12, &why ) && !*why, "HostageSpawn valid: crcs match, 12 points" );
 	  Check( !hs::GeneratedFileValid( h, 8, 9, true, 12, &why ) && !strcmp( why, "stale-map" ), "HostageSpawn valid: another map crc is stale-map" );
 	  Check( !hs::GeneratedFileValid( h, 7, 10, true, 12, &why ) && !strcmp( why, "stale-zones" ), "HostageSpawn valid: other zones are stale-zones" );
-	  h.version = 2;
-	  Check( !hs::GeneratedFileValid( h, 7, 9, true, 12, &why ) && !strcmp( why, "stale-version" ), "HostageSpawn valid: another version is stale-version" );
-	  h.version = 1; h.crcOk = false;
+	  h.version = 1;
+	  Check( !hs::GeneratedFileValid( h, 7, 9, true, 12, &why ) && !strcmp( why, "stale-version" ), "HostageSpawn valid: a version 1 file (the P15ct.3 near-zone points) is stale-version" );
+	  h.version = hs::kFileVersion; h.crcOk = false;
 	  Check( !hs::GeneratedFileValid( h, 7, 9, true, 12, &why ) && !strcmp( why, "stale-version" ), "HostageSpawn valid: a malformed crc is stale" );
 	  h.crcOk = true; strcpy( h.nav, "none" );
 	  Check( !hs::GeneratedFileValid( h, 7, 9, true, 12, &why ) && !strcmp( why, "nav-now" ) && hs::GeneratedFileValid( h, 7, 9, false, 12, &why ), "HostageSpawn valid: nav=none with a graph now is nav-now, without a graph it stays valid" );
 	  strcpy( h.nav, "mesh" );
 	  Check( !hs::GeneratedFileValid( h, 7, 9, true, 7, &why ) && !strcmp( why, "too-few-valid" ) && hs::GeneratedFileValid( h, 7, 9, true, 8, &why ), "HostageSpawn valid: fewer than 8 valid points is too-few-valid, 8 is enough" );
+	  h.swap = 1;
+	  Check( !hs::GeneratedFileValid( h, 7, 9, true, 12, &why, 0 ) && !strcmp( why, "stale-swap" ) && hs::GeneratedFileValid( h, 7, 9, true, 12, &why, 1 ) && hs::GeneratedFileValid( h, 7, 9, true, 12, &why ),
+		"HostageSpawn valid: a file written for the other Special Force decision is stale-swap (swapNow -1 skips the check)" );
 	  h.generated = false;
 	  Check( !hs::GeneratedFileValid( h, 7, 9, true, 12, &why ) && !strcmp( why, "hand" ), "HostageSpawn valid: a hand file is never a generated-valid file" );
 	  h.present = false;
@@ -648,19 +651,96 @@ void TestSpawnClassFor( void )
 	using tf_game_mode::Mode;
 	using tf_teams::Team;
 	using tf_hostage_spawn::SpawnClassFor;
-	Check( !strcmp( SpawnClassFor( Mode::HostageRescue, true, true, Team::SpecialForce ), "info_player_deathmatch" ), "SpawnClassFor: hostage round with hostages: Special Force at the map's Rebel spawns" );
-	Check( !strcmp( SpawnClassFor( Mode::HostageRescue, true, true, Team::Rebel ), "tf_hostage_spawn_point" ), "SpawnClassFor: hostage round with hostages: Rebels at the built points" );
-	Check( !strcmp( SpawnClassFor( Mode::HostageRescue, true, false, Team::Rebel ), "info_player_start" ), "SpawnClassFor: no point built: the Rebels fall to the CT spawns" );
-	Check( !strcmp( SpawnClassFor( Mode::HostageRescue, false, true, Team::Rebel ), tf_teams::SpawnClass( Team::Rebel ) ) && !strcmp( SpawnClassFor( Mode::HostageRescue, false, true, Team::SpecialForce ), tf_teams::SpawnClass( Team::SpecialForce ) ),
+	// P15cv.1: Special Force keep info_player_start unless swapped; the Rebels use the built points, else the class Special Force do not use
+	Check( !strcmp( SpawnClassFor( Mode::HostageRescue, true, true, true, Team::SpecialForce ), "info_player_deathmatch" ), "SpawnClassFor: swapped: Special Force at the map's Rebel spawns (beside the hostages)" );
+	Check( !strcmp( SpawnClassFor( Mode::HostageRescue, true, true, false, Team::SpecialForce ), "info_player_start" ), "SpawnClassFor: kept: Special Force at their own spawns" );
+	Check( !strcmp( SpawnClassFor( Mode::HostageRescue, true, true, true, Team::Rebel ), "tf_hostage_spawn_point" ) && !strcmp( SpawnClassFor( Mode::HostageRescue, true, true, false, Team::Rebel ), "tf_hostage_spawn_point" ), "SpawnClassFor: the Rebels at the built points, swapped or kept" );
+	Check( !strcmp( SpawnClassFor( Mode::HostageRescue, true, false, true, Team::Rebel ), "info_player_start" ), "SpawnClassFor: swapped, no point built: the Rebels fall to the CT spawns" );
+	Check( !strcmp( SpawnClassFor( Mode::HostageRescue, true, false, false, Team::Rebel ), "info_player_deathmatch" ), "SpawnClassFor: kept, no point built: the Rebels fall to their own map spawns" );
+	Check( !strcmp( SpawnClassFor( Mode::HostageRescue, false, true, true, Team::Rebel ), tf_teams::SpawnClass( Team::Rebel ) ) && !strcmp( SpawnClassFor( Mode::HostageRescue, false, true, true, Team::SpecialForce ), tf_teams::SpawnClass( Team::SpecialForce ) ),
 		"SpawnClassFor: a hostage round on a map with no hostage keeps today's spawns" );
 	const Mode others[] = { Mode::Classic, Mode::BombDefuse, Mode::TeamDeathmatch, Mode::FreeForAll, Mode::Elimination, Mode::VipAssassination, Mode::Zombie };
 	bool same = true;
 	for( Mode m : others )
 		for( Team t : { Team::Rebel, Team::SpecialForce, Team::Unassigned } )
-			same = same && SpawnClassFor( m, true, true, t ) == tf_teams::SpawnClass( t );
+			same = same && SpawnClassFor( m, true, true, true, t ) == tf_teams::SpawnClass( t ) && SpawnClassFor( m, true, true, false, t ) == tf_teams::SpawnClass( t );
 	Check( same, "SpawnClassFor: every other mode (bomb defuse, TDM, FFA, VIP, Zombie, classic) keeps tf_teams::SpawnClass, hostages or not" );
-	Check( SpawnClassFor( Mode::HostageRescue, true, true, Team::Unassigned ) == tf_teams::SpawnClass( Team::Unassigned ), "SpawnClassFor: Unassigned has no class in a hostage round either" );
+	Check( SpawnClassFor( Mode::HostageRescue, true, true, true, Team::Unassigned ) == tf_teams::SpawnClass( Team::Unassigned ), "SpawnClassFor: Unassigned has no class in a hostage round either" );
 	Check( !strcmp( tf_hostage_spawn::kPointClass, "tf_hostage_spawn_point" ), "SpawnClassFor: the point class name" );
+}
+
+// P15cv.1 (H121, H122): the swap decision, the Rebel band, its relaxation steps and the route distances
+void TestHostageSpawnBand( void )
+{
+	namespace hs = tf_hostage_spawn;
+	hs::Band b0 = hs::BandFor( 0 ), b1 = hs::BandFor( 1 ), b2 = hs::BandFor( 2 );
+	Check( b0.zoneMinM == 15 && b0.zoneMaxM == 40 && b0.sfGapM == 30 && b0.hostageGapM == 20, "HostageSpawn band: step 0 is 15-40 m from a zone, 30 m from Special Force, 20 m from a hostage" );
+	Check( b1.zoneMinM == 15 && b1.zoneMaxM == 40 && b1.sfGapM == 20 && b1.hostageGapM == 20, "HostageSpawn band: step 1 relaxes the Special Force distance to 20 m first" );
+	Check( b2.zoneMinM == 10 && b2.zoneMaxM == 60 && b2.sfGapM == 20 && b2.hostageGapM == 20, "HostageSpawn band: step 2 widens the zone band to 10-60 m" );
+	Check( hs::BandFor( -3 ).zoneMaxM == 40 && hs::BandFor( 9 ).zoneMaxM == 60, "HostageSpawn band: a negative step is step 0, a step past the end is the last" );
+	Check( !strcmp( hs::BandName( 0 ), "default" ) && !strcmp( hs::BandName( 1 ), "sf-gap-20" ) && !strcmp( hs::BandName( 2 ), "wide-band" ), "HostageSpawn band: the names" );
+	// H121: the swap decision
+	Check( !hs::SwapSf( true, 60.0f ) && !hs::SwapSf( true, 12.0f ) && hs::SwapSf( true, 60.1f ) && hs::SwapSf( true, 250.0f ), "HostageSpawn swap: kept at 60 m and under, swapped over 60 m" );
+	Check( hs::SwapSf( false, 0.0f ) && hs::SwapSf( false, 10.0f ), "HostageSpawn swap: no route to the hostages is a swap" );
+	Check( !hs::SwapSf( true, 80.0f, 90.0f ) && hs::SwapSf( true, 95.0f, 90.0f ), "HostageSpawn swap: the limit can be given (the test build)" );
+	// BandOk: every limit on its own
+	const hs::Metrics good = { 25.0f, 45.0f, 40.0f, 30.0f, false };
+	Check( hs::BandOk( b0, good ), "HostageSpawn BandOk: a point in the middle of the band passes" );
+	hs::Metrics m = good;
+	m.zoneRouteM = 14.9f; Check( !hs::BandOk( b0, m ) && hs::BandOk( b2, m ), "HostageSpawn BandOk: 14.9 m from a zone fails step 0 and passes step 2 (10 m)" );
+	m.zoneRouteM = 15.0f; Check( hs::BandOk( b0, m ), "HostageSpawn BandOk: exactly 15 m passes" );
+	m.zoneRouteM = 40.0f; Check( hs::BandOk( b0, m ), "HostageSpawn BandOk: exactly 40 m passes" );
+	m.zoneRouteM = 40.1f; Check( !hs::BandOk( b0, m ) && !hs::BandOk( b1, m ) && hs::BandOk( b2, m ), "HostageSpawn BandOk: 40.1 m fails steps 0 and 1, passes step 2 (60 m)" );
+	m.zoneRouteM = 60.1f; Check( !hs::BandOk( b2, m ), "HostageSpawn BandOk: 60.1 m fails every step" );
+	m = good; m.zoneRouteM = 9.9f; Check( !hs::BandOk( b2, m ), "HostageSpawn BandOk: 9.9 m (at the zone) fails every step" );
+	m = good; m.sfRouteM = 29.9f; Check( !hs::BandOk( b0, m ) && hs::BandOk( b1, m ), "HostageSpawn BandOk: 29.9 m of route from Special Force fails step 0, passes step 1" );
+	m = good; m.sfFlatM = 29.9f; Check( !hs::BandOk( b0, m ) && hs::BandOk( b1, m ), "HostageSpawn BandOk: 29.9 m in a straight line from Special Force fails step 0, passes step 1" );
+	m = good; m.sfFlatM = 19.9f; Check( !hs::BandOk( b2, m ), "HostageSpawn BandOk: 19.9 m from Special Force fails every step" );
+	m = good; m.sfSight = true; Check( !hs::BandOk( b0, m ) && !hs::BandOk( b1, m ) && !hs::BandOk( b2, m ), "HostageSpawn BandOk: in sight of a Special Force spawn fails every step" );
+	m = good; m.hostageM = 19.9f; Check( !hs::BandOk( b2, m ), "HostageSpawn BandOk: 19.9 m from a hostage fails every step" );
+	m.hostageM = 20.0f; Check( hs::BandOk( b0, m ), "HostageSpawn BandOk: exactly 20 m from a hostage passes" );
+	// StepOf: the lowest step
+	m = good;
+	Check( hs::StepOf( m ) == 0, "HostageSpawn StepOf: a good point is step 0" );
+	m.sfRouteM = 25.0f; Check( hs::StepOf( m ) == 1, "HostageSpawn StepOf: 25 m from Special Force is step 1" );
+	m.zoneRouteM = 50.0f; Check( hs::StepOf( m ) == 2, "HostageSpawn StepOf: 50 m from a zone is step 2" );
+	m.sfSight = true; Check( hs::StepOf( m ) == hs::kBandSteps, "HostageSpawn StepOf: in sight of Special Force is no step" );
+	// ChooseStep
+	{ const int a[3] = { 8, 9, 12 }, b[3] = { 7, 8, 12 }, c[3] = { 2, 5, 7 }, d[3] = { 0, 3, 0 }, e[3] = { 0, 0, 0 }, f[3] = { 3, 0, 0 };
+	  Check( hs::ChooseStep( a ) == 0 && hs::ChooseStep( b ) == 1, "HostageSpawn ChooseStep: the first step with 8 points" );
+	  Check( hs::ChooseStep( c ) == 2, "HostageSpawn ChooseStep: none reaches 8: the last step that has any (7 points)" );
+	  Check( hs::ChooseStep( d ) == 1 && hs::ChooseStep( f ) == 0, "HostageSpawn ChooseStep: short everywhere: the last step with a point" );
+	  Check( hs::ChooseStep( e ) == hs::kBandSteps - 1, "HostageSpawn ChooseStep: no point at all: the last step" ); }
+	// RouteDistances on a small graph: 0 - 1 - 2 - 3 in a line (100 u links), 4 is a one-way branch from 2, 5 is cut off, 6 is a crouch node behind 3
+	{ tf_nav::Graph g;
+	  auto node = [&]( float x, uint32_t flags ) { tf_nav::Node n = {}; n.origin = tf_nav::MakeVec3( x, 0, 36 ); n.floor = tf_nav::MakeVec3( x, 0, 0 ); n.flags = flags; return g.AddNode( n ); };
+	  auto link = [&]( int a, int c, float d ) { tf_nav::Link l = {}; l.to = (int16_t)c; l.distance = d; g.AddLink( a, l ); };
+	  for( int i = 0; i < 4; i++ ) node( 100.0f * i, 0 );
+	  node( 250.0f, 0 );
+	  node( 9000.0f, 0 );
+	  node( 400.0f, tf_nav::kNodeCrouch );
+	  link( 0, 1, 100 ); link( 1, 0, 100 ); link( 1, 2, 100 ); link( 2, 1, 100 ); link( 2, 3, 100 ); link( 3, 2, 100 ); link( 2, 4, 50 );
+	  link( 3, 6, 100 ); link( 6, 3, 100 );
+	  float d[16];
+	  const int src[1] = { 0 };
+	  const int reached = hs::RouteDistances( g, tf_nav::kAbilityPlayerLike, src, 1, d, 16 );
+	  Check( reached == 6 && d[0] == 0.0f && d[1] == 100.0f && d[2] == 200.0f && d[3] == 300.0f && d[4] == 250.0f && d[5] >= 1.0e8f && d[6] == 400.0f, "HostageSpawn RouteDistances: a line of nodes, a one-way branch, an unreachable node" );
+	  const int two[2] = { 0, 3 };
+	  hs::RouteDistances( g, tf_nav::kAbilityPlayerLike, two, 2, d, 16 );
+	  Check( d[1] == 100.0f && d[2] == 100.0f && d[0] == 0.0f && d[3] == 0.0f, "HostageSpawn RouteDistances: several sources give the distance to the nearest" );
+	  hs::RouteDistances( g, tf_nav::kAbilityFootOnly, src, 1, d, 16 );
+	  Check( d[6] >= 1.0e8f && d[3] == 300.0f, "HostageSpawn RouteDistances: the ability mask is respected (no crouch node for a walker)" );
+	  hs::RouteDistances( g, tf_nav::kAbilityPlayerLike, nullptr, 0, d, 16 );
+	  Check( d[0] >= 1.0e8f && d[15] >= 1.0e8f, "HostageSpawn RouteDistances: no source reaches nothing" );
+	  hs::RouteDistances( g, tf_nav::kAbilityPlayerLike, src, 1, d, 3 );
+	  Check( d[2] == 200.0f, "HostageSpawn RouteDistances: a short buffer is respected" ); }
+	// NearZoneWithin and the map-spawn source name
+	{ namespace hr = tf_hostage_rules;
+	  const float mn[3] = { 0, 0, 0 }, mx[3] = { 100, 100, 100 };
+	  const hr::Zone z = hr::BrushZone( mn, mx );
+	  const float at[3] = { 100.0f + 59.0f * hs::kUnitsPerMeter, 50.0f, 50.0f }, far1[3] = { 100.0f + 61.0f * hs::kUnitsPerMeter, 50.0f, 50.0f };
+	  Check( hs::NearZoneWithin( at, &z, 1, 60.0f * hs::kUnitsPerMeter ) && !hs::NearZoneWithin( far1, &z, 1, 60.0f * hs::kUnitsPerMeter ) && !hs::NearZone( at, &z, 1 ), "HostageSpawn NearZoneWithin: the radius is a parameter (59 m in, 61 m out of 60 m)" );
+	  Check( !strcmp( hs::SourceName( hs::Source::MapSpawn ), "map-spawn" ), "HostageSpawn SourceName: map-spawn" ); }
 }
 
 // P15cg.5: the team spawn-spot choice: only a living player within 64 u takes a spot, dead players never do, a full map damages nobody
@@ -1193,6 +1273,7 @@ void TestModeSelfTest_f( void )
 	TestHostageSpawnSources();	// P15ct.3
 	TestHostageSpawnGenerate();
 	TestSpawnClassFor();
+	TestHostageSpawnBand();	// P15cv.1
 	gEngfuncs.Con_Printf( "tf_mode_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

@@ -11,6 +11,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <functional>
+#include <queue>
+#include <vector>
 
 namespace tf_hostage_spawn
 {
@@ -23,6 +26,7 @@ const char *SourceName( Source s )
 	case Source::ZoneCsdm: return "zone-csdm";
 	case Source::ZoneGen: return "zone-gen";
 	case Source::CtSpawn: return "ct-spawn";
+	case Source::MapSpawn: return "map-spawn";
 	}
 	return "?";
 }
@@ -39,12 +43,17 @@ static bool HeightOk( const tf_hostage_rules::Zone &z, const float p[3] )
 	return p[2] >= z.mins[2] - kZoneHeight && p[2] <= z.maxs[2] + kZoneHeight;
 }
 
-bool NearZone( const float p[3], const tf_hostage_rules::Zone *zones, int nz )
+bool NearZoneWithin( const float p[3], const tf_hostage_rules::Zone *zones, int nz, float radius )
 {
 	for( int i = 0; i < nz; i++ )
-		if( HeightOk( zones[i], p ) && FlatToBox( zones[i], p ) <= kZoneRadius )
+		if( HeightOk( zones[i], p ) && FlatToBox( zones[i], p ) <= radius )
 			return true;
 	return false;
+}
+
+bool NearZone( const float p[3], const tf_hostage_rules::Zone *zones, int nz )
+{
+	return NearZoneWithin( p, zones, nz, kZoneRadius );
 }
 
 float ZoneDistance( const float p[3], const tf_hostage_rules::Zone *zones, int nz )
@@ -235,6 +244,10 @@ bool ParseHeader( const char *text, int len, Header &out )
 		out.seed = (unsigned)strtoul( val, nullptr, 10 );
 	if( Word( p, end, "points", val, vl ))
 		out.points = atoi( val );
+	if( Word( p, end, "step", val, vl ))
+		out.step = atoi( val );
+	if( Word( p, end, "swap", val, vl ))
+		out.swap = atoi( val );
 	return true;
 }
 
@@ -242,7 +255,7 @@ int FormatHeader( const Header &h, char *out, int size )
 {
 	char line[200];
 	if( h.generated )
-		snprintf( line, sizeof( line ), "// tf-hostage-spawns v%d kind=generated map-crc=%08x zones-crc=%08x nav=%s seed=%u points=%d\n", h.version, h.mapCrc, h.zonesCrc, h.nav, h.seed, h.points );
+		snprintf( line, sizeof( line ), "// tf-hostage-spawns v%d kind=generated map-crc=%08x zones-crc=%08x nav=%s seed=%u points=%d step=%d swap=%d\n", h.version, h.mapCrc, h.zonesCrc, h.nav, h.seed, h.points, h.step, h.swap );
 	else
 		snprintf( line, sizeof( line ), "// tf-hostage-spawns v%d kind=hand\n", h.version );
 	const int n = (int)strlen( line );
@@ -252,12 +265,12 @@ int FormatHeader( const Header &h, char *out, int size )
 	return n;
 }
 
-bool GeneratedFileValid( const Header &h, unsigned mapCrc, unsigned zonesCrc, bool navAvailable, int validPoints, const char **why )
+bool GeneratedFileValid( const Header &h, unsigned mapCrc, unsigned zonesCrc, bool navAvailable, int validPoints, const char **why, int swapNow )
 {
 	const char *w = "";
 	if( !h.present || !h.generated )
 		w = "hand";
-	else if( h.version != 1 || !h.crcOk )
+	else if( h.version != kFileVersion || !h.crcOk )
 		w = "stale-version";
 	else if( h.mapCrc != mapCrc )
 		w = "stale-map";
@@ -265,6 +278,8 @@ bool GeneratedFileValid( const Header &h, unsigned mapCrc, unsigned zonesCrc, bo
 		w = "stale-zones";
 	else if( !strcmp( h.nav, "none" ) && navAvailable )
 		w = "nav-now";
+	else if( swapNow >= 0 && h.swap != swapNow )
+		w = "stale-swap";
 	else if( validPoints < kMinPoints )
 		w = "too-few-valid";
 	if( why )
@@ -285,17 +300,17 @@ static float Unit( unsigned &state )
 	return (float)( state & 0xFFFFFF ) / 16777216.0f;
 }
 
-void SampleRing( unsigned seed, const tf_hostage_rules::Zone &z, int zoneIndex, int k, float out[2] )
+void SampleRing( unsigned seed, const tf_hostage_rules::Zone &z, int zoneIndex, int k, float out[2], float outer )
 {
 	unsigned st = Mix( Mix( seed, (unsigned)zoneIndex + 1u ), (unsigned)k + 1u );
-	const float x0 = z.mins[0] - kZoneRadius, x1 = z.maxs[0] + kZoneRadius, y0 = z.mins[1] - kZoneRadius, y1 = z.maxs[1] + kZoneRadius;
+	const float x0 = z.mins[0] - outer, x1 = z.maxs[0] + outer, y0 = z.mins[1] - outer, y1 = z.maxs[1] + outer;
 	for( int attempt = 0; attempt < 24; attempt++ )
 	{
 		const float x = x0 + Unit( st ) * ( x1 - x0 ), y = y0 + Unit( st ) * ( y1 - y0 );
 		const float dx = x < z.mins[0] ? z.mins[0] - x : ( x > z.maxs[0] ? x - z.maxs[0] : 0.0f );
 		const float dy = y < z.mins[1] ? z.mins[1] - y : ( y > z.maxs[1] ? y - z.maxs[1] : 0.0f );
 		const float d = sqrtf( dx * dx + dy * dy );
-		if( d >= kGenRingInner && d <= kZoneRadius )
+		if( d >= kGenRingInner && d <= outer )
 		{
 			out[0] = x;
 			out[1] = y;
@@ -394,15 +409,97 @@ Plan PlanBuild( bool fileExists, bool fileHand, bool generatedValid, const char 
 	return p;
 }
 
-const char *SpawnClassFor( tf_game_mode::Mode mode, bool hostagesOnMap, bool rebelPointsBuilt, tf_teams::Team t )
+const char *SpawnClassFor( tf_game_mode::Mode mode, bool hostagesOnMap, bool rebelPointsBuilt, bool sfSwapped, tf_teams::Team t )
 {
 	if( mode == tf_game_mode::Mode::HostageRescue && hostagesOnMap )
 	{
+		// the map's own spawns: Special Force info_player_start (CT), Rebels info_player_deathmatch (T, beside the hostages); swapped: Special Force take the T spawns
 		if( t == tf_teams::Team::SpecialForce )
-			return tf_teams::SpawnClass( tf_teams::Team::Rebel );	// the map's Rebel spawns, beside the hostages
+			return tf_teams::SpawnClass( sfSwapped ? tf_teams::Team::Rebel : tf_teams::Team::SpecialForce );
 		if( t == tf_teams::Team::Rebel )
-			return rebelPointsBuilt ? kPointClass : tf_teams::SpawnClass( tf_teams::Team::SpecialForce );
+			return rebelPointsBuilt ? kPointClass : tf_teams::SpawnClass( sfSwapped ? tf_teams::Team::SpecialForce : tf_teams::Team::Rebel );
 	}
 	return tf_teams::SpawnClass( t );
+}
+
+// ---- P15cv.1 ----
+Band BandFor( int step )
+{
+	static const Band bands[kBandSteps] = { { 15.0f, 40.0f, 30.0f, 20.0f }, { 15.0f, 40.0f, 20.0f, 20.0f }, { 10.0f, 60.0f, 20.0f, 20.0f } };
+	return bands[step < 0 ? 0 : ( step >= kBandSteps ? kBandSteps - 1 : step )];
+}
+
+const char *BandName( int step )
+{
+	return step <= 0 ? "default" : ( step == 1 ? "sf-gap-20" : "wide-band" );
+}
+
+bool SwapSf( bool haveRoute, float averageRouteM, float keepM )
+{
+	return !haveRoute || averageRouteM > keepM;
+}
+
+bool BandOk( const Band &b, const Metrics &m )
+{
+	return m.zoneRouteM >= b.zoneMinM && m.zoneRouteM <= b.zoneMaxM && m.sfRouteM >= b.sfGapM && m.sfFlatM >= b.sfGapM && !m.sfSight && m.hostageM >= b.hostageGapM;
+}
+
+int StepOf( const Metrics &m )
+{
+	for( int s = 0; s < kBandSteps; s++ )
+		if( BandOk( BandFor( s ), m ))
+			return s;
+	return kBandSteps;
+}
+
+int ChooseStep( const int count[kBandSteps] )
+{
+	for( int s = 0; s < kBandSteps; s++ )
+		if( count[s] >= kMinPoints )
+			return s;
+	for( int s = kBandSteps - 1; s >= 0; s-- )
+		if( count[s] > 0 )
+			return s;
+	return kBandSteps - 1;
+}
+
+int RouteDistances( const tf_nav::Graph &g, tf_nav::AbilityMask mask, const int *sources, int nSources, float *dist, int cap )
+{
+	const int n = g.Count() < cap ? g.Count() : cap;
+	for( int i = 0; i < cap; i++ )
+		dist[i] = 1.0e9f;
+	typedef std::pair<float, int> Item;
+	std::priority_queue<Item, std::vector<Item>, std::greater<Item> > q;
+	for( int i = 0; i < nSources; i++ )
+		if( sources[i] >= 0 && sources[i] < n && dist[sources[i]] > 0.0f )
+		{
+			dist[sources[i]] = 0.0f;
+			q.push( Item( 0.0f, sources[i] ));
+		}
+	int reached = 0;
+	while( !q.empty())
+	{
+		const Item it = q.top();
+		q.pop();
+		if( it.first > dist[it.second] )
+			continue;
+		reached++;
+		const tf_nav::Node &nd = g.At( it.second );
+		for( int k = 0; k < nd.linkCount; k++ )
+		{
+			if( !g.LinkAllowed( it.second, k, mask ))
+				continue;
+			const int to = nd.links[k].to;
+			if( to < 0 || to >= n )
+				continue;
+			const float d = it.first + nd.links[k].distance;
+			if( d < dist[to] )
+			{
+				dist[to] = d;
+				q.push( Item( d, to ));
+			}
+		}
+	}
+	return reached;
 }
 }

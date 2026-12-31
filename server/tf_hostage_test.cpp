@@ -5047,7 +5047,10 @@ bool RunSpawns( const char *what )
 	const int nz = tf_hostage_server::Zones( zones, 16 );
 	float hostages[tf_hostage_server::kMaxRecords][3];
 	const int nh = tf_hostage_server::RecordOrigins( hostages, tf_hostage_server::kMaxRecords );
-	const bool ctSource = tf_hostage_spawn_server::LastBuiltSource() == hs::Source::CtSpawn;
+	const bool ctSource = tf_hostage_spawn_server::LastBuiltSource() == hs::Source::CtSpawn || tf_hostage_spawn_server::LastBuiltSource() == hs::Source::MapSpawn;
+	const bool swapped = tf_hostage_spawn_server::SfSwapped();
+	const hs::Band band = hs::BandFor( tf_hostage_spawn_server::BandStep());
+	float minZoneM = 1.0e9f, minSfM = 1.0e9f, minHostM = 1.0e9f;
 	int rebels = 0, nearOk = 0, sf = 0, atDm = 0, atT = 0, bad = 0;
 	Vector pos[33];
 	int np = 0;
@@ -5062,7 +5065,15 @@ bool RunSpawns( const char *what )
 		if( p->m_tfTeam == tf_teams::Team::Rebel )
 		{
 			rebels++;
-			const bool ok = ctSource || ( hs::NearZone( o, zones, nz ) && hs::Allowed( o, zones, nz, hostages, nh ));
+			hs::Metrics mt = {};
+			const bool measured = tf_hostage_spawn_server::Measure( p->pev->origin, mt );
+			if( measured )
+			{
+				minZoneM = fminf( minZoneM, mt.zoneRouteM );
+				minSfM = fminf( minSfM, fminf( mt.sfRouteM, mt.sfFlatM ));
+				minHostM = fminf( minHostM, mt.hostageM );
+			}
+			const bool ok = ctSource || ( measured && hs::Allowed( o, zones, nz, hostages, nh ) && hs::BandOk( band, mt ));
 			if( ok )
 				nearOk++;
 			else
@@ -5084,7 +5095,7 @@ bool RunSpawns( const char *what )
 			sf++;
 			bool at = false;
 			CBaseEntity *e = nullptr;
-			while( !at && ( e = UTIL_FindEntityByClassname( e, "info_player_deathmatch" )) != nullptr )
+			while( !at && ( e = UTIL_FindEntityByClassname( e, swapped ? "info_player_deathmatch" : "info_player_start" )) != nullptr )
 				at = ( e->pev->origin - p->pev->origin ).Length() < 40.0f;
 			if( at )
 				atDm++;
@@ -5101,8 +5112,10 @@ bool RunSpawns( const char *what )
 		for( int b = a + 1; b < np; b++ )
 			apart = apart && ( pos[a] - pos[b] ).Length() >= 32.0f;
 	g_spawnCalls++;
-	Line( what, rebels > 0 && sf > 0 && bad == 0 && apart, "rebels=%d near=%d sf=%d atDm=%d atT=%d apart=%d source=%s points=%d calls=%d distinct=%d", rebels, nearOk, sf, atDm, atT, apart ? 1 : 0,
+	Line( what, rebels > 0 && sf > 0 && bad == 0 && apart, "swap=%d route=%.1f band=%s rebels=%d in-band=%d (min zone-route %.1f m, min sf %.1f m, min hostage %.1f m) sf=%d at-own-spawn=%d apart=%d source=%s points=%d calls=%d distinct=%d", swapped ? 1 : 0,
+		tf_hostage_spawn_server::SfRouteM(), hs::BandName( tf_hostage_spawn_server::BandStep()), rebels, nearOk, minZoneM, minSfM, minHostM, sf, atDm, apart ? 1 : 0,
 		hs::SourceName( tf_hostage_spawn_server::LastBuiltSource()), tf_hostage_spawn_server::Count(), g_spawnCalls, g_spawnSeenN );
+	( void )atT;
 	return true;
 }
 
