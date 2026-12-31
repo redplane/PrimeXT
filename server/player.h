@@ -285,6 +285,9 @@ public:
 
 	void RenewItems(void);
 	void PackDeadPlayerItems( void );
+	// P15cw.4: the GR_PLR_DROP_GUN_TF drop (primary, secondary, equipment; each its own box with its rounds and his reserve of its type); returns the boxes dropped;
+	// leaves every other item with him (the death drop and the Classic zombie conversion share it)
+	int TF_DropLoadoutWeapons( const char *why );
 	void RemoveAllItems( BOOL removeCycler = TRUE );
 	BOOL SwitchWeapon( CBasePlayerItem *pWeapon );
 

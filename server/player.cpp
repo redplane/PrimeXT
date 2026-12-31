@@ -467,6 +467,62 @@ int CBasePlayer :: TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, 
 }
 
 //=========================================================
+// TF_DropLoadoutWeapons - P11d / P15cw.4: the multiplayer death drop (GR_PLR_DROP_GUN_TF). Every weapon whose slot rule says dropOnDeath
+// (primary, then secondary) goes into its own box with its loaded rounds and (P15t, reversing P12m) the player's reserve of its ammo type.
+// Nothing else leaves him (no RemoveAllItems here): a death removes the rest, an infection (P15cw.4) lets Zombify do it. Returns the boxes dropped.
+//=========================================================
+int CBasePlayer::TF_DropLoadoutWeapons( const char *why )
+{
+	int i;
+	CBasePlayerItem *rgpItems[ 20 ];
+	int rgSlots[ 20 ];
+	tf_loadout::DropOverride rgOverrides[ 20 ];	// P15as: a melee weapon's own droppable property wins over its slot's rule
+	int nItems = 0;
+
+	for ( i = 0 ; i < MAX_ITEM_TYPES ; i++ )
+	{
+		for ( CBasePlayerItem *pCarried = m_rgpPlayerItems[ i ] ; pCarried && nItems < 20 ; pCarried = pCarried->m_pNext )
+		{
+			const int iId = pCarried->iWeaponID();
+			rgpItems[ nItems ] = pCarried;
+			rgSlots[ nItems ] = ( iId >= 0 && iId < MAX_WEAPONS ) ? CBaseWeaponContext::ItemInfoArray[ iId ].iSlot : -1;
+			rgOverrides[ nItems ] = (tf_loadout::DropOverride)pCarried->TF_DropOverride();
+			nItems++;
+		}
+	}
+
+	int rgDrop[ 8 ];
+	const int nDrop = tf_loadout::ChooseDeathDrops( rgSlots, rgOverrides, nItems, rgDrop, 8 );
+
+	// P15t: each dropped weapon's box carries its magazine plus the dead player's reserve of its ammo type; a type shared by two dropped
+	// weapons (MAC-10 + USP: 45acp) goes in the first box only (the primary's)
+	int rgAmmoType[ 8 ], rgPacked[ 8 ], rgReserve[ MAX_AMMO_SLOTS ];
+	for ( i = 0 ; i < MAX_AMMO_SLOTS ; i++ )
+		rgReserve[ i ] = m_rgAmmo[ i ];
+	for ( i = 0 ; i < nDrop ; i++ )
+	{
+		const char *szAmmo = rgpItems[ rgDrop[ i ] ]->pszAmmo1();
+		rgAmmoType[ i ] = ( szAmmo && *szAmmo ) ? GetAmmoIndex( szAmmo ) : -1;
+	}
+	tf_loadout::DropReserveSplit( rgAmmoType, nDrop, rgReserve, MAX_AMMO_SLOTS, rgPacked );
+
+	UTIL_MakeVectors( Vector( 0, GetAbsAngles().y, 0 ));	// yaw only, so the boxes sit side by side
+
+	for ( i = 0 ; i < nDrop ; i++ )
+	{
+		// box 0 left, box 1 right (a lone box in the middle), so two boxes neither overlap nor trigger each other
+		const float flSide = ( nDrop == 1 ) ? 0.0f : ( ( i % 2 == 0 ) ? -12.0f : 12.0f ) * ( 1 + i / 2 );
+		const Vector vecOrigin = GetAbsOrigin() + gpGlobals->v_right * flSide;
+		const Vector vecVelocity = GetAbsVelocity() * 1.2f + gpGlobals->v_right * ( flSide < 0 ? -40.0f : ( flSide > 0 ? 40.0f : 0.0f ));
+
+		TF_DropWeaponInBox( rgpItems[ rgDrop[ i ] ], vecOrigin, vecVelocity, true, rgPacked[ i ] );
+	}
+
+	ALERT( at_aiconsole, "TFDROP %s: %d weapon(s) dropped\n", why, nDrop );
+	return nDrop;
+}
+
+//=========================================================
 // PackDeadPlayerItems - call this when a player dies to
 // pack up the appropriate weapons and ammo items, and to
 // destroy anything that shouldn't be packed.
@@ -490,55 +546,10 @@ void CBasePlayer::PackDeadPlayerItems( void )
 	iWeaponRules = g_pGameRules->DeadPlayerWeapons( this );
  	iAmmoRules = g_pGameRules->DeadPlayerAmmo( this );
 
-	// P11d: the Tactical Force multiplayer death drop. Every weapon whose slot rule says dropOnDeath (primary, then
-	// secondary) goes into its own box with its loaded rounds and (P15t, reversing P12m) the dead player's reserve of its ammo type.
+	// P11d: the Tactical Force multiplayer death drop (shared with the infection drop of P15cw.4)
 	if ( iWeaponRules == GR_PLR_DROP_GUN_TF )
 	{
-		CBasePlayerItem *rgpItems[ 20 ];
-		int rgSlots[ 20 ];
-		tf_loadout::DropOverride rgOverrides[ 20 ];	// P15as: a melee weapon's own droppable property wins over its slot's rule
-		int nItems = 0;
-
-		for ( i = 0 ; i < MAX_ITEM_TYPES ; i++ )
-		{
-			for ( CBasePlayerItem *pCarried = m_rgpPlayerItems[ i ] ; pCarried && nItems < 20 ; pCarried = pCarried->m_pNext )
-			{
-				const int iId = pCarried->iWeaponID();
-				rgpItems[ nItems ] = pCarried;
-				rgSlots[ nItems ] = ( iId >= 0 && iId < MAX_WEAPONS ) ? CBaseWeaponContext::ItemInfoArray[ iId ].iSlot : -1;
-				rgOverrides[ nItems ] = (tf_loadout::DropOverride)pCarried->TF_DropOverride();
-				nItems++;
-			}
-		}
-
-		int rgDrop[ 8 ];
-		const int nDrop = tf_loadout::ChooseDeathDrops( rgSlots, rgOverrides, nItems, rgDrop, 8 );
-
-		// P15t: each dropped weapon's box carries its magazine plus the dead player's reserve of its ammo type; a type shared by two dropped
-		// weapons (MAC-10 + USP: 45acp) goes in the first box only (the primary's)
-		int rgAmmoType[ 8 ], rgPacked[ 8 ], rgReserve[ MAX_AMMO_SLOTS ];
-		for ( i = 0 ; i < MAX_AMMO_SLOTS ; i++ )
-			rgReserve[ i ] = m_rgAmmo[ i ];
-		for ( i = 0 ; i < nDrop ; i++ )
-		{
-			const char *szAmmo = rgpItems[ rgDrop[ i ] ]->pszAmmo1();
-			rgAmmoType[ i ] = ( szAmmo && *szAmmo ) ? GetAmmoIndex( szAmmo ) : -1;
-		}
-		tf_loadout::DropReserveSplit( rgAmmoType, nDrop, rgReserve, MAX_AMMO_SLOTS, rgPacked );
-
-		UTIL_MakeVectors( Vector( 0, GetAbsAngles().y, 0 ));	// yaw only, so the boxes sit side by side
-
-		for ( i = 0 ; i < nDrop ; i++ )
-		{
-			// box 0 left, box 1 right (a lone box in the middle), so two boxes neither overlap nor trigger each other
-			const float flSide = ( nDrop == 1 ) ? 0.0f : ( ( i % 2 == 0 ) ? -12.0f : 12.0f ) * ( 1 + i / 2 );
-			const Vector vecOrigin = GetAbsOrigin() + gpGlobals->v_right * flSide;
-			const Vector vecVelocity = GetAbsVelocity() * 1.2f + gpGlobals->v_right * ( flSide < 0 ? -40.0f : ( flSide > 0 ? 40.0f : 0.0f ));
-
-			TF_DropWeaponInBox( rgpItems[ rgDrop[ i ] ], vecOrigin, vecVelocity, true, rgPacked[ i ] );
-		}
-
-		ALERT( at_aiconsole, "TFDROP death: %d weapon(s) dropped\n", nDrop );
+		TF_DropLoadoutWeapons( "death" );
 		RemoveAllItems( TRUE );	// whatever was not dropped (and the ammo nothing carries) is lost
 		return;
 	}

@@ -13,12 +13,33 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_registry.h"
 #include "tf_loadout_choice.h"
 #include <stdio.h>
+#include <string.h>
 
 namespace tf_zombie_rules
 {
 bool MapAllowsZombie( const char *map )
 {
 	return tf_game_mode::MapAllowsZombie( map );
+}
+
+bool DropsWeaponsOnZombify( tf_zombie_type::RoundKind kind, ZombifyCause cause )
+{
+	return kind == tf_zombie_type::RoundKind::Classic && ( cause == ZombifyCause::First || cause == ZombifyCause::Infect );
+}
+
+ZombifyCause CauseFromWhy( const char *why )
+{
+	if( !why )
+		return ZombifyCause::Test;
+	if( !strcmp( why, "first" ))
+		return ZombifyCause::First;
+	if( !strcmp( why, "infect" ))
+		return ZombifyCause::Infect;
+	if( !strcmp( why, "survivor-round" ))
+		return ZombifyCause::SurvivorRound;
+	if( !strcmp( why, "nemesis" ))
+		return ZombifyCause::Nemesis;
+	return ZombifyCause::Test;
 }
 
 const char *SideName( int team )

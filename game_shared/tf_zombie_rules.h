@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_round_rules.h"
 #include "tf_loadout_choice.h"
 #include "tf_zombie_class.h"
+#include "tf_zombie_type.h"
 #include "tf_damage_kind.h"
 
 namespace tf_zombie_rules
@@ -24,6 +25,13 @@ constexpr int kZombieTeam = 1, kHumanTeam = 2;	// tf_teams::Team numbers
 
 // Z2: de_, cs_, as_ and zm_ maps, the map-name prefix with letter case ignored; nullptr and "" false (the one rule is tf_game_mode::MapAllowsZombie)
 bool MapAllowsZombie( const char *map );
+
+// P15cw.4 (human 2027-01-01: "instead of stripping user weapon when he is infected, drop the weapons like default game play"; replaces Z15): why a living human becomes a zombie.
+// A Classic round's conversions (the first zombies at the end of the countdown, an infection by a zombie's hit) drop his primary and secondary like a death; the Survivor and
+// Nemesis rounds' conversions and the test build's keep the removal.
+enum class ZombifyCause : unsigned char { First = 0, Infect, SurvivorRound, Nemesis, Test };
+bool DropsWeaponsOnZombify( tf_zombie_type::RoundKind kind, ZombifyCause cause );	// Classic + First / Infect -> true; everything else false
+ZombifyCause CauseFromWhy( const char *why );	// "first", "infect", "survivor-round", "nemesis"; anything else (nullptr too) Test
 
 const char *SideName( int team );	// 1 "Zombie", 2 "Human", anything else ""
 
