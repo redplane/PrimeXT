@@ -1461,14 +1461,12 @@ const char *ControlName( CNpcHostage *h ) { return h ? tf_hostage_control::Contr
 // (5 Hz), and the entity indexes of the last list sent to him are read back (the message as written, not a rule call). g_s.step = state * 2 + team (0 Rebel, 1 Special Force); g_s.n counts the failed reads.
 struct RadarRow { const char *label; tf_hostage_control::Control want, alt; bool rebelSees, sfSees; };	// alt: another state the same row may already have moved to (a going-home hostage at its hold spot is Held at once)
 const RadarRow kRadarRows[] = {
-	{ "held",                 tf_hostage_control::Control::Held, tf_hostage_control::Control::Held, true, false },
+	{ "held",                 tf_hostage_control::Control::Held, tf_hostage_control::Control::Held, false, false },
 	{ "led-by-special-force", tf_hostage_control::Control::LedBySf, tf_hostage_control::Control::LedBySf, false, true },
 	{ "lost",                 tf_hostage_control::Control::Lost, tf_hostage_control::Control::Lost, false, false },
-	{ "held-again",           tf_hostage_control::Control::Held, tf_hostage_control::Control::Held, true, false },
-	{ "led-by-rebel",         tf_hostage_control::Control::LedByRebel, tf_hostage_control::Control::LedByRebel, true, false },
-	{ "going-home",           tf_hostage_control::Control::GoingHome, tf_hostage_control::Control::Held, true, false },
+	{ "held-again",           tf_hostage_control::Control::Held, tf_hostage_control::Control::Held, false, false },
 	{ "escaping-alone",       tf_hostage_control::Control::EscapingAlone, tf_hostage_control::Control::EscapingAlone, false, false },
-	{ "zone-run-ended",       tf_hostage_control::Control::Held, tf_hostage_control::Control::Held, true, false },
+	{ "zone-run-ended",       tf_hostage_control::Control::Held, tf_hostage_control::Control::Held, false, false },
 };
 constexpr int kRadarRowCount = (int)( sizeof( kRadarRows ) / sizeof( kRadarRows[0] ));
 
@@ -1482,10 +1480,8 @@ void ApplyRadarRow( int row, CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 	case 0: case 3: h->DevResetCall(); break;
 	case 1: h->DevResetCall(); if( Place( sf, h, 1.5f * m, 20.0f )) h->Call( sf, true ); break;
 	case 2: h->RaiseControl( Event::LeaderDied ); break;
-	case 4: h->DevResetCall(); if( Place( rb, h, 1.5f * m, 20.0f )) h->Call( rb, true ); break;
-	case 5: h->RaiseControl( Event::StoppedByRebel ); break;
-	case 6: h->DevResetCall(); h->RaiseControl( Event::ZoneRunStart ); break;
-	case 7: h->RaiseControl( Event::ZoneRunEnd ); break;
+	case 4: h->DevResetCall(); h->RaiseControl( Event::ZoneRunStart ); break;
+	case 5: h->RaiseControl( Event::ZoneRunEnd ); break;
 	default: break;
 	}
 }
@@ -1564,23 +1560,18 @@ void RadarThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 // P15cu.1 (H115 to H118): the hostage health bar. The one human host is the receiver; it is switched to each team in turn (Rebel, Special Force, none = a pure spectator), the server is left to send
 // (TFHostHP, every frame), and the last list sent to him is read back with its time (the message as written, not a rule call). The rule list of each team (BuildForTeam) is also read in the very frame the
 // event is applied (the same-frame check). g_s.step = row * 3 + side; g_s.hp0 != 0 means the row's event was applied; g_s.n counts the failed reads.
-enum HpAct { HpRebelLead, HpHealth40, HpHealthLow, HpSfTakeover, HpSfStop, HpSfRecall, HpLost, HpGoingHome, HpHeld, HpRebelLead2, HpRebelStop, HpEscaping, HpRunEnded, HpRebelLead3, HpKilled };
+enum HpAct { HpHealth40, HpHealthLow, HpSfTakeover, HpSfStop, HpSfRecall, HpLost, HpHeld, HpEscaping, HpRunEnded, HpKilled };
 struct HpRow { const char *label; HpAct act; bool has[3]; };	// has: the Rebel, Special Force and no-team receiver's list holds the hostage
 const HpRow kHpRows[] = {
-	{ "rebel-lead",       HpRebelLead,  { true,  false, true  } },
-	{ "health-40",        HpHealth40,   { true,  false, true  } },
-	{ "health-below-1",   HpHealthLow,  { true,  false, true  } },
 	{ "sf-takeover",      HpSfTakeover, { false, true,  true  } },
+	{ "health-40",        HpHealth40,   { false, true,  true  } },
+	{ "health-below-1",   HpHealthLow,  { false, true,  true  } },
 	{ "sf-stopped",       HpSfStop,     { false, false, false } },
 	{ "sf-recall",        HpSfRecall,   { false, true,  true  } },
 	{ "lost",             HpLost,       { false, false, false } },
-	{ "going-home",       HpGoingHome,  { false, false, false } },
 	{ "held",             HpHeld,       { false, false, false } },
-	{ "rebel-lead-2",     HpRebelLead2, { true,  false, true  } },
-	{ "rebel-stopped",    HpRebelStop,  { false, false, false } },
 	{ "escaping-alone",   HpEscaping,   { false, false, false } },
 	{ "zone-run-ended",   HpRunEnded,   { false, false, false } },
-	{ "rebel-lead-3",     HpRebelLead3, { true,  false, true  } },
 	{ "killed",           HpKilled,     { false, false, false } },
 };
 constexpr int kHpRowCount = (int)( sizeof( kHpRows ) / sizeof( kHpRows[0] ));
@@ -1593,16 +1584,13 @@ void ApplyHpRow( int row, CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 	const float m = tf_hostage_rules::kInchesPerMeter;
 	switch( kHpRows[row].act )
 	{
-	case HpRebelLead: case HpRebelLead2: case HpRebelLead3: h->DevResetCall(); h->pev->health = h->pev->max_health; if( Place( rb, h, 1.5f * m, 20.0f )) h->Call( rb, true ); break;
 	case HpHealth40: h->pev->health = 40.0f; break;
 	case HpHealthLow: h->pev->health = 0.4f; break;
 	case HpSfTakeover: h->pev->health = h->pev->max_health; if( Place( sf, h, 1.5f * m, 20.0f )) h->Call( sf, true ); break;
 	case HpSfStop: if( Place( sf, h, 1.5f * m, 20.0f )) h->Call( sf, true ); break;
 	case HpSfRecall: if( Place( sf, h, 1.5f * m, 20.0f )) h->Call( sf, true ); break;
 	case HpLost: h->RaiseControl( Event::LeaderDied ); break;
-	case HpGoingHome: h->RaiseControl( Event::SentHome ); break;
-	case HpHeld: h->RaiseControl( Event::ArrivedHome ); break;
-	case HpRebelStop: h->RaiseControl( Event::StoppedByRebel ); break;
+	case HpHeld: h->RaiseControl( Event::RoundStart ); break;
 	case HpEscaping: h->DevResetCall(); h->RaiseControl( Event::ZoneRunStart ); break;
 	case HpRunEnded: h->RaiseControl( Event::ZoneRunEnd ); break;
 	case HpKilled: h->TakeDamage( rb->pev, rb->pev, 10000.0f, DMG_BULLET ); break;
@@ -1671,8 +1659,8 @@ void HpBarThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 		char extra[120] = "";
 		if( ok && has && r.act == HpHealth40 && pct != 40 ) { ok = false; snprintf( extra, sizeof( extra ), " (health %d %%, wanted 40)", pct ); }
 		if( ok && has && r.act == HpHealthLow && pct != 1 ) { ok = false; snprintf( extra, sizeof( extra ), " (health %d %%, wanted 1: a living hostage never shows an empty bar)", pct ); }
-		if( ok && has && ( r.act == HpRebelLead || r.act == HpSfTakeover ) && pct != 100 ) { ok = false; snprintf( extra, sizeof( extra ), " (health %d %%, wanted 100)", pct ); }
-		if( ok && side == 0 && r.act != HpKilled && has && sentAt < g_s.t0 && ( r.act == HpHealth40 || r.act == HpHealthLow || r.act == HpRebelLead || r.act == HpRebelLead2 || r.act == HpRebelLead3 ))
+		if( ok && has && r.act == HpSfTakeover && pct != 100 ) { ok = false; snprintf( extra, sizeof( extra ), " (health %d %%, wanted 100)", pct ); }
+		if( ok && side == 0 && r.act != HpKilled && has && sentAt < g_s.t0 && ( r.act == HpHealth40 || r.act == HpHealthLow ))
 		{
 			ok = false;
 			snprintf( extra, sizeof( extra ), " (the list was sent at %.2f, before the event at %.2f)", sentAt, g_s.t0 );
@@ -1754,250 +1742,137 @@ void ParkOtherSf( CNpcHostage *h, CBasePlayer *keep )
 	}
 }
 
+// P15cv.2 (H125): the control stage without Rebel control. A Rebel's Use on a hostage does nothing at 1.5 m and at 10 m (no lead, no state change, the call line says "ignored"); a Special Force call leads it;
+// a Rebel's Use on a hostage a Special Force member leads changes nothing; the leader dies (nobody near for the hand-over): it is Lost and a Rebel's Use on it changes nothing either; a second Special Force
+// member takes it over (Lost -> Led by Special Force) and the rescue zone rescues it. g_s.flags: bit i = check i passed.
 void ControlThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 {
 	using tf_hostage_control::Control;
 	const float now = gpGlobals->time;
 	const float m = tf_hostage_rules::kInchesPerMeter;
 	const char *name = "control";
-	// g_s.flags: bit i = check i passed; g_s.n counts the checks
 	auto Pass = [&]( int bit, bool ok ) { if( ok ) g_s.flags |= 1 << bit; else g_s.flags &= ~( 1 << bit ); };
 	if( !sf || !rb )
 	{
 		Finish( name, false, "a Rebel bot or the Special Force bot is gone" );
 		return;
 	}
-	if( g_s.step != 11 && !h )
+	if( g_s.step != 8 && !h )
 	{
 		Finish( name, false, "the hostage is gone at step %d", g_s.step );
 		return;
 	}
-	const Vector hold = h ? h->HoldSpot() : g_vecZero;
-	const float homeDist = h ? ( h->GetAbsOrigin() - hold ).Length2D() : 0.0f;
 	switch( g_s.step )
 	{
-	case 0:	// a Rebel within 1.5 m uses the held hostage; the roll is forced to 0.99: a Rebel's Use never rolls
+	case 0:	// a Rebel within 1.5 m uses the held hostage; the roll is forced to 0 (it would obey a Special Force caller at any distance): nothing happens
 		Pass( 0, h->ControlNow() == Control::Held );
-		tf_hostage_server::SetForcedRoll( 0.99f );
+		tf_hostage_server::SetForcedRoll( 0.0f );
 		if( !Place( rb, h, 1.5f * m, 20.0f ))
 		{
 			Finish( name, false, "no spot for the Rebel bot" );
 			return;
 		}
 		h->Call( rb, true );
-		Pass( 1, !strcmp( h->DevLastCall(), "rebel-lead" ) && h->Following() && h->Leader() == rb && h->ControlNow() == Control::LedByRebel );
+		Pass( 1, !strcmp( h->DevLastCall(), "ignored" ) && !h->Following() && h->Leader() == nullptr && h->ControlNow() == Control::Held );
 		g_s.step = 1;
 		g_s.at = now + 0.3f;
 		return;
-	case 1:	// the Rebel is moved 10 m away
-	{
-		Vector farSpot;
-		if( !ControlFarSpot( h, 10.0f * m, rb, farSpot ))
-		{
-			Finish( name, false, "no spot 5 to 10 m from the hold spot" );
-			return;
-		}
-		PutPlayer( rb, farSpot, hold );
-		g_s.spot = farSpot;
-		g_s.t0 = now;
-		g_s.step = 2;
-		g_s.at = now + 0.5f;
-		return;
-	}
-	case 2:	// it follows him out of the 3 m circle (and is still led by the Rebel there)
-		if( homeDist > 4.0f * m && h->ControlNow() == Control::LedByRebel )
-		{
-			Pass( 2, true );
-			g_s.hp0 = homeDist;
-			g_s.step = 3;
-			g_s.at = now + 0.2f;
-		}
-		else if( now - g_s.t0 > 20.0f )
-			Finish( name, false, "the hostage did not follow the Rebel out of the circle in 20 s (%.1f m from its spot, control %s, Rebel %.1f m from the spot, follow move %s)", homeDist / m, ControlName( h ), ( rb->pev->origin - hold ).Length2D() / m, tf_hostage_rules::FollowMoveName( h->CurrentMove()));
-		return;
-	case 3:	// the Rebel is back at the hold spot: the hostage follows and is Held again within 3 m of it (H77)
+	case 1:	// ... and from 10 m with a clear line
 	{
 		Vector o;
-		if( !FloorSpot( hold + Vector( 60, 0, 0 ), rb, o ) && !FloorSpot( hold + Vector( -60, 0, 0 ), rb, o ) && !FloorSpot( hold + Vector( 0, 60, 0 ), rb, o ))
-			o = hold + Vector( 0, 0, 37 );
-		PutPlayer( rb, o, o + Vector( 100, 0, 0 ));
-		g_s.t0 = now;
-		g_s.step = 4;
+		bool placed = Place( rb, h, 10.0f * m, 60.0f );
+		if( !placed )
+			placed = Place( rb, h, 8.0f * m, 60.0f );
+		if( !placed )
+		{
+			Finish( name, false, "no spot for the Rebel bot at 10 m" );
+			return;
+		}
+		h->DevResetCall();
+		h->Call( rb, true );
+		Pass( 2, !strcmp( h->DevLastCall(), "ignored" ) && !h->Following() && h->ControlNow() == Control::Held && h->DevLockLeft( rb->entindex()) <= 0.0f );
+		g_s.step = 2;
 		g_s.at = now + 0.3f;
 		return;
 	}
-	case 4:
-		if( h->ControlNow() == Control::Held && !h->Following() && homeDist <= 3.0f * m )
+	case 2:	// a Special Force member within 1.7 m calls it: it follows him
+		if( !PlaceClear( sf, h, 1.7f * m, 140.0f ))
 		{
-			Pass( 3, true );
-			g_s.hp1 = homeDist;
-			g_s.step = 5;
-			g_s.at = now + 0.3f;
+			Finish( name, false, "no spot for the Special Force bot" );
+			return;
 		}
-		else if( now - g_s.t0 > 25.0f )
-			Finish( name, false, "the hostage was not Held again within 25 s (%.1f m from its spot, control %s, following %d)", homeDist / m, ControlName( h ), h->Following() ? 1 : 0 );
+		h->Call( sf, true );
+		Pass( 3, h->ControlNow() == Control::LedBySf && h->Leader() == sf && !strcmp( h->DevLastCall(), "follow" ));
+		g_s.step = 3;
+		g_s.at = now + 0.3f;
 		return;
-	case 5:	// the Rebel leads it again and walks out; the Rebel's own second Use stops it: it walks home alone (H77)
-		if( !Place( rb, h, 1.5f * m, 20.0f ))
+	case 3:	// the Rebel's Use on a hostage a Special Force member leads: nothing
+		if( !PlaceClear( rb, h, 1.2f * m, 20.0f ))
 		{
-			Finish( name, false, "no spot for the Rebel bot (second lead)" );
+			Finish( name, false, "no spot for the Rebel bot (Special Force-led)" );
 			return;
 		}
 		h->Call( rb, true );
-		g_s.step = 6;
+		Pass( 4, !strcmp( h->DevLastCall(), "ignored" ) && h->ControlNow() == Control::LedBySf && h->Leader() == sf && h->Following() );
+		g_s.step = 4;
 		g_s.at = now + 0.3f;
 		return;
-	case 6:
-	{
-		Vector farSpot;
-		if( !ControlFarSpot( h, 10.0f * m, rb, farSpot ))
-		{
-			Finish( name, false, "no far spot (second lead)" );
-			return;
-		}
-		PutPlayer( rb, farSpot, hold );
-		g_s.t0 = now;
-		g_s.step = 7;
-		g_s.at = now + 0.5f;
-		return;
-	}
-	case 7:	// out of the circle: the Rebel's second Use stops it and it walks home alone (H77)
-		if( homeDist > 4.0f * m )
-		{
-			if( !Place( rb, h, 1.5f * m, 20.0f ))
-			{
-				Finish( name, false, "no spot for the Rebel bot (stop)" );
-				return;
-			}
-			h->Call( rb, true );
-			Pass( 11, !strcmp( h->DevLastCall(), "stop" ) && !h->Following() && h->ControlNow() == Control::GoingHome );
-			g_s.t0 = now;
-			g_s.step = 20;
-			g_s.at = now + 0.3f;
-		}
-		else if( now - g_s.t0 > 20.0f )
-			Finish( name, false, "the hostage did not follow out of the circle (second lead): %.1f m, control %s", homeDist / m, ControlName( h ));
-		return;
-	case 20:	// it walks home by itself and is Held there; then the Rebel leads it again and walks out (third lead)
-		if( h->ControlNow() == Control::Held && !h->Following() && homeDist <= 3.0f * m )
-		{
-			Pass( 12, true );
-			if( !Place( rb, h, 1.5f * m, 20.0f ))
-			{
-				Finish( name, false, "no spot for the Rebel bot (third lead)" );
-				return;
-			}
-			h->Call( rb, true );
-			g_s.step = 21;
-			g_s.at = now + 0.3f;
-		}
-		else if( now - g_s.t0 > 25.0f )
-			Finish( name, false, "after the stop the hostage was not Held at its spot within 25 s (%.1f m away, control %s, following %d)", homeDist / m, ControlName( h ), h->Following() ? 1 : 0 );
-		return;
-	case 21:
-	{
-		Vector farSpot;
-		if( !ControlFarSpot( h, 10.0f * m, rb, farSpot ))
-		{
-			Finish( name, false, "no far spot (third lead)" );
-			return;
-		}
-		PutPlayer( rb, farSpot, hold );
-		g_s.t0 = now;
-		g_s.step = 22;
-		g_s.at = now + 0.5f;
-		return;
-	}
-	case 22:	// out of the circle: a Special Force member takes it over (H76: the normal call; roll forced 0)
-		if( homeDist > 4.0f * m )
-		{
-			tf_hostage_server::SetForcedRoll( 0.0f );
-			if( !PlaceClear( sf, h, 1.7f * m, 140.0f ))
-			{
-				Finish( name, false, "no spot for the Special Force bot" );
-				return;
-			}
-			h->Call( sf, true );
-			Pass( 4, h->ControlNow() == Control::LedBySf && h->Leader() == sf && !strcmp( h->DevLastCall(), "follow" ));
-			// the Rebel's Use on a hostage a Special Force member leads: only the scared pose
-			if( !PlaceClear( rb, h, 1.2f * m, 20.0f ))
-			{
-				Finish( name, false, "no spot for the Rebel bot (scared check)" );
-				return;
-			}
-			h->Call( rb, true );
-			Pass( 5, !strcmp( h->DevLastCall(), "scared" ) && h->ControlNow() == Control::LedBySf && h->Leader() == sf );
-			g_s.step = 8;
-			g_s.at = now + 0.4f;
-		}
-		else if( now - g_s.t0 > 20.0f )
-			Finish( name, false, "the hostage did not follow out of the circle (second lead): %.1f m, control %s", homeDist / m, ControlName( h ));
-		return;
-	case 8:	// the Special Force leader dies: Lost (P15cq.5: it acts by its trait; the Rebels are first parked far away, a Rebel near it would send it home); a Rebel's Use within 2 m leads it (H72, H76)
+	case 4:	// the Special Force leader dies (the Rebels and the other Special Force bots are parked far away): Lost
 		ParkRebels( h );
-		ParkOtherSf( h, sf );		// P15cu.9: P15ct.7 (H104) hands a hostage whose rescuer dies to a Special Force member within 10 m in sight (a bot beside it did, then rescued it): nobody near, as the other death stages do
+		ParkOtherSf( h, sf );
 		sf->pev->flags &= ~FL_GODMODE;
 		sf->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 1000.0f, DMG_BULLET );
-		g_s.step = 9;
+		g_s.step = 5;
 		g_s.at = now + 0.6f;
 		return;
-	case 9:
-		Pass( 6, !sf->IsAlive() && h->ControlNow() == Control::Lost && !h->Following());
+	case 5:
+		Pass( 5, !sf->IsAlive() && h->ControlNow() == Control::Lost && !h->Following());
 		if( !PlaceClear( rb, h, 1.2f * m, 20.0f ))
 		{
 			Finish( name, false, "no spot for the Rebel bot (lost hostage)" );
 			return;
 		}
 		h->Call( rb, true );
-		Pass( 7, !strcmp( h->DevLastCall(), "rebel-lead" ) && h->ControlNow() == Control::LedByRebel && h->Leader() == rb );
-		g_s.step = 10;
+		Pass( 6, !strcmp( h->DevLastCall(), "ignored" ) && h->ControlNow() == Control::Lost && !h->Following() );
+		ALERT( at_console, "TFHOSTAGETEST control step5 call=%s control=%s following=%d\n", h->DevLastCall(), ControlName( h ), h->Following() ? 1 : 0 );
+		g_s.step = 6;
 		g_s.at = now + 0.3f;
 		return;
-	case 10:	// the Rebel leads it through a rescue zone: it is NOT rescued (a Rebel-led hostage is never rescued by a zone)
+	case 6:	// a Rebel with the hostage in sight does not send a Lost hostage home or lead it: after 2 s it is still Lost
+		g_s.t0 = now;
+		g_s.step = 7;
+		g_s.at = now + 2.0f;
+		return;
+	case 7:	// a second Special Force member calls the Lost hostage inside a rescue zone: it follows, and the zone rescues it
 	{
+		CBasePlayer *sf2 = g_s.sf2 ? (CBasePlayer *)(CBaseEntity *)g_s.sf2 : nullptr;
+		Pass( 7, h->ControlNow() == Control::Lost && !h->Following());
+		ALERT( at_console, "TFHOSTAGETEST control step7 control=%s following=%d\n", ControlName( h ), h->Following() ? 1 : 0 );
 		Vector zp;
-		if( tf_hostage_server::ZoneCount() < 1 || !tf_hostage_server::ZonePoint( 0, zp ))
+		if( !sf2 || tf_hostage_server::ZoneCount() < 1 || !tf_hostage_server::ZonePoint( 0, zp ))
 		{
-			Finish( name, false, "the map has no rescue zone" );
+			Finish( name, false, "needs a second living Special Force bot and a rescue zone (%s, %d zones)", sf2 ? "bot ok" : "no second bot", tf_hostage_server::ZoneCount());
 			return;
 		}
-		Vector o;
-		if( !FloorSpot( zp + Vector( 40, 0, 0 ), rb, o ))
-			o = zp + Vector( 0, 0, 37 );
-		PutPlayer( rb, o, zp );
+		g_s.hp0 = (float)tf_hostage_server::RescuedCount();
 		h->pev->velocity = g_vecZero;
 		UTIL_SetOrigin( h, zp + Vector( 0, 0, 37.0f ));
-		g_s.sx = zp;
-		g_s.hp0 = (float)tf_hostage_server::RescuedCount();
-		g_s.step = 11;
+		if( !PlaceClear( sf2, h, 1.5f * m, 140.0f ))
+		{
+			Finish( name, false, "no spot for the second Special Force bot" );
+			return;
+		}
+		tf_hostage_server::SetForcedRoll( 0.0f );
+		h->Call( sf2, true );
+		Pass( 8, h->ControlNow() == Control::LedBySf && h->Leader() == sf2 );
+		g_s.step = 8;
 		g_s.at = now + 1.5f;
 		return;
 	}
-	case 11:
-		if( g_s.which == 0 )
-		{
-			// 1.5 s later in the zone: still alive, still led by the Rebel, not rescued
-			Pass( 8, h && h->ControlNow() == Control::LedByRebel && h->Following() && tf_hostage_server::RescuedCount() == (int)g_s.hp0 );
-			if( !h )
-			{
-				Finish( name, false, "the hostage was rescued while led by the Rebel" );
-				return;
-			}
-			if( !PlaceClear( ( g_s.sf2 ? (CBasePlayer *)(CBaseEntity *)g_s.sf2 : sf ), h, 1.7f * m, 140.0f ))
-			{
-				Finish( name, false, "no spot for the second Special Force bot" );
-				return;
-			}
-			g_s.which = 1;
-			tf_hostage_server::SetForcedRoll( 0.0f );
-			h->Call( ( g_s.sf2 ? (CBasePlayer *)(CBaseEntity *)g_s.sf2 : sf ), true );	// a living Special Force member takes it over inside the zone
-			Pass( 9, h->ControlNow() == Control::LedBySf );
-			g_s.at = now + 1.0f;
-			return;
-		}
-		Pass( 10, !h && tf_hostage_server::RescuedCount() == (int)g_s.hp0 + 1 );
-		Finish( name, g_s.flags == 0x1FFF, "checks=0x%x (need 0x1FFF): rebel-lead no roll, out and home %.1f m (Held again at %.1f m), the Rebel's second Use sends it home alone, SF take-over, scared, lost, rebel-lead of a lost one, zone with a Rebel: not rescued, with SF: rescued (rescues %d -> %d)",
-			g_s.flags, g_s.hp0 / m, g_s.hp1 / m, (int)g_s.hp0, tf_hostage_server::RescuedCount());
+	case 8:
+		Pass( 9, !h && tf_hostage_server::RescuedCount() == (int)g_s.hp0 + 1 );
+		Finish( name, g_s.flags == 0x3FF, "checks=0x%x (need 0x3FF): a Rebel's Use ignored at 1.5 m and 10 m (no lead, no lock), a Special Force call leads, a Rebel's Use on a Special Force-led and on a Lost hostage ignored, Lost after the leader died, a second Special Force member takes it and the zone rescues it (rescued %d, wanted %d)",
+			g_s.flags, tf_hostage_server::RescuedCount(), (int)g_s.hp0 + 1 );
 		return;
 	default:
 		Finish( name, false, "bad step" );
@@ -2963,7 +2838,7 @@ void LostThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 		else if( now - g_s.t0 > 60.0f )
 			Finish( name, false, "no second cover in 60 s: phase=%d control=%s", h->DevCoverPhase(), ControlName( h ));
 		return;
-	case 4:	// a Rebel that must not send it home
+	case 4:	// a Rebel far away or out of sight: it stays Lost (P15cv.2: so does a Rebel that is near, see below)
 		ALERT( at_console, "TFHOSTAGE lost-test ent=%d trait=%s pose=%s at=(%.0f %.0f %.0f) death=(%.0f %.0f %.0f)\n", h->entindex(), tf_hostage_rules::TraitName( t ), tf_hostage_rules::SeqRoleName( (tf_hostage_rules::Seq)h->DevCurrentRole()),
 			h->pev->origin.x, h->pev->origin.y, h->pev->origin.z, h->DevDeathSpot().x, h->DevDeathSpot().y, h->DevDeathSpot().z );
 		Hold( rb, "knife" );
@@ -2993,7 +2868,7 @@ void LostThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 		g_s.step = 5;
 		g_s.at = now + 1.5f;
 		return;
-	case 5:	// it stayed; now the Rebel that does
+	case 5:	// it stayed; now a Rebel that used to send it home (near, in sight, aiming): P15cv.2 (H125) it stays Lost and waits for Special Force
 		Pass( 4, h->ControlNow() == Control::Lost );
 		if( t == Trait::Brave )
 		{
@@ -3009,25 +2884,15 @@ void LostThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 			Finish( name, false, "no clear spot for the near Rebel bot" );
 			return;
 		}
-		g_s.step = 6;
-		g_s.at = now + 1.2f;
-		return;
-	case 6:
-		Pass( 5, h->ControlNow() == Control::GoingHome );
 		g_s.t0 = now;
-		g_s.step = 7;
-		g_s.at = now + 0.3f;
+		g_s.step = 6;
+		g_s.at = now + 10.0f;
 		return;
-	case 7:	// it walks home and is Held at its spot
-		if( h->ControlNow() == Control::Held && ( h->GetAbsOrigin() - hold ).Length2D() <= tf_hostage_control::kHomeRadius )
-		{
-			Pass( 6, true );
-			Finish( name, ( g_s.flags & 0x7F ) == 0x7F && ( g_s.n == 0 || ( g_s.flags & 0x180 ) == 0x180 ),
-				"checks=0x%x: led, lost, plan started, %s, stays for the far or unaimed Rebel, home for the near / seen / aiming one, Held at its spot (%.1f m from it)%s", g_s.flags,
-				t == Trait::Coward ? "3 runs then cower" : "cover within 15 m of the death spot", ( h->GetAbsOrigin() - hold ).Length2D() / m, t == Trait::Brave && sf2 ? ", re-called and lost again" : "" );
-		}
-		else if( now - g_s.t0 > 120.0f )
-			Finish( name, false, "it did not reach its hold spot in 120 s: control=%s %.1f m away", ControlName( h ), ( h->GetAbsOrigin() - hold ).Length2D() / m );
+	case 6:	// 10 s with a Rebel near it: still Lost, not following, never sent home
+		Pass( 5, h->ControlNow() == Control::Lost && !h->Following());
+		Finish( name, ( g_s.flags & 0x3F ) == 0x3F && ( g_s.n == 0 || ( g_s.flags & 0x180 ) == 0x180 ),
+			"checks=0x%x: led, lost, plan started, %s, stays Lost for the far Rebel and for the near / seen / aiming one (control %s, %.1f m from its hold spot)%s", g_s.flags,
+			t == Trait::Coward ? "3 runs then cower" : "cover within 15 m of the death spot", ControlName( h ), ( h->GetAbsOrigin() - hold ).Length2D() / m, t == Trait::Brave && sf2 ? ", re-called and lost again" : "" );
 		return;
 	default:
 		Finish( name, false, "bad step" );
@@ -3050,9 +2915,10 @@ namespace
 {
 // ---- P15cq.1: the weapon rules of a hostage round ----
 const char *const kWeaponNames[6] = { "weapon_ak47", "weapon_m61", "weapon_flashbang", "weapon_awp", "weapon_mp5navy", "weapon_hkusp" };
-// expected verdicts for Rebel / Special Force: loadout banned, pick-up banned
-const bool kRebelLoadoutBan[6] = { true, false, true, true, false, false };
-const bool kSfBan[6] = { false, true, false, false, false, false };
+// expected verdicts for Rebel / Special Force: loadout banned, pick-up banned (P15cv.2: the Rebels carry no frag and cannot pick one up, H131; Special Force may carry the frag, H133)
+const bool kRebelLoadoutBan[6] = { true, true, true, true, false, false };
+const bool kRebelPickupBan[6] = { false, true, false, false, false, false };
+const bool kSfBan[6] = { false, false, false, false, false, false };
 
 struct BotPickup { EHANDLE rb, sf; Vector start; int awp = 0, m4 = 0; EHANDLE awpEnt, m4Ent; bool enemy = false; float began = 0.0f; } g_bp;
 
@@ -3117,7 +2983,7 @@ bool RunWeapons( const char *what )
 		Line( what, we && Carries( p, we->weaponId ), "player=%d now carries %s", atoi( CMD_ARGV( 2 )), CMD_ARGV( 3 ));
 		return true;
 	}
-	if( strcmp( what, "weapons" ))
+	if( strcmp( what, "weapons" ) && strcmp( what, "fragban" ))	// P15cv.2 (AC4, AC5): fragban is the same verdict table (the Rebel frag banned in loadout and pick-up, the Special Force frag allowed)
 		return false;
 	if( !g_pGameRules || !g_pGameRules->Mode() || g_pGameRules->Mode()->Kind() != tf_game_mode::Mode::HostageRescue )
 	{
@@ -3147,7 +3013,7 @@ bool RunWeapons( const char *what )
 			const bool pickupBan = tf_vip_server::PickupBanned( p, we->weaponId );
 			const bool refused = tf_vip_server::RefusesBanned( p, we->weaponId, kWeaponNames[w] );		// the real pick-up guard of CanHavePlayerItem (logs the refusal)
 			const bool wantLoadout = pass == 0 ? kRebelLoadoutBan[w] : kSfBan[w];
-			const bool wantPickup = pass == 0 ? false : kSfBan[w];
+			const bool wantPickup = pass == 0 ? kRebelPickupBan[w] : kSfBan[w];
 			const bool ok = ghost && pass == 0 ? true : ( loadoutBan == wantLoadout && pickupBan == wantPickup && refused == pickupBan );
 			if( !ok )
 				wrong++;
@@ -4360,42 +4226,6 @@ void Think( void )
 			NavThink( h, sf );
 		return;
 	}
-	if( !strcmp( name, "mem-crowd" ))
-	{
-		// P15cm.9: every hostage that refuses the SF player stood within 2 m of him and of each other for the whole time; each made at most kBackAwayMaxTries walks, none is walking now,
-		// and they ended up apart (the closest pair at least 1 m)
-		int refusing = 0, walked = 0, over = 0, walking = 0, settled = 0, total = 0;
-		float closest = 1e9f;
-		CNpcHostage *list[8];
-		for( int i = 0; i < 8; i++ )
-		{
-			CNpcHostage *c = HostageN( i );
-			if( !c || !sf || !c->Refuses( sf ))
-				continue;
-			list[refusing++] = c;
-			const int t = c->DevBackTries();
-			total += t;
-			if( t > 0 ) walked++;
-			if( t > tf_hostage_memory::kBackAwayMaxTries ) over++;
-			if( c->BackingAway()) walking++;
-			if( c->DevBackSettled()) settled++;
-		}
-		for( int i = 0; i < refusing; i++ )
-			for( int j = i + 1; j < refusing; j++ )
-				closest = fminf( closest, ( list[i]->pev->origin - list[j]->pev->origin ).Length2D());
-		Finish( name, refusing >= 2 && walked >= 1 && over == 0 && walking == 0 && closest >= 20.0f, "%d hostages refuse him: %d walked, %d walks in all (at most %d each), %d gave up, %d walking now, closest pair %.1f m apart (was %.1f m; bodies touch below 0.5 m)", refusing, walked, total, tf_hostage_memory::kBackAwayMaxTries,
-			settled, walking, closest > 1e8f ? 0.0f : closest / tf_hostage_rules::kInchesPerMeter, g_s.hp0 / tf_hostage_rules::kInchesPerMeter );
-		return;
-	}
-	if( !strcmp( name, "mem-backaway" ))
-	{
-		const CBasePlayer *from = sf;
-		const float moved = ( h->pev->origin - g_s.spot ).Length2D();
-		const float d0 = g_s.hp0, d1 = from ? ( h->pev->origin - from->pev->origin ).Length2D() : 0.0f;
-		Finish( name, from && moved >= 60.0f && d1 > d0 + 40.0f, "the refused SF bot stood %.1f m away: the hostage moved %.1f m, now %.1f m from him (3 m wanted)", d0 / tf_hostage_rules::kInchesPerMeter,
-			moved / tf_hostage_rules::kInchesPerMeter, d1 / tf_hostage_rules::kInchesPerMeter );
-		return;
-	}
 	if( !strcmp( name, "react" ))
 	{
 		if( g_s.step == 0 )
@@ -4618,15 +4448,31 @@ void Think( void )
 	}
 	if( !strcmp( name, "rebel-use" ))
 	{
+		// P15cv.2 (H125, AC1): a Rebel's Use on a hostage does nothing at 3 m and at 10 m: no lead, no lock, the control state stays Held (a hostage that sees a Rebel still shows the scared pose by its own sight rule, not by Use)
 		if( g_s.step == 0 )
 		{
 			h->Call( rb, true );
 			strncpy( g_s.res[0], h->DevLastCall(), 15 );
+			g_s.flags = !h->Following() && h->ControlNow() == tf_hostage_control::Control::Held ? 1 : 0;
 			g_s.step = 1;
 			g_s.at = gpGlobals->time + 0.4f;
 			return;
 		}
-		Finish( name, !strcmp( g_s.res[0], "scared" ) && h->GetState() == CNpcHostage::State::Scared && !h->Following(), "a Rebel's Use: %s, state=%s following=%d", g_s.res[0], CNpcHostage::StateName( h->GetState()), h->Following() ? 1 : 0 );
+		if( g_s.step == 1 )
+		{
+			if( !Place( rb, h, 10.0f * tf_hostage_rules::kInchesPerMeter, 60.0f ))
+			{
+				Finish( name, false, "no spot for the Rebel bot at 10 m" );
+				return;
+			}
+			h->Call( rb, true );
+			strncpy( g_s.res[1], h->DevLastCall(), 15 );
+			g_s.step = 2;
+			g_s.at = gpGlobals->time + 0.4f;
+			return;
+		}
+		Finish( name, !strcmp( g_s.res[0], "ignored" ) && !strcmp( g_s.res[1], "ignored" ) && g_s.flags == 1 && !h->Following() && h->ControlNow() == tf_hostage_control::Control::Held && h->DevLockLeft( rb->entindex()) <= 0.0f,
+			"a Rebel's Use at 3 m: %s, at 10 m: %s, state=%s following=%d control=%s", g_s.res[0], g_s.res[1], CNpcHostage::StateName( h->GetState()), h->Following() ? 1 : 0, tf_hostage_control::ControlName( h->ControlNow()));
 		return;
 	}
 	if( !strcmp( name, "lock" ))
@@ -4720,57 +4566,6 @@ void Think( void )
 			return;
 		}
 		Finish( name, g_s.which == 3 && !strcmp( g_s.res[0], "follow" ) && h->Following() && !h->Cowering(), "%s; Use at 1.7 m: %s, then following=%d cowering=%d", g_s.note, g_s.res[0], h->Following() ? 1 : 0, h->Cowering() ? 1 : 0 );
-		return;
-	}
-	if( !strcmp( name, "gunfight-neutral" ))
-	{
-		const float now = gpGlobals->time;
-		CBasePlayer *sf2 = g_s.sf2 ? (CBasePlayer *)(CBaseEntity *)g_s.sf2 : nullptr;
-		const Vector fightEye = g_s.spot;
-		if( g_s.step == 0 )
-		{
-			h->Call( sf, true );	// the forced roll 0 (and 1.7 m anyway)
-			g_s.which = h->Following() ? 1 : 0;
-			g_s.step = 1;
-			g_s.n = 0;
-			g_s.at = now + 0.6f;
-			return;
-		}
-		if( g_s.step == 1 )
-		{
-			tf_hostage_server::NoteShot( fightEye );
-			tf_hostage_server::NoteImpact( fightEye + Vector( 0, 0, -20 ));
-			if( ++g_s.n >= 4 )
-			{
-				g_s.t0 = now;
-				g_s.step = 2;
-				g_s.at = now + 0.4f;
-			}
-			else
-				g_s.at = now + 0.3f;
-			return;
-		}
-		if( g_s.step == 2 )
-		{
-			g_s.flags = h->PausedByFight() && h->GetState() == CNpcHostage::State::Paused ? 1 : 0;
-			snprintf( g_s.note, sizeof( g_s.note ), "following=%d, a gunfight 8 m away: state=%s paused=%d move=%s", g_s.which, CNpcHostage::StateName( h->GetState()), h->PausedByFight() ? 1 : 0, tf_hostage_rules::FollowMoveName( h->CurrentMove()));
-			if( sf2 && Place( sf2, h, 10.0f * tf_hostage_rules::kInchesPerMeter, 200.0f ))
-			{
-				tf_hostage_server::NoteShot( fightEye );	// the fight goes on while the second member calls
-				tf_hostage_server::SetForcedRoll( 0.0f );
-				h->Call( sf2, true );
-				tf_hostage_server::SetForcedRoll( -1.0f );
-				strncpy( g_s.res[0], h->DevLastCall(), 15 );
-				g_s.t0 = now;
-			}
-			else
-				strncpy( g_s.res[0], "(no caller)", 15 );
-			g_s.step = 3;
-			g_s.at = now + 5.0f;
-			return;
-		}
-		Finish( name, g_s.which == 1 && g_s.flags == 1 && !strcmp( g_s.res[0], "gunfight" ) && h->Following() && !h->PausedByFight() && h->GetState() == CNpcHostage::State::Following,
-			"%s; a call during it: %s; 5 s later: state=%s paused=%d", g_s.note, g_s.res[0], CNpcHostage::StateName( h->GetState()), h->PausedByFight() ? 1 : 0 );
 		return;
 	}
 	if( !strcmp( name, "leader-dead" ))
@@ -5176,383 +4971,38 @@ void Think( void )
 
 namespace
 {
-EHANDLE g_memKiller;	// the player of the last mem-lastkill stage (mem-weapons-* checks him)
-
-CBasePlayer *PlayerByKey( const tf_hostage_memory::PlayerKey &k )
+// P15cv.2 (H133, AC6): the Special Force bot's frag check at the planned landing point (CTfBot::HostageInFragBlast, the guard ThrowSafe calls before every frag throw, logged as TFBOTH holdfrag).
+// sffrag asks it for a landing point 3 m from a living hostage (held) and for one 40 m away (thrown), with the hostage's own position.
+bool RunSfFrag( const char *what )
 {
-	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	if( strcmp( what, "sffrag" ))
+		return false;
+	CBasePlayer *sf = BotOfTeam( tf_teams::Team::SpecialForce );
+	CNpcHostage *h = HostageN( 0 );
+	CTfBot *b = sf ? tf_bot_manager::Find( sf->entindex()) : nullptr;
+	if( !sf || !h || !b )
 	{
-		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
-		if( p && p->IsPlayer() && tf_hostage_memory::SameKey( k, tf_hostage_server::KeyOf( p )))
-			return p;
+		Line( what, false, "needs a living Special Force bot and a living hostage" );
+		return true;
 	}
-	return nullptr;
-}
-
-
-// the HUD slot counts and the class names a player carries
-void ItemsOf( CBasePlayer *p, char *out, int size, int slotCount[4] )
-{
-	out[0] = 0;
-	slotCount[0] = slotCount[1] = slotCount[2] = slotCount[3] = 0;
-	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
-		for( CBasePlayerItem *it = p->m_rgpPlayerItems[t]; it; it = it->m_pNext )
-		{
-			const int s = CBaseWeaponContext::ItemInfoArray[it->iWeaponID()].iSlot;
-			if( s >= 0 && s < 4 )
-				slotCount[s]++;
-			if( out[0] )
-				strncat( out, ",", size - strlen( out ) - 1 );
-			strncat( out, STRING( it->pev->classname ), size - strlen( out ) - 1 );
-		}
-}
-
-int LivingHostages( void )
-{
-	CBaseEntity *ents[tf_hostage_server::kMaxRecords];
-	return tf_hostage_server::HostageEntities( ents, tf_hostage_server::kMaxRecords );
-}
-
-// P15cm.4: the memory stages (one TFHOSTAGETEST line each; the rounds between them are the script's: tf_test_hostage mem-end starts the next one)
-bool RunMemory( const char *what )
-{
-	using namespace tf_hostage_memory;
 	const float m = tf_hostage_rules::kInchesPerMeter;
-	const MapMemory &mem = tf_hostage_server::Memory();
-	if( !strcmp( what, "mem-status" ) || !strcmp( what, "mem-status-empty" ))
-	{
-		const bool empty = mem.nSfKillers == 0 && mem.followingDeaths == 0 && mem.nPenalised == 0;
-		Line( what, !strcmp( what, "mem-status" ) || empty, "killers=%d followingDeaths=%d penalised=%d obey(neutral)=%.0f obey(brave)=%.0f", mem.nSfKillers, mem.followingDeaths, mem.nPenalised,
-			tf_hostage_memory::ObeyChance( tf_hostage_rules::Trait::Neutral, mem.followingDeaths ), tf_hostage_memory::ObeyChance( tf_hostage_rules::Trait::Brave, mem.followingDeaths ));
-		tf_hostage_server::PrintMemory();
-		return true;
-	}
-	Prepare();
-	if( !strcmp( what, "mem-sfkill" ) || !strcmp( what, "mem-rebelkill" ))
-	{
-		const bool reb = !strcmp( what, "mem-rebelkill" );
-		CBasePlayer *k = BotOfTeam( reb ? tf_teams::Team::Rebel : tf_teams::Team::SpecialForce );
-		CNpcHostage *h = HostageN( 0 );
-		if( !k || !h || LivingHostages() < 2 )
-		{
-			Line( what, false, "needs a %s bot, and two living hostages (the round must go on)", reb ? "Rebel" : "Special Force" );
-			return true;
-		}
-		const int n0 = mem.nSfKillers, d0 = mem.followingDeaths;
-		const float f0 = k->pev->frags;
-		const bool already = IsSfKiller( mem, tf_hostage_server::KeyOf( k ));
-		h->TakeDamage( k->pev, k->pev, 1000.0f, DMG_BULLET );
-		const int want = reb ? n0 : ( already ? n0 : n0 + 1 );
-		Line( what, mem.nSfKillers == want && fabsf( k->pev->frags - ( f0 - 1.0f )) < 0.01f && mem.followingDeaths == d0, "killer=%s team=%s remembered-before=%d killers %d->%d frags %.0f->%.0f followingDeaths %d->%d",
-			STRING( k->pev->netname ), reb ? "rebel" : "sf", already ? 1 : 0, n0, mem.nSfKillers, f0, k->pev->frags, d0, mem.followingDeaths );
-		return true;
-	}
-	if( !strcmp( what, "mem-followkill" ))
-	{
-		CBasePlayer *sf = BotOfTeam( tf_teams::Team::SpecialForce );
-		const int alive = LivingHostages();
-		const int kills = alive >= 3 ? 2 : ( alive >= 2 ? 1 : 0 );
-		if( !sf || kills == 0 )
-		{
-			Line( what, false, "needs a Special Force bot and at least two living hostages" );
-			return true;
-		}
-		const int d0 = mem.followingDeaths, n0 = mem.nSfKillers;
-		for( int i = 0; i < kills; i++ )
-		{
-			CNpcHostage *h = HostageN( 0 );
-			h->SetLeader( sf );	// it follows him ...
-			h->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 1000.0f, DMG_BULLET );	// ... and the world kills it
-		}
-		Line( what, mem.followingDeaths == d0 + kills && mem.nSfKillers == n0, "%d following hostages killed by the world: followingDeaths %d->%d, killers %d->%d, next round obey(neutral)=%.0f obey(brave)=%.0f", kills, d0,
-			mem.followingDeaths, n0, mem.nSfKillers, tf_hostage_memory::ObeyChance( tf_hostage_rules::Trait::Neutral, mem.followingDeaths ), tf_hostage_memory::ObeyChance( tf_hostage_rules::Trait::Brave, mem.followingDeaths ));
-		return true;
-	}
-	if( !strcmp( what, "mem-call" ))
-	{
-		// every living hostage is called by the first remembered killer at 1.7 m (inside the 2 m rule: every trait follows) with a roll that always passes: Refused exactly when it refuses him
-		CBasePlayer *caller = mem.nSfKillers > 0 ? PlayerByKey( mem.sfKillers[0] ) : nullptr;
-		if( !caller || !caller->IsAlive() || caller->m_tfTeam != tf_teams::Team::SpecialForce )
-		{
-			Line( what, false, "needs a remembered killer who is a living Special Force player" );
-			return true;
-		}
-		tf_hostage_server::SetForcedRoll( 0.0f );
-		int checked = 0, refused = 0, wrong = 0;
-		char list[300] = "";
-		for( int i = 0; i < 8; i++ )
-		{
-			CNpcHostage *h = HostageN( i );
-			if( !h )
-				break;
-			h->DevForgetAnnounced();
-			h->DevResetCall();
-			if( !Place( caller, h, 1.7f * m, 20.0f ))
-				continue;
-			const bool refuses = h->Refuses( caller );
-			h->Call( caller, false );
-			const bool isRefused = !strcmp( h->DevLastCall(), "refused" );
-			checked++;
-			refused += isRefused ? 1 : 0;
-			wrong += ( isRefused != refuses || ( !refuses && strcmp( h->DevLastCall(), "follow" ))) ? 1 : 0;
-			snprintf( list + strlen( list ), sizeof( list ) - strlen( list ), "%sent%d:%s", i ? " " : "", h->entindex(), h->DevLastCall());
-			h->DevResetCall();
-		}
-		tf_hostage_server::SetForcedRoll( -1.0f );
-		Line( what, checked > 0 && wrong == 0, "caller=%s at 1.7 m, roll 0.00: %d of %d hostages refused him [%s]", STRING( caller->pev->netname ), refused, checked, list );
-		return true;
-	}
-	if( !strcmp( what, "mem-obey" ))
-	{
-		CBasePlayer *sf = BotOfTeam( tf_teams::Team::SpecialForce );
-		CNpcHostage *h = HostageN( 0 );
-		if( !sf || !h )
-		{
-			Line( what, false, "needs a Special Force bot and a living hostage" );
-			return true;
-		}
-		static const tf_hostage_rules::Trait kTraits[3] = { tf_hostage_rules::Trait::Neutral, tf_hostage_rules::Trait::Brave, tf_hostage_rules::Trait::Coward };
-		bool ok = true;
-		char list[400] = "";
-		for( int t = 0; t < 3; t++ )
-		{
-			h->ClearRefused();
-			h->DevSetTrait( kTraits[t] );
-			const float chance = tf_hostage_memory::ObeyChance( kTraits[t], mem.followingDeaths );
-			char res[2][16] = {};
-			for( int k = 0; k < 2; k++ )
-			{
-				h->DevResetCall();
-				h->DevForgetAnnounced();
-				if( !PlaceClear( sf, h, 10.0f * m, 20.0f ))
-				{
-					ok = false;
-					continue;
-				}
-				// k 0: a roll just under the chance (it obeys when the chance is above 0), k 1: just above it
-				const float roll = k == 0 ? ( chance - 0.5f ) / 100.0f : ( chance + 0.5f ) / 100.0f;
-				tf_hostage_server::SetForcedRoll( roll < 0.0f ? 0.0f : ( roll > 0.99999f ? 0.99999f : roll ));
-				h->Call( sf, false );
-				strncpy( res[k], h->DevLastCall(), sizeof( res[k] ) - 1 );
-				h->DevResetCall();
-			}
-			const bool expectUnder = chance > 0.0f;	// a coward (0 %) yields at 10 m whatever the roll
-			ok = ok && ( expectUnder ? !strcmp( res[0], "follow" ) : !strcmp( res[0], "yield" )) && ( expectUnder ? !strcmp( res[1], "roll-failed" ) : !strcmp( res[1], "yield" ));
-			snprintf( list + strlen( list ), sizeof( list ) - strlen( list ), "%s%s chance=%.0f (roll just under: %s, just over: %s)", t ? "; " : "", tf_hostage_rules::TraitName( kTraits[t] ), chance, res[0], res[1] );
-		}
-		tf_hostage_server::SetForcedRoll( -1.0f );
-		Line( what, ok, "followingDeaths=%d: %s", mem.followingDeaths, list );
-		return true;
-	}
-	if( !strcmp( what, "mem-crowd" ))
-	{
-		// P15cm.9 (test build): the crowd of cs_italy: every hostage that refuses the remembered SF killer is put in a ring 1.5 m around the first one, the player stands 2 m from it; 45 s later the
-		// stage counts the walks (tf_hostage_memory::kBackAwayMaxTries each), the walkers and the closest pair
-		CBasePlayer *caller = mem.nSfKillers > 0 ? PlayerByKey( mem.sfKillers[0] ) : nullptr;
-		if( !caller || !caller->IsAlive() || caller->m_tfTeam != tf_teams::Team::SpecialForce )
-		{
-			Line( what, false, "needs a remembered killer who is a living Special Force player" );
-			return true;
-		}
-		CNpcHostage *first = nullptr;
-		int n = 0;
-		for( int i = 0; i < 8; i++ )
-		{
-			CNpcHostage *c = HostageN( i );
-			if( !c || !c->Refuses( caller ))
-				continue;
-			c->DevForgetAnnounced();
-			if( !first )
-			{
-				first = c;
-				++n;
-				continue;
-			}
-			Vector o;
-			bool put = false;
-			for( int k = 0; k < 24 && !put; k++ )
-			{
-				const float a = ( 360.0f / 24.0f * k + n * 70.0f ) / kRad2Deg;
-				const float r = ( 1.2f + 0.1f * n ) * m;
-				if( FloorSpot( first->pev->origin + Vector( cosf( a ), sinf( a ), 0 ) * r, caller, o ))
-				{
-					bool free = true;
-					for( int j = 0; j < 8 && free; j++ )
-					{
-						CNpcHostage *q = HostageN( j );
-						if( q && q != c && ( q->pev->origin - o ).Length2D() < 30.0f )
-							free = false;
-					}
-					if( free )
-					{
-						UTIL_SetOrigin( c, o );
-						c->pev->velocity = g_vecZero;
-						put = true;
-					}
-				}
-			}
-			if( put )
-				++n;
-		}
-		if( !first || n < 2 )
-		{
-			Line( what, false, "needs at least two hostages that refuse %s (tf_dev_hostage_memroll 0 before the round start makes them all refuse): %d", STRING( caller->pev->netname ), n );
-			return true;
-		}
-		Hold( caller, "knife" );
-		if( !Place( caller, first, 2.0f * m, 20.0f ))
-		{
-			Line( what, false, "no clear spot 2 m from the first hostage" );
-			return true;
-		}
-		Begin( what, 45.0f );
-		g_s.hostage = first;
-		g_s.sf = caller;
-		{
-			float closest0 = 1e9f;
-			for( int i = 0; i < 8; i++ )
-				for( int j = i + 1; j < 8; j++ )
-				{
-					CNpcHostage *a = HostageN( i ), *b2 = HostageN( j );
-					if( a && b2 && a->Refuses( caller ) && b2->Refuses( caller ))
-						closest0 = fminf( closest0, ( a->pev->origin - b2->pev->origin ).Length2D());
-				}
-			g_s.hp0 = closest0 > 1e8f ? 0.0f : closest0;		// the closest pair when the stage starts
-		}
-		ALERT( at_console, "TFHOSTAGETEST %s mem-crowd: %d refusing hostages put in a ring around the first, %s stands 2 m from it\n", SpMp(), n, STRING( caller->pev->netname ));
-		return true;
-	}
-	if( !strcmp( what, "mem-backaway" ))
-	{
-		CBasePlayer *caller = mem.nSfKillers > 0 ? PlayerByKey( mem.sfKillers[0] ) : nullptr;
-		if( !caller || !caller->IsAlive() || caller->m_tfTeam != tf_teams::Team::SpecialForce )
-		{
-			Line( what, false, "needs a remembered killer who is a living Special Force player" );
-			return true;
-		}
-		CNpcHostage *h = nullptr;
-		for( int i = 0; i < 8 && !h; i++ )
-		{
-			CNpcHostage *c = HostageN( i );
-			if( c && c->Refuses( caller ))
-				h = c;
-		}
-		if( !h )
-		{
-			Line( what, false, "no living hostage refuses %s this round (tf_dev_hostage_memroll 0 before the round start makes them all refuse)", STRING( caller->pev->netname ));
-			return true;
-		}
-		h->DevForgetAnnounced();
-		Hold( caller, "knife" );
-		if( !Place( caller, h, 3.0f * m, 20.0f ))
-		{
-			Line( what, false, "no clear spot 3 m from the hostage" );
-			return true;
-		}
-		Begin( what, 3.5f );		// P15cm.9: 3.5 s: the first walk (3 m, the route search of several hostages in the same frames) is over, a second walk (2 s gap) has not got far
-		g_s.hostage = h;
-		g_s.sf = caller;
-		g_s.spot = h->pev->origin;
-		g_s.hp0 = ( h->pev->origin - caller->pev->origin ).Length2D();
-		return true;
-	}
-	const bool lastHost = !strcmp( what, "mem-lastkill-host" ), lastSfBot = !strcmp( what, "mem-lastkill-sfbot" ), lastRebBot = !strcmp( what, "mem-lastkill-rebelbot" );
-	if( lastHost || lastSfBot || lastRebBot )
-	{
-		CBasePlayer *k = lastHost ? HumanHost() : BotOfTeam( lastSfBot ? tf_teams::Team::SpecialForce : tf_teams::Team::Rebel );
-		if( !k || LivingHostages() <= 0 )
-		{
-			Line( what, false, "needs the killer (%s) and a living hostage", what + 13 );
-			return true;
-		}
-		g_memKiller = k;
-		const float f0 = k->pev->frags;
-		const int kills = LivingHostages();
-		for( int i = 0; i < kills; i++ )
-			if( CNpcHostage *h = HostageN( 0 ))
-				h->TakeDamage( k->pev, k->pev, 1000.0f, DMG_BULLET );
-		Line( what, tf_hostage_memory::IsPenalised( mem, tf_hostage_server::KeyOf( k )), "killer=%s (%s, team %d) killed the last %d hostages: frags %.0f->%.0f (-1 each), the round ends in this frame (TFHOSTAGE end why=last-hostage-killed)", STRING( k->pev->netname ),
-			( k->pev->flags & FL_FAKECLIENT ) ? "bot" : "human", (int)k->m_tfTeam, kills, f0, k->pev->frags );
-		return true;
-	}
-	if( !strncmp( what, "mem-weapons-", 12 ))
-	{
-		// mem-weapons-<penalty|full>: the player of the last mem-lastkill stage carries only the secondary and the melee weapon (penalty) or his full kit (full)
-		const bool penalty = !strcmp( what + 12, "penalty" );
-		CBasePlayer *k = g_memKiller ? (CBasePlayer *)(CBaseEntity *)g_memKiller : nullptr;
-		if( !k || !k->IsAlive())
-		{
-			Line( what, false, "the killer of the last mem-lastkill stage is gone or dead" );
-			return true;
-		}
-		char items[300];
-		int slot[4];
-		ItemsOf( k, items, sizeof( items ), slot );
-		const bool onlySecMelee = slot[0] == 0 && slot[3] == 0 && slot[1] >= 1 && slot[2] >= 1;
-		Line( what, penalty ? onlySecMelee : slot[0] >= 1, "player=%s (%s) items=[%s] primary=%d secondary=%d melee=%d grenades=%d", STRING( k->pev->netname ), ( k->pev->flags & FL_FAKECLIENT ) ? "bot" : "human", items, slot[0], slot[1], slot[2], slot[3] );
-		return true;
-	}
-	// P15cq.4 (D4.4): the punishment stages. mem-punish-<held|led|sf> each kill one hostage and show who is on the penalty list; mem-punish-last-<led|lost> kill every other hostage first (the world kills them: nobody is
-	// punished) and then the last one, which ends the round in its own frame (TFHOSTAGE end line). The script restarts the round (tf_test_hostage mem-end) and mem-weapons-penalty shows the kit of the player in g_memKiller.
-	if( !strncmp( what, "mem-punish-", 11 ))
-	{
-		const char *kind = what + 11;
-		const bool last = !strncmp( kind, "last-", 5 );
-		CBasePlayer *sf = BotOfTeam( tf_teams::Team::SpecialForce ), *rb = BotOfTeam( tf_teams::Team::Rebel );
-		const int alive = LivingHostages();
-		if( !sf || !rb || alive < ( last ? 1 : 2 ))
-		{
-			Line( what, false, "needs a Special Force bot, a Rebel bot and %d living hostages", last ? 1 : 2 );
-			return true;
-		}
-		if( last )
-			for( int i = alive; i > 1; i-- )
-				if( CNpcHostage *w = HostageN( 0 ))
-					w->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 1000.0f, DMG_BULLET );
-		CNpcHostage *h = HostageN( 0 );
-		if( !h )
-		{
-			Line( what, false, "no hostage left" );
-			return true;
-		}
-		const bool led = !strcmp( kind, "led" ) || !strcmp( kind, "last-led" ), lost = !strcmp( kind, "last-lost" );
-		const bool sfKills = !strcmp( kind, "sf" );
-		CBasePlayer *killer = sfKills ? sf : rb;
-		if( led || lost )
-			h->SetLeader( sf );
-		if( lost )
-			h->RaiseControl( tf_hostage_control::Event::LeaderDied );
-		const tf_hostage_control::Control ctl = h->ControlNow();
-		const int n0 = mem.nPenalised;
-		const bool killerWas = IsPenalised( mem, tf_hostage_server::KeyOf( killer )), leaderWas = IsPenalised( mem, tf_hostage_server::KeyOf( sf ));
-		h->TakeDamage( killer->pev, killer->pev, 1000.0f, DMG_BULLET );
-		const bool killerNow = IsPenalised( mem, tf_hostage_server::KeyOf( killer )), leaderNow = IsPenalised( mem, tf_hostage_server::KeyOf( sf ));
-		bool ok;
-		if( sfKills )
-			ok = killerNow && !killerWas;	// a Special Force player who kills a held hostage
-		else if( led )
-			ok = !killerNow && leaderNow && !leaderWas;	// a Rebel kills a hostage a Special Force member leads: free; the leader is punished
-		else
-			ok = killerNow && !killerWas && !leaderNow;	// held (or Lost): the Rebel is punished
-		CBasePlayer *punished = ( sfKills || led ) ? sf : rb;
-		g_memKiller = punished;
-		const tf_round_rules::HostageCounts hc = tf_hostage_server::Counts();
-		tf_round_rules::Counts pc = {};
-		pc.rebels = pc.rebelsAlive = pc.sf = pc.sfAlive = 1;
-		const tf_round_rules::Decision d = tf_round_rules::DecideHostage( pc, hc, false, true );
-		bool roundOk = true;
-		if( last )
-			roundOk = d.why == tf_round_rules::Why::LastHostageKilled && d.winner == ( led ? tf_round_rules::Winner::Rebel : tf_round_rules::Winner::SpecialForce );
-		Line( what, ok && roundOk, "killer=%s (%s) hostage control=%s: listed %d->%d, killer-punished=%d leader-punished=%d; counts dead=%d/%d lastKilledLed=%d -> decision winner=%s why=%s; memKiller=%s (TFHOSTAGE penalty / end lines)", STRING( killer->pev->netname ),
-			sfKills ? "sf" : "rebel", tf_hostage_control::ControlName( ctl ), n0, mem.nPenalised, killerNow ? 1 : 0, leaderNow ? 1 : 0, hc.dead, hc.total, hc.lastKilledLed ? 1 : 0,
-			tf_round_rules::WinnerName( d.winner ), tf_round_rules::WhyName( d.why ), STRING( punished->pev->netname ));
-		return true;
-	}
-	Line( what, false, "unknown memory stage" );
+	// every other hostage is moved out of the way first so that only this one counts
+	const Vector hp = h->pev->origin;
+	int nNear = 0, nFar = 0;
+	const bool heldNear = b->HostageInFragBlast( sf, hp + Vector( 3.0f * m, 0.0f, 0.0f ), nNear );
+	CBaseEntity *ents[tf_hostage_server::kMaxRecords];
+	const int n = tf_hostage_server::HostageEntities( ents, tf_hostage_server::kMaxRecords );
+	bool farClear = true;
+	const Vector farLand = hp + Vector( 400.0f * m, 0.0f, 0.0f );	// far from every hostage of any map
+	for( int i = 0; i < n; i++ )
+		if(( ents[i]->pev->origin - farLand ).Length() < 40.0f * m )
+			farClear = false;
+	const bool heldFar = b->HostageInFragBlast( sf, farLand, nFar );
+	ALERT( at_console, "TFBOTH holdfrag-test slot=%d near=%d far=%d\n", sf->entindex(), heldNear ? 1 : 0, heldFar ? 1 : 0 );
+	Line( what, heldNear && nNear >= 1 && farClear && !heldFar, "a landing point 3 m from a hostage: %s (%d hostage%s count); a landing point far from every hostage: %s", heldNear ? "the frag is held (hostage-in-radius)" : "THROWN", nNear, nNear == 1 ? "" : "s", heldFar ? "HELD" : "the frag may be thrown" );
 	return true;
 }
 }
-
 
 // ---- P15ct.3 (H81-H86): the reversed spawns of a hostage round ----
 float g_spawnSeen[64][3];
@@ -5998,11 +5448,11 @@ bool Run( const char *what )
 		return StartBotPickup( !strcmp( what, "botpickup-enemy" ));
 	if( RunNav( what ))
 		return true;
-	if( !strncmp( what, "mem-", 4 ) && strcmp( what, "mem-end" ))
-		return RunMemory( what );
+	if( !strcmp( what, "sffrag" ))
+		return RunSfFrag( what );
 	const bool react = !strcmp( what, "react" ), aim = !strcmp( what, "aim" ), damage = !strcmp( what, "damage" ), frag = !strcmp( what, "frag" ), flash = !strcmp( what, "flash" ), voice = !strcmp( what, "voice" );
 	const bool p3 = !strncmp( what, "call-", 5 ) || !strcmp( what, "stop" ) || !strcmp( what, "takeover" ) || !strcmp( what, "rebel-use" ) || !strcmp( what, "lock" ) || !strcmp( what, "gunfight-coward" )
-		|| !strcmp( what, "gunfight-neutral" ) || !strcmp( what, "leader-dead" ) || !strcmp( what, "lead" ) || !strcmp( what, "cull" ) || !strcmp( what, "doorway" ) || !strcmp( what, "real-shot" );
+		|| !strcmp( what, "leader-dead" ) || !strcmp( what, "lead" ) || !strcmp( what, "cull" ) || !strcmp( what, "doorway" ) || !strcmp( what, "real-shot" );
 	if( !react && !aim && !damage && !frag && !flash && !voice && !p3 && strncmp( what, "death-floor", 11 ) && strcmp( what, "models" ) && strcmp( what, "pose" ) && strcmp( what, "leader-duck" ))
 		return false;
 	if( !strcmp( what, "pose" ))
@@ -6195,8 +5645,8 @@ bool Run( const char *what )
 	}
 	// ---- P15cm.3 stages ----
 	const bool call = !strncmp( what, "call-", 5 ), stop = !strcmp( what, "stop" ), takeover = !strcmp( what, "takeover" ), rebelUse = !strcmp( what, "rebel-use" ), lock = !strcmp( what, "lock" );
-	const bool fightC = !strcmp( what, "gunfight-coward" ), fightN = !strcmp( what, "gunfight-neutral" ), leaderDead = !strcmp( what, "leader-dead" ), lead = !strcmp( what, "lead" ), cull = !strcmp( what, "cull" ), doorway = !strcmp( what, "doorway" ), realShot = !strcmp( what, "real-shot" );
-	if( call || stop || takeover || rebelUse || lock || fightC || fightN || leaderDead || lead || cull || doorway || realShot )
+	const bool fightC = !strcmp( what, "gunfight-coward" ), leaderDead = !strcmp( what, "leader-dead" ), lead = !strcmp( what, "lead" ), cull = !strcmp( what, "cull" ), doorway = !strcmp( what, "doorway" ), realShot = !strcmp( what, "real-shot" );
+	if( call || stop || takeover || rebelUse || lock || fightC || leaderDead || lead || cull || doorway || realShot )
 	{
 		tf_hostage_rules::Trait t = tf_hostage_rules::Trait::Brave;
 		if( call && !tf_hostage_rules::TraitFromName( what + 5, t ))
@@ -6206,8 +5656,6 @@ bool Run( const char *what )
 		}
 		if( fightC || realShot )
 			t = tf_hostage_rules::Trait::Coward;
-		else if( fightN )
-			t = tf_hostage_rules::Trait::Neutral;
 		CNpcHostage *h = HostageN( 0 );
 		if( !h )
 		{
@@ -6238,7 +5686,7 @@ bool Run( const char *what )
 			if( p && p->IsPlayer() && p->IsAlive() && p->m_tfTeam == tf_teams::Team::SpecialForce && ( p->pev->flags & FL_FAKECLIENT ) && p != sf && !sf2 )
 				sf2 = p;
 		}
-		if(( !sf && !rebelUse && !fightN ) || (( rebelUse || fightN ) && !rb ) || ( takeover && !sf2 ) || ( cull && !host ))
+		if(( !sf && !rebelUse ) || ( rebelUse && !rb ) || ( takeover && !sf2 ) || ( cull && !host ))
 		{
 			Line( what, false, "needs a living %s%s%s", rebelUse ? "Rebel bot" : "Special Force bot", takeover ? " and a second one" : "", cull ? " and a human host" : "" );
 			return true;
@@ -6259,7 +5707,7 @@ bool Run( const char *what )
 		// the other hostages stay out of it (they do not follow, they hear nothing of the stage)
 		Begin( what, 0.5f );
 		g_s.hostage = h;
-		g_s.sf = ( rebelUse || fightN ) ? rb : sf;	// P15ct.7: the gunfight-neutral leader is a Rebel bot
+		g_s.sf = rebelUse ? rb : sf;
 		g_s.rebel = rb;
 		g_s.sf2 = sf2;
 		g_s.host = host;
@@ -6280,16 +5728,14 @@ bool Run( const char *what )
 			placed = Place( sf, h, 1.7f * m, 20.0f );
 		else if( realShot )
 			placed = Place( sf, h, 8.0f * m, 200.0f );
-		else if( fightC || fightN )
+		else if( fightC )
 		{
-			// the fight is 8 m away on a clear line; the neutral's leader stands at 1.7 m
-			CBasePlayer *shooter = fightC ? sf : sf2;
+			// the fight is 8 m away on a clear line
+			CBasePlayer *shooter = sf;
 			if( !shooter )
 				shooter = sf;
 			placed = Place( shooter, h, 8.0f * m, 200.0f );
 			g_s.spot = shooter->pev->origin + shooter->pev->view_ofs;
-			if( fightN && placed )
-				placed = Place( rb, h, 1.7f * m, 20.0f );		// P15ct.7 (H98): the neutral's leader is a Rebel bot (RebelLead, within 2 m): it keeps pinning H21 for a hostage that is not a strict rescue
 			if( fightC && placed )
 				g_s.spot = sf->pev->origin + sf->pev->view_ofs;
 		}
@@ -6299,8 +5745,6 @@ bool Run( const char *what )
 			Finish( what, false, "no clear spot" );
 			return true;
 		}
-		if( fightN )
-			g_s.spot = ( sf2 ? sf2 : sf )->pev->origin + ( sf2 ? sf2 : sf )->pev->view_ofs;
 		return true;
 	}
 	CNpcHostage *h = HostageN( 0 );
@@ -6760,30 +6204,11 @@ static void Cmd_Roll_f( void )
 	ALERT( at_console, "TFHOSTAGE roll: every call rolls %.2f until tf_dev_hostage_roll off\n", tf_hostage_server::ForcedRoll());
 }
 
-static void Cmd_MemRoll_f( void )
-{
-	if( CMD_ARGC() < 2 || !strcmp( CMD_ARGV( 1 ), "off" ))
-	{
-		tf_hostage_server::SetForcedMemoryRoll( -1.0f );
-		ALERT( at_console, "TFHOSTAGE memroll: random again\n" );
-		return;
-	}
-	const float r = (float)atof( CMD_ARGV( 1 ));
-	tf_hostage_server::SetForcedMemoryRoll( r < 0.0f ? 0.0f : ( r > 0.99999f ? 0.99999f : r ));
-	ALERT( at_console, "TFHOSTAGE memroll: every round-start refusal roll and the penalty roll is %.2f until tf_dev_hostage_memroll off\n", r );
-}
-
-static void Cmd_Memory_f( void ) { tf_hostage_server::PrintMemory(); }
-static void Cmd_MemoryClear_f( void ) { tf_hostage_server::ClearMemory(); ALERT( at_console, "TFHOSTAGE memory cleared by tf_dev_hostage_memory_clear\n" ); }
-
 void RegisterCommands( void )
 {
 	CVAR_REGISTER( &tf_hostage_server::tf_dev_hostage_strict );	// P15ct.7
 	CVAR_REGISTER( &tf_hostage_server::tf_dev_hostage_zonerun );	// P15ct.8
 	CVAR_REGISTER( &tf_hostage_server::tf_dev_hostage_walkblock );	// P15ct.8
-	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_memroll", Cmd_MemRoll_f );
-	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_memory", Cmd_Memory_f );
-	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_memory_clear", Cmd_MemoryClear_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_route", Cmd_Route_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_review", Cmd_Review_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_hostage_links", Cmd_Links_f );

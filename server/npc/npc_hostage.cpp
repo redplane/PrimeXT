@@ -375,11 +375,11 @@ void CNpcHostage::SetLeader( CBaseEntity *leader )
 		ResetFollowState( leader, gpGlobals->time );	// P15ct.7: a test or a mode sets a leader without a call: the trail starts here
 	// P15cq.3: the control state follows the leader's team (a test or a mode sets a leader without a call)
 	m_hCtlLeader = leader;
-	m_homeArmed = false;
 	if( leader )
 	{
 		const bool rebel = leader->IsPlayer() && ( (CBasePlayer *)leader )->m_tfTeam == tf_teams::Team::Rebel;
-		RaiseControl( rebel ? tf_hostage_control::Event::RebelFollow : tf_hostage_control::Event::SfFollow, leader->entindex());
+		if( !rebel )
+			RaiseControl( tf_hostage_control::Event::SfFollow, leader->entindex());	// P15cv.2 (H125): a Rebel leads nothing, the control state keeps what it was
 	}
 	else
 		m_control = tf_hostage_control::ControlState();
@@ -526,7 +526,6 @@ void CNpcHostage::TypeThink( float dt )
 		SenseTick( now );
 	}
 	ServiceLeader( now );
-	ServiceHome( now );
 	ServiceFight( now );
 	State s = State::Idle;
 	if( now < m_blindUntil )
@@ -553,7 +552,6 @@ void CNpcHostage::SenseTick( float now )
 	const Vector myCentre = ( pev->absmin + pev->absmax ) * 0.5f;
 	const float maxCheck = kSeeRange > kAimRange ? kSeeRange : kAimRange;
 	bool scaredByAim = false;
-	const char *lostHomeWhy = nullptr;	// P15cq.5 (D5.5): a Lost hostage checks every living Rebel
 	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
 	{
 		CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( i );
@@ -601,15 +599,8 @@ void CNpcHostage::SenseTick( float now )
 			else if( pl->m_tfTeam == tf_teams::Team::SpecialForce && dist <= tf_hostage_lost::kWaitForSf )
 				m_lastSfNear = now;
 		}
-		if(( m_control.now == tf_hostage_control::Control::Lost || ( m_control.now == tf_hostage_control::Control::EscapingAlone && m_control.beforeRun == tf_hostage_control::Control::Lost )) && !lostHomeWhy && pl->m_tfTeam == tf_teams::Team::Rebel )
-		{
-			// P15cq.5 (H70 to H72): the Rebel's distance, whether it sees him (a ghost is never seen) and the H11 aim rule decide whether it goes home
-			const tf_hostage_lost::RebelNear rn = { dist, SeesFor( dist, los, true, tf_ghost_server::IsGhost( pl ), now, -1000.0f ), aimScared, false };
-			lostHomeWhy = tf_hostage_lost::GoHomeWhy( m_trait, rn );
-		}
-
-		if( m_bFollowing || m_bCowering || m_control.now == tf_hostage_control::Control::GoingHome )
-			continue;	// it follows, hides or walks home: no wave for a member it sees
+		if( m_bFollowing || m_bCowering )
+			continue;	// it follows or hides: no wave for a member it sees
 		const bool ghost = tf_ghost_server::IsGhost( pl );
 		if( !SeesFor( dist, los, true, ghost, now, m_lastSeenSay[i] ))
 			continue;
@@ -635,8 +626,6 @@ void CNpcHostage::SenseTick( float now )
 	if( scaredByAim != m_aimScared )
 		ALERT( at_aiconsole, "TFHOSTAGE aim ent=%d scared=%d\n", entindex(), scaredByAim ? 1 : 0 );
 	m_aimScared = scaredByAim;
-	if( lostHomeWhy )
-		SendHome( lostHomeWhy );
 }
 
 bool CNpcHostage::InRole( tf_hostage_rules::Seq role ) const
@@ -709,9 +698,8 @@ void CNpcHostage::ApplyPose( float now )
 	Seq want = Seq::Idle;
 	bool restarts = true;	// a sequence that does not loop starts again when it ends (the models flag the idles as play-once: a new variant is picked)
 	const bool fleeing = m_coverPhase == 2 && !m_bCowering;
-	const bool scaredNow = m_state == State::Scared || fleeing || LostRunning() || ( ZoneRunning() && m_trait == tf_hostage_rules::Trait::Coward ) || m_control.now == tf_hostage_control::Control::GoingHome;	// P15cq.5: a Lost coward runs scared; a hostage sent home walks afraid
+	const bool scaredNow = m_state == State::Scared || fleeing || LostRunning() || ( ZoneRunning() && m_trait == tf_hostage_rules::Trait::Coward );	// P15cq.5: a Lost coward runs scared
 	const bool fighting = m_bFollowing && now - m_lastFightSeen < tf_hostage_rules::kGunfightWindow;
-	const bool backing = m_backUntil > now;
 	// cower: into, loop, exit (the same N of 1..3)
 	const bool inCower = m_curRole == (int)Seq::CowerInto || m_curRole == (int)Seq::CowerLoop;
 	int variant = -1;
@@ -735,9 +723,7 @@ void CNpcHostage::ApplyPose( float now )
 		want = Seq::SneakWalk;		// P15cq.5: the brave and the neutral sneak to their cover
 	else if( MovingNow())
 	{
-		if( backing )
-			want = Seq::WalkBack;
-		else if( gpGlobals->time - m_trailMovedAt < 0.25f ? m_trailRun != 0 : m_movementActivity == ACT_RUN )
+		if( gpGlobals->time - m_trailMovedAt < 0.25f ? m_trailRun != 0 : m_movementActivity == ACT_RUN )
 			want = scaredNow ? Seq::RunScared : Seq::Run;
 		else
 			want = scaredNow ? Seq::WalkScared : Seq::Walk;
@@ -1353,13 +1339,12 @@ void CNpcHostage::StartFollowing( CBasePlayer *leader, bool takeover )
 		EndFollowStats( takeover ? "taken-over" : "re-called" );
 	m_hLeader = leader;
 	m_hCtlLeader = leader;
-	m_homeArmed = false;
 	m_bFollowing = 1;
 	m_bPaused = 0;
 	m_bCowering = 0;
 	m_coverPhase = 0;
 	m_bHasCover = 0;
-	m_zrPhase = ZrPhase::Off;	// P15cq.6: a call or a Rebel's Use ends a zone run
+	m_zrPhase = ZrPhase::Off;	// P15cq.6: a call ends a zone run
 	m_lastFollow = tf_hostage_rules::FollowMove::Stand;
 	m_curMove = tf_hostage_rules::FollowMove::Stand;
 	m_calmedAt = gpGlobals->time;
@@ -1369,7 +1354,7 @@ void CNpcHostage::StartFollowing( CBasePlayer *leader, bool takeover )
 	ClearSchedule();
 	ALERT( at_console, "TFHOSTAGE follow ent=%d leader=%d trait=%s takeover=%d\n", entindex(), leader ? leader->entindex() : 0, tf_hostage_rules::TraitName( m_trait ), takeover ? 1 : 0 );
 	if( leader )
-		RaiseControl( leader->m_tfTeam == tf_teams::Team::Rebel ? tf_hostage_control::Event::RebelFollow : tf_hostage_control::Event::SfFollow, leader->entindex());
+		RaiseControl( tf_hostage_control::Event::SfFollow, leader->entindex());
 }
 
 void CNpcHostage::StopFollowing( const char *why )
@@ -1400,7 +1385,6 @@ void CNpcHostage::Call( CBasePlayer *pl, bool fromCrosshair )
 	f.callerSf = pl->m_tfTeam == tf_teams::Team::SpecialForce;
 	CBaseEntity *curLeader = m_hLeader;
 	f.callerIsLeader = m_bFollowing && curLeader && curLeader == pl;
-	f.controlLedBySf = m_control.now == tf_hostage_control::Control::LedBySf;	// P15cq.3 (H76): a Rebel cannot take a hostage a Special Force member leads
 	{
 		// P15ct.7 (H97): while it follows its living Special Force rescuer, another member's call is Taken (no take-over)
 		CBasePlayer *cl = curLeader && curLeader->IsPlayer() ? (CBasePlayer *)curLeader : nullptr;
@@ -1415,8 +1399,7 @@ void CNpcHostage::Call( CBasePlayer *pl, bool fromCrosshair )
 		f.lineOfSight = tr.flFraction >= 1.0f || tr.pHit == edict();
 	}
 	f.trait = m_trait;
-	f.obeyChance = ObeyChance( m_trait, tf_hostage_server::FollowingDeaths());	// P15cm.4 (H33): minus 10 points per hostage that died while following, this map
-	f.refusesCaller = Refuses( pl );	// P15cm.4 (H32): it rolled at the round start to refuse this player
+	f.obeyChance = ObeyChance( m_trait );
 	f.lockedForCaller = idx > 0 && idx < 33 && now < m_lockUntil[idx];
 	Vector fightPos;
 	f.gunfightNear = FightNearNow( fightPos );
@@ -1428,9 +1411,9 @@ void CNpcHostage::Call( CBasePlayer *pl, bool fromCrosshair )
 #endif
 	const CallResult res = DecideCall( f );
 	strncpy( m_lastCall, CallResultName( res ), sizeof( m_lastCall ) - 1 );
-	ALERT( at_console, "TFHOSTAGE call ent=%d caller=%d team=%s trait=%s dist=%.1fm los=%d via=%s roll=%.2f chance=%.0f locked=%d fight=%d cowering=%d following=%d refuses=%d deaths=%d result=%s\n", entindex(), idx,
+	ALERT( at_console, "TFHOSTAGE call ent=%d caller=%d team=%s trait=%s dist=%.1fm los=%d via=%s roll=%.2f chance=%.0f locked=%d fight=%d cowering=%d following=%d result=%s\n", entindex(), idx,
 		f.callerSf ? "sf" : "rebel", TraitName( m_trait ), f.dist / kInchesPerMeter, f.lineOfSight ? 1 : 0, fromCrosshair ? "crosshair" : "use", f.roll, f.obeyChance, f.lockedForCaller ? 1 : 0,
-		f.gunfightNear ? 1 : 0, f.cowering ? 1 : 0, m_bFollowing ? 1 : 0, f.refusesCaller ? 1 : 0, tf_hostage_server::FollowingDeaths(), CallResultName( res ));
+		f.gunfightNear ? 1 : 0, f.cowering ? 1 : 0, m_bFollowing ? 1 : 0, CallResultName( res ));
 	switch( res )
 	{
 	case CallResult::Follow:
@@ -1438,30 +1421,24 @@ void CNpcHostage::Call( CBasePlayer *pl, bool fromCrosshair )
 		Gesture( tf_hostage_rules::Seq::Yes );	// P15cq.2: it nods
 		Say( Voice::Obeyed, true );
 		break;
-	case CallResult::RebelLead:	// P15cq.3 (H76): within 2 m, every trait, no roll
-		StartFollowing( pl, m_bFollowing && curLeader && curLeader != pl );
-		Gesture( tf_hostage_rules::Seq::Yes );
-		Say( Voice::Obeyed, true );
+	case CallResult::Ignored:	// P15cv.2 (H125): a Rebel's Use does nothing: no lead, no scare, no voice
+		ALERT( at_console, "TFHOSTAGE use team=rebel ent=%d dist=%.1fm result=ignored\n", entindex(), f.dist / kInchesPerMeter );
 		break;
 	case CallResult::StopFollow:
 		StopFollowing( "called-off" );
-		// H18, H59, H77: a Special Force leader's stop leaves it his; a Rebel's stop sends it home alone
-		RaiseControl( f.callerSf ? tf_hostage_control::Event::StoppedBySf : tf_hostage_control::Event::StoppedByRebel, idx );
+		// H18, H59: a Special Force leader's stop leaves it his
+		RaiseControl( tf_hostage_control::Event::StoppedBySf, idx );
 		Say( Voice::Refused, true );
-		break;
-	case CallResult::ScaredOnly:
-		m_rebelScaredUntil = now + kRebelScare;	// H19: only the scared pose
 		break;
 	case CallResult::RollFailed:
 		if( idx > 0 && idx < 33 )
 			m_lockUntil[idx] = now + kCallLock;	// H16
 		/* fall through */
 	case CallResult::Yield:
-	case CallResult::Refused:
 	case CallResult::GunfightRefused:
 		m_hYieldTo = pl;
 		m_yieldUntil = now + kYieldTime;
-		// the P15cm.2 yield: it turns to him and waves (H8); a refusal, a failed roll and a gunfight refusal shake its head instead (P15cq.2)
+		// the P15cm.2 yield: it turns to him and waves (H8); a failed roll and a gunfight refusal shake its head instead (P15cq.2)
 		if( res == CallResult::Yield )
 			m_waveDone = false;
 		else
@@ -1482,14 +1459,14 @@ void CNpcHostage::Call( CBasePlayer *pl, bool fromCrosshair )
 	}
 }
 
-// H23, P15cq.3 (D3.9): the leader died, left the game or changed team: a Special Force leader's hostage is Lost (it stays where it is), a Rebel's goes home. A Special Force leader who only stopped it
+// H23, P15cq.3 (D3.9), P15cv.2: the leader died, left the game or changed team: a Special Force leader's hostage is Lost (it stays where it is). A Special Force leader who only stopped it
 // (second Use) is still its leader: his death or leaving counts the same
 void CNpcHostage::ServiceLeader( float now )
 {
 	using tf_hostage_control::Control;
 	using tf_hostage_control::Event;
 	const Control c = m_control.now;
-	if( c != Control::LedByRebel && c != Control::LedBySf )
+	if( c != Control::LedBySf )
 		return;
 	CBaseEntity *l = m_hCtlLeader;
 	const char *why = nullptr;
@@ -1497,7 +1474,7 @@ void CNpcHostage::ServiceLeader( float now )
 		why = "leader-left";
 	else if( !l->IsAlive())
 		why = "leader-dead";
-	else if( l->IsPlayer() && ( (CBasePlayer *)l )->m_tfTeam != ( c == Control::LedBySf ? tf_teams::Team::SpecialForce : tf_teams::Team::Rebel ))
+	else if( l->IsPlayer() && ( (CBasePlayer *)l )->m_tfTeam != tf_teams::Team::SpecialForce )
 		why = "leader-team";
 	if( !why )
 		return;
@@ -1561,7 +1538,7 @@ bool CNpcHostage::TryHandover( float now, const char *why )
 		c.alive = p->IsAlive();
 		c.specialForce = p->m_tfTeam == tf_teams::Team::SpecialForce;
 		c.isOldLeader = i == oldLeader;
-		c.refusedByHostage = Refuses( p );
+		c.refusedByHostage = false;	// P15cv.2 (H126): no refusal any more
 		c.dist = ( Vector( p->pev->origin.x, p->pev->origin.y, p->pev->absmin.z ) - GetAbsOrigin()).Length();
 		c.lineOfSight = false;
 		if( c.alive && c.specialForce && !c.isOldLeader && c.dist <= kHandoverReach )
@@ -1601,54 +1578,6 @@ int CNpcHostage::FileOrderNow( void )
 		if( sib[i] != this && sib[i]->m_followKey < m_followKey )
 			rank++;
 	return rank;
-}
-
-// H77: a Rebel-led hostage that has been taken out of its 3 m circle and is back in it is Held again (it stays there)
-void CNpcHostage::ServiceHome( float now )
-{
-	using tf_hostage_control::Control;
-	if( m_control.now != Control::LedByRebel || !m_bFollowing )
-		return;
-	Vector d = GetAbsOrigin() - m_holdSpot;
-	const float dz = fabsf( d.z );
-	d.z = 0.0f;
-	const float flat = d.Length();
-	if( flat > tf_hostage_control::kHomeRadius )
-		m_homeArmed = true;
-	else if( m_homeArmed && dz <= 72.0f )
-	{
-		StopFollowing( "home" );
-		m_hCtlLeader = nullptr;
-		m_homeArmed = false;
-		RaiseControl( tf_hostage_control::Event::ArrivedHome );
-	}
-}
-
-// D3.6: a going-home hostage walks to its hold spot on the hostage routes and is Held on arrival; with no route it waits and plans again every second (MoveTo)
-void CNpcHostage::ServiceGoHome( float now )
-{
-	using tf_hostage_rules::FollowMove;
-	Vector d = GetAbsOrigin() - m_holdSpot;
-	const float dz = fabsf( d.z );
-	d.z = 0.0f;
-	if( d.Length() <= tf_hostage_control::kHomeRadius && dz <= 72.0f )
-	{
-		MoveTo( FollowMove::Stand, GetAbsOrigin());
-		RaiseControl( tf_hostage_control::Event::ArrivedHome );
-		return;
-	}
-	if( now >= m_nextHomeLog )
-	{
-		m_nextHomeLog = now + 5.0f;
-		ALERT( at_aiconsole, "TFHOSTAGE home-track ent=%d at=(%.0f %.0f %.0f) spot=(%.0f %.0f %.0f) dist=%.1fm move=%s moving=%d wait=%d nav=%d complete=%d\n", entindex(), pev->origin.x, pev->origin.y, pev->origin.z, m_holdSpot.x, m_holdSpot.y, m_holdSpot.z,
-			( GetAbsOrigin() - m_holdSpot ).Length() / 39.37f, tf_hostage_rules::FollowMoveName( m_curMove ), MovingNow() ? 1 : 0, now < m_blockWaitUntil ? 1 : 0, m_navFollower.Active() ? 1 : 0, MovementIsComplete() ? 1 : 0 );
-	}
-	if( now < m_blockWaitUntil )
-	{
-		MoveTo( FollowMove::Stand, GetAbsOrigin());
-		return;
-	}
-	MoveTo( FollowMove::Walk, m_holdSpot );
 }
 
 // ---- P15cq.5: Lost (the Special Force leader died or left): H70 to H72, H76 ----
@@ -1818,19 +1747,6 @@ void CNpcHostage::ServiceLost( float now )
 		return;
 	}
 	MoveTo( FollowMove::Stand, GetAbsOrigin());	// phase 3: it holds
-}
-
-// P15cq.5 (D5.5): a Rebel sees, nears or aims at it: the hiding and the plan end and it walks home afraid
-void CNpcHostage::SendHome( const char *why )
-{
-	ALERT( at_console, "TFHOSTAGE lost ent=%d trait=%s home why=%s\n", entindex(), tf_hostage_rules::TraitName( m_trait ), why );
-	m_lostActive = false;
-	m_bCowering = 0;
-	m_coverPhase = 0;
-	m_bHasCover = 0;
-	m_calmedAt = gpGlobals->time;
-	MoveTo( tf_hostage_rules::FollowMove::Stand, GetAbsOrigin());
-	RaiseControl( tf_hostage_control::Event::SentHome );
 }
 
 // ---- P15cq.6: a hostage that follows nobody runs to a rescue zone it sees (H73) and takes cover or scatters in a gunfight near the run (H74) ----
@@ -2692,8 +2608,6 @@ void CNpcHostage::StartFlee( const Vector &fightPos )
 	using namespace tf_hostage_rules;
 	if( m_bFollowing )
 		StopFollowing( "gunfight" );
-	if( m_control.now == tf_hostage_control::Control::LedByRebel )
-		RaiseControl( tf_hostage_control::Event::StoppedByRebel );	// it fled from its Rebel: it goes home when it comes out
 	m_bCowering = 1;
 	m_bHasCover = 0;
 	m_fightPos = m_fleeFrom = fightPos;
@@ -2907,15 +2821,8 @@ void CNpcHostage::ServiceMove( float now )
 	}
 	if( ServiceBodyYield( now ))
 		return;
-	if( !m_bFollowing && ServiceBackAway( now ))
-		return;
 	if( !m_bFollowing && ServiceZoneRun( now ))
 		return;	// P15cq.6
-	if( !m_bFollowing && m_control.now == tf_hostage_control::Control::GoingHome )
-	{
-		ServiceGoHome( now );
-		return;
-	}
 	if( !m_bFollowing && m_control.now == tf_hostage_control::Control::Lost )
 	{
 		if( now < m_handoverUntil && TryHandover( now, "window" ))
@@ -3022,155 +2929,6 @@ void CNpcHostage::ServiceMove( float now )
 	if( WaitForTurn( now ))
 		return;		// P15cm.7d (H51): its turn at a narrow link has not come
 	MoveTo( mv, lf );
-}
-
-bool CNpcHostage::Refuses( const CBasePlayer *pl ) const
-{
-	if( !pl || m_nRefused <= 0 )
-		return false;
-	const tf_hostage_memory::PlayerKey k = tf_hostage_server::KeyOf( const_cast<CBasePlayer *>( pl ));
-	for( int i = 0; i < m_nRefused; i++ )
-		if( tf_hostage_memory::SameKey( m_refused[i], k ))
-			return true;
-	return false;
-}
-
-// H32: a refused Special Force player within 5 m: it backs away 3 m along the navigation, not to cover, at most once per 2 s, never while it follows someone
-// P15cm.9: the walk settles: every walk goes to a spot that keeps 2 m from the other hostages (and from where one of them is walking), an episode makes at most kBackAwayMaxTries walks and then the hostage
-// stays where it is; the episode ends when no refused player has been within 5 m for kBackAwayResetS. One log line when it starts, one when it settles.
-bool CNpcHostage::ServiceBackAway( float now )
-{
-	using namespace tf_hostage_memory;
-	if( m_nRefused <= 0 )
-		return false;
-	const Vector me = GetAbsOrigin();
-	if( now < m_backUntil )
-	{
-		Vector d = m_backGoal - me;
-		d.z = 0.0f;
-		if( d.Length() > 24.0f )
-		{
-			MoveTo( tf_hostage_rules::FollowMove::Walk, m_backGoal );
-			return true;
-		}
-		m_backUntil = 0.0f;	// it got there
-		MoveTo( tf_hostage_rules::FollowMove::Stand, me );
-		return false;
-	}
-	if( now < m_nextBack || m_bCowering || Blinded())
-		return false;
-	CBasePlayer *from = nullptr;
-	float best = kRefuseBackAway;
-	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
-	{
-		CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( i );
-		if( !pl || !pl->IsPlayer() || !pl->IsAlive() || pl->m_tfTeam != tf_teams::Team::SpecialForce || !Refuses( pl ))
-			continue;
-		const float dist = ( pl->pev->origin - pev->origin ).Length();
-		if( dist <= best )
-		{
-			best = dist;
-			from = pl;
-		}
-	}
-	if( !from )
-	{
-		if( m_backTries > 0 && now - m_backLastNear >= kBackAwayResetS )
-		{
-			m_backTries = 0;		// a new episode
-			m_backSettled = false;
-		}
-		return false;
-	}
-	m_backLastNear = now;
-	if( m_backSettled || BackAwayGivesUp( m_backTries ))
-	{
-		if( !m_backSettled )
-		{
-			m_backSettled = true;
-			ALERT( at_console, "TFHOSTAGE backaway-settled ent=%d from=%d tries=%d: it stays where it is\n", entindex(), from->entindex(), m_backTries );
-		}
-		return false;
-	}
-	m_nextBack = now + kBackAwayGap;
-	Vector away = me - from->pev->origin;
-	away.z = 0.0f;
-	const float len = away.Length();
-	away = len > 1.0f ? away * ( 1.0f / len ) : Vector( 1, 0, 0 );
-	// the other hostages: where they stand and where one of them is walking to
-	float others[2 * 16][2];
-	int nOthers = 0;
-	CBaseEntity *hs[16];
-	const int nh = tf_hostage_server::HostageEntities( hs, 16 );
-	for( int i = 0; i < nh && nOthers < 2 * 16 - 1; i++ )
-	{
-		if( hs[i] == this || fabsf( hs[i]->pev->origin.z - pev->origin.z ) > 64.0f )
-			continue;		// itself, and the hostages of another floor (a room above or below is not in the way)
-		others[nOthers][0] = hs[i]->pev->origin.x;
-		others[nOthers][1] = hs[i]->pev->origin.y;
-		nOthers++;
-		CNpcHostage *o = dynamic_cast<CNpcHostage *>( hs[i] );
-		if( o && o->BackingAway() && nOthers < 2 * 16 )
-		{
-			others[nOthers][0] = o->m_backGoal.x;
-			others[nOthers][1] = o->m_backGoal.y;
-			nOthers++;
-		}
-	}
-	// seven directions at 3 m and at 1.5 m (a small room has no 3 m of free floor), tried in the order of the distance they put between the hostage and the refused player (straight away at 3 m first)
-	static const float kTurn[kBackAwayDirs] = { 0.0f, 45.0f, -45.0f, 90.0f, -90.0f, 135.0f, -135.0f };
-	constexpr int kN = kBackAwayDirs * 2;
-	BackSpot cand[kN];
-	Vector dest[kN];
-	float away2[kN];
-	int order[kN];
-	for( int k = 0; k < kN; k++ )
-	{
-		const float a = kTurn[k % kBackAwayDirs] * ( M_PI / 180.0f );
-		const Vector dir( away.x * cosf( a ) - away.y * sinf( a ), away.x * sinf( a ) + away.y * cosf( a ), 0.0f );
-		dest[k] = me + dir * ( k < kBackAwayDirs ? kBackAwayDist : kBackAwayDist * 0.5f );
-		TraceResult tr;
-		TRACE_MONSTER_HULL( edict(), me + Vector( 0, 0, 1 ), dest[k] + Vector( 0, 0, 1 ), dont_ignore_monsters, edict(), &tr );
-		away2[k] = ( Vector( dest[k].x, dest[k].y, 0 ) - Vector( from->pev->origin.x, from->pev->origin.y, 0 )).Length();
-		// a spot that does not put 1 m more between it and the player than it stands now is no way to back away
-		cand[k].clear = tr.flFraction >= 1.0f && !tr.fStartSolid && !tr.fAllSolid && away2[k] >= ( me - from->pev->origin ).Length2D() + 39.0f;
-		order[k] = k;
-	}
-	for( int x = 1; x < kN; x++ )		// insertion sort by that distance, the longest first (ties keep the order above)
-	{
-		const int v = order[x];
-		int y = x - 1;
-		while( y >= 0 && away2[order[y]] < away2[v] )
-		{
-			order[y + 1] = order[y];
-			y--;
-		}
-		order[y + 1] = v;
-	}
-	BackSpot sorted[kN];
-	for( int k = 0; k < kN; k++ )
-	{
-		sorted[k].x = dest[order[k]].x;
-		sorted[k].y = dest[order[k]].y;
-		sorted[k].clear = cand[order[k]].clear;
-	}
-	const int sp = PickBackSpot( sorted, kN, others, nOthers );
-	const int pick = sp >= 0 ? order[sp] : -1;
-	if( pick < 0 )
-	{
-		m_backTries++;		// a walled-in hostage counts its tries too: it does not look again every 2 s for ever
-		return false;
-	}
-	m_backGoal = dest[pick];
-	m_backUntil = now + 3.0f;
-	if( m_backTries == 0 )
-	{
-		Say( tf_hostage_rules::Voice::Flee );
-		ALERT( at_console, "TFHOSTAGE backaway ent=%d from=%d dist=%.1fm to=(%.0f %.0f %.0f) dir=%d%s others=%d\n", entindex(), from->entindex(), best / tf_hostage_rules::kInchesPerMeter, m_backGoal.x, m_backGoal.y, m_backGoal.z, pick % kBackAwayDirs, pick >= kBackAwayDirs ? " short" : "", nOthers );
-	}
-	m_backTries++;
-	MoveTo( tf_hostage_rules::FollowMove::Walk, m_backGoal );
-	return true;
 }
 
 // the voice cues: near a rescue zone (once), an armed grenade near (once per grenade seen)

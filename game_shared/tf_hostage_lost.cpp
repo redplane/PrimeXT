@@ -1,5 +1,5 @@
 /*
-tf_hostage_lost.cpp - Tactical Force P15cq.5: the Lost hostage's rules (see the header)
+tf_hostage_lost.cpp - Tactical Force P15cq.5, P15cv.2: the Lost hostage's rules (see the header)
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -32,31 +32,7 @@ bool RunLengthOk( float pathLen )
 	return pathLen >= kCowardRunMin && pathLen <= kCowardRunMax;
 }
 
-const char *GoHomeWhy( Trait t, const RebelNear &r )
-{
-	if( r.used )
-		return "used";
-	switch( t )
-	{
-	case Trait::Coward:
-		if( r.dist <= kCowardRebelNear )
-			return "near";
-		if( r.seen && r.dist <= kCowardRebelSeen )
-			return "seen";
-		return nullptr;
-	case Trait::Neutral:
-		return ( r.seen && r.dist <= kNeutralRebelSeen ) ? "seen" : nullptr;
-	case Trait::Brave:
-		return r.aimedLongEnough ? "aim" : nullptr;
-	default:
-		return nullptr;
-	}
-}
 
-bool GoesHome( Trait t, const RebelNear &r )
-{
-	return GoHomeWhy( t, r ) != nullptr;
-}
 float RunReach( Trait t )
 {
 	switch( t )

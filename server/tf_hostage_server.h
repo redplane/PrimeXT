@@ -11,8 +11,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "util.h"
 #include "cbase.h"
 #include "tf_round_rules.h"
-#include "tf_hostage_memory.h"
+#include "tf_hostage_rules.h"
 #include "tf_hostage_control.h"
+#include "tf_loadout_choice.h"
 #include "nav/tf_nav_blockers.h"
 #include "bot/tf_bot_hostage.h"
 
@@ -50,7 +51,7 @@ bool ZoneSeenFrom( const Vector &eye, float range, int &zone, Vector &point, flo
 // P15cq.6 (D6.3): the waypoint a hostage runs to for the zone: a node just inside it in the hostage graph of fromNode, else an approach node of that zone (the walk goes on to the zone's middle); false = none
 bool ZoneGoalNode( int zone, int fromNode, float now, int &node, bool &inside, const int *skip = nullptr, int nSkip = 0 );	// P15ct.8: skip = nodes not to pick (a goal whose last stretch was walked in vain)
 bool ZoneCentre( int i, Vector &out );		// the middle of zone i (tests)
-struct RadarHostage { int ent; Vector origin; int radarTeam; };	// P15cq.7 (H75): radarTeam 0 nobody, 1 Rebels, 2 Special Force (tf_hostage_control::RadarTeamFor)
+struct RadarHostage { int ent; Vector origin; int radarTeam; };	// P15cq.7 (H75): radarTeam 0 nobody, 1 Rebels, 2 Special Force
 int RadarList( RadarHostage *out, int cap );			// P15cq.7: every living, not rescued hostage with its entity index, origin and controlling team (once per radar think)
 int HostageEntities( CBaseEntity **out, int max );	// the living hostage_entity entities (not dead, not rescued)
 // P15ct.7 (H96 to H104): the strict follow. StrictFollowOn: always true in the real game; the test-build cvar tf_dev_hostage_strict (default 1, 0 = the follow of before this task) for the before / after evidence
@@ -112,28 +113,16 @@ void NoteExplosion( const Vector &pos );	// the frag, the flashbang and the C4 b
 int FightNear( const Vector &at, Vector &markPos, float window = -1.0f, float radius = -1.0f );	// the nearest mark within 10 m and 3 s of `at` (its index), -1 for none; markPos is its position
 float ZoneDistance( const Vector &p );		// how far p is from the nearest rescue zone box (0 inside); 1e9 with no zone
 bool CallFromCrosshair( CBasePlayer *pl );	// CBasePlayer::PlayerUse, Use pressed: a living hostage under the crosshair within 15 m is called (true = handled, the normal Use search is skipped)
-// P15cm.4: what the hostages remember for the map (H28, H30 to H34); cleared at the map start (Clear)
-tf_hostage_memory::PlayerKey KeyOf( CBasePlayer *pl );		// his name and the engine's auth id (a bot, a LAN / loopback id: name only)
-const tf_hostage_memory::MapMemory &Memory( void );
 // P15cq.3 (D3.7, D3.11): who controls a hostage and where it is held; for the server code and the bots (Dead / false for an entity that is not a living hostage)
 tf_hostage_control::Control ControlOf( CBaseEntity *hostage );
 tf_hostage_control::Control ControlOfIndex( int entIndex );	// P15cq.9: the same by entity index (Dead for an index that is not a living hostage)
 int ControlLeaderOf( int entIndex );				// P15cq.9: the player index a hostage follows by its control state (Led by Rebel / Special Force), 0 none
 bool HoldSpot( CBaseEntity *hostage, Vector &out );
-int FollowingDeaths( void );					// the hostages that died while following, this map
-void OnRoundBegun( void );					// the mode's OnRoundBegun (after the respawns and the bots' kit): ApplyPenalty, then RoundStartRolls
-void ApplyPenalty( void );					// P15cq.4 (H58, H59, H62): every player punished at a hostage death (any team, human or bot), certain: secondary + melee only; the list is consumed (next round only); a human is told (centre text 5 s and a chat note to him only)
-void TellTick( void );					// P15cq.11: every frame of a Live round: the centre text of a punished human goes out 1 s after his respawn
-void RoundStartRolls( void );					// H32: every living hostage rolls once per remembered Special Force killer: 50 % refuses him
+void OnRoundBegun( void );					// the mode's OnRoundBegun (after the respawns and the bots' kit); P15cv.2: nothing to do any more (no punishment, no refusal rolls)
 #ifdef TF_DEV_TESTS
 bool DevLastSent( int &alive, int &rescued, int &dead, int &killer );	// P15cm.5: the values of the last TFHostage counts send and the last killer index sent (0 = none yet); false before the first send
 void SetForcedRoll( float roll );		// tf_dev_hostage_roll: the next call rolls this [0,1) instead of a random number (a negative value = random again)
 float ForcedRoll( void );
 int FightMarkCount( void );
-void SetForcedMemoryRoll( float roll );		// tf_dev_hostage_memroll: the round-start refusal rolls use this [0,1) (a negative value = random again)
-void DevPunish( CBasePlayer *pl, tf_hostage_memory::Reason r );	// the memory stages: the penalty of this player as if a hostage death had punished him
-int PenaltyLines( void );			// the TFLOADOUT hostage-penalty lines printed so far
-void PrintMemory( void );			// tf_dev_hostage_memory
-void ClearMemory( void );			// tf_dev_hostage_memory_clear
 #endif
 }

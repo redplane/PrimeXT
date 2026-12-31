@@ -145,7 +145,6 @@ public:
 	// P15cm.6 (the tests and the evidence read them)
 	tf_bot::HostageTask HostageTaskNow( void ) const { return m_hostageTask; }
 	int HostageEnt( void ) const { return m_hostageEnt; }
-	int StrayEnt( void ) const { return m_strayEnt; }					// P15cq.9: the Lost / Escaping-alone hostage this guard fetches or leads home (0 none)
 	tf_bot::HuntPick HuntPickNow( void ) const { return m_huntPick; }		// P15cq.9: a hunter's pick
 	tf_bot::HuntPhase HuntPhaseNow( void ) const { return m_huntPhase; }		// P15ct.4: a hunter's phase (ambush or chase)
 	bool AmbushPoint( Vector &out ) const { out = m_ambushPos; return m_ambushValid; }		// P15ct.4: where a hunter waits (15-30 m out along its escort route)
@@ -606,7 +605,6 @@ private:
 	void HunterAmbushStep( CBasePlayer *pl, float dt );
 	void ChooseAmbush( CBasePlayer *pl, int group, int route );					// P15ct.4: the hunter's ambush point (tf_bot::AmbushIndex on its escort route)					// P15ct.4: a hunter with no leader to chase walks to its ambush point on the escort route and waits there
 	bool GuardRole( void ) const { return m_role == tf_bot::Role::GuardHostages || m_role == tf_bot::Role::HoldZone || m_flankerPush; }	// P15ct.4: the roles with a guard area (a post, a leash)
-	void GuardStrayMove( CBasePlayer *pl, float dt );					// a guard fetches a Lost / Escaping-alone hostage (Use at 2 m) and leads it to its hold spot
 	void HostageHunterStep( CBasePlayer *pl, float dt );					// a hunter walks to the Special Force leader of a rescue, or shoots his hostage when the pick says so
 	bool HostageShootStep( CBasePlayer *pl, float dt );					// the hunter aims at the led hostage and fires (true = this tick's move and fire are decided)
 	void HunterDecide( CBasePlayer *pl, float now );					// the 10 Hz hunter pick (pure tf_bot::HunterPick)
@@ -826,9 +824,9 @@ private:
 	Vector m_leadPoint = Vector( 0, 0, 0 ), m_hostageCentre = Vector( 0, 0, 0 );
 	EntSet m_mine, m_refusedBy, m_unreachable;
 	// P15cq.9: the Rebel defence
-	int m_huntLeader = 0, m_huntHostage = 0, m_strayEnt = 0, m_strayPhase = 0;
+	int m_huntLeader = 0, m_huntHostage = 0;
 	tf_bot::HuntPick m_huntPick = tf_bot::HuntPick::None;
-	float m_huntTargetAt = 0.0f, m_strayStartAt = 0.0f, m_strayAt = 0.0f, m_strayWaitSince = -1.0f, m_leashLogAt = 0.0f, m_huntMoveAt = -100.0f;
+	float m_huntTargetAt = 0.0f, m_leashLogAt = 0.0f, m_huntMoveAt = -100.0f;
 	bool m_huntTrigger = false, m_guardWatchValid = false;
 	tf_bot::HuntPhase m_huntPhase = tf_bot::HuntPhase::Ambush;	// P15ct.4
 	Vector m_ambushPos = Vector( 0, 0, 0 );
@@ -975,6 +973,7 @@ private:
 	bool SolveAim( CBasePlayer *pl, tf_bot::GrenadeKind k, const Vector &landing, float &yaw, float &pitch, float &err, Vector *impact = nullptr );	// impact: where the traced flight first meets the floor
 	bool ThrowSafe( CBasePlayer *pl, tf_bot::GrenadeKind k, const Vector &landing, const char *&why ) const;
 public:
+	bool HostageInFragBlast( CBasePlayer *pl, const Vector &landing, int &nh ) const;	// P15cv.2 (H133): a hostage within the frag's blast radius + margin of the landing point (nh = the hostages that count)
 	bool FragLandingFor( CBasePlayer *pl, const Vector &enemyPos, Vector &landing, const char *&why );	// D4: a safe, reachable frag landing on the enemy's position
 	bool FlashLandingFor( CBasePlayer *pl, const Vector &enemyPos, Vector &landing, int &candidates );	// D3: a flash landing that blinds him and neither the bot nor a teammate
 private:

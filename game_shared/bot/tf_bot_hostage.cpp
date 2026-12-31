@@ -370,7 +370,7 @@ int HuntersFor( const int *hostagesPerLeader, int leaders, int livingRebelBots )
 bool RebelProtects( tf_hostage_control::Control c )
 {
 	using tf_hostage_control::Control;
-	return c == Control::Held || c == Control::GoingHome || c == Control::LedByRebel || c == Control::Lost || c == Control::EscapingAlone;
+	return c == Control::Held || c == Control::Lost || c == Control::EscapingAlone;
 }
 
 bool HoldsFireFor( bool shooterIsRebel, tf_hostage_control::Control c )

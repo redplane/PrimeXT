@@ -176,7 +176,6 @@ if(BUILD_MENU)
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_game_mode.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_vip_rules.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_rules.cpp"
-		"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_memory.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_control.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_lost.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/weapons/tf_map_loadout.cpp"

@@ -18,7 +18,6 @@ tf_test_bot_hostage <stage> [args], every result a line "TFBOTHTEST stage=<s> ..
   leash-far / leash-near / leash-check   P15cq.11, P15ct.4: a zone holder 19 m from its zone with a frozen Special Force target 30 m (far) or 19 m (near) from the zone: far = it walks back to within 15 m (TFBOTH leash) and fires on the walk when the target is in range (R4), near = no walk back; it never goes beyond 23 m
   hunt-setup [last]          a frozen Special Force bot leads a hostage 6 m from a Rebel hunter ("last": every other hostage is killed first); the team deals the hunters over the leader (TFBOTH hunt lines)
   hunt-check [none]          ok when every living hunter chases while a hostage is led and a holder never does (none: when every hunter is back in its ambush); hunt-end ends the rescue (the hostage loses its leader)
-  stray-setup / stray-check  a brave hostage is made Lost behind a Rebel hunter (its Special Force leader is killed): the hunter, never a holder, fetches it (TFBOTH stray fetch, lead, home)
   holdfire                   puts a Special Force bot, a hostage and a frozen Rebel in a line (the hostage between them) on open floor
   holdfire-check             ok when the line-of-fire rule held shots since "holdfire" and the hostage is unhurt
   lead-links                 for the first leading bot: the route to the nearest zone with the hostage's links has no node or link a hostage cannot take; the player's route may have some
@@ -489,10 +488,7 @@ void HoldFireCheck( void )
 }
 
 // ---- P15cq.9: the Rebel defence ----
-int g_huntHostage = 0, g_huntSf = 0, g_strayHostage = 0;
-bool g_strayTrip = false, g_strayHolderTrip = false, g_strayLedByHunter = false, g_strayTripAtLost = false, g_strayBackSeen = false;
-int g_strayPrevControl = -1;
-float g_strayHunterDist = -1.0f;		// the nearest hunter on the trip when the hostage left Lost (-1 it has not)		// P15ct.4b: seen by StrayThink since stray-setup
+int g_huntHostage = 0, g_huntSf = 0;
 bool g_huntLast = false;
 
 CBasePlayer *FirstBot( tf_teams::Team team, int skip = 0 )
@@ -602,115 +598,6 @@ void HuntEnd( void )
 	if( sf )
 		sf->pev->flags &= ~( FL_FROZEN | FL_GODMODE );
 	Line( "hunt-end", true, "the rescue is over (the hostage has no leader); the hunters return to guarding at the next team tick" );
-}
-
-// stray-setup: a Special Force bot leads a brave hostage in view of a Rebel guard and is killed there: the hostage is Lost; the guard takes it home (fetch, lead, home lines)
-void StraySetup( void )
-{
-	CBasePlayer *rebel = FirstHunter();
-	CBasePlayer *sf = FirstBot( tf_teams::Team::SpecialForce );
-	CBaseEntity *ents[tf_hostage_server::kMaxRecords];
-	const int n = tf_hostage_server::HostageEntities( ents, tf_hostage_server::kMaxRecords );
-	if( !rebel || !sf || n == 0 )
-	{
-		Line( "stray-setup", false, "needs a Rebel hunter, a Special Force bot and a hostage" );
-		return;
-	}
-	CNpcHostage *h = Hostage( ents[0] );
-	const Vector feet = rebel->pev->origin + Vector( 0, 0, rebel->pev->mins.z );
-	for( int k = 0; k < 48; k++ )
-	{
-		const float reach = k < 16 ? 480.0f : ( k < 32 ? 300.0f : 210.0f );		// 12 m, then 7.6 m of open floor
-		// behind the Rebel's view first (a gun pointing at a Lost brave hostage sends it home by itself, H72: the stage wants the guard to fetch it)
-		CTfBot *rbBot = tf_bot_manager::Find( rebel->entindex());
-		const float a = ( ( rbBot ? rbBot->ViewYaw() : rebel->pev->v_angle.y ) + 180.0f + (float)( k & 1 ? 1 : -1 ) * (float)( ( ( k & 15 ) + 1 ) / 2 ) * 22.5f ) * 3.14159265f / 180.0f;
-		const Vector dir( cosf( a ), sinf( a ), 0 );
-		if( !ClearLine( feet + Vector( 0, 0, 38 ), feet + dir * reach + Vector( 0, 0, 38 )))
-			continue;
-		// P15ct.4b: no holder or other non-hunter Rebel may see the spot (a Rebel that sees or aims at a Lost hostage sends it home by itself, which would prove nothing about the hunter)
-		bool seenByOther = false;
-		for( int j = 1; j <= gpGlobals->maxClients && !seenByOther; j++ )
-		{
-			CBasePlayer *o = (CBasePlayer *)UTIL_PlayerByIndex( j );
-			CTfBot *ob = o ? tf_bot_manager::Find( j ) : nullptr;
-			if( !o || o == rebel || !o->IsPlayer() || !o->IsAlive() || o->m_tfTeam != tf_teams::Team::Rebel || ( ob && ob->MissionRole() == tf_bot::Role::HuntRescue ))
-				continue;		// only the holders and other Rebels: another hunter may see it (its own fetch is the thing under test)
-			TraceResult tr;
-			UTIL_TraceLine( o->EyePosition(), feet + dir * ( reach - 40.0f ) + Vector( 0, 0, 36 ), ignore_monsters, ignore_glass, o->edict(), &tr );
-			seenByOther = tr.flFraction >= 0.99f && ( o->EyePosition() - ( feet + dir * ( reach - 40.0f ))).Length() < 60.0f * 39.37f;
-		}
-		if( seenByOther )
-			continue;
-		UTIL_SetOrigin( h, feet + dir * ( reach - 40.0f ) + Vector( 0, 0, 38 ));
-		h->DevResetCall();
-		h->DevSetTrait( tf_hostage_rules::Trait::Brave );
-		for( int j = 1; j <= gpGlobals->maxClients; j++ )
-		{
-			CBasePlayer *o = (CBasePlayer *)UTIL_PlayerByIndex( j );
-			if( o && o != sf && o->IsPlayer() && o->IsAlive() && o->m_tfTeam == tf_teams::Team::SpecialForce )
-				o->pev->flags |= FL_FROZEN | FL_GODMODE;		// the other Special Force bots keep the round alive and stay out of it
-		}
-		Place( sf, feet + dir * reach, dir * -1.0f );
-		h->SetLeader( sf );
-		sf->pev->flags &= ~FL_GODMODE;
-		sf->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 1000.0f, DMG_BULLET );
-		g_strayHostage = h->entindex();
-		g_strayTrip = g_strayHolderTrip = g_strayLedByHunter = g_strayTripAtLost = false;
-		g_strayBackSeen = false;
-		g_strayPrevControl = -1;
-		g_strayHunterDist = -1.0f;
-		Line( "stray-setup", true, "rebel=%d hostage=%d (brave) %.0f m away on open floor behind the guard, the leader killed: control=%s", rebel->entindex(), g_strayHostage, ( reach - 40.0f ) / 39.37f, tf_hostage_control::ControlName( h->ControlNow()));
-		return;
-	}
-	Line( "stray-setup", false, "no open floor 12 m from the Rebel bot" );
-}
-
-// P15ct.4b: every frame since stray-setup: did a hunter go on the trip for the hostage (its StrayEnt), did a holder, did a hunter lead it (Led by a Rebel)
-void StrayThink( void )
-{
-	if( g_strayHostage <= 0 )
-		return;
-	CBaseEntity *he = CBaseEntity::Instance( INDEXENT( g_strayHostage ));
-	CNpcHostage *h = Hostage( he );
-	const int ctl = h ? (int)h->ControlNow() : -1;
-	const bool lostNow = ctl == (int)tf_hostage_control::Control::Lost || ctl == (int)tf_hostage_control::Control::EscapingAlone;
-	float nearest = 1e9f;
-	for( int i = 1; i <= gpGlobals->maxClients; i++ )
-		if( CTfBot *b = tf_bot_manager::Find( i ))
-			if( b->StrayEnt() == g_strayHostage )
-			{
-				if( b->MissionRole() == tf_bot::Role::HoldZone || b->MissionRole() == tf_bot::Role::GuardHostages )
-					g_strayHolderTrip = true;
-				else
-				{
-					if( !g_strayTrip )
-						g_strayTripAtLost = lostNow;		// the hunter set out while the hostage was still Lost: it did not go home by itself first
-					g_strayTrip = true;
-					CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
-					if( p && he )
-						nearest = fminf( nearest, ( p->pev->origin - he->pev->origin ).Length());
-				}
-			}
-	if( g_strayPrevControl == (int)tf_hostage_control::Control::Lost && !lostNow && g_strayHunterDist < 0.0f )
-		g_strayHunterDist = nearest < 1e8f ? nearest : 1e9f;		// who was near when it stopped being Lost
-	g_strayPrevControl = ctl;
-	if( g_strayTrip && h && ( h->ControlNow() == tf_hostage_control::Control::Held || h->ControlNow() == tf_hostage_control::Control::LedByRebel || h->ControlNow() == tf_hostage_control::Control::GoingHome ))
-		g_strayBackSeen = true;		// after the hunter set out it was Held, led by a Rebel or on its way home (later it may be rescued: it is gone then)
-	if( h && h->ControlNow() == tf_hostage_control::Control::LedByRebel )
-		if( CBaseEntity *l = h->Leader())
-			if( CTfBot *lb = tf_bot_manager::Find( l->entindex()))
-				if( lb->MissionRole() == tf_bot::Role::HuntRescue )
-					g_strayLedByHunter = true;
-}
-
-void StrayCheck( void )
-{
-	CBaseEntity *he = g_strayHostage > 0 ? CBaseEntity::Instance( INDEXENT( g_strayHostage )) : nullptr;
-	CNpcHostage *h = Hostage( he );
-	// ok = a hunter set out for the hostage while it was Lost, it stopped being Lost with that hunter within 15 m of it (the hunter's aim or Use sent it home, or it led it), no holder ever went, and it is Held, going home or led by a Rebel now
-	const bool back = g_strayBackSeen;
-	const bool byHunter = g_strayHunterDist >= 0.0f && g_strayHunterDist <= 15.0f * 39.37f;
-	Line( "stray-check", g_strayTrip && g_strayTripAtLost && byHunter && !g_strayHolderTrip && back, "hostage=%d control=%s following=%d hunter-trip=%d trip-began-while-lost=%d hunter-m-from-it-when-no-longer-lost=%.1f led-by-hunter=%d holder-trip=%d (never a holder, H88)", g_strayHostage, h ? tf_hostage_control::ControlName( h->ControlNow()) : "gone", h && h->Following() ? 1 : 0, g_strayTrip ? 1 : 0, g_strayTripAtLost ? 1 : 0, g_strayHunterDist >= 0.0f && g_strayHunterDist < 1e8f ? g_strayHunterDist / 39.37f : -1.0f, g_strayLedByHunter ? 1 : 0, g_strayHolderTrip ? 1 : 0 );
 }
 
 // ---- P15cq.11: the leash of a Rebel guard (D9.3): leash-far / leash-near, then leash-check ----
@@ -1840,8 +1727,6 @@ void Cmd_f( void )
 	else if( !strcmp( stage, "leash-far" )) LeashSetup( true );
 	else if( !strcmp( stage, "leash-near" )) LeashSetup( false );
 	else if( !strcmp( stage, "leash-check" )) LeashCheck();
-	else if( !strcmp( stage, "stray-setup" )) StraySetup();
-	else if( !strcmp( stage, "stray-check" )) StrayCheck();
 	else if( !strcmp( stage, "lead-links" )) LeadLinks();
 	else if( !strcmp( stage, "cam" )) Cam();
 	else if( !strcmp( stage, "arm-rescue" ))
@@ -1898,7 +1783,6 @@ void TF_BotHostageTestFrame( void )
 	ShotsThink();
 	FreezeThink();
 	LeashThink();
-	StrayThink();
 	EscortThink();
 	RescueFirstThink();
 	for( int i = 0; i < g_nJobs; )

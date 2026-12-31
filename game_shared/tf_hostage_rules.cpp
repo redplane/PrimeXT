@@ -7,7 +7,6 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "tf_hostage_rules.h"
-#include "tf_hostage_memory.h"
 #include <math.h>
 
 namespace tf_hostage_rules
@@ -701,21 +700,21 @@ Seq FlinchRoleFor( int hitgroup )
 //=========================================================
 // P15cm.3: calling, the gunfight, the cover spot and following
 //=========================================================
-float ObeyChance( Trait t, int followingDeaths )
+float ObeyChance( Trait t )
 {
-	return tf_hostage_memory::ObeyChance( t, followingDeaths );	// P15cm.4 (H33): the base chance minus 10 points per hostage that died while following, with the floors
+	switch( t )	// P15cv.2 (H126): no drop for hostages that died while following
+	{
+	case Trait::Neutral: return kNeutralObey;
+	case Trait::Brave: return kBraveObey;
+	default: return 0.0f;
+	}
 }
 
 CallResult DecideCall( const CallFacts &f )
 {
 	if( !f.callerSf )
 	{
-		// P15cq.3 (H76, H77): a Rebel's Use within 2 m always works (every trait); his second Use stops it; beyond 2 m, with no line of sight or on a Special Force-led hostage it only scares (a cowering one still follows, as for Special Force H22)
-		if( f.callerIsLeader )
-			return CallResult::StopFollow;
-		if( f.controlLedBySf || f.dist > kCloseRange || !f.lineOfSight )
-			return CallResult::ScaredOnly;
-		return CallResult::RebelLead;
+		return CallResult::Ignored;	// P15cv.2 (H125): a Rebel's Use on a hostage does nothing, at any distance
 	}
 	if( f.callerIsLeader )
 		return CallResult::StopFollow;
@@ -723,8 +722,6 @@ CallResult DecideCall( const CallFacts &f )
 		return CallResult::OutOfReach;
 	if( f.followsOtherSf )
 		return CallResult::Taken;		// P15ct.7 (H97): no take-over while it follows its rescuer: a head shake, no lock
-	if( f.refusesCaller )
-		return CallResult::Refused;
 	if( f.dist <= kCloseRange )
 		return CallResult::Follow;
 	if( f.cowering || f.trait == Trait::Coward )
@@ -742,14 +739,12 @@ const char *CallResultName( CallResult r )
 	{
 	case CallResult::Follow: return "follow";
 	case CallResult::StopFollow: return "stop";
-	case CallResult::ScaredOnly: return "scared";
 	case CallResult::OutOfReach: return "out-of-reach";
-	case CallResult::Refused: return "refused";
 	case CallResult::Yield: return "yield";
 	case CallResult::Locked: return "locked";
 	case CallResult::RollFailed: return "roll-failed";
 	case CallResult::GunfightRefused: return "gunfight";
-	case CallResult::RebelLead: return "rebel-lead";
+	case CallResult::Ignored: return "ignored";
 	case CallResult::Taken: return "taken";
 	default: return "";
 	}
