@@ -1832,7 +1832,6 @@ void ControlThink( CNpcHostage *h, CBasePlayer *sf, CBasePlayer *rb )
 			Finish( name, false, "no spot for the Rebel bot (lost hostage)" );
 			return;
 		}
-		h->DevResetCall();
 		h->Call( rb, true );
 		Pass( 6, !strcmp( h->DevLastCall(), "ignored" ) && h->ControlNow() == Control::Lost && !h->Following() );
 		ALERT( at_console, "TFHOSTAGETEST control step5 call=%s control=%s following=%d\n", h->DevLastCall(), ControlName( h ), h->Following() ? 1 : 0 );
