@@ -3244,6 +3244,9 @@ void CNpcHostage::ResetFollowState( CBaseEntity *leader, float now )
 	m_progressD = 0.0f;
 	m_graphAheadUntil = m_directVetoUntil = 0.0f;
 	m_recoverLogged = 0;
+	m_stuckRound = 0;
+	m_rejoinIdx = -1;
+	m_rejoinBanUntil = m_forceTrailUntil = 0.0f;
 	m_trailDuck = 0;
 	m_followSettled = 0;
 	m_trailMovedAt = -100.0f;
@@ -3269,6 +3272,7 @@ void CNpcHostage::BeginFollowStats( float now )
 	for( int &r : m_fsRecover )
 		r = 0;
 	m_fsStalls = 0;
+	m_fsRejoin = 0;
 	m_fsLeader = l ? l->entindex() : 0;
 }
 
@@ -3279,9 +3283,9 @@ void CNpcHostage::EndFollowStats( const char *why )
 	m_fsOn = 0;
 	using tf_hostage_follow::Mode;
 	using tf_hostage_follow::Recover;
-	ALERT( at_console, "TFHOSTAGE follow-stats ent=%d leader=%d secs=%.1f lag-avg=%.2f lag-p95=%.2f lag-max=%.2f stand-behind=%.1f modes=direct:%.1f,trail:%.1f,graph:%.1f stalls=%d recover=slide:%d,graph-ahead:%d,hop:%d why=%s strict=%d samples=%d\n",
+	ALERT( at_console, "TFHOSTAGE follow-stats ent=%d leader=%d secs=%.1f lag-avg=%.2f lag-p95=%.2f lag-max=%.2f stand-behind=%.1f modes=direct:%.1f,trail:%.1f,graph:%.1f stalls=%d recover=slide:%d,graph-ahead:%d,hop:%d,rejoin:%d why=%s strict=%d samples=%d\n",
 		entindex(), m_fsLeader, gpGlobals->time - m_fsStart, m_fsLag.Avg(), m_fsLag.P95(), m_fsLag.Max(), m_fsStandBehind, m_fsMode[(int)Mode::Direct], m_fsMode[(int)Mode::Trail], m_fsMode[(int)Mode::Graph], m_fsStalls,
-		m_fsRecover[(int)Recover::Slide], m_fsRecover[(int)Recover::GraphAhead], m_fsRecover[(int)Recover::Hop], why ? why : "", tf_hostage_server::StrictFollowOn() ? 1 : 0, m_fsLag.Count());
+		m_fsRecover[(int)Recover::Slide], m_fsRecover[(int)Recover::GraphAhead], m_fsRecover[(int)Recover::Hop], m_fsRejoin, why ? why : "", tf_hostage_server::StrictFollowOn() ? 1 : 0, m_fsLag.Count());
 }
 
 // every think while it follows: the rescuer's position into the trail (H99), his speed, and the lag statistics (the excess along the trail beyond its place, from the nearest trail point to it)
@@ -3323,8 +3327,13 @@ void CNpcHostage::NoteTrail( float now, CBaseEntity *l, const Vector &lf )
 	{
 		const float headGap = ( PV( m_trail.At( cnt - 1 )) - lf ).Length();
 		const float reach = 8.0f * kUnitsPerMeter;
-		const int k = m_trail.Nearest( &me.x, 0, reach );
-		if( k >= 0 )
+		// P15ct.10: the trail point it heads for, not the nearest point of the whole ring: a rescuer who walks the same stretch twice (a trail that crosses itself) made the nearest point an old pass, and the "lag" the length of the loop (up to 260 m: the p95 ceiling of 16 m of task 44's natural rounds, and a leader that waited for a follower that was at its place)
+		int k = m_trailIdx;
+		if( k < 0 )
+			k = 0;
+		if( k >= cnt )
+			k = cnt - 1;
+		if(( PV( m_trail.At( k )) - me ).Length() <= reach )
 			exc = ( PV( m_trail.At( k )) - me ).Length() + m_trail.LengthFromPoint( k ) + headGap - slot;
 	}
 	m_followLag = exc;
@@ -3466,8 +3475,72 @@ bool CNpcHostage::TrailLeap( const Vector &to )
 	pev->velocity = Vector( dir.x * hs, dir.y * hs, vz );
 	m_bAir = 1;
 	m_bAirJump = up ? 1 : 0;
-	ALERT( at_console, "TFHOSTAGE trail-leap ent=%d %s from=(%.0f %.0f %.0f) to=(%.0f %.0f %.0f) rise=%.0f hs=%.0f@NL@", entindex(), up ? "up" : "down", me.x, me.y, me.z, to.x, to.y, to.z, dz, hs );
+	ALERT( at_console, "TFHOSTAGE trail-leap ent=%d %s from=(%.0f %.0f %.0f) to=(%.0f %.0f %.0f) rise=%.0f hs=%.0f\n", entindex(), up ? "up" : "down", me.x, me.y, me.z, to.x, to.y, to.z, dz, hs );
 	return true;
+}
+
+// P15ct.10 (debug level 1): what stands around a hostage whose ladder has reached its last rung: for 8 directions (0 = toward the rescuer) how far the hull walks (48 u at most) at the feet, 18 u up (a step) and
+// 40 u up (a hop), and what blocks it at the feet; its own state
+void CNpcHostage::ProbeStuck( const Vector &lf )
+{
+	const Vector me = GetAbsOrigin();
+	Vector to = lf - me;
+	to.z = 0.0f;
+	const float base = to.Length() > 1.0f ? atan2f( to.y, to.x ) : 0.0f;
+	char dirs[400] = "";
+	for( int k = 0; k < 8; k++ )
+	{
+		const float a = base + k * ( M_PI / 4.0f );
+		const Vector d( cosf( a ) * 48.0f, sinf( a ) * 48.0f, 0.0f );
+		TraceResult t0, t18, t40;
+		TRACE_MONSTER_HULL( edict(), me + Vector( 0, 0, 2 ), me + Vector( 0, 0, 2 ) + d, dont_ignore_monsters, edict(), &t0 );
+		TRACE_MONSTER_HULL( edict(), me + Vector( 0, 0, 18 ), me + Vector( 0, 0, 18 ) + d, ignore_monsters, edict(), &t18 );
+		TRACE_MONSTER_HULL( edict(), me + Vector( 0, 0, 40 ), me + Vector( 0, 0, 40 ) + d, ignore_monsters, edict(), &t40 );
+		snprintf( dirs + strlen( dirs ), sizeof( dirs ) - strlen( dirs ), " %d:%.0f/%.0f/%.0f%s%s", k * 45, t0.flFraction * 48.0f, t18.flFraction * 48.0f, t40.flFraction * 48.0f, t0.flFraction < 1.0f && t0.pHit ? ":" : "", t0.flFraction < 1.0f && t0.pHit ? STRING( t0.pHit->v.classname ) : "" );
+	}
+	TraceResult self;
+	TRACE_MONSTER_HULL( edict(), me, me, dont_ignore_monsters, edict(), &self );
+	ALERT( at_console, "TFHOSTAGE stuckprobe ent=%d at=(%.0f %.0f %.0f) ground=%d duck=%d air=%d vel=(%.0f %.0f %.0f) startsolid=%d dirs[deg:foot/18up/40up]=%s\n", entindex(), me.x, me.y, me.z, FBitSet( pev->flags, FL_ONGROUND ) ? 1 : 0, m_bDucked ? 1 : 0, m_bAir ? 1 : 0, pev->velocity.x, pev->velocity.y, pev->velocity.z, self.fStartSolid ? 1 : 0, dirs );
+}
+
+// P15ct.10: the last rung of the stuck ladder. The route walk goes nowhere (off the graph beside a ledge, a shelf above the way the rescuer took, a pocket) and the hop has no rescuer to hop to: it walks back to the
+// rescuer's trail. The pick is the trail point farthest along (the highest index, up to its place) that a straight walk reaches, a step off a ledge or a hop onto a step included (StraightClear with the leap), within 6 m
+// (12 m from the third round); the points before the one it was heading for are looked at too (it may have skipped the stretch it is on). A point it rejoined at and was stuck at again is not the pick for kRejoinBan.
+// Then it walks the trail (leaps included) for kForceTrailFor whatever the mode rules say.
+bool CNpcHostage::TryRejoin( float now, int placeIdx, const Vector &me, const char *why )
+{
+	using namespace tf_hostage_follow;
+	const int cnt = m_trail.Count();
+	if( cnt < 2 || m_bAir || m_turnState == TurnState::Waiting )
+		return false;
+	if( placeIdx >= cnt )
+		placeIdx = cnt - 1;
+	const float reach = RejoinReach( m_stuckRound );
+	int lo = m_trailIdx - kRejoinBack;
+	if( lo < 0 )
+		lo = 0;
+	int tests = 0;
+	for( int k = placeIdx; k >= lo && tests < kRejoinMaxTests; k-- )
+	{
+		const TrailPoint &tp = m_trail.At( k );
+		const Vector kp = PV( tp );
+		if( !RejoinEligible(( kp - me ).Length(), ( kp - me ).Length2D(), kp.z - me.z, ( tp.flags & kTrailAir ) != 0, RejoinBanned( k, m_rejoinIdx, now, m_rejoinBanUntil ), reach, tf_hostage_rules::kMaxDrop, tf_hostage_rules::kMaxJumpRise + 2.0f ))
+			continue;
+		tests++;
+		if( !StraightClear( kp, true ))
+			continue;
+		ALERT( at_console, "TFHOSTAGE rejoin ent=%d why=%s round=%d idx=%d->%d of %d flat=%.0f dz=%+.0f at=(%.0f %.0f %.0f) to=(%.0f %.0f %.0f) tests=%d\n", entindex(), why, m_stuckRound, m_trailIdx, k, cnt, ( kp - me ).Length2D(), kp.z - me.z, me.x, me.y, me.z, kp.x, kp.y, kp.z, tests );
+		m_trailIdx = k;
+		m_rejoinIdx = k;
+		m_rejoinBanUntil = now + kRejoinBan;
+		m_forceTrailUntil = now + kForceTrailFor;
+		m_directVetoUntil = now + 4.0f;
+		m_graphAheadUntil = 0.0f;
+		m_fsRejoin++;
+		return true;
+	}
+	ALERT( at_console, "TFHOSTAGE rejoin ent=%d why=%s round=%d none tests=%d at=(%.0f %.0f %.0f) idx=%d of %d\n", entindex(), why, m_stuckRound, tests, me.x, me.y, me.z, m_trailIdx, cnt );
+	return false;
 }
 
 // walks toward its place at `speed` along the trail (or straight to the place point): the budget of this think (speed x dt) is spent point by point, so the spacing of the points never caps the pace
@@ -3576,6 +3649,9 @@ void CNpcHostage::ServiceStrict( float now, CBaseEntity *l, const Vector &lf, co
 		m_trailIdx++;
 	if( m_trailIdx > placeIdx )
 		m_trailIdx = placeIdx;
+	// P15ct.10: the forced trail walk of a rejoin ends where it was meant to: at the point it rejoined at (it has passed it), not at whatever the air skipping jumps to (a fall of more than 210 u is not a trail walk)
+	if( now < m_forceTrailUntil && m_rejoinIdx >= 0 && m_trailIdx > m_rejoinIdx )
+		m_forceTrailUntil = 0.0f;
 	// the excess against its place (the trail point `slot` behind him): standing at it is the same whatever trail point it was heading for
 	const float excessPlace = ( place - me ).Length() + baseSlack;
 	float excess = excessPlace;
@@ -3621,12 +3697,18 @@ void CNpcHostage::ServiceStrict( float now, CBaseEntity *l, const Vector &lf, co
 	Mode mode = DecideMode( in );
 	if( mode != Mode::Stand && now < m_graphAheadUntil )
 		mode = Mode::Graph;		// the recovery ladder: the graph to a point 3 m further on
+	if( mode != Mode::Stand && now < m_forceTrailUntil && cnt >= 2 && !m_trail.SegmentFlagged( m_trailIdx, placeIdx, kTrailLadder | kTrailWater ))
+	{
+		mode = Mode::Trail;		// P15ct.10: it has just rejoined the trail at a point the straight walk reaches: it walks the trail, leaps included, whatever the mode rules say
+		direct = false;
+	}
 	m_followMode = mode;
 	// the stuck ladder (H102)
 	// the ladder runs while he moves (it must keep up) or while it is more than 1 m short of its place (the followers crowding his standing place never leave it for the graph)
 	// (the graph found no route to it: a link a hostage may not take lies between, it waits there and the no-route rules of the route walk apply: the recovery ladder never hops it across)
 	const bool noRoute = mode == Mode::Graph && now - m_lastPathFail <= kPathFailMemory;
-	const bool shouldMove = mode != Mode::Stand && ( leaderMoving || excess > kUnitsPerMeter ) && !Blinded() && !noRoute;
+	// (P15ct.10: a hostage within the tolerance of its place is where it should be, however he shuffles: no ladder for a stall that is none)
+	const bool shouldMove = mode != Mode::Stand && (( leaderMoving && excess > kSlotTolerance ) || excess > kUnitsPerMeter ) && !Blinded() && !noRoute;
 	// progress: it moved 16 u, and (while he stands) it came 16 u nearer to its place along the trail: a hostage that wiggles in front of a body is not making progress
 	const float trailLeft = ( PV( m_trail.At( m_trailIdx )) - me ).Length() + m_trail.LengthFromPoint( m_trailIdx );
 	// behind its place while he moves it must get somewhere (2.5 x the stall progress in a second: a hostage that wiggles in a pocket, a ramp, a rail, never counts)
@@ -3638,6 +3720,8 @@ void CNpcHostage::ServiceStrict( float now, CBaseEntity *l, const Vector &lf, co
 		m_progressPos = me;
 		m_progressD = trailLeft;
 		m_recoverLogged = 0;
+		if( movedEnough )
+			m_stuckRound = 0;		// P15ct.10: it got somewhere: the next stall starts the ladder again
 	}
 	const Recover rec = shouldMove ? RecoverStep( now - m_progressAt ) : Recover::None;
 	if( (int)rec > m_recoverLogged )
@@ -3646,7 +3730,7 @@ void CNpcHostage::ServiceStrict( float now, CBaseEntity *l, const Vector &lf, co
 		if( rec == Recover::Slide )
 		{
 			m_fsStalls++;
-			if( mode == Mode::Direct )
+			if( mode == Mode::Direct && m_stuckRound == 0 )
 				m_directVetoUntil = now + 4.0f;		// the straight walk looked clear and was not: the trail or the graph until it is past
 		}
 		m_fsRecover[(int)rec]++;
@@ -3672,20 +3756,34 @@ void CNpcHostage::ServiceStrict( float now, CBaseEntity *l, const Vector &lf, co
 		ALERT( at_console, "TFHOSTAGE stuck ent=%d leader=%d mode=%s step=%s for=%.1fs excess=%.1fm at=(%.0f %.0f %.0f) ahead=[%s]\n", entindex(), l->entindex(), ModeName( mode ), RecoverName( rec ), now - m_progressAt, excess / kUnitsPerMeter, me.x, me.y, me.z, ahead );
 		if( rec == Recover::GraphAhead )
 		{
-			m_graphAheadUntil = now + 2.5f;
-			m_directVetoUntil = now + 4.0f;
-			mode = m_followMode = Mode::Graph;
+			// P15ct.10: stuck in the graph mode for 2 s: the route walk goes nowhere (off the graph beside a ledge, a shelf above the way the rescuer took): back to the trail first, the graph 3 m on only when no trail point can be walked to
+			// (only in the first round of a stall: the graph to a point 3 m on steers a route walk back to the trail point it heads for, so the later rounds, which the old ladder never had, leave a route walk that is
+			// getting past a crate or a door alone and only try the rejoin: cs_office `lead`)
+			if( mode == Mode::Graph && TryRejoin( now, placeIdx, me, "graph" ))
+			{
+				mode = m_followMode = Mode::Trail;
+				direct = false;
+			}
+			else if( m_stuckRound == 0 )
+			{
+				m_graphAheadUntil = now + 2.5f;
+				m_directVetoUntil = now + 4.0f;
+				mode = m_followMode = Mode::Graph;
+			}
 		}
 		else if( rec == Recover::Hop )
 		{
+			// the last rung: the hop toward the rescuer (he is near and on its floor), else back to the trail; whatever happens the ladder starts again at once with the next round (it never stops on its last rung)
 			m_nextHop = 0.0f;
-			if( HopToward( lf, now ))
-			{
-				m_progressAt = now;		// the ladder starts again after the hop
-				m_progressPos = me;
-				m_recoverLogged = 0;
+			if( tf_npc_spawner::DebugLevel() >= 1 )
+				ProbeStuck( lf );
+			const bool acted = ( m_stuckRound == 0 && HopToward( lf, now )) || TryRejoin( now, placeIdx, me, "hop" );
+			m_stuckRound++;
+			m_progressAt = now;
+			m_progressPos = me;
+			m_recoverLogged = 0;
+			if( acted )
 				return;
-			}
 		}
 	}
 	if( tf_npc_spawner::DebugLevel() >= 2 && now >= m_nextTrack )
@@ -3753,7 +3851,7 @@ void CNpcHostage::ServiceStrict( float now, CBaseEntity *l, const Vector &lf, co
 	m_noRouteSince = -1.0f;
 	int duckTo = direct ? placeIdx : ( m_trailIdx + 3 < placeIdx ? m_trailIdx + 3 : placeIdx );
 	m_trailDuck = m_trail.SegmentFlagged( m_trailIdx, duckTo, kTrailDucked ) ? 1 : 0;
-	if( rec == Recover::Slide && !direct && m_trailIdx + 3 < cnt )
+	if( rec == Recover::Slide && !direct && m_trailIdx + 3 < cnt && m_stuckRound == 0 )
 		m_trailIdx = m_trailIdx + 3 <= placeIdx ? m_trailIdx + 3 : m_trailIdx;	// the slide: aim a little further on, from another angle
 	DriveTrail( now, dt, speed, placeIdx, direct );
 }

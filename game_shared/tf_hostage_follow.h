@@ -32,6 +32,13 @@ constexpr float kMovingSpeed = 16.0f;				// his horizontal speed above this (u/s
 constexpr float kStallProgress = 16.0f, kStallTime = 1.0f;	// less than 16 u of progress in 1 s while it should move: stalled
 constexpr float kSlideFor = 1.0f, kHopAfter = 3.0f;		// the recovery ladder: slide (1 s), then the graph to a point kGraphAhead further on (to 3 s in all), then the hop
 constexpr float kGraphAhead = 3.0f * kUnitsPerMeter;
+// P15ct.10: the ladder never ends. The rungs run in rounds: a round that brought no progress ends at its last rung (the hop, or the rejoin when there is no leader to hop to) and the next starts at once, so a hostage
+// is never longer than kHopAfter without a new attempt. A rung that finds the hostage off its trail (the graph walk goes nowhere: a shelf, a pocket, off the graph beside a ledge) walks it back to the trail: the rejoin
+constexpr float kRejoinReach = 6.0f * kUnitsPerMeter, kRejoinWideReach = 12.0f * kUnitsPerMeter;	// the trail point it rejoins at is within this (3D) of its feet; the third round and later look this far
+constexpr int kRejoinBack = 3, kRejoinMaxTests = 12;		// the points before the one it heads for that are looked at (it may have skipped the one before a fall), at most this many straight-walk tests per try; never further back: a rejoin that drags a hostage back along the trail undoes the route walk that was getting it past a crate (cs_office `lead`)
+constexpr float kRejoinMinFlat = 24.0f;			// a point nearer than this (flat) is one it has passed
+constexpr float kRejoinBan = 8.0f;				// a point it rejoined at and was stuck again at (within this) is not the pick again
+constexpr float kForceTrailFor = 4.0f;			// after a rejoin it walks the trail (leaps included) for this long, whatever the mode rules say
 // H104: the hand-over
 constexpr float kHandoverReach = 10.0f * kUnitsPerMeter;	// the other member must be within 10 m of the hostage (feet to feet)
 constexpr float kHandoverWindow = 2.0f;				// s after the rescuer's death (a teammate arriving just behind still gets it)
@@ -82,6 +89,9 @@ Mode DecideMode( const ModeIn &in );
 float FollowSpeed( float leaderSpeed, float excess, bool ducked );
 bool RunGait( float speed );				// speed > tf_speed::kRunThreshold
 enum class Recover : unsigned char { None = 0, Slide, GraphAhead, Hop, Count };
+bool RejoinEligible( float dist, float flat, float dz, bool air, bool banned, float reach, float maxDrop, float maxRise );	// a trail point it may rejoin at: not in the air, not banned, flat >= kRejoinMinFlat, dist <= reach, dz in [-maxDrop, +maxRise]
+float RejoinReach( int round );			// kRejoinReach for rounds 0 and 1, kRejoinWideReach after
+bool RejoinBanned( int idx, int bannedIdx, float now, float bannedUntil );	// idx within 2 of the point it was stuck at, before bannedUntil
 Recover RecoverStep( float stalledFor );		// < kStallTime None; < kStallTime + kSlideFor Slide; < kHopAfter GraphAhead; else Hop
 // H97, H98: the overrides of a hostage that follows its Special Force rescuer
 bool StrictRescue( bool following, bool ledBySf );	// following && ledBySf

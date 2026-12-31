@@ -1731,6 +1731,25 @@ void TestFollowRecover( void )
 	Check( StrictRescue( true, true ) && !StrictRescue( true, false ) && !StrictRescue( false, true ) && !StrictRescue( false, false ), "P15ct.7 StrictRescue: only a following hostage led by Special Force (H97, H98)" );
 }
 
+// P15ct.10: the stuck ladder never ends: the rejoin rules
+void TestFollowRejoin( void )
+{
+	using namespace tf_hostage_follow;
+	const float drop = 210.0f, rise = 48.0f;
+	Check( RejoinEligible( 100.0f, 80.0f, -56.0f, false, false, kRejoinReach, drop, rise ), "P15ct.10 RejoinEligible: a point 80 u away flat, 56 u lower: yes (the 78 u ledge of cs_italy)" );
+	Check( !RejoinEligible( 100.0f, 80.0f, -56.0f, true, false, kRejoinReach, drop, rise ), "P15ct.10 RejoinEligible: a point in the air: never" );
+	Check( !RejoinEligible( 100.0f, 80.0f, -56.0f, false, true, kRejoinReach, drop, rise ), "P15ct.10 RejoinEligible: a banned point: never" );
+	Check( !RejoinEligible( 30.0f, kRejoinMinFlat - 0.1f, 0.0f, false, false, kRejoinReach, drop, rise ) && RejoinEligible( 30.0f, kRejoinMinFlat, 0.0f, false, false, kRejoinReach, drop, rise ), "P15ct.10 RejoinEligible: under 24 u flat is a point it has passed, 24 u is not (edge inside)" );
+	Check( RejoinEligible( kRejoinReach, 100.0f, 0.0f, false, false, kRejoinReach, drop, rise ) && !RejoinEligible( kRejoinReach + 0.1f, 100.0f, 0.0f, false, false, kRejoinReach, drop, rise ), "P15ct.10 RejoinEligible: exactly the reach is inside, a hair more is not" );
+	Check( RejoinEligible( 200.0f, 100.0f, -drop, false, false, kRejoinReach, drop, rise ) && !RejoinEligible( 200.0f, 100.0f, -drop - 0.1f, false, false, kRejoinReach, drop, rise ), "P15ct.10 RejoinEligible: a drop of exactly 210 u is inside, more is not" );
+	Check( RejoinEligible( 200.0f, 100.0f, rise, false, false, kRejoinReach, drop, rise ) && !RejoinEligible( 200.0f, 100.0f, rise + 0.1f, false, false, kRejoinReach, drop, rise ), "P15ct.10 RejoinEligible: a hop up of exactly the limit is inside, more is not" );
+	Check( RejoinReach( 0 ) == kRejoinReach && RejoinReach( 1 ) == kRejoinReach && RejoinReach( 2 ) == kRejoinWideReach && RejoinReach( 9 ) == kRejoinWideReach && kRejoinWideReach > kRejoinReach, "P15ct.10 RejoinReach: 6 m in the first two rounds, 12 m from the third" );
+	Check( RejoinBanned( 100, 100, 5.0f, 8.0f ) && RejoinBanned( 98, 100, 5.0f, 8.0f ) && RejoinBanned( 102, 100, 5.0f, 8.0f ), "P15ct.10 RejoinBanned: the point it was stuck at and 2 either side" );
+	Check( !RejoinBanned( 97, 100, 5.0f, 8.0f ) && !RejoinBanned( 103, 100, 5.0f, 8.0f ), "P15ct.10 RejoinBanned: 3 away is not banned" );
+	Check( !RejoinBanned( 100, 100, 8.0f, 8.0f ) && RejoinBanned( 100, 100, 7.99f, 8.0f ) && !RejoinBanned( 100, -1, 0.0f, 8.0f ), "P15ct.10 RejoinBanned: lapses at the ban time (edge outside); nothing banned yet (index -1)" );
+	Check( kHopAfter <= 3.0f && kStallTime + kSlideFor + 1.0f <= kHopAfter + 0.001f, "P15ct.10 the ladder: a new attempt at least every 3 s (a round is 3 s: slide at 1, graph / rejoin at 2, hop / rejoin at 3, then the next round)" );
+}
+
 void TestHandover( void )
 {
 	using namespace tf_hostage_follow;
@@ -2010,6 +2029,7 @@ static void HostageSelfTest_f( void )
 	TestFollowMode();
 	TestFollowSpeed();
 	TestFollowRecover();
+	TestFollowRejoin();
 	TestHandover();
 	TestLagStats();
 	TestDecideCallTaken();
