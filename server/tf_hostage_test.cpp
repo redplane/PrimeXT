@@ -267,7 +267,8 @@ bool Place( CBasePlayer *pl, CNpcHostage *h, float dist, float startDeg, bool ne
 		// P15cu.9: a call is judged by the 3D distance from the caller's eye to the hostage's box centre (CNpcHostage::Call), not by the distance on the floor. A stage that wants the
 		// caller inside the 2 m close range (kCloseRange: the coward's yield, the Rebel's Use) must not take a spot on a stair or a ledge whose eye is 40 u above the hostage: that call
 		// is 2.1 m, a coward yields and every later check of the stage fails. So such a spot is skipped (the next angle).
-		if( dist <= tf_hostage_rules::kCloseRange && ( ( h->pev->absmin + h->pev->absmax ) * 0.5f - ( o + pl->pev->view_ofs )).Length() > tf_hostage_rules::kCloseRange - 2.0f )
+		// P15ct.6: only when the requested floor distance is itself inside the close range by 2 u: a stage that asks for exactly 2 m (strict-fight, strict-stuck, strict-jump place the leader 2 m away) keeps every clear spot, as before P15cu.9.
+		if( dist < tf_hostage_rules::kCloseRange - 2.0f && ( ( h->pev->absmin + h->pev->absmax ) * 0.5f - ( o + pl->pev->view_ofs )).Length() > tf_hostage_rules::kCloseRange - 2.0f )
 			continue;
 		UTIL_SetOrigin( pl, o );
 		pl->pev->velocity = g_vecZero;
