@@ -30,6 +30,10 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_routes.h"
 #include "bot/tf_bot_escort.h"
 #include "bot/tf_bot_escort_routes.h"
+#include "bot/tf_bot_route_learn.h"
+#include "bot/tf_bot_route_learn_server.h"
+#include "bot/tf_bot_chat_server.h"
+
 #include "tf_ghost_server.h"
 #include "tf_hostage_control.h"
 #include "nav/tf_nav_world.h"
@@ -42,7 +46,8 @@ the Free Software Foundation, either version 3 of the License, or
 
 #ifdef TF_DEV_TESTS
 extern cvar_t tf_dev_rebel_old_cvar;		// tf_bot_hostage_test.cpp
-cvar_t tf_dev_sf_old_cvar = { "tf_dev_sf_old", "0", 0 };		// P15ct.5: 1 = the Special Force bots of a hostage round play as before this task (the "before" evidence)
+cvar_t tf_dev_sf_old_cvar = { "tf_dev_sf_old", "0", 0 };
+cvar_t tf_dev_sf_escort_cvar = { "tf_dev_sf_escort", "0", 0 };		// P15cx.2: 1 = the P15ct.5 escort plan (leaders, escorts, flankers, 2.5 x routes): the "before" of the before / after evidence		// P15ct.5: 1 = the Special Force bots of a hostage round play as before this task (the "before" evidence)
 #endif
 
 namespace tf_bot_flank_server
@@ -62,6 +67,19 @@ struct RoutePlan
 	int hopN = 0, holdHop = -1;
 	Vector holdPoint = Vector( 0, 0, 0 );
 	float inPlaceAt = -1.0f;	// when the whole living group first stood at the hold spot
+};
+// P15cx.2 (H149, H158): one candidate route of a hostage group on the route board
+struct RCand
+{
+	bool rebelSource = false;
+	bool exists = false, active = false;
+	float len = 0.0f, value = 0.5f, score = 0.0f;
+	int storeIdx = -1;
+	bool visHost = false, visMid = false, visZone = false;		// an attacker of this route came within kClearEndU of its hostage end, its middle, its zone end (latched)
+	float lastRebelAt = -1e9f;
+	tf_bot_escort::RouteState state = tf_bot_escort::RouteState::Unknown;
+	int led = 0, rescued = 0, lost = 0, deaths = 0, contacts = 0;
+	int attackers = 0;
 };
 struct State
 {
@@ -99,10 +117,43 @@ struct State
 	float refetchAt = 0.0f;
 	float statTotalS = 0.0f, statNeedS = 0.0f, statRescueS = 0.0f;
 	bool statLogged = false;
+	// P15cx.2: the rescue plan of a hostage round (rescuers and attackers)
+	bool rescuing = false, allHunt = false, hasRoutes = false;
+	bool isRescuer[33] = {};
+	int rGroup[33];			// the group a rescuer works for / an attacker sweeps (-1 none)
+	int attRoute[33];		// the candidate an attacker sweeps (-1 none: it hunts)
+	bool toZone[33] = {};
+	bool longRifle[33] = {};
+	float deadAt[33];
+	int rChosen[33];		// a rescuer's chosen candidate (-1 wait, -2 none yet)
+	float rWaitSince[33], rWaited[33], rWaitLogAt[33];
+	bool wasAlive[33] = {};
+	Vector lastPos[33];
+	float rescuerSince[33] = {};
+	RCand cand[tf_bot_escort_routes::kMaxGroups][tf_bot_flank::kMaxCandidates];
+	int nCand[tf_bot_escort_routes::kMaxGroups] = {}, nActive[tf_bot_escort_routes::kMaxGroups] = {}, activeIdx[tf_bot_escort_routes::kMaxGroups][tf_bot_route_learn::kMaxActive] = {};
+	int humansLeading = 0, rescuersLogged = 0;
+	float liveAt = -1.0f;
+	bool at30Done = false, finished = false;
+	int ledCand[64];		// hostage entity index -> the candidate (group * 8 + idx) it was led onto this round (-1 none)
+	int ledState[64] = {};	// 0 not led, 1 led and alive, 2 done
+	int lastRescued = 0;
+	float roundPlayStart = 0.0f;
+	int deathsLogged = 0;
 	State()
 	{
 		for( int i = 0; i < 33; i++ )
+		{
 			groupOf[i] = flankRoute[i] = -1;
+			rGroup[i] = attRoute[i] = -1;
+			deadAt[i] = -1.0f;
+			rChosen[i] = -2;
+			rWaitSince[i] = -1.0f;
+			rWaited[i] = rWaitLogAt[i] = 0.0f;
+			lastPos[i] = Vector( 0, 0, 0 );
+		}
+		for( int i = 0; i < 64; i++ )
+			ledCand[i] = -1;
 	}
 };
 State g;
@@ -208,10 +259,12 @@ void Skip( const char *why, Objective obj )
 
 // build the plan (true when a plan decision was taken: a plan or a final skip; false = try again later)
 bool BuildEscort( const tf_bot::MissionFacts &f, float now );
+bool BuildRescue( const tf_bot::MissionFacts &f, float now );
+bool NewPlanOn( void );
 bool Build( const tf_bot::MissionFacts &f, Objective obj, float now )
 {
 	if( obj == Objective::Escort )
-		return BuildEscort( f, now );
+		return NewPlanOn() ? BuildRescue( f, now ) : BuildEscort( f, now );
 	CBasePlayer *bots[33];
 	const int nb = SfBots( bots, 33 );
 	if( nb < 2 )
@@ -505,10 +558,12 @@ bool Build( const tf_bot::MissionFacts &f, Objective obj, float now )
 	return true;
 }
 
+void FinishRound( float now );
 void End( const char *why, float now )
 {
 	if( !g.active )
 		return;
+	FinishRound( now );
 	g.active = false;
 	ALERT( at_console, "TFBOTFLANK end why=%s age=%.1f\n", why, now - g.planAt );
 }
@@ -646,12 +701,16 @@ bool BuildEscort( const tf_bot::MissionFacts &f, float now )
 	const int id = g.planId;
 	const int round = g.round;
 	const float st0 = g.statTotalS, st1 = g.statNeedS, st2 = g.statRescueS;		// the rescue share counts from the first live moment, plan or not
+	const float liveAt0 = g.liveAt;
+	const bool at30 = g.at30Done;
 	g = State();
 	g.planId = id + 1;
 	g.round = round;
 	g.statTotalS = st0;
 	g.statNeedS = st1;
 	g.statRescueS = st2;
+	g.liveAt = liveAt0;
+	g.at30Done = at30;
 	g.made = true;
 	g.active = true;
 	g.obj = Objective::Escort;
@@ -738,6 +797,977 @@ bool BuildEscort( const tf_bot::MissionFacts &f, float now )
 #endif
 	(void)leaderSlotOf;
 	return true;
+}
+
+// ==== P15cx.2 (H135 to H138, H149, H152, H158): the rescue plan: rescuers lead, attackers sweep the routes ====
+namespace rs = tf_bot_escort;
+constexpr float kReplaceAfterS = 2.0f;			// H136: a dead rescuer is replaced by the nearest attacker after this long
+constexpr float kRebelMemoryS = 12.0f;			// the memory of a bot holds a Rebel this long (Seen / LastSeen 8 s, Heard 5 s)
+
+bool NewPlanOn( void )
+{
+#ifdef TF_DEV_TESTS
+	if( tf_dev_sf_escort_cvar.value > 0.0f )
+		return false;
+#endif
+	return !OldMode();
+}
+
+int CountHumansSf( int *leading, const HInfo *hs, int nh )
+{
+	int humans = 0, lead = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !pl || !pl->IsPlayer() || !pl->IsAlive() || pl->m_tfTeam != tf_teams::Team::SpecialForce || FBitSet( pl->pev->flags, FL_FAKECLIENT ))
+			continue;
+		humans++;
+		if( CountLeadBy( hs, nh, i, -1 ) > 0 )
+			lead++;
+	}
+	if( leading )
+		*leading = lead;
+	return humans;
+}
+
+float DistXY( const Vector &a, const Vector &b ) { return ( a - b ).Length2D(); }
+
+bool RoutePts( int group, int route, float ( *out )[3], int &n )
+{
+	n = tf_bot_escort_routes::RoutePoints( group, route, out, tf_bot_escort_routes::kMaxRoutePoints );
+	return n >= 2;
+}
+
+// the candidates of a group with their records (H158): found or added in the store, valued, scored, the active ones picked
+void LoadCandidates( int k, float now )
+{
+	(void)now;
+	const int n = tf_bot_escort_routes::RouteCount( k );
+	g.nCand[k] = n;
+	g.nActive[k] = 0;
+	const bool learn = tf_bot_route_learn_server::Ensure();
+	tf_bot_route_learn::Store &st = tf_bot_route_learn_server::Data();
+	const int zone = tf_bot_escort_routes::ZoneOf( k ), gcell = tf_bot_escort_routes::GroupCell( k );
+	float totalUsed = 0.0f;
+	tf_bot_route_learn::Record recs[tf_bot_flank::kMaxCandidates];
+	for( int c = 0; c < n && c < tf_bot_flank::kMaxCandidates; c++ )
+	{
+		RCand &rc = g.cand[k][c];
+		rc = RCand();
+		rc.exists = true;
+		rc.len = tf_bot_escort_routes::RouteLength( k, c );
+		if( learn )
+		{
+			int cells[tf_bot_route_learn::kMaxCells];
+			const int nc = tf_bot_escort_routes::RouteCells( k, c, cells, tf_bot_route_learn::kMaxCells );
+			int idx = st.Find( gcell, zone, cells, nc );
+			if( idx < 0 )
+				idx = st.Add( gcell, zone, cells, nc );
+			rc.storeIdx = idx;
+			recs[c] = st.At( idx ).rec;
+		}
+		totalUsed += recs[c].used;
+	}
+	float score[tf_bot_flank::kMaxCandidates], lens[tf_bot_flank::kMaxCandidates];
+	for( int c = 0; c < n && c < tf_bot_flank::kMaxCandidates; c++ )
+	{
+		RCand &rc = g.cand[k][c];
+		rc.value = tf_bot_route_learn::Value( recs[c] );
+		rc.score = tf_bot_route_learn::Score( recs[c], totalUsed );
+		score[c] = rc.score;
+		lens[c] = rc.len;
+	}
+	g.nActive[k] = tf_bot_route_learn::PickActive( score, lens, n < tf_bot_flank::kMaxCandidates ? n : tf_bot_flank::kMaxCandidates, tf_bot_route_learn::kMaxActive, g.activeIdx[k] );
+	for( int a = 0; a < g.nActive[k]; a++ )
+		g.cand[k][g.activeIdx[k][a]].active = true;
+	for( int c = 0; c < n && c < tf_bot_flank::kMaxCandidates; c++ )
+		ALERT( at_console, "TFBOTFLANK route-cand group=%d idx=%d len=%.1f rec=%d used=%.1f value=%.2f score=%.2f active=%d\n", k, c, g.cand[k][c].len / rs::kUnitsPerMeter, g.cand[k][c].storeIdx, recs[c].used, g.cand[k][c].value, g.cand[k][c].score, g.cand[k][c].active ? 1 : 0 );
+}
+
+// the attackers' route (group, candidate) list: every active candidate of every group with routes
+int RouteList( int *outG, int *outC, int cap )
+{
+	int n = 0;
+	for( int k = 0; k < tf_bot_escort_routes::kMaxGroups && k < tf_bot_escort_routes::Groups(); k++ )
+		for( int a = 0; a < g.nActive[k] && n < cap; a++ )
+		{
+			outG[n] = k;
+			outC[n] = g.activeIdx[k][a];
+			n++;
+		}
+	return n;
+}
+
+void MakeAttacker( CBasePlayer *pl, int ri, const int *rg, const int *rc, int nr, const char *why )
+{
+	const int slot = pl->entindex();
+	g.role[slot] = Role::Attacker;
+	g.isRescuer[slot] = false;
+	g.longRifle[slot] = false;
+	g.rChosen[slot] = -2;
+	g.fetchEnt[slot] = 0;
+	if( nr <= 0 || ri < 0 )
+	{
+		g.rGroup[slot] = -1;
+		g.attRoute[slot] = -1;
+		ALERT( at_console, "TFBOTH role slot=%d role=attacker group=-1 route=-1 dir=hunt why=%s\n", slot, why );
+		return;
+	}
+	float p[tf_bot_escort_routes::kMaxRoutePoints][3];
+	int n = 0;
+	g.rGroup[slot] = rg[ri];
+	g.attRoute[slot] = rc[ri];
+	bool toZone = true;
+	if( RoutePts( rg[ri], rc[ri], p, n ))
+	{
+		const Vector feet = Feet( pl );
+		const float ds = ( feet - Vector( p[0][0], p[0][1], p[0][2] )).Length(), de = ( feet - Vector( p[n - 1][0], p[n - 1][1], p[n - 1][2] )).Length();
+		toZone = ds <= de;
+	}
+	g.toZone[slot] = toZone;
+	ALERT( at_console, "TFBOTH role slot=%d role=attacker group=%d route=%d dir=%s why=%s\n", slot, rg[ri], rc[ri], toZone ? "to-zone" : "to-hostages", why );
+}
+
+int LeastCrowdedRoute( const int *rg, const int *rc, int nr, CBasePlayer **bots, int nb )
+{
+	int best = -1, bestN = 1 << 30;
+	for( int r = 0; r < nr; r++ )
+	{
+		int c = 0;
+		for( int i = 0; i < nb; i++ )
+		{
+			const int s = bots[i]->entindex();
+			if( g.role[s] == Role::Attacker && g.rGroup[s] == rg[r] && g.attRoute[s] == rc[r] )
+				c++;
+		}
+		if( c < bestN )
+		{
+			bestN = c;
+			best = r;
+		}
+	}
+	return best;
+}
+
+bool BuildRescue( const tf_bot::MissionFacts &f, float now )
+{
+	(void)f;
+	if( !tf_bot_escort_routes::Ready())
+		return false;
+	CBasePlayer *bots[33];
+	const int nb = SfBots( bots, 33 );
+	HInfo hs[32];
+	const int nh = ReadHostages( hs, 32 );
+	if( nh == 0 )
+	{
+		Skip( "no-hostage", Objective::Escort );
+		return true;
+	}
+	if( nb < 1 )
+	{
+		if( !g.skipLogged )
+		{
+			g.skipLogged = true;
+			ALERT( at_console, "TFBOTFLANK skip objective=zone why=no-bot bots=%d\n", nb );
+		}
+		return false;
+	}
+	int humansLeading = 0;
+	const int humans = CountHumansSf( &humansLeading, hs, nh );
+	int living[kMaxG] = {};
+	for( int i = 0; i < nh; i++ )
+		living[hs[i].group]++;
+	// every group with a living hostage, the largest first (rescuers); the groups with routes (attackers)
+	int order[kMaxG], ng = 0;
+	for( int k = 0; k < tf_bot_escort_routes::Groups() && k < kMaxG; k++ )
+		if( living[k] > 0 )
+			order[ng++] = k;
+	Vector mid( 0, 0, 0 );
+	for( int i = 0; i < nb; i++ )
+		mid = mid + bots[i]->pev->origin;
+	mid = mid * ( 1.0f / nb );
+	for( int a = 0; a < ng; a++ )
+		for( int b = a + 1; b < ng; b++ )
+		{
+			Vector pa, pb;
+			GroupPoint( order[a], pa );
+			GroupPoint( order[b], pb );
+			if( living[order[b]] > living[order[a]] || ( living[order[b]] == living[order[a]] && ( pb - mid ).Length() < ( pa - mid ).Length()))
+			{
+				const int t = order[a];
+				order[a] = order[b];
+				order[b] = t;
+			}
+		}
+	if( ng == 0 )
+	{
+		Skip( "no-hostage-group", Objective::Escort );
+		return true;
+	}
+	const int id = g.planId, round = g.round;
+	const float st0 = g.statTotalS, st1 = g.statNeedS, st2 = g.statRescueS, liveAt = g.liveAt;
+	const bool at30 = g.at30Done;
+	g = State();
+	g.at30Done = at30;
+	g.planId = id + 1;
+	g.round = round;
+	g.statTotalS = st0;
+	g.statNeedS = st1;
+	g.statRescueS = st2;
+	g.liveAt = liveAt;
+	g.made = true;
+	g.active = true;
+	g.rescuing = true;
+	g.obj = Objective::Escort;
+	g.kind = tf_bot_flank::PlanKind::Routes;
+	g.planAt = now;
+	g.roundPlayStart = now;
+	g.groupsN = ng;
+	g.humansLeading = humansLeading;
+	for( int i = 0; i < 33; i++ )
+		g.holdSeen[i] = -100.0f;
+	// the candidate routes of the groups with routes, their records, the active ones
+	int groupsWithRoutes = 0;
+	for( int a = 0; a < ng; a++ )
+	{
+		const int k = order[a];
+		if( tf_bot_escort_routes::ZoneOf( k ) >= 0 && tf_bot_escort_routes::RouteCount( k ) > 0 )
+		{
+			LoadCandidates( k, now );
+			groupsWithRoutes++;
+		}
+		else
+			ALERT( at_console, "TFBOTFLANK skip objective=zone why=no-hostage-route group=%d\n", k );
+	}
+	g.hasRoutes = groupsWithRoutes > 0;
+	int rg[16], rc[16];
+	const int nr = RouteList( rg, rc, 16 );
+	// H135, H136: the roles
+	const int players = nb + humans;
+	const rs::RescueSplit sp = rs::RescueRoles( players, humansLeading, nb );
+	int per[kMaxG] = {}, livingOrd[kMaxG];
+	for( int a = 0; a < ng; a++ )
+		livingOrd[a] = living[order[a]];
+	int perOrd[kMaxG] = {};
+	rs::DealRescuers( livingOrd, ng, sp.botRescuers, perOrd );
+	for( int a = 0; a < ng; a++ )
+		per[order[a]] = perOrd[a];
+	bool taken[33] = {};
+	for( int a = 0; a < ng; a++ )
+	{
+		const int k = order[a];
+		Vector c;
+		GroupPoint( k, c );
+		for( int e = 0; e < per[k]; e++ )
+		{
+			int pick = -1;
+			for( int i = 0; i < nb && pick < 0; i++ )
+				if( !taken[i] && CountLeadBy( hs, nh, bots[i]->entindex(), k ) > 0 )
+					pick = i;
+			if( pick < 0 )
+				pick = NearestFree( bots, nb, taken, c );
+			if( pick < 0 )
+				break;
+			taken[pick] = true;
+			const int slot = bots[pick]->entindex();
+			g.role[slot] = Role::Rescuer;
+			g.isRescuer[slot] = true;
+			g.rGroup[slot] = k;
+			g.groupOf[slot] = k;
+			g.callerOf[k] = g.callerOf[k] ? g.callerOf[k] : slot;
+			g.callerAt[k] = now;
+			g.rescuerSince[slot] = now;
+		}
+	}
+	// the attackers dealt over the routes in use, at least one per route, each to the nearest end
+	int nAtt = 0;
+	for( int i = 0; i < nb; i++ )
+		if( !taken[i] )
+			nAtt++;
+	int counts[16] = {};
+	float lens[16];
+	for( int r = 0; r < nr; r++ )
+		lens[r] = g.cand[rg[r]][rc[r]].len;
+	if( nr > 0 )
+		tf_bot_flank::DealRoutes( nAtt, nr, lens, counts );
+	int assignedTo[33];
+	for( int i = 0; i < nb; i++ )
+		assignedTo[i] = -1;
+	for( ;; )
+	{
+		int bi = -1, br = -1;
+		float bd = 1e30f;
+		for( int i = 0; i < nb; i++ )
+		{
+			if( taken[i] || assignedTo[i] >= 0 )
+				continue;
+			for( int r = 0; r < nr; r++ )
+			{
+				if( counts[r] <= 0 )
+					continue;
+				float p[tf_bot_escort_routes::kMaxRoutePoints][3];
+				int n = 0;
+				if( !RoutePts( rg[r], rc[r], p, n ))
+					continue;
+				const Vector feet = Feet( bots[i] );
+				const float d = fminf(( feet - Vector( p[0][0], p[0][1], p[0][2] )).Length(), ( feet - Vector( p[n - 1][0], p[n - 1][1], p[n - 1][2] )).Length());
+				if( d < bd )
+				{
+					bd = d;
+					bi = i;
+					br = r;
+				}
+			}
+		}
+		if( bi < 0 )
+			break;
+		assignedTo[bi] = br;
+		counts[br]--;
+	}
+	int attIdx[33], na = 0;
+	for( int i = 0; i < nb; i++ )
+		if( !taken[i] )
+			attIdx[na++] = i;
+	// the role weapons (H152): a sniper / marksman rifle for one in three (one per route with a hall first), a rifle for the other attackers; Default only, only with a long hall on an active route
+	bool anyHall = false;
+	bool routeHasHall[16] = {};
+	for( int r = 0; r < nr; r++ )
+	{
+		tf_bot_escort_routes::Hall hl[8];
+		routeHasHall[r] = tf_bot_escort_routes::Halls( rg[r], rc[r], hl, 8 ) > 0;
+		anyHall = anyHall || routeHasHall[r];
+	}
+	const bool ghost = tf_ghost_server::MatchOn();
+	const bool weapons = rs::RoleWeaponsApply( ghost, anyHall, false );
+	int nLong = weapons ? rs::LongRifleAttackers( na ) : 0;
+	bool isLong[33] = {};
+	for( int pass = 0; pass < 2 && nLong > 0; pass++ )
+		for( int a = 0; a < na && nLong > 0; a++ )
+		{
+			const int i = attIdx[a];
+			if( isLong[i] )
+				continue;
+			const int r = assignedTo[i];
+			const bool hall = r >= 0 && routeHasHall[r];
+			if( pass == 0 )
+			{
+				bool routeTaken = false;
+				for( int b = 0; b < na; b++ )
+					if( isLong[attIdx[b]] && assignedTo[attIdx[b]] == r )
+						routeTaken = true;
+				if( !hall || routeTaken )
+					continue;
+			}
+			isLong[i] = true;
+			nLong--;
+		}
+	int longCount = 0;
+	for( int a = 0; a < na; a++ )
+	{
+		const int i = attIdx[a];
+		MakeAttacker( bots[i], assignedTo[i], rg, rc, nr, "plan" );
+		g.longRifle[bots[i]->entindex()] = isLong[i];
+		if( isLong[i] )
+			longCount++;
+		if( weapons )
+		{
+			CTfBot *b = tf_bot_manager::Find( bots[i]->entindex());
+			if( b )
+				b->GiveRolePrimary( bots[i], isLong[i] );
+		}
+	}
+	ALERT( at_console, "TFBOTFLANK plan id=%d objective=zone rescue=1 routes=%d groups=%d rescuers=%d attackers=%d bots=%d\n", g.planId, nr, ng, sp.botRescuers, na, nb );
+	ALERT( at_console, "TFBOTH roles rescuers=%d attackers=%d humans-leading=%d players=%d long-rifles=%d weapons=%s\n", sp.botRescuers, na, humansLeading, players, longCount, weapons ? "on" : ( ghost ? "off-ghost" : ( anyHall ? "off" : "off-no-long-hall" )));
+	for( int i = 0; i < nb; i++ )
+	{
+		const int slot = bots[i]->entindex();
+		if( g.role[slot] == Role::Rescuer )
+			ALERT( at_console, "TFBOTH role slot=%d role=rescuer group=%d\n", slot, g.rGroup[slot] );
+	}
+#ifdef TF_DEV_TESTS
+	for( int k = 0; k < tf_bot_flank::kMaxRoutes; k++ )
+		g_line[k].clear();
+	for( int r = 0; r < nr && r < tf_bot_flank::kMaxRoutes; r++ )
+	{
+		static float pts[tf_bot_escort_routes::kMaxRoutePoints][3];
+		const int n = tf_bot_escort_routes::RoutePoints( rg[r], rc[r], pts, tf_bot_escort_routes::kMaxRoutePoints );
+		for( int i = 0; i + 1 < n; i++ )
+			g_line[r].push_back( { Vector( pts[i][0], pts[i][1], pts[i][2] + 12.0f + 8.0f * r ), Vector( pts[i + 1][0], pts[i + 1][1], pts[i + 1][2] + 12.0f + 8.0f * r ) } );
+	}
+#endif
+	return true;
+}
+
+// ---- the route board (H149): what the attackers swept and what the Special Force bots saw or heard near each route ----
+bool NearPoint( const float p[3], const Vector &feet, float r ) { return ( feet - Vector( p[0], p[1], p[2] )).Length() <= r; }
+
+void LogRouteState( int k, int c, rs::RouteState now, const char *why )
+{
+	ALERT( at_console, "TFBOTFLANK route id=%d group=%d state=%s why=%s\n", c, k, rs::RouteStateName( now ), why );
+}
+
+// the hint to human teammates (H150): the attacker of that route nearest to its zone end says it in the team chat plan line
+void RouteHint( int k, int c, tf_bot_chat::Event ev, CBasePlayer **bots, int nb )
+{
+	float p[tf_bot_escort_routes::kMaxRoutePoints][3];
+	int n = 0;
+	if( !RoutePts( k, c, p, n ))
+		return;
+	CBasePlayer *src = nullptr;
+	float bd = 1e30f;
+	for( int i = 0; i < nb; i++ )
+	{
+		const int s = bots[i]->entindex();
+		if( g.role[s] != Role::Attacker || g.rGroup[s] != k || g.attRoute[s] != c )
+			continue;
+		const float d = ( Feet( bots[i] ) - Vector( p[n - 1][0], p[n - 1][1], p[n - 1][2] )).Length();
+		if( d < bd )
+		{
+			bd = d;
+			src = bots[i];
+		}
+	}
+	if( !src )
+		return;
+	float gc[3], mid[3];
+	Vector zp;
+	if( !tf_bot_escort_routes::GroupCentre( k, gc ) || !tf_bot_escort_routes::RouteMiddle( k, c, mid ) || !tf_hostage_server::ZonePoint( tf_bot_escort_routes::ZoneOf( k ), zp ))
+		return;
+	const float z3[3] = { zp.x, zp.y, zp.z };
+	tf_bot_chat_server::PlanDetail d;
+	d.place = rs::RouteSide( gc, z3, mid, g.nActive[k] );
+	d.why = "route";
+	tf_bot_chat_server::Plan( src, ev, d );
+}
+
+void UpdateRoutesBoard( float now, CBasePlayer **bots, int nb )
+{
+	for( int k = 0; k < tf_bot_escort_routes::Groups() && k < kMaxG; k++ )
+		for( int a = 0; a < g.nActive[k]; a++ )
+		{
+			const int c = g.activeIdx[k][a];
+			RCand &rc = g.cand[k][c];
+			float p[tf_bot_escort_routes::kMaxRoutePoints][3];
+			int n = 0;
+			if( !RoutePts( k, c, p, n ))
+				continue;
+			float midp[3];
+			tf_bot_escort_routes::RouteMiddle( k, c, midp );
+			rc.attackers = 0;
+			for( int i = 0; i < nb; i++ )
+			{
+				const int s = bots[i]->entindex();
+				if( g.role[s] != Role::Attacker || g.rGroup[s] != k || g.attRoute[s] != c )
+					continue;
+				rc.attackers++;
+				const Vector feet = Feet( bots[i] );
+				if( NearPoint( p[0], feet, rs::kClearEndU ))
+					rc.visHost = true;
+				if( NearPoint( midp, feet, rs::kClearEndU ))
+					rc.visMid = true;
+				if( NearPoint( p[n - 1], feet, rs::kClearEndU ))
+					rc.visZone = true;
+			}
+		}
+	// what the Special Force bots saw or heard of the Rebels (their own memory, never the server's)
+	for( int i = 0; i < nb; i++ )
+	{
+		CTfBot *b = tf_bot_manager::Find( bots[i]->entindex());
+		if( !b )
+			continue;
+		const tf_bot::Memory &mem = b->Mem();
+		for( int e = 0; e < mem.Count(); e++ )
+		{
+			const tf_bot::Entry &en = mem.At( e );
+			if( en.src == tf_bot::KnowSource::Server || en.src == tf_bot::KnowSource::Team || en.src == tf_bot::KnowSource::Bomb )
+				continue;
+			if( now - en.time > kRebelMemoryS )
+				continue;
+			if( en.ent > 0 && en.ent <= 32 )
+			{
+				CBasePlayer *o = (CBasePlayer *)UTIL_PlayerByIndex( en.ent );
+				if( !o || !o->IsPlayer() || o->m_tfTeam != tf_teams::Team::Rebel )
+					continue;
+			}
+			else if( en.src != tf_bot::KnowSource::Heard && en.src != tf_bot::KnowSource::Radar )
+				continue;
+			const float at[3] = { en.pos.x, en.pos.y, en.pos.z };
+			for( int k = 0; k < tf_bot_escort_routes::Groups() && k < kMaxG; k++ )
+				for( int a = 0; a < g.nActive[k]; a++ )
+				{
+					const int c = g.activeIdx[k][a];
+					float p[tf_bot_escort_routes::kMaxRoutePoints][3];
+					int n = 0;
+					if( !RoutePts( k, c, p, n ))
+						continue;
+					if( rs::DistToPolyline( p, n, at ) <= rs::kWatchRadiusU && en.time > g.cand[k][c].lastRebelAt )
+					{
+						RCand &rc = g.cand[k][c];
+						if( now - rc.lastRebelAt > rs::kClearQuietS )
+							rc.contacts++;
+						rc.lastRebelAt = en.time;
+						rc.rebelSource = en.src == tf_bot::KnowSource::Heard || en.src == tf_bot::KnowSource::Radar;
+					}
+				}
+		}
+	}
+	for( int k = 0; k < tf_bot_escort_routes::Groups() && k < kMaxG; k++ )
+		for( int a = 0; a < g.nActive[k]; a++ )
+		{
+			const int c = g.activeIdx[k][a];
+			RCand &rc = g.cand[k][c];
+			rs::RouteFacts f;
+			f.reachedZoneEnd = rc.visHost && rc.visMid && rc.visZone;
+			f.reachedMiddle = rc.visHost && rc.visMid;
+			f.sinceRebelNearS = rc.lastRebelAt < -1e8f ? 1e9f : now - rc.lastRebelAt;
+			const rs::RouteState was = rc.state, st = rs::RouteStateFor( f );
+			if( st == was )
+				continue;
+			rc.state = st;
+			const char *why = st == rs::RouteState::Unsafe ? ( rc.rebelSource ? "rebel-heard" : "rebel-seen" ) : ( st == rs::RouteState::Clear ? ( was == rs::RouteState::Unsafe ? "quiet" : "zone-end" ) : ( st == rs::RouteState::HalfClear ? ( was == rs::RouteState::Unsafe ? "quiet" : "middle" ) : "quiet" ));
+			LogRouteState( k, c, st, why );
+			if( st == rs::RouteState::Clear || st == rs::RouteState::HalfClear )
+				RouteHint( k, c, tf_bot_chat::Event::PlanRouteClear, bots, nb );
+			else if( st == rs::RouteState::Unsafe && ( was == rs::RouteState::Clear || was == rs::RouteState::HalfClear ))
+				RouteHint( k, c, tf_bot_chat::Event::PlanRouteHot, bots, nb );
+		}
+}
+
+// H138, H158: the rescuer's route: the best-valued clear route of his group (the shorter on a tie), else half-clear, else he waits in cover at most 20 s, then the route with the most living attackers; on the way a route that
+// turns unsafe sends him to another clear one at a junction
+void UpdateRescuerRoute( CBasePlayer *pl, int slot, const HInfo *hs, int nh, float now, float dt )
+{
+	const int k = g.rGroup[slot];
+	if( k < 0 || k >= kMaxG || g.nActive[k] <= 0 )
+	{
+		g.rChosen[slot] = -2;
+		return;
+	}
+	const int led = CountLeadBy( hs, nh, slot, -1 );
+	rs::RouteState st[tf_bot_route_learn::kMaxActive];
+	float len[tf_bot_route_learn::kMaxActive], val[tf_bot_route_learn::kMaxActive];
+	int att[tf_bot_route_learn::kMaxActive];
+	const int n = g.nActive[k];
+	for( int a = 0; a < n; a++ )
+	{
+		const RCand &rc = g.cand[k][g.activeIdx[k][a]];
+		st[a] = rc.state;
+		len[a] = rc.len;
+		val[a] = rc.value;
+		att[a] = rc.attackers;
+	}
+	if( !( led > 0 && g.rChosen[slot] >= 0 ))
+	{
+		// before the lead starts (a rescuer calls at once, so his hostages may follow him already: he still waits in cover, with them, until a route is chosen): the choice is made again every tick, the wait is counted
+		rs::RouteChoiceIn in = { n, st, len, val, att, g.rWaited[slot] };
+		const int pick = rs::PickRescueRoute( in );
+		const int cand = pick >= 0 ? g.activeIdx[k][pick] : -1;
+		if( pick < 0 )
+		{
+			if( g.rWaitSince[slot] < 0.0f )
+				g.rWaitSince[slot] = now;
+			g.rWaited[slot] = now - g.rWaitSince[slot];
+			if( now >= g.rWaitLogAt[slot] )
+			{
+				g.rWaitLogAt[slot] = now + 5.0f;
+				ALERT( at_console, "TFBOTH rescuer-wait slot=%d waited=%.1f\n", slot, g.rWaited[slot] );
+			}
+		}
+		if( cand != g.rChosen[slot] )
+		{
+			g.rChosen[slot] = cand;
+			if( cand >= 0 )
+			{
+				const char *why = g.rWaited[slot] >= rs::kRescuerWaitMaxS && st[pick] != rs::RouteState::Clear && st[pick] != rs::RouteState::HalfClear ? "waited" : ( st[pick] == rs::RouteState::Clear ? "best-clear" : "half-clear" );
+				ALERT( at_console, "TFBOTH rescuer-route slot=%d route=%d state=%s why=%s waited=%.1f\n", slot, cand, rs::RouteStateName( st[pick] ), why, g.rWaited[slot] );
+			}
+		}
+		return;
+	}
+	// leading along a chosen route: keep it; at a junction, with his route unsafe and another clear, switch
+	const int mine = g.rChosen[slot];
+	if( mine < 0 )
+		return;
+	rs::RouteState mineSt = g.cand[k][mine].state;
+	if( mineSt != rs::RouteState::Unsafe )
+		return;
+	// the best other route (the same pick over the others)
+	rs::RouteState st2[tf_bot_route_learn::kMaxActive];
+	float len2[tf_bot_route_learn::kMaxActive], val2[tf_bot_route_learn::kMaxActive];
+	int att2[tf_bot_route_learn::kMaxActive], idx2[tf_bot_route_learn::kMaxActive], n2 = 0;
+	for( int a = 0; a < n; a++ )
+	{
+		if( g.activeIdx[k][a] == mine )
+			continue;
+		st2[n2] = st[a];
+		len2[n2] = len[a];
+		val2[n2] = val[a];
+		att2[n2] = att[a];
+		idx2[n2++] = g.activeIdx[k][a];
+	}
+	if( n2 == 0 )
+		return;
+	rs::RouteChoiceIn in2 = { n2, st2, len2, val2, att2, 0.0f };
+	const int p2 = rs::PickRescueRoute( in2 );
+	if( p2 < 0 )
+		return;
+	// a junction: his position is within 6 m of the other route's line, past the first 10 m of his own and before its last 15 m
+	float own[tf_bot_escort_routes::kMaxRoutePoints][3], other[tf_bot_escort_routes::kMaxRoutePoints][3];
+	int no = 0, nt = 0;
+	if( !RoutePts( k, mine, own, no ) || !RoutePts( k, idx2[p2], other, nt ))
+		return;
+	const Vector fv = Feet( pl );
+	const float me[3] = { fv.x, fv.y, fv.z };
+	const float along = rs::AlongPolyline( own, no, me ), total = rs::PolylineLength( own, no );
+	const bool junction = rs::DistToPolyline( other, nt, me ) <= 6.0f * rs::kUnitsPerMeter && along > 10.0f * rs::kUnitsPerMeter && along < total - tf_bot_flank::kTailLength;
+	if( rs::RescuerSwitches( mineSt, st2[p2], junction ))
+	{
+		ALERT( at_console, "TFBOTH rescuer-route slot=%d route=%d state=%s why=switched from=%d\n", slot, idx2[p2], rs::RouteStateName( st2[p2] ), mine );
+		g.rChosen[slot] = idx2[p2];
+	}
+	(void)dt;
+}
+
+// the learning of the round (H158): each active route's record is faded by the play time of the round, then counted
+void FinishRound( float now )
+{
+	if( !g.rescuing || g.finished )
+		return;
+	g.finished = true;
+	if( !tf_bot_route_learn_server::Ensure())
+		return;
+	tf_bot_route_learn::Store &st = tf_bot_route_learn_server::Data();
+	float played = now - g.roundPlayStart;
+	if( played < 0.0f )
+		played = 0.0f;
+	st.FadeAll( played );
+	for( int k = 0; k < tf_bot_escort_routes::Groups() && k < kMaxG; k++ )
+		for( int a = 0; a < g.nActive[k]; a++ )
+		{
+			RCand &rc = g.cand[k][g.activeIdx[k][a]];
+			int cells[tf_bot_route_learn::kMaxCells];
+			const int nc = tf_bot_escort_routes::RouteCells( k, g.activeIdx[k][a], cells, tf_bot_route_learn::kMaxCells );
+			int idx = st.Find( tf_bot_escort_routes::GroupCell( k ), tf_bot_escort_routes::ZoneOf( k ), cells, nc );
+			if( idx < 0 )
+				idx = st.Add( tf_bot_escort_routes::GroupCell( k ), tf_bot_escort_routes::ZoneOf( k ), cells, nc );		// the record was emptied or replaced meanwhile
+			rc.storeIdx = idx;
+			tf_bot_route_learn::Record &r = st.At( idx ).rec;
+			r.used += 1.0f;
+			r.led += (float)rc.led;
+			r.rescued += (float)rc.rescued;
+			r.lost += (float)rc.lost;
+			r.sfDeaths += (float)rc.deaths;
+			r.rebelContacts += (float)rc.contacts;
+			ALERT( at_console, "TFBOTFLANK route-round group=%d idx=%d led=%d rescued=%d lost=%d sf-deaths=%d contacts=%d now-used=%.2f value=%.2f\n", k, g.activeIdx[k][a], rc.led, rc.rescued, rc.lost, rc.deaths, rc.contacts, r.used, tf_bot_route_learn::Value( r ));
+		}
+	tf_bot_route_learn_server::MarkDirty();
+	tf_bot_route_learn_server::Save( "round-end" );
+}
+
+int NearestAttackerTo( CBasePlayer **bots, int nb, const Vector &p )
+{
+	int best = -1;
+	float bd = 1e30f;
+	for( int i = 0; i < nb; i++ )
+	{
+		if( g.role[bots[i]->entindex()] != Role::Attacker )
+			continue;
+		const float d = ( bots[i]->pev->origin - p ).Length();
+		if( d < bd )
+		{
+			bd = d;
+			best = i;
+		}
+	}
+	return best;
+}
+
+void PromoteRescuer( CBasePlayer *pl, int group, float now, const char *why )
+{
+	const int slot = pl->entindex();
+	g.role[slot] = Role::Rescuer;
+	g.isRescuer[slot] = true;
+	g.rGroup[slot] = group;
+	g.groupOf[slot] = group;
+	g.attRoute[slot] = -1;
+	g.longRifle[slot] = false;
+	g.rChosen[slot] = -2;
+	g.rWaitSince[slot] = -1.0f;
+	g.rWaited[slot] = 0.0f;
+	g.rescuerSince[slot] = now;
+	g.deadAt[slot] = -1.0f;
+	if( !g.callerOf[group] )
+	{
+		g.callerOf[group] = slot;
+		g.callerAt[group] = now;
+	}
+	ALERT( at_console, "TFBOTH role slot=%d role=rescuer group=%d why=%s\n", slot, group, why );
+}
+
+// the 0.5 s upkeep of the rescue plan
+void UpdateRescue( const tf_bot::MissionFacts &f, float now )
+{
+	CBasePlayer *bots[33];
+	const int nb = SfBots( bots, 33 );
+	HInfo hs[32];
+	const int nh = ReadHostages( hs, 32 );
+	int living[kMaxG] = {};
+	for( int i = 0; i < nh; i++ )
+		living[hs[i].group]++;
+	int rg[16], rc[16];
+	const int nr = RouteList( rg, rc, 16 );
+	bool present[33] = {};
+	for( int i = 0; i < nb; i++ )
+		present[bots[i]->entindex()] = true;
+	// the stats of the round: hostages led onto a route (rescued or lost on it later)
+	for( int h = 0; h < nh; h++ )
+	{
+		const int e = hs[h].ent;
+		if( e <= 0 || e >= 64 || hs[h].ctl != tf_hostage_control::Control::LedBySf || hs[h].leader <= 0 || hs[h].leader >= 33 )
+			continue;
+		if( g.ledState[e] == 0 && g.isRescuer[hs[h].leader] && g.rChosen[hs[h].leader] >= 0 )
+		{
+			const int k = g.rGroup[hs[h].leader], c = g.rChosen[hs[h].leader];
+			g.ledState[e] = 1;
+			g.ledCand[e] = k * 8 + c;
+			g.cand[k][c].led++;
+		}
+	}
+	{
+		// a hostage that was led and is gone: rescued when the rescued count rose, else lost
+		int gone[16], ng2 = 0;
+		for( int e = 1; e < 64; e++ )
+		{
+			if( g.ledState[e] != 1 )
+				continue;
+			bool still = false;
+			for( int h = 0; h < nh; h++ )
+				if( hs[h].ent == e )
+					still = true;
+			if( !still && ng2 < 16 )
+				gone[ng2++] = e;
+		}
+		int rescuedNow = f.hostagesRescued - g.lastRescued;
+		if( rescuedNow < 0 )
+			rescuedNow = 0;
+		for( int i = 0; i < ng2; i++ )
+		{
+			const int e = gone[i];
+			RCand &cd = g.cand[g.ledCand[e] / 8][g.ledCand[e] % 8];
+			g.ledState[e] = 2;
+			if( rescuedNow > 0 )
+			{
+				cd.rescued++;
+				rescuedNow--;
+			}
+			else
+				cd.lost++;
+		}
+		g.lastRescued = f.hostagesRescued;
+	}
+	// every Special Force player's death is noted near the active routes (H158 sfDeaths): the players alive last tick and not now
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		const bool sf = p && p->IsPlayer() && p->m_tfTeam == tf_teams::Team::SpecialForce;
+		const bool alive = sf && p->IsAlive();
+		if( g.wasAlive[i] && !alive && sf )
+		{
+			const float at[3] = { g.lastPos[i].x, g.lastPos[i].y, g.lastPos[i].z };
+			for( int k = 0; k < tf_bot_escort_routes::Groups() && k < kMaxG; k++ )
+				for( int a = 0; a < g.nActive[k]; a++ )
+				{
+					float pts[tf_bot_escort_routes::kMaxRoutePoints][3];
+					int n = 0;
+					if( RoutePts( k, g.activeIdx[k][a], pts, n ) && rs::DistToPolyline( pts, n, at ) <= rs::kWatchRadiusU )
+						g.cand[k][g.activeIdx[k][a]].deaths++;
+				}
+		}
+		g.wasAlive[i] = alive;
+		if( alive )
+			g.lastPos[i] = p->pev->origin;
+	}
+	// every hostage rescued or dead: every Special Force bot hunts (H137)
+	if( nh == 0 )
+	{
+		if( !g.allHunt )
+		{
+			g.allHunt = true;
+			ALERT( at_console, "TFBOTH roles all-hunt why=no-hostage-left rescued=%d\n", f.hostagesRescued );
+		}
+		return;
+	}
+	UpdateRoutesBoard( now, bots, nb );
+	// humans that lead: the bots name fewer rescuers (H136)
+	int humansLeading = 0;
+	const int humans = CountHumansSf( &humansLeading, hs, nh );
+	const int players = nb + humans;
+	if( humansLeading != g.humansLeading )
+	{
+		const int was = g.humansLeading;
+		g.humansLeading = humansLeading;
+		const rs::RescueSplit sp = rs::RescueRoles( players, humansLeading, nb );
+		int have = 0;
+		for( int i = 0; i < nb; i++ )
+			if( g.role[bots[i]->entindex()] == Role::Rescuer )
+				have++;
+		if( have > sp.botRescuers )
+		{
+			// a human leads: the bot rescuers with no followers (the farthest from their group first) become attackers
+			for( int cut = have - sp.botRescuers; cut > 0; cut-- )
+			{
+				int pick = -1;
+				float bd = -1.0f;
+				for( int i = 0; i < nb; i++ )
+				{
+					const int s = bots[i]->entindex();
+					if( g.role[s] != Role::Rescuer || CountLeadBy( hs, nh, s, -1 ) > 0 )
+						continue;
+					Vector c;
+					GroupPoint( g.rGroup[s], c );
+					const float d = ( bots[i]->pev->origin - c ).Length();
+					if( d > bd )
+					{
+						bd = d;
+						pick = i;
+					}
+				}
+				if( pick < 0 )
+					break;
+				MakeAttacker( bots[pick], nr > 0 ? LeastCrowdedRoute( rg, rc, nr, bots, nb ) : -1, rg, rc, nr, "human-lead" );
+				ALERT( at_console, "TFBOTH roles rescuers=%d attackers=%d humans-leading=%d players=%d why=human-lead\n", sp.botRescuers, nb - sp.botRescuers, humansLeading, players );
+			}
+		}
+		else if( have < sp.botRescuers && humansLeading < was )
+		{
+			for( int add = sp.botRescuers - have; add > 0; add-- )
+			{
+				int grp = -1;
+				for( int k = 0; k < kMaxG && grp < 0; k++ )
+					if( living[k] > 0 )
+					{
+						bool covered = false;
+						for( int i = 0; i < nb; i++ )
+							if( g.role[bots[i]->entindex()] == Role::Rescuer && g.rGroup[bots[i]->entindex()] == k )
+								covered = true;
+						if( !covered )
+							grp = k;
+					}
+				if( grp < 0 )
+					for( int k = 0; k < kMaxG && grp < 0; k++ )
+						if( living[k] > 0 )
+							grp = k;
+				if( grp < 0 )
+					break;
+				Vector c;
+				GroupPoint( grp, c );
+				const int pi = NearestAttackerTo( bots, nb, c );
+				if( pi < 0 )
+					break;
+				PromoteRescuer( bots[pi], grp, now, "human-stopped" );
+			}
+		}
+	}
+	// a rescuer that is gone (dead, left): 2 s later the nearest attacker takes his place (H136)
+	for( int s = 1; s <= gpGlobals->maxClients && s < 33; s++ )
+	{
+		if( !g.isRescuer[s] )
+			continue;
+		if( present[s] )
+		{
+			g.deadAt[s] = -1.0f;
+			continue;
+		}
+		if( g.deadAt[s] < 0.0f )
+			g.deadAt[s] = now;
+		if( now - g.deadAt[s] < kReplaceAfterS )
+			continue;
+		const int group = g.rGroup[s];
+		g.isRescuer[s] = false;
+		g.role[s] = Role::None;
+		if( group < 0 || group >= kMaxG || living[group] <= 0 )
+			continue;
+		Vector c;
+		GroupPoint( group, c );
+		const int pi = NearestAttackerTo( bots, nb, c );
+		if( pi < 0 )
+			continue;
+		ALERT( at_console, "TFBOTH rescuer-replace dead=%d new=%d after=%.1f\n", s, bots[pi]->entindex(), kReplaceAfterS );
+		PromoteRescuer( bots[pi], group, now, "replace" );
+	}
+	// a bot that joined after the plan is an attacker; a rescuer whose group is done goes to a group that still has hostages
+	for( int i = 0; i < nb; i++ )
+	{
+		const int s = bots[i]->entindex();
+		if( g.role[s] == Role::None )
+		{
+			MakeAttacker( bots[i], nr > 0 ? LeastCrowdedRoute( rg, rc, nr, bots, nb ) : -1, rg, rc, nr, "joined" );
+			continue;
+		}
+		if( g.role[s] == Role::Rescuer && ( g.rGroup[s] < 0 || g.rGroup[s] >= kMaxG || living[g.rGroup[s]] <= 0 ))
+		{
+			int best = -1;
+			float bd = 1e30f;
+			for( int k = 0; k < kMaxG; k++ )
+			{
+				Vector c;
+				if( living[k] <= 0 || !GroupPoint( k, c ))
+					continue;
+				const float d = ( c - bots[i]->pev->origin ).Length();
+				if( d < bd )
+				{
+					bd = d;
+					best = k;
+				}
+			}
+			if( best >= 0 )
+			{
+				ALERT( at_console, "TFBOTFLANK regroup slot=%d role=rescuer from=%d to=%d\n", s, g.rGroup[s], best );
+				g.rGroup[s] = best;
+				g.groupOf[s] = best;
+				g.rChosen[s] = -2;
+				g.rWaitSince[s] = -1.0f;
+				g.rWaited[s] = 0.0f;
+			}
+		}
+	}
+	// the rescuers' routes (H138)
+	for( int i = 0; i < nb; i++ )
+	{
+		const int s = bots[i]->entindex();
+		if( g.role[s] == Role::Rescuer )
+			UpdateRescuerRoute( bots[i], s, hs, nh, now, 0.5f );
+	}
+}
+
+// Live + 30 s: where every Special Force bot is (H148); the same line in both plans
+void At30( float now )
+{
+	CBasePlayer *bots[33];
+	const int nb = SfBots( bots, 33 );
+	int nearN = 0, nearNon = 0;
+	for( int i = 0; i < nb; i++ )
+	{
+		const int s = bots[i]->entindex();
+		float best = 1e30f;
+		for( int k = 0; k < tf_bot_escort_routes::Groups() && k < kMaxG; k++ )
+		{
+			Vector c;
+			if( !GroupPoint( k, c ))
+				continue;
+			best = fminf( best, ( Feet( bots[i] ) - c ).Length());
+		}
+		const bool rescuer = g.role[s] == Role::Rescuer || g.role[s] == Role::Leader;
+		const bool isNear = best <= 15.0f * rs::kUnitsPerMeter;
+		if( isNear )
+		{
+			nearN++;
+			if( !rescuer )
+				nearNon++;
+		}
+		ALERT( at_console, "TFBOTFLANK at30 slot=%d role=%s dist-hostage-spawn=%.1f\n", s, RoleName( g.role[s] ), best < 1e29f ? best / rs::kUnitsPerMeter : -1.0f );
+	}
+	ALERT( at_console, "TFBOTFLANK at30 round=%d near=%d of=%d near-non-rescuer=%d\n", g.round, nearN, nb, nearNon );
 }
 
 void LogStats( float now )
@@ -1074,6 +2104,8 @@ const char *RoleName( Role r )
 	case Role::Leader: return "leader";
 	case Role::Escort: return "escort";
 	case Role::Flanker: return "flanker";
+	case Role::Rescuer: return "rescuer";
+	case Role::Attacker: return "attacker";
 	case Role::Route: return "route";
 	case Role::Wave1: return "wave1";
 	case Role::Wave2: return "wave2";
@@ -1111,6 +2143,13 @@ void Frame( void )
 		g.active = false;
 		return;
 	}
+	if( f.hostageRound && g.liveAt < 0.0f )
+		g.liveAt = now;
+	if( f.hostageRound && g.liveAt >= 0.0f && !g.at30Done && now - g.liveAt >= 30.0f )
+	{
+		g.at30Done = true;
+		At30( now );		// P15cx.2 (H148): where every Special Force bot is 30 s after Live (both plans: the before / after number)
+	}
 	if( f.hostageRound )
 		StatsTick( now );		// P15ct.5: the rescue share of the Special Force bots (a plan or not)
 	if( want == Objective::None )
@@ -1127,7 +2166,10 @@ void Frame( void )
 	}
 	if( g.active && g.obj == Objective::Escort )
 	{
-		UpdateEscort( now );		// P15ct.5: no hold, no joint push in an escort plan (H89)
+		if( g.rescuing )
+			UpdateRescue( f, now );		// P15cx.2: rescuers lead, attackers sweep the routes
+		else
+			UpdateEscort( now );		// P15ct.5: no hold, no joint push in an escort plan (H89)
 		return;
 	}
 	if( !g.active || g.pushed )
@@ -1229,6 +2271,71 @@ int CoverFor( int slot ) { return Escorting() && slot > 0 && slot < 33 ? g.cover
 #ifdef TF_DEV_TESTS
 bool SfOld( void ) { return tf_dev_sf_old_cvar.value > 0.0f; }
 #endif
+bool RescueOn( void ) { return NewPlanOn(); }
+bool Rescuing( void ) { return g.active && g.rescuing && g.obj == Objective::Escort; }
+bool IsRescuer( int slot ) { return Rescuing() && slot > 0 && slot < 33 && g.isRescuer[slot]; }
+int AttackGroupOf( int slot ) { return Rescuing() && slot > 0 && slot < 33 && g.role[slot] == Role::Attacker ? g.rGroup[slot] : -1; }
+int AttackRouteOf( int slot ) { return Rescuing() && slot > 0 && slot < 33 && g.role[slot] == Role::Attacker ? g.attRoute[slot] : -1; }
+bool SweepToZone( int slot ) { return Rescuing() && slot > 0 && slot < 33 && g.toZone[slot]; }
+bool HostagesNeedRescue( void ) { return Rescuing() && !g.allHunt; }
+bool LongRifle( int slot ) { return Rescuing() && slot > 0 && slot < 33 && g.longRifle[slot]; }
+int RescuerRoute( int slot ) { return IsRescuer( slot ) ? g.rChosen[slot] : -2; }
+float RescuerWaited( int slot ) { return IsRescuer( slot ) ? g.rWaited[slot] : 0.0f; }
+tf_bot_escort::RouteState RouteStateOf( int group, int route )
+{
+	if( !Rescuing() || group < 0 || group >= tf_bot_escort_routes::kMaxGroups || route < 0 || route >= tf_bot_flank::kMaxCandidates )
+		return tf_bot_escort::RouteState::Unknown;
+	return g.cand[group][route].state;
+}
+float RescuerToZone( int group )
+{
+	if( !Rescuing())
+		return -1.0f;
+	float best = -1.0f;
+	for( int s = 1; s < 33; s++ )
+	{
+		if( !g.isRescuer[s] || g.rGroup[s] != group )
+			continue;
+		CTfBot *b = tf_bot_manager::Find( s );
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( s );
+		if( !b || !p || !p->IsAlive() || b->HostageFollowers() <= 0 )
+			continue;
+		const float d = tf_hostage_server::ZoneDistance( Feet( p ));
+		if( best < 0.0f || d < best )
+			best = d;
+	}
+	return best;
+}
+bool RescuerAlong( int group, int route, float &along )
+{
+	if( !Rescuing())
+		return false;
+	float pts[tf_bot_escort_routes::kMaxRoutePoints][3];
+	int n = 0;
+	if( !RoutePts( group, route, pts, n ))
+		return false;
+	bool found = false;
+	for( int s = 1; s < 33; s++ )
+	{
+		if( !g.isRescuer[s] || g.rGroup[s] != group )
+			continue;
+		CTfBot *b = tf_bot_manager::Find( s );
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( s );
+		if( !b || !p || !p->IsAlive() || b->HostageFollowers() <= 0 )
+			continue;
+		const Vector f = Feet( p );
+		const float at[3] = { f.x, f.y, f.z };
+		if( rs::DistToPolyline( pts, n, at ) > 10.0f * rs::kUnitsPerMeter )
+			continue;
+		const float a = rs::AlongPolyline( pts, n, at );
+		if( !found || a > along )
+			along = a;
+		found = true;
+	}
+	return found;
+}
+const char *RoleNameOf( int slot ) { return slot > 0 && slot < 33 ? RoleName( g.role[slot] ) : "none"; }
+
 bool Pushed( void ) { return g.active && g.pushed; }
 Objective ObjectiveKind( void ) { return g.active ? g.obj : Objective::None; }
 tf_bot_flank::PlanKind Kind( void ) { return g.active ? g.kind : tf_bot_flank::PlanKind::None; }
@@ -1318,6 +2425,54 @@ void DevForcePush( tf_bot_flank::PushWhy why )
 		g.why = why;
 		ALERT( at_console, "TFBOTFLANK push why=%s age=%.1f alive=%d nearest=%.0f (forced)\n", tf_bot_flank::PushWhyName( why ), gpGlobals->time - g.planAt, -1, -1.0f );
 	}
+}
+
+void DevSeedRecord( int group, int cand, float used, float rescued, float lost )
+{
+	if( !tf_bot_route_learn_server::Ensure() || cand < 0 || cand >= tf_bot_escort_routes::RouteCount( group ))
+		return;
+	tf_bot_route_learn::Store &st = tf_bot_route_learn_server::Data();
+	int cells[tf_bot_route_learn::kMaxCells];
+	const int nc = tf_bot_escort_routes::RouteCells( group, cand, cells, tf_bot_route_learn::kMaxCells );
+	const int zone = tf_bot_escort_routes::ZoneOf( group ), gcell = tf_bot_escort_routes::GroupCell( group );
+	int idx = st.Find( gcell, zone, cells, nc );
+	if( idx < 0 )
+		idx = st.Add( gcell, zone, cells, nc );
+	tf_bot_route_learn::Record &r = st.At( idx ).rec;
+	r.used = used;
+	r.rescued = rescued;
+	r.lost = lost;
+	r.led = rescued + lost;
+	tf_bot_route_learn_server::MarkDirty();
+	tf_bot_route_learn_server::Save( "dev-seed" );
+	ALERT( at_console, "TFBOTFLANK route-learn seed group=%d idx=%d rec=%d used=%.1f rescued=%.1f lost=%.1f\n", group, cand, idx, used, rescued, lost );
+}
+
+void DevPrintRecords( void )
+{
+	if( !tf_bot_route_learn_server::Ensure())
+		return;
+	tf_bot_route_learn::Store &st = tf_bot_route_learn_server::Data();
+	for( int k = 0; k < tf_bot_escort_routes::Groups(); k++ )
+		for( int c = 0; c < tf_bot_escort_routes::RouteCount( k ); c++ )
+		{
+			int cells[tf_bot_route_learn::kMaxCells];
+			const int nc = tf_bot_escort_routes::RouteCells( k, c, cells, tf_bot_route_learn::kMaxCells );
+			const int idx = st.Find( tf_bot_escort_routes::GroupCell( k ), tf_bot_escort_routes::ZoneOf( k ), cells, nc );
+			tf_bot_route_learn::Record r;
+			if( idx >= 0 )
+				r = st.At( idx ).rec;
+			ALERT( at_console, "TFBOTFLANK route-record group=%d idx=%d rec=%d used=%.2f led=%.2f rescued=%.2f lost=%.2f deaths=%.2f value=%.2f\n", k, c, idx, r.used, r.led, r.rescued, r.lost, r.sfDeaths, tf_bot_route_learn::Value( r ));
+		}
+}
+
+bool DevRoute( int slot, int &group, int &cand )
+{
+	if( !Rescuing() || slot <= 0 || slot >= 33 || g.role[slot] != Role::Attacker || g.attRoute[slot] < 0 )
+		return false;
+	group = g.rGroup[slot];
+	cand = g.attRoute[slot];
+	return true;
 }
 
 void DevForgetPlan( void )

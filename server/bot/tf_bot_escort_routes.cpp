@@ -15,11 +15,16 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_escort_routes.h"
 #include "bot/tf_bot_routes.h"
 #include "bot/tf_bot_nav.h"
+#include "bot/tf_bot_flank_run.h"
+#include "bot/tf_bot_escort.h"
+#include "bot/tf_bot_route_learn.h"
 #include "bot/tf_bot_map.h"
 #include "nav/tf_nav_world.h"
 #include <string.h>
 #include <stdio.h>
 #include <vector>
+#include <unordered_map>
+#include <math.h>
 
 namespace tf_bot_escort_routes
 {
@@ -32,6 +37,8 @@ struct Route
 	std::vector<float> pts;		// x y z per node
 	std::vector<unsigned char> cover;
 	std::vector<int> nodes;
+	std::vector<Hall> halls;
+	std::vector<int> cells;
 	int zone = -1;
 	float len = 0.0f;
 	int count() const { return (int)( pts.size() / 3 ); }
@@ -41,7 +48,7 @@ struct Group
 	float centre[3] = {};
 	int zone = -1;
 	int nRoutes = 0;
-	Route route[tf_bot_flank::kMaxRoutes];
+	Route route[tf_bot_flank::kMaxCandidates];
 	bool done = false;
 };
 struct State
@@ -60,6 +67,121 @@ struct State
 	int clusters = 0;
 };
 State g;
+
+uint64_t HashPoints( const std::vector<float> &pts )
+{
+	uint64_t h = 0xcbf29ce484222325ull;
+	for( float f : pts )
+	{
+		const int32_t v = (int32_t)f;
+		const uint8_t *b = (const uint8_t *)&v;
+		for( int i = 0; i < 4; i++ )
+		{
+			h ^= b[i];
+			h *= 0x100000001b3ull;
+		}
+	}
+	return h;
+}
+
+// the long halls of a route (H153): for each point the farthest later point with a straight stretch between (every point within kHallStraightU of the line) and a clear line of sight (traced 48 u above the floor)
+// whose line is at least kLongHallU long; the next hall starts at the end of the last
+void FindHalls( Route &rt, int group, int routeIdx )
+{
+	static std::unordered_map<uint64_t, std::vector<Hall>> cache;
+	static int cacheGen = -1;
+	if( cacheGen != tf_nav_world::Generation())
+	{
+		cache.clear();
+		cacheGen = tf_nav_world::Generation();
+	}
+	const uint64_t key = HashPoints( rt.pts );
+	auto it = cache.find( key );
+	bool fresh = false;
+	if( it == cache.end())
+	{
+		std::vector<Hall> found;
+		float longestStraight = 0.0f, longestClear = 0.0f;
+		const int n = rt.count();
+		const float ( *pts )[3] = ( const float ( * )[3] )rt.pts.data();
+		for( int i = 0; i + 1 < n && (int)found.size() < 8; )
+		{
+			int bestJ = -1;
+			for( int j = i + 1; j < n; j++ )
+			{
+				if( !tf_bot_escort::StraightStretch( pts, i, j, tf_bot_escort::kHallStraightU ))
+					break;
+				const float dx = pts[j][0] - pts[i][0], dy = pts[j][1] - pts[i][1], dz = pts[j][2] - pts[i][2];
+				const float line = sqrtf( dx * dx + dy * dy + dz * dz );
+				if( line > longestStraight )
+					longestStraight = line;
+				if( !tf_bot_escort::IsLongHall( line ))
+					continue;
+				TraceResult tr;
+				UTIL_TraceLine( Vector( pts[i][0], pts[i][1], pts[i][2] + 48.0f ), Vector( pts[j][0], pts[j][1], pts[j][2] + 48.0f ), ignore_monsters, nullptr, &tr );
+				if( tr.flFraction >= 0.99f )
+				{
+					bestJ = j;
+					if( line > longestClear )
+						longestClear = line;
+				}
+			}
+			if( bestJ < 0 )
+			{
+				i++;
+				continue;
+			}
+			Hall h;
+			h.from = i;
+			h.to = bestJ;
+			h.nearEnd = Vector( pts[i][0], pts[i][1], pts[i][2] );
+			h.farEnd = Vector( pts[bestJ][0], pts[bestJ][1], pts[bestJ][2] );
+			h.lenU = ( h.farEnd - h.nearEnd ).Length();
+			found.push_back( h );
+			i = bestJ;
+		}
+		ALERT( at_console, "TFBOTFLANK hall-scan group=%d route=%d points=%d longest-straight=%.1f m longest-clear=%.1f m halls=%d\n", group, routeIdx, n, longestStraight / tf_bot_escort::kUnitsPerMeter, longestClear / tf_bot_escort::kUnitsPerMeter, (int)found.size());
+		it = cache.emplace( key, found ).first;
+		fresh = true;
+	}
+	rt.halls = it->second;
+	if( fresh )
+		for( const Hall &h : rt.halls )
+			ALERT( at_console, "TFBOTFLANK hall group=%d route=%d len=%.1f from=(%.0f %.0f %.0f) to=(%.0f %.0f %.0f)\n", group, routeIdx, h.lenU / tf_bot_escort::kUnitsPerMeter, h.nearEnd.x, h.nearEnd.y, h.nearEnd.z, h.farEnd.x, h.farEnd.y, h.farEnd.z );
+}
+
+// the 128 u cells of every 4th node of the route without its first and last 15 m (H158), at most kMaxCells, no repeats
+void MiddleCells( Route &rt )
+{
+	rt.cells.clear();
+	const int n = rt.count();
+	float total = 0.0f;
+	for( int i = 1; i < n; i++ )
+	{
+		const float dx = rt.pts[i * 3] - rt.pts[( i - 1 ) * 3], dy = rt.pts[i * 3 + 1] - rt.pts[( i - 1 ) * 3 + 1], dz = rt.pts[i * 3 + 2] - rt.pts[( i - 1 ) * 3 + 2];
+		total += sqrtf( dx * dx + dy * dy + dz * dz );
+	}
+	float run = 0.0f;
+	for( int i = 0; i < n && (int)rt.cells.size() < tf_bot_route_learn::kMaxCells; i++ )
+	{
+		if( i > 0 )
+		{
+			const float dx = rt.pts[i * 3] - rt.pts[( i - 1 ) * 3], dy = rt.pts[i * 3 + 1] - rt.pts[( i - 1 ) * 3 + 1], dz = rt.pts[i * 3 + 2] - rt.pts[( i - 1 ) * 3 + 2];
+			run += sqrtf( dx * dx + dy * dy + dz * dz );
+		}
+		if( i % 4 != 0 || run < tf_bot_flank::kTailLength || run > total - tf_bot_flank::kTailLength )
+			continue;
+		const int c = tf_bot_route_learn::CellKey( rt.pts[i * 3], rt.pts[i * 3 + 1], rt.pts[i * 3 + 2] );
+		bool have = false;
+		for( int v : rt.cells )
+			if( v == c )
+				have = true;
+		if( !have )
+			rt.cells.push_back( c );
+	}
+	if( rt.cells.empty() && n > 0 )		// a route shorter than 30 m: its middle point
+		rt.cells.push_back( tf_bot_route_learn::CellKey( rt.pts[( n / 2 ) * 3], rt.pts[( n / 2 ) * 3 + 1], rt.pts[( n / 2 ) * 3 + 2] ));
+}
 
 void Fill( Group &gr, int k, const tf_bot_routes::RouteSet &set, const int *zoneOf, int zone )
 {
@@ -90,6 +212,8 @@ void Fill( Group &gr, int k, const tf_bot_routes::RouteSet &set, const int *zone
 		delete[] buf;
 		rt.len = set.len[r];
 		rt.zone = zoneOf ? zoneOf[set.path[r]->nodes[set.path[r]->count - 1]] : zone;
+		FindHalls( rt, k, r );
+		MiddleCells( rt );
 	}
 	( void )k;
 }
@@ -218,6 +342,53 @@ int ZoneEntrances( int zone, float ( *out )[3], int cap )
 			out[i][a] = g.entrance[zone][i][a];
 	return n;
 }
+int Halls( int group, int route, Hall *out, int cap )
+{
+	if( group < 0 || group >= g.groups || route < 0 || route >= g.group[group].nRoutes || !out )
+		return 0;
+	const Route &rt = g.group[group].route[route];
+	const int n = (int)rt.halls.size() < cap ? (int)rt.halls.size() : cap;
+	for( int i = 0; i < n; i++ )
+		out[i] = rt.halls[i];
+	return n;
+}
+int HallCount( void )
+{
+	int n = 0;
+	if( !g.ready )
+		return 0;
+	for( int k = 0; k < g.groups; k++ )
+		for( int r = 0; r < g.group[k].nRoutes; r++ )
+			n += (int)g.group[k].route[r].halls.size();
+	return n;
+}
+bool RouteMiddle( int group, int route, float out[3] )
+{
+	if( group < 0 || group >= g.groups || route < 0 || route >= g.group[group].nRoutes )
+		return false;
+	const Route &rt = g.group[group].route[route];
+	if( rt.count() < 1 )
+		return false;
+	for( int a = 0; a < 3; a++ )
+		out[a] = rt.pts[( rt.count() / 2 ) * 3 + a];
+	return true;
+}
+int GroupCell( int group )
+{
+	if( group < 0 || group >= g.groups )
+		return 0;
+	return tf_bot_route_learn::CellKey( g.group[group].centre[0], g.group[group].centre[1], g.group[group].centre[2] );
+}
+int RouteCells( int group, int route, int *out, int cap )
+{
+	if( group < 0 || group >= g.groups || route < 0 || route >= g.group[group].nRoutes || !out )
+		return 0;
+	const Route &rt = g.group[group].route[route];
+	const int n = (int)rt.cells.size() < cap ? (int)rt.cells.size() : cap;
+	for( int i = 0; i < n; i++ )
+		out[i] = rt.cells[i];
+	return n;
+}
 int ZoneClusters( void ) { return g.clusters; }
 int ZoneRep( int zone ) { return zone >= 0 && zone < kMaxZones ? g.rep[zone] : -1; }
 int ClusterRoutes( int rep )
@@ -292,7 +463,19 @@ void Frame( const tf_bot::MissionFacts &f )
 		{
 			if( tf_hostage_server::MarkZoneGoals( goal, zoneOf, tf_nav::kMaxNodes, stage < tf_hostage_server::kStageInsideAny ? from : -1, stage, gpGlobals->time ) <= 0 )
 				continue;
-			const tf_bot_routes::Result r = tf_bot_routes::Find( from, -1, goal, tf_hostage_rules::kAbilityHostage, tf_hostage_server::HostageLinkCost(), (int)tf_teams::Team::SpecialForce, gpGlobals->time, set );
+			tf_bot_routes::FindOptions opt;		// P15cx.2 (H151, H158): up to 4 x route 1, up to 5 candidates, the middles compared (tf_dev_sf_old 1: the P15ct.4 search)
+			bool oldSearch = false;
+#ifdef TF_DEV_TESTS
+			oldSearch = tf_bot_flank_server::SfOld() || !tf_bot_flank_server::RescueOn();
+#endif
+			if( !oldSearch )
+			{
+				opt.maxDetour = tf_bot_flank::kHostageMaxDetour;
+				opt.attempts = 10;
+				opt.trimBothEnds = true;
+				opt.maxKeep = tf_bot_flank::kMaxCandidates;
+			}
+			const tf_bot_routes::Result r = tf_bot_routes::Find( from, -1, goal, tf_hostage_rules::kAbilityHostage, tf_hostage_server::HostageLinkCost(), (int)tf_teams::Team::SpecialForce, gpGlobals->time, set, opt );
 			if( r == tf_bot_routes::Result::Busy )
 			{
 				busy = true;
@@ -308,6 +491,7 @@ void Frame( const tf_bot::MissionFacts &f )
 			for( int r2 = 0; r2 < set.n; r2++ )
 				snprintf( lenText + strlen( lenText ), sizeof( lenText ) - strlen( lenText ), r2 ? "/%.0f" : "%.0f", set.len[r2] / tf_bot::kHostageUnitsPerMeter );
 			ALERT( at_console, "TFBOTH routes group=%d zone=%d routes=%d len=%s found=%d rejected=%d stage=%d\n", k, gr.zone, set.n, lenText, set.found, set.rejected, stage );
+			ALERT( at_console, "TFBOTFLANK escort-routes group=%d routes=%d found=%d rejected=%d detour=%.1f trim=%d len=%s\n", k, set.n, set.found, set.rejected, opt.maxDetour, opt.trimBothEnds ? 1 : 0, lenText );
 			set.Free();
 		}
 		if( !found && !busy )

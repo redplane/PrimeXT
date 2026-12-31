@@ -25,7 +25,7 @@ Vector FloorOf( int node )
 	return Vector( n.floor.x, n.floor.y, n.floor.z );
 }
 
-void TailOf( const tf_nav::Path &p, std::vector<tf_bot_flank::Link> &links, std::vector<float> &ls )
+void TailOf( const tf_nav::Path &p, std::vector<tf_bot_flank::Link> &links, std::vector<float> &ls, bool middle )
 {
 	std::vector<float> flat( (size_t)p.count * 3 );
 	for( int i = 0; i < p.count; i++ )
@@ -37,7 +37,8 @@ void TailOf( const tf_nav::Path &p, std::vector<tf_bot_flank::Link> &links, std:
 	}
 	links.resize( tf_bot_flank::kMaxTail );
 	ls.resize( tf_bot_flank::kMaxTail );
-	const int n = tf_bot_flank::TailLinks( p.nodes, ( const float ( * )[3] )flat.data(), p.count, links.data(), tf_bot_flank::kMaxTail, ls.data());
+	const int n = middle ? tf_bot_flank::MiddleLinks( p.nodes, ( const float ( * )[3] )flat.data(), p.count, links.data(), tf_bot_flank::kMaxTail, ls.data())
+		: tf_bot_flank::TailLinks( p.nodes, ( const float ( * )[3] )flat.data(), p.count, links.data(), tf_bot_flank::kMaxTail, ls.data());
 	links.resize( n );
 	ls.resize( n );
 }
@@ -75,7 +76,7 @@ float RouteCost::ExtraCost( int from, int slot ) const
 
 void RouteSet::Free( void )
 {
-	for( int i = 0; i < tf_bot_flank::kMaxRoutes; i++ )
+	for( int i = 0; i < tf_bot_flank::kMaxCandidates; i++ )
 	{
 		delete path[i];
 		path[i] = nullptr;
@@ -104,19 +105,22 @@ void Points( const tf_nav::Path &p, float ( *out )[3], int cap, int &n )
 	}
 }
 
-Result Find( int from, int to, const unsigned char *goal, tf_nav::AbilityMask mask, const tf_nav::ILinkCost *base, int dangerTeam, float now, RouteSet &out )
+Result Find( int from, int to, const unsigned char *goal, tf_nav::AbilityMask mask, const tf_nav::ILinkCost *base, int dangerTeam, float now, RouteSet &out, const FindOptions &opt )
 {
 	using tf_nav::Path;
 	using tf_nav::SearchResult;
 	out.Free();
+	if( opt.attempts > 5 )
+		tf_nav_world::GrantSearches( opt.attempts + 2 );		// P15cx.2: the hostage routes are searched once per round: this one call may use more than the frame's budget
 	auto search = [&]( Path &p, const tf_nav::ILinkCost *cost ) -> SearchResult
 	{
 		if( goal )
 			return tf_nav_world::FindPathToAny( from, goal, mask, nullptr, now, p, cost, dangerTeam );
 		return tf_nav_world::FindPath( from, to, mask, nullptr, now, p, cost, dangerTeam, false );
 	};
-	std::vector<tf_bot_flank::Link> tails[tf_bot_flank::kMaxRoutes];
-	std::vector<float> tailLens[tf_bot_flank::kMaxRoutes];
+	std::vector<tf_bot_flank::Link> tails[tf_bot_flank::kMaxCandidates];
+	std::vector<float> tailLens[tf_bot_flank::kMaxCandidates];
+	const int maxKeep = opt.maxKeep < 1 ? 1 : ( opt.maxKeep > tf_bot_flank::kMaxCandidates ? tf_bot_flank::kMaxCandidates : opt.maxKeep );
 	Path *mainP = new Path();
 	RouteCost plainCost( tf_nav_world::Graph(), base );
 	const SearchResult r1 = search( *mainP, &plainCost );
@@ -132,12 +136,12 @@ Result Find( int from, int to, const unsigned char *goal, tf_nav::AbilityMask ma
 	}
 	out.path[0] = mainP;
 	out.len[0] = RouteLength( *mainP );
-	TailOf( *mainP, tails[0], tailLens[0] );
+	TailOf( *mainP, tails[0], tailLens[0], opt.trimBothEnds );
 	// D10.1: the next routes: every route found so far (kept or not) makes its links dearer, so the next search goes elsewhere; a candidate is kept when it is not too long and distinct
 	RouteCost usedCost( tf_nav_world::Graph(), base );
 	usedCost.AddRoute( *mainP );
 	int routeCount = 1;
-	for( int attempt = 0; attempt < 5 && routeCount < tf_bot_flank::kMaxRoutes; attempt++ )
+	for( int attempt = 0; attempt < opt.attempts && routeCount < maxKeep; attempt++ )
 	{
 		Path *cand = new Path();
 		const SearchResult rk = search( *cand, &usedCost );
@@ -155,7 +159,7 @@ Result Find( int from, int to, const unsigned char *goal, tf_nav::AbilityMask ma
 		usedCost.AddRoute( *cand );
 		std::vector<tf_bot_flank::Link> ct;
 		std::vector<float> cl;
-		TailOf( *cand, ct, cl );
+		TailOf( *cand, ct, cl, opt.trimBothEnds );
 		bool distinct = true;
 		float worst = 0.0f;
 		for( int k = 0; k < routeCount; k++ )
@@ -163,11 +167,11 @@ Result Find( int from, int to, const unsigned char *goal, tf_nav::AbilityMask ma
 			const float s1 = tf_bot_flank::SharedTailShare( ct.data(), (int)ct.size(), cl.data(), tails[k].data(), (int)tails[k].size());
 			const float s2 = tf_bot_flank::SharedTailShare( tails[k].data(), (int)tails[k].size(), tailLens[k].data(), ct.data(), (int)ct.size());
 			worst = fmaxf( worst, fmaxf( s1, s2 ));
-			if( !tf_bot_flank::RoutesDistinct( ct.data(), (int)ct.size(), cl.data(), tails[k].data(), (int)tails[k].size(), tailLens[k].data()))
+			if( !( opt.trimBothEnds ? tf_bot_flank::RoutesDistinctMiddle : tf_bot_flank::RoutesDistinct )( ct.data(), (int)ct.size(), cl.data(), tails[k].data(), (int)tails[k].size(), tailLens[k].data()))
 				distinct = false;
 		}
 		const float len = RouteLength( *cand );
-		if( !tf_bot_flank::KeepRoute( out.len[0], len, distinct ))
+		if( !tf_bot_flank::KeepRoute( out.len[0], len, distinct, opt.maxDetour ))
 		{
 			out.rejected++;
 			ALERT( at_console, "TFBOTFLANK candidate rejected len=%.0f main=%.0f distinct=%d shared=%.2f\n", len, out.len[0], distinct ? 1 : 0, worst );

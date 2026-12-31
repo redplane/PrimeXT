@@ -20,7 +20,7 @@ namespace
 {
 const char *const kNames[(int)Event::Count] = {
 	"kill", "lucky-kill", "killed", "round-won", "round-lost", "match-end", "greeting", "waiting", "weather-rain", "weather-snow", "weather-night", "weather-storm", "zombie-taunt",
-	"flank", "retreat", "retreat-blind", "spotted", "reload", "backup", "planting", "planted", "defusing", "bomb-pickup", "follow-vip", "high-ground" };
+	"flank", "retreat", "retreat-blind", "spotted", "reload", "backup", "planting", "planted", "defusing", "bomb-pickup", "follow-vip", "high-ground", "route-clear", "route-hot" };
 
 std::string Trimmed( const char *v )
 {
