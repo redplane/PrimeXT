@@ -51,7 +51,11 @@ int ZoneCount( void );
 int Zones( tf_hostage_rules::Zone *out, int cap );		// P15ct.3: the rescue zones of the map (boxes), at most cap; returns the count
 int RecordOrigins( float ( *out )[3], int cap );		// P15ct.3: the map's hostage records (origins), at most cap; returns the count
 // P15cq.6 (H73, D6.2): the nearest rescue zone within `range` (a straight line to its box) that a hostage's eye sees: a clear line to the zone's rescue point or to the middle of its box. zone, point (the floor under the middle) and dist are set
-bool ZoneSeenFrom( const Vector &eye, float range, int &zone, Vector &point, float &dist );
+bool ZoneSeenFrom( const Vector &eye, float range, int &zone, Vector &point, float &dist );	// P15cx.1: the first of ZonesSeenFrom
+// P15cx.1 (H144): every zone whose box is within `range` of the eye (straight line to the nearest box point) and that a clear line from the eye reaches at one of at most 7 sampled points
+// (the rescue point, the nearest box point and the four upper corners pulled 8 u inside, the middle; ignore_monsters, ignore_glass: a window counts, a wall does not); sorted by distance, at most cap written
+struct SeenZone { int zone; float straightU; Vector point; };	// point: the floor under the middle of the zone
+int ZonesSeenFrom( const Vector &eye, float range, SeenZone *out, int cap );
 // P15cq.6 (D6.3): the waypoint a hostage runs to for the zone: a node just inside it in the hostage graph of fromNode, else an approach node of that zone (the walk goes on to the zone's middle); false = none
 bool ZoneGoalNode( int zone, int fromNode, float now, int &node, bool &inside, const int *skip = nullptr, int nSkip = 0 );	// P15ct.8: skip = nodes not to pick (a goal whose last stretch was walked in vain)
 bool ZoneCentre( int i, Vector &out );		// the middle of zone i (tests)
@@ -77,6 +81,8 @@ float SinceFight( const Vector &at, float radius );		// seconds since the newest
 enum class RunEvent : unsigned char { Started = 0, RescuedAlone, EndedUnsafe, Hid };
 void NoteRun( RunEvent e );					// counted per round (the round summary line of ResetRound)
 void RunCounts( int &started, int &rescued, int &unsafe, int &hid );
+void NoteRunAhead( void );					// P15cx.1 (H146): a run that started from Led by Special Force (counted per round, "ahead=" of the round summary)
+void NoteHold( const char *why );				// P15cx.1: a zone-run check that held for this reason (counted per round, "holds=" of the round summary: checks, one per hostage per second)
 #ifdef TF_DEV_TESTS
 void NoteRunCost( float us );				// AC9 evidence: one call of the zone-run code took us microseconds (summed per frame; the round summary prints the worst frame)
 #endif						// the hand-overs of the round so far
