@@ -34,23 +34,56 @@ float PushSpeed( tf_damage_kind::Kind k, float damage, float legacyForce )
 	return cap * share;
 }
 
-float ZombieShoveMax( tf_damage_kind::Kind k )
+namespace
+{
+// P15cw.1: one row per gun kind (the human: a shotgun pushes harder than every other gun); a shotgun pull counts per pull, all its pellets summed
+const GunShove kGunShove[] = {
+	{ tf_magazines::Kind::Shotgun, 1.75f, 60.0f },
+	{ tf_magazines::Kind::SecondaryShotgun, 1.75f, 60.0f },
+	{ tf_magazines::Kind::Sniper, 1.2f, 30.0f },
+	{ tf_magazines::Kind::Rifle, 1.0f, 30.0f },
+	{ tf_magazines::Kind::Marksman, 1.0f, 30.0f },
+	{ tf_magazines::Kind::Smg, 0.9f, 30.0f },
+	{ tf_magazines::Kind::Pistol, 0.8f, 30.0f },
+};
+const GunShove kNoGun = { tf_magazines::Kind::None, 1.0f, 30.0f };
+}
+
+int GunShoveRowCount( void )
+{
+	return (int)( sizeof( kGunShove ) / sizeof( kGunShove[0] ));
+}
+
+const GunShove &GunShoveRowAt( int i )
+{
+	return kGunShove[i];
+}
+
+const GunShove &GunShoveFor( tf_magazines::Kind k )
+{
+	for( int i = 0; i < GunShoveRowCount(); i++ )
+		if( kGunShove[i].kind == k )
+			return kGunShove[i];
+	return kNoGun;
+}
+
+float ZombieShoveMax( tf_damage_kind::Kind k, tf_magazines::Kind gun )
 {
 	switch( k )
 	{
-	case tf_damage_kind::Kind::Bullet:
+	case tf_damage_kind::Kind::Bullet: return kZombieHitMaxMps * kInchesPerMeter * GunShoveFor( gun ).scale;
 	case tf_damage_kind::Kind::Melee: return kZombieHitMaxMps * kInchesPerMeter;
 	case tf_damage_kind::Kind::Explosion: return kZombieBlastMaxMps * kInchesPerMeter;
 	default: return 0.0f;
 	}
 }
 
-float ZombieShoveSpeed( tf_damage_kind::Kind k, float damage )
+float ZombieShoveSpeed( tf_damage_kind::Kind k, float damage, tf_magazines::Kind gun )
 {
-	const float cap = ZombieShoveMax( k );
+	const float cap = ZombieShoveMax( k, gun );
 	if( !( damage > 0.0f ) || !( cap > 0.0f ))
 		return 0.0f;
-	const float full = k == tf_damage_kind::Kind::Explosion ? kZombieBlastFullDamage : kZombieHitFullDamage;
+	const float full = k == tf_damage_kind::Kind::Explosion ? kZombieBlastFullDamage : ( k == tf_damage_kind::Kind::Bullet ? GunShoveFor( gun ).fullDamage : kZombieHitFullDamage );
 	float share = damage >= full ? 1.0f : damage / full;
 	if( share < kZombieMinShare )
 		share = kZombieMinShare;
@@ -67,7 +100,7 @@ ShoveOut ZombieShove( const ShoveIn &in )
 		return o;
 	if( !( in.strength > 0.0f ) || in.strength > 3.0e38f )
 		return o;
-	const float push = ZombieShoveSpeed( in.kind, in.damage ) * in.strength;
+	const float push = ZombieShoveSpeed( in.kind, in.damage, in.gun ) * in.strength;
 	if( !( push > 0.0f ) || !( in.vx == in.vx ) || !( in.vy == in.vy ))
 		return o;
 	const float ax = in.awayX / len, ay = in.awayY / len;
@@ -80,7 +113,7 @@ ShoveOut ZombieShove( const ShoveIn &in )
 	}
 	vx += ax * push;
 	vy += ay * push;
-	const float cap = ZombieShoveMax( in.kind ) * in.strength, along = vx * ax + vy * ay;
+	const float cap = ZombieShoveMax( in.kind, in.gun ) * in.strength, along = vx * ax + vy * ay;
 	if( along > cap )	// his speed away from the attacker never exceeds the maximum; the sideways part is kept
 	{
 		vx -= ax * ( along - cap );

@@ -35,6 +35,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_mission_result.h"
 #include "tf_damage_kind.h"
 #include "tf_knockback.h"
+#include "weapons/tf_magazines.h"
 #include "tf_weather_light.h"
 #include "tf_sprint_fx.h"	// P15cr.1
 #include "tf_sprint_fx_client.h"
@@ -948,31 +949,32 @@ void TestZombieShove( void )
 	using tf_damage_kind::Kind;
 	namespace kb = tf_knockback;
 	const float nan = std::numeric_limits<float>::quiet_NaN();
-	const float hit = 4.5f * 39.37f, blast = 6.0f * 39.37f;
+	const float hit = 6.75f * 39.37f, blast = 9.0f * 39.37f;
 	Check( Near( kb::ZombieShoveSpeed( Kind::Bullet, 30 ), hit, 0.01f ) && Near( kb::ZombieShoveSpeed( Kind::Bullet, 15 ), hit * 0.5f, 0.01f ) && Near( kb::ZombieShoveSpeed( Kind::Bullet, 5 ), hit * 0.25f, 0.01f )
-		&& Near( kb::ZombieShoveSpeed( Kind::Melee, 200 ), hit, 0.01f ), "ZombieShoveSpeed: bullet 30 -> 177.2, 15 -> 88.6, 5 -> 44.3 (floor), melee 200 -> 177.2 (cap)" );
+		&& Near( kb::ZombieShoveSpeed( Kind::Melee, 200 ), hit, 0.01f ), "ZombieShoveSpeed: bullet 30 -> 265.7, 15 -> 132.9, 5 -> 66.4 (floor), melee 200 -> 265.7 (cap)" );
 	Check( Near( kb::ZombieShoveSpeed( Kind::Explosion, 100 ), blast, 0.01f ) && Near( kb::ZombieShoveSpeed( Kind::Explosion, 30 ), blast * 0.3f, 0.01f ) && Near( kb::ZombieShoveSpeed( Kind::Explosion, 10 ), blast * 0.25f, 0.01f ),
-		"ZombieShoveSpeed: explosion 100 -> 236.2, 30 -> 70.9, 10 -> 59.1 (floor)" );
+		"ZombieShoveSpeed: explosion 100 -> 354.3, 30 -> 106.3, 10 -> 88.6 (floor)" );
 	Check( kb::ZombieShoveSpeed( Kind::Concussion, 100 ) == 0 && kb::ZombieShoveSpeed( Kind::Other, 100 ) == 0 && kb::ZombieShoveSpeed( Kind::Bullet, 0 ) == 0 && kb::ZombieShoveSpeed( Kind::Bullet, -5 ) == 0 && kb::ZombieShoveSpeed( Kind::Bullet, nan ) == 0,
 		"ZombieShoveSpeed: concussion, other, damage 0, negative and NaN -> 0" );
 	{	// standing: v = 118 along a
 		const kb::ShoveOut o = kb::ZombieShove( { Kind::Bullet, 40, 0, 0, 10, 0, 10.0f, -1.0f } );
-		Check( o.shoved && Near( o.vx, hit, 0.01f ) && Near( o.vy, 0, 0.01f ) && Near( o.push, hit, 0.01f ) && Near( o.staggerUntil, 10.25f, 0.0001f ), "ZombieShove: a standing zombie goes 177.2 u/s along the away direction, stagger until now + 0.25" );
+		Check( o.shoved && Near( o.vx, hit, 0.01f ) && Near( o.vy, 0, 0.01f ) && Near( o.push, hit, 0.01f ) && Near( o.staggerUntil, 10.3125f, 0.0001f ), "ZombieShove: a standing zombie goes 265.7 u/s along the away direction, stagger until now + 0.3125" );
 	}
 	{	// running at the attacker: toward part removed
 		const kb::ShoveOut o = kb::ZombieShove( { Kind::Bullet, 40, -250, 0, 1, 0, 10.0f, -1.0f } );
-		Check( o.shoved && Near( o.vx, hit, 0.01f ), "ZombieShove: a zombie running 250 at the attacker ends 177.2 away (the toward part removed)" );
+		Check( o.shoved && Near( o.vx, hit, 0.01f ), "ZombieShove: a zombie running 250 at the attacker ends 265.7 away (the toward part removed)" );
 	}
 	{	// sideways kept; moving away capped
 		const kb::ShoveOut a = kb::ZombieShove( { Kind::Bullet, 40, 0, 100, 1, 0, 10.0f, -1.0f } );
-		const kb::ShoveOut b = kb::ZombieShove( { Kind::Bullet, 40, 200, 0, 1, 0, 10.0f, -1.0f } );
-		Check( Near( a.vy, 100, 0.01f ) && Near( a.vx, hit, 0.01f ) && Near( b.vx, hit, 0.01f ), "ZombieShove: sideways speed kept; speed away already 200 is capped to 177.2" );
+		const kb::ShoveOut b = kb::ZombieShove( { Kind::Bullet, 40, 300, 0, 1, 0, 10.0f, -1.0f } );
+		Check( Near( a.vy, 100, 0.01f ) && Near( a.vx, hit, 0.01f ) && Near( b.vx, hit, 0.01f ), "ZombieShove: sideways speed kept; speed away already 300 is capped to 265.7" );
 	}
 	{	// interval
 		const kb::ShoveOut a = kb::ZombieShove( { Kind::Bullet, 40, 5, 6, 1, 0, 10.74f, 10.0f } );
 		const kb::ShoveOut b = kb::ZombieShove( { Kind::Bullet, 40, 5, 6, 1, 0, 10.75f, 10.0f } );
 		Check( !a.shoved && a.vx == 5 && a.vy == 6 && b.shoved, "ZombieShove: inside 0.75 s of the last shove nothing (0.74 s, velocity unchanged); at 0.75 s shoved" );
 	Check( kb::kZombieHitFullDamage < 40.0f && kb::kZombieShoveInterval < 1.0f && kb::kZombieStaggerSeconds > 0.15f, "P15cp.4: the stronger knockback (full damage below 40, interval below 1.0 s, stagger above 0.15 s) cannot be reverted silently" );
+	Check( kb::kZombieHitMaxMps == 6.75f && kb::kZombieBlastMaxMps == 9.0f && kb::kZombieStaggerSeconds == 0.3125f && kb::kZombieShoveInterval == 0.75f && kb::kZombieStaggerFactor == 0.2f, "P15cw.1: hit 6.75 m/s, blast 9.0 m/s, stagger 0.3125 s, interval 0.75 s cannot be reverted silently" );
 	}
 	{	// zero direction, NaN, concussion, diagonal
 		const kb::ShoveOut z = kb::ZombieShove( { Kind::Bullet, 40, 5, 6, 0, 0, 10.0f, -1.0f } );
@@ -980,6 +982,72 @@ void TestZombieShove( void )
 		const kb::ShoveOut n = kb::ZombieShove( { Kind::Bullet, 40, 5, 6, 1, 0, std::numeric_limits<float>::quiet_NaN(), -1.0f } );
 		const kb::ShoveOut d = kb::ZombieShove( { Kind::Explosion, 100, 0, 0, 3, 4, 10.0f, -1.0f } );
 		Check( !z.shoved && !c.shoved && !n.shoved && d.shoved && Near( d.vx, blast * 0.6f, 0.01f ) && Near( d.vy, blast * 0.8f, 0.01f ), "ZombieShove: zero direction, concussion and NaN time are not shoved; an unnormalised direction (3, 4) is normalised" );
+	}
+}
+
+// P15cw.1 (human 2027-01-01: "shotguns must have stronger push back than smg, rifle"): the bullet shove by gun kind
+void TestZombieShoveByKind( void )
+{
+	namespace kb = tf_knockback;
+	const float base = 6.75f * 39.37f;
+	typedef tf_magazines::Kind GK;
+	const struct { GK k; float scale, full; } rows[] = {
+		{ GK::Shotgun, 1.75f, 60 }, { GK::SecondaryShotgun, 1.75f, 60 }, { GK::Sniper, 1.2f, 30 }, { GK::Rifle, 1.0f, 30 },
+		{ GK::Marksman, 1.0f, 30 }, { GK::Smg, 0.9f, 30 }, { GK::Pistol, 0.8f, 30 } };
+	Check( kb::GunShoveRowCount() == 7, "GunShove: seven kind rows" );
+	bool rowsOk = true;
+	for( const auto &r : rows )
+	{
+		const kb::GunShove &g = kb::GunShoveFor( r.k );
+		rowsOk = rowsOk && g.kind == r.k && g.scale == r.scale && g.fullDamage == r.full;
+	}
+	Check( rowsOk, "GunShove: shotgun and secondary shotgun 1.75 full at 60, sniper 1.2, rifle and marksman 1.0, smg 0.9, pistol 0.8 (full at 30)" );
+	const kb::GunShove &none = kb::GunShoveFor( GK::None );
+	Check( none.scale == 1.0f && none.fullDamage == 30.0f && kb::GunShoveFor( GK::Count ).scale == 1.0f, "GunShove: None and an unknown kind -> 1.0 full at 30" );
+	namespace dk = tf_damage_kind;
+	Check( Near( kb::ZombieShoveSpeed( dk::Kind::Bullet, 60, GK::Shotgun ), base * 1.75f, 0.01f ) && Near( kb::ZombieShoveSpeed( dk::Kind::Bullet, 60, GK::Shotgun ), 465.1f, 0.1f )
+		&& Near( kb::ZombieShoveSpeed( dk::Kind::Bullet, 90, GK::Shotgun ), 465.1f, 0.1f ) && Near( kb::ZombieShoveSpeed( dk::Kind::Bullet, 30, GK::Shotgun ), 232.5f, 0.1f )
+		&& Near( kb::ZombieShoveSpeed( dk::Kind::Bullet, 5, GK::Shotgun ), 116.3f, 0.1f ), "ZombieShoveSpeed shotgun: 60 -> 465.1, 90 -> 465.1 (cap), 30 -> 232.5, 5 -> 116.3 (floor)" );
+	Check( kb::ZombieShoveSpeed( dk::Kind::Bullet, 45, GK::SecondaryShotgun ) == kb::ZombieShoveSpeed( dk::Kind::Bullet, 45, GK::Shotgun ), "ZombieShoveSpeed: the secondary shotgun is the shotgun" );
+	Check( Near( kb::ZombieShoveSpeed( dk::Kind::Bullet, 30, GK::Sniper ), 318.9f, 0.1f ) && Near( kb::ZombieShoveSpeed( dk::Kind::Bullet, 30, GK::Rifle ), 265.7f, 0.1f )
+		&& Near( kb::ZombieShoveSpeed( dk::Kind::Bullet, 30, GK::Marksman ), 265.7f, 0.1f ) && Near( kb::ZombieShoveSpeed( dk::Kind::Bullet, 30, GK::None ), 265.7f, 0.1f )
+		&& Near( kb::ZombieShoveSpeed( dk::Kind::Bullet, 30, GK::Smg ), 239.2f, 0.1f ) && Near( kb::ZombieShoveSpeed( dk::Kind::Bullet, 30, GK::Pistol ), 212.6f, 0.1f ),
+		"ZombieShoveSpeed at 30: sniper 318.9, rifle = marksman = none 265.7, smg 239.2, pistol 212.6" );
+	Check( kb::ZombieShoveSpeed( dk::Kind::Melee, 30, GK::Shotgun ) == base && kb::ZombieShoveSpeed( dk::Kind::Explosion, 100, GK::Pistol ) == 9.0f * 39.37f
+		&& kb::ZombieShoveMax( dk::Kind::Melee, GK::Shotgun ) == base && kb::ZombieShoveMax( dk::Kind::Concussion, GK::Shotgun ) == 0.0f, "ZombieShove: the gun kind is ignored for melee and explosion; concussion never shoves" );
+	// order: the shotgun above every other kind (max, and at the same damage from 30 up), every kind above P15cp.4's 177.2
+	bool order = true, above = true;
+	const float sgMax = kb::ZombieShoveMax( dk::Kind::Bullet, GK::Shotgun );
+	for( int i = 0; i < kb::GunShoveRowCount(); i++ )
+	{
+		const GK k = kb::GunShoveRowAt( i ).kind;
+		above = above && kb::ZombieShoveMax( dk::Kind::Bullet, k ) > 177.2f;
+		if( k == GK::Shotgun || k == GK::SecondaryShotgun )
+			continue;
+		order = order && sgMax > kb::ZombieShoveMax( dk::Kind::Bullet, k );
+		for( float d = 60.0f; d <= 120.0f; d += 5.0f )	// from the shotgun's full damage (a pull of 30 gives half of its max, below a rifle bullet: the design table)
+			order = order && kb::ZombieShoveSpeed( dk::Kind::Bullet, d, GK::Shotgun ) > kb::ZombieShoveSpeed( dk::Kind::Bullet, d, k );
+	}
+	Check( order, "P15cw.1: the shotgun shove is above every other kind's max and above every kind's push at the same damage from 60 up (the shotgun's full damage)" );
+	Check( above, "P15cw.1: every kind's max is above 177.2 (stronger than P15cp.4)" );
+	bool covered = true;
+	for( int i = 0; i < tf_magazines::RowCount(); i++ )
+	{
+		const tf_magazines::Kind k = tf_magazines::RowAt( i ).kind;
+		bool has = false;
+		for( int j = 0; j < kb::GunShoveRowCount(); j++ )
+			has = has || kb::GunShoveRowAt( j ).kind == k;
+		covered = covered && has;
+	}
+	Check( covered, "every gun of tf_magazines maps to a GunShove row" );
+	{	// ShoveIn::gun reaches ZombieShove, strength on top
+		kb::ShoveIn in = { dk::Kind::Bullet, 60, 0, 0, 1, 0, 10.0f, -1.0f };
+		in.gun = GK::Shotgun;
+		const kb::ShoveOut o = kb::ZombieShove( in );
+		in.strength = 0.8f;
+		in.stagger = false;
+		const kb::ShoveOut n = kb::ZombieShove( in );
+		Check( o.shoved && Near( o.vx, 465.1f, 0.1f ) && Near( n.vx, 372.0f, 0.1f ) && n.staggerUntil == 0.0f, "ZombieShove: ShoveIn::gun Shotgun 60 -> 465.1; nemesis 0.8 -> 372.0, no stagger" );
 	}
 }
 
@@ -1145,6 +1213,7 @@ void ZombieSelfTest_f( void )
 	TestRoundDecisions();
 	TestZombieAssets();
 	TestZombieShove();
+	TestZombieShoveByKind();	// P15cw.1
 	TestShoveAllowedClimbing();		// P15cp.3
 	TestStaggerKey();
 	TestHealInputs();

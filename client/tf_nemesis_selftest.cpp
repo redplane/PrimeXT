@@ -2,7 +2,7 @@
 tf_nemesis_selftest.cpp - tf_nemesis_selftest console command (Tactical Force P15cs.1)
 Compiled only when TF_DEV_TESTS is defined (never in release builds). Prints PASS or FAIL per case and a summary line.
 Exercises the Nemesis round: the Zombie type and round kind (game_shared/tf_zombie_type.h), the Nemesis class row (tf_zombie_class.h), the heal cap (tf_zombie_rules.h), the pure rules
-(tf_nemesis_rules.h and the dispatchers of tf_survivor_rules.h), the half shove (tf_knockback.h) and the five-cell health field (hud_panels.h).
+(tf_nemesis_rules.h and the dispatchers of tf_survivor_rules.h), the 80 % shove (tf_knockback.h) and the five-cell health field (hud_panels.h).
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -79,7 +79,7 @@ void TestNemesisClassRow( void )
 	Check( nem->heal.delay == 3.0f && nem->heal.period == 3.0f && nem->heal.amount == 300 && nem->heal.capPercent == 75 && cl->heal.capPercent == 50, "Nemesis row: heal 300 every 3 s up to 75 % (Classic 50 %)" );
 	Check( nem->skill.kind == zc::SkillKind::Sprint && NearF( nem->skill.speed, 275.0f ) && nem->skill.duration == 10.0f && nem->skill.cooldown == 20.0f && nem->skill.healthCost == 0, "Nemesis row: the free sprint, 275 u/s, 10 s, 20 s cooldown" );
 	Check( !strcmp( nem->physKey, "2" ) && !strcmp( nem->physKeySkill, "2s" ) && !strcmp( cl->physKey, "1" ), "Nemesis row: physics key 2 / 2s" );
-	Check( nem->handDamageScale == 2.0f && nem->shoveScale == 0.5f && !nem->staggers && !nem->infects && NearF( nem->skillGravity, 0.8f ), "Nemesis row: double hand, half shove, no stagger, no infection, gravity 0.8 in the skill" );
+	Check( nem->handDamageScale == 2.0f && NearF( nem->shoveScale, 0.8f ) && !nem->staggers && !nem->infects && NearF( nem->skillGravity, 0.8f ), "Nemesis row: double hand, 80 % shove, no stagger, no infection, gravity 0.8 in the skill" );
 	Check( cl->handDamageScale == 1.0f && cl->shoveScale == 1.0f && cl->staggers && cl->infects && cl->skillGravity == 1.0f, "Classic row: the new fields are neutral" );
 	bool skill = true;
 	const zc::Def *a = zc::FromPhysKey( "2", skill );
@@ -187,24 +187,24 @@ void TestNemesisShove( void )
 	using tf_damage_kind::Kind;
 	tf_knockback::ShoveIn in = { Kind::Bullet, 30.0f, 0, 0, 1.0f, 0, 10.0f, -1.0f };
 	tf_knockback::ShoveOut o = tf_knockback::ZombieShove( in );
-	Check( o.shoved && NearF( o.push, 177.16f, 0.1f ) && NearF( o.staggerUntil, 10.25f ), "ZombieShove: the defaults are the zombie shove (177.2 u/s, 0.25 s stagger)" );
-	in.strength = 0.5f;
+	Check( o.shoved && NearF( o.push, 265.7f, 0.1f ) && NearF( o.staggerUntil, 10.3125f ), "ZombieShove: the defaults are the zombie shove (265.7 u/s, 0.3125 s stagger)" );
+	in.strength = 0.8f;	// P15cw.1: the nemesis row
 	in.stagger = false;
 	o = tf_knockback::ZombieShove( in );
-	Check( o.shoved && NearF( o.push, 88.58f, 0.1f ) && NearF( o.vx, 88.58f, 0.1f ) && o.staggerUntil == 0.0f, "ZombieShove: strength 0.5 halves a bullet of 30 (88.6 u/s) and a nemesis is not staggered" );
+	Check( o.shoved && NearF( o.push, 212.6f, 0.1f ) && NearF( o.vx, 212.6f, 0.1f ) && o.staggerUntil == 0.0f, "ZombieShove: strength 0.8 gives a bullet of 30 212.6 u/s and a nemesis is not staggered" );
 	in.kind = Kind::Explosion;
 	in.damage = 100.0f;
 	o = tf_knockback::ZombieShove( in );
-	Check( o.shoved && NearF( o.push, 118.11f, 0.1f ), "ZombieShove: strength 0.5 halves an explosion of 100 (118.1 u/s)" );
+	Check( o.shoved && NearF( o.push, 283.5f, 0.1f ), "ZombieShove: strength 0.8 gives an explosion of 100 283.5 u/s" );
 	in.kind = Kind::Melee;
 	in.damage = 1.0f;
 	o = tf_knockback::ZombieShove( in );
-	Check( o.shoved && NearF( o.push, 177.16f * 0.25f * 0.5f, 0.1f ), "ZombieShove: the quarter floor is halved too (22.1 u/s at 1 damage)" );
+	Check( o.shoved && NearF( o.push, 265.7f * 0.25f * 0.8f, 0.1f ), "ZombieShove: the quarter floor is scaled too (53.1 u/s at 1 damage)" );
 	in.kind = Kind::Bullet;
 	in.damage = 30.0f;
 	in.vx = 500.0f;
 	o = tf_knockback::ZombieShove( in );
-	Check( o.vx <= 88.6f + 0.1f, "ZombieShove: his speed away from the attacker never passes the halved cap" );
+	Check( o.vx <= 212.6f + 0.1f, "ZombieShove: his speed away from the attacker never passes the 80 % cap" );
 	in.vx = 0.0f;
 	in.kind = Kind::Concussion;
 	Check( !tf_knockback::ZombieShove( in ).shoved, "ZombieShove: a flashbang shoves nobody" );

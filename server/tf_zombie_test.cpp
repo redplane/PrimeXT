@@ -13,10 +13,14 @@ tf_zombie_test.cpp - Tactical Force P15ci.1: tf_test_zombie (test build only)
   tf_test_zombie skill arm|check|low [n]: (P15ci.4) arm presses the skill of a Ready zombie (Started, nothing paid, P15cr.1); check (any time later) reads the clock against the time since: Active and 275 u/s up to 10 s,
                            250 u/s and a refused press in the cooldown, Ready from 30 s; low: a press at 1 HP starts the sprint (P15cr.1: no NoHealth), the health stays and the press is not a hurt
   tf_test_zombie ammo:    (P15cw.2) the spare rounds of a human at spawn in a Zombie match: floors 90 (5.56, 7.62x39, 7.62 NATO), 120 (9x19), 56 (12-gauge), packs on top, a pick-up, a bot
+  tf_test_zombie knock guns [zombie [human]]: (P15cw.1) a real M3 pull, a Glock 18 bullet and an AWP bullet (TF_FireBullets) on a zombie: the shove of each gun kind (465.1 / <= 212.6 / 318.9 u/s); run it on its own (after `knock` the zombie infects the host)
   tf_test_zombie knock [zombie [human]]: (P15ci.8) a human's bullet, frag, flashbang and fall damage on a zombie of a Live round: the shove, the cap, the stagger key, the 0.75 s interval
-  tf_test_zombie knock check [n]: the stagger key is off again (0.25 s or more after knock)
+  tf_test_zombie knock check [n]: the stagger key is off again (0.3125 s or more after knock)
   tf_test_zombie chase [runs]: (P15cp.4) armed until a Live round has a zombie and a human: the human (a frozen, godded shooter) stands still; the zombie is put 25 m away on flat open ground and hunts him;
                            `runs` runs without a shot (the control), then `runs` runs with one 30-damage rifle bullet every 0.1 s; per run the arrival time (the zombie within 130 u, before his knife reaches the human); a summary line
+  tf_test_zombie stepback [runs] [rifle|shotgun|pistol|sniper ...] (up to 4 kinds in a row): (P15cw.1) armed until a Live round has a zombie and a human: the human (godded, frozen) holds the gun of the kind (rifle weapon_ak47, shotgun weapon_m3,
+                           pistol weapon_glock18, sniper weapon_awp) and hits a still zombie 6 m away once (rifle / pistol / sniper: one bullet of 30; shotgun: one real 6-pellet pull); logs
+                           `TFZOMBIETEST stepback run= kind= travel= peak=` (metres the zombie reaches away from where he stood, within 0.6 s of the hit; his bot holds forward at the human) and a summary per kind
   tf_test_zombie regen [zombie]: (P15ci.8) a simulated clock (Frame run with a fake time): hurt every 2 s, a 0.4 hit, refused damage, a swing, resets; the first heal against the last hit
   tf_test_zombie sprintfx [zombie]: (P15cr.1) clientdata vuser2.y is 1 while the sprint runs and 0 before, after the 10 s and after Humanize
   tf_test_zombie blink [zombie [human]]: (P15ci.8) AddToFullPack sends renderfx 75 for a zombie below 20 % to a human host only; the heal across 20 %; no-side viewer
@@ -49,6 +53,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/knife.h"
 #include "weapons/ak47.h"
+#include "weapons/m3.h"
+#include "tf_bullets.h"
+#include "weapons/tf_weapon_switch.h"
 #include "tf_zombie_class.h"
 #include "tf_player_melee.h"
 #include "tf_player_grenade.h"
@@ -727,12 +734,84 @@ void TestKnockClimb( void )
 	tf_zombie_server::DevResetHeal( z );
 	z->pev->velocity = Vector( 0, 0, 0 );
 	z->TakeDamage( h->pev, h->pev, 30.0f, DMG_BULLET );
-	Check( z->pev->velocity.Length2D() > cap * 0.9f && tf_zombie_server::Staggered( z ), "knock climb: the same zombie on open ground is shoved 177.2 u/s and staggers" );
+	Check( z->pev->velocity.Length2D() > cap * 0.9f && tf_zombie_server::Staggered( z ), "knock climb: the same zombie on open ground is shoved 265.7 u/s and staggers" );
 	ALERT( at_console, "TFZOMBIETEST knock climb ledge-node=%d open-node=%d zombie=%d human=%d\n", ledgeNode, open, z->entindex(), h->entindex());
+}
+
+bool GiveGun( CBasePlayer *p, const char *classname );	// below, with the chase
+
+// tf_test_zombie knock guns [zombie [human]] (P15cw.1): a real M3 pull (6 pellets) from 40 u, a Glock 18 bullet and an AWP bullet through TF_FireBullets / ApplyMultiDamage: the shove of each gun kind
+void TestKnockGuns( void )
+{
+	namespace kb = tf_knockback;
+	if( !tf_zombie_server::MatchOn() || !tf_zombie_server::RoundLive() || tf_zombie_server::Phase() != tf_zombie_rules::ZPhase::Live )
+	{
+		Check( false, "knock guns: needs a Live Zombie round (the first zombies picked)" );
+		return;
+	}
+	CBasePlayer *z = ArgPlayer( 3 );
+	if( !z || !tf_zombie_server::IsZombie( z ))
+		z = ZombieOf( nullptr );
+	CBasePlayer *h = ArgPlayer( 4 ) ? ArgPlayer( 4 ) : Human( nullptr, nullptr );
+	if( !z || !h || !tf_zombie_server::IsHuman( h ))
+	{
+		Check( false, "knock guns: needs a living zombie and a living human" );
+		return;
+	}
+	const struct { const char *cls; int bullet, pellets; float dist; tf_magazines::Kind kind; const char *name; } rows[] = {
+		{ "weapon_m3", BULLET_PLAYER_12GAUGE, M3_PELLETS, M3_DISTANCE, tf_magazines::Kind::Shotgun, "M3 pull" },
+		{ "weapon_glock18", BULLET_PLAYER_9MM_GLOCK18, 1, 8192.0f, tf_magazines::Kind::Pistol, "Glock 18 bullet" },
+		{ "weapon_awp", BULLET_PLAYER_338MAG, 1, 8192.0f, tf_magazines::Kind::Sniper, "AWP bullet" },
+	};
+	for( const auto &r : rows )
+	{
+		if( !GiveGun( h, r.cls ))
+		{
+			Check( false, r.name );
+			ALERT( at_console, "TFZOMBIETEST knock guns: %s was not given (is its model installed?)%c", r.cls, 10 );
+			continue;
+		}
+		z->pev->health = z->pev->max_health = 2500.0f;
+		tf_zombie_server::DevResetHeal( z );
+		for( int turn = 0; turn < 4; turn++ )	// Face turns a quarter each call: take the way with a clear line from the eye to the zombie (a wall there would stop the pellets) and flat ground under him
+		{
+			Face( h, z );
+			TraceResult clear;
+			UTIL_TraceLine( h->EyePosition(), z->pev->origin + Vector( 0, 0, 10.0f ), ignore_monsters, h->edict(), &clear );
+			if( clear.flFraction >= 1.0f && !tf_zombie_server::OnClimbLedge( z ))	// and not on a narrow climb ledge (P15cp.3: no shove there)
+				break;
+		}
+		z->pev->velocity = g_vecZero;
+		z->pev->flags |= FL_ONGROUND;
+		Vector dir = z->pev->origin - h->pev->origin;
+		dir.z = 0.0f;
+		dir = dir.Normalize();
+		const Vector src = h->EyePosition();
+		Vector aim = ( z->pev->origin + Vector( 0, 0, 10.0f ) - src ).Normalize();
+		Vector right = CrossProduct( Vector( 0, 0, 1 ), aim ).Normalize();
+		const Vector up = CrossProduct( aim, right );
+		const matrix3x3 orientation( aim.x, aim.y, aim.z, right.x, right.y, right.z, up.x, up.y, up.z );
+		const float hp0 = z->pev->health;
+		TF_FireBullets( h, r.pellets, src, orientation, r.dist, 0.0f, r.bullet, 4242, 0, nullptr );
+		const float lost = hp0 - z->pev->health, speed = z->pev->velocity.x * dir.x + z->pev->velocity.y * dir.y;
+		const float want = kb::ZombieShoveSpeed( tf_damage_kind::Kind::Bullet, lost, r.kind );
+		ALERT( at_console, "TFZOMBIETEST knock guns %s kind=%s lost=%.1f speed=%.1f want=%.1f max=%.1f%c", r.name, tf_magazines::KindName( r.kind ), lost, speed, want, kb::ZombieShoveMax( tf_damage_kind::Kind::Bullet, r.kind ), 10 );
+		Check( lost > 0.0f && fabsf( speed - want ) < 1.0f, r.name );
+		Check( r.kind != tf_magazines::Kind::Shotgun || ( lost >= 60.0f && fabsf( speed - 465.1f ) < 1.0f ), "knock guns: a close M3 pull (summed pellets 60 or more) pushes 465.1 u/s" );
+		Check( r.kind != tf_magazines::Kind::Sniper || fabsf( speed - 318.9f ) < 1.0f, "knock guns: an AWP bullet pushes 318.9 u/s" );
+		Check( r.kind != tf_magazines::Kind::Pistol || speed <= 212.7f, "knock guns: a Glock bullet pushes at most 212.6 u/s" );
+	}
+	z->pev->velocity = g_vecZero;
+	tf_zombie_server::DevResetHeal( z );
 }
 
 void TestKnock( void )
 {
+	if( CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "guns" ))
+	{
+		TestKnockGuns();
+		return;
+	}
 	if( CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "climb" ))
 	{
 		TestKnockClimb();
@@ -766,9 +845,11 @@ void TestKnock( void )
 		Check( false, "knock: needs a living zombie and a living human" );
 		return;
 	}
+	if( !GiveGun( h, "weapon_ak47" ))	// P15cw.1: a bullet shove takes the gun kind; the rifle is the base (1.0)
+		Check( false, "knock: the rifle was not given" );
 	const float cap = kb::kZombieHitMaxMps * kb::kInchesPerMeter, blastCap = kb::kZombieBlastMaxMps * kb::kInchesPerMeter;
 	z->pev->health = z->pev->max_health = 2500.0f;
-	// a: a standing zombie hit by a 40-damage bullet (capped at 30's value): 177.2 u/s along the line from the shooter, the vertical speed untouched, the stagger key on
+	// a: a standing zombie hit by a 40-damage bullet (capped at 30's value): 265.7 u/s along the line from the shooter, the vertical speed untouched, the stagger key on
 	Face( h, z );
 	tf_zombie_server::DevResetHeal( z );
 	z->pev->velocity = Vector( 0, 0, 37.0f );
@@ -778,30 +859,30 @@ void TestKnock( void )
 	z->TakeDamage( h->pev, h->pev, 40.0f, DMG_BULLET );
 	Vector v = z->pev->velocity;
 	ALERT( at_console, "TFZOMBIETEST knock standing v=%.1f,%.1f,%.1f want %.1f along %.2f,%.2f\n", v.x, v.y, v.z, cap, dir.x, dir.y );
-	Check( fabsf( v.x * dir.x + v.y * dir.y - cap ) < 0.5f && fabsf( v.x * dir.y - v.y * dir.x ) < 0.5f, "knock: a standing zombie is shoved 177.2 +- 0.5 u/s straight away from the shooter" );
+	Check( fabsf( v.x * dir.x + v.y * dir.y - cap ) < 0.5f && fabsf( v.x * dir.y - v.y * dir.x ) < 0.5f, "knock: a standing zombie is shoved 265.7 +- 0.5 u/s straight away from the shooter" );
 	Check( v.z == 37.0f, "knock: his vertical speed is not changed" );
 	Check( tf_zombie_server::Staggered( z ) && !strcmp( PhysValue( z, tf_speed::kZombieStaggerPhysKey ), "1" ), "knock: the stagger starts and the key tfzk is 1" );
 	Check( fabsf( tf_zombie_server::SpeedFactor( z ) * tf_speed::kBaseMaxSpeed - 250.0f * 0.2f ) < 1.0f, "knock: his top speed is a fifth (50 u/s) while staggered" );
-	// b: a second hit 0 s later (inside the 0.75 s): the P15cd.3 push only (<= 9.84 u/s)
+	// b: a second hit 0 s later (inside the 0.75 s): the P15cd.3 push only (<= 9.84 u/s, P15cd.3)
 	const Vector v1 = z->pev->velocity;
 	z->TakeDamage( h->pev, h->pev, 40.0f, DMG_BULLET );
-	Check(( z->pev->velocity - v1 ).Length2D() <= kb::kHitMaxMps * kb::kInchesPerMeter + 0.05f, "knock: a second hit inside the interval pushes by the P15cd.3 rule only (<= 9.84 u/s)" );
+	Check(( z->pev->velocity - v1 ).Length2D() <= kb::kHitMaxMps * kb::kInchesPerMeter + 0.05f, "knock: a second hit inside the interval pushes by the P15cd.3 rule only (<= 9.84 u/s, P15cd.3)" );
 	// c: running 250 at the shooter: the speed toward him is removed first
 	tf_zombie_server::DevResetHeal( z );
 	z->pev->velocity = Vector( -dir.x * 250.0f, -dir.y * 250.0f, 0 );
 	z->TakeDamage( h->pev, h->pev, 60.0f, DMG_BULLET );
 	v = z->pev->velocity;
-	Check( fabsf( v.x * dir.x + v.y * dir.y - cap ) < 0.5f, "knock: a zombie running 250 at the shooter ends 177.2 away (60 damage is capped at 30's value)" );
+	Check( fabsf( v.x * dir.x + v.y * dir.y - cap ) < 0.5f, "knock: a zombie running 250 at the shooter ends 265.7 away (60 damage is capped at 30's value)" );
 	// d: a small hit (5 damage) gives the quarter floor
 	tf_zombie_server::DevResetHeal( z );
 	z->pev->velocity = g_vecZero;
 	z->TakeDamage( h->pev, h->pev, 5.0f, DMG_BULLET );
-	Check( fabsf( z->pev->velocity.x * dir.x + z->pev->velocity.y * dir.y - cap * 0.25f ) < 0.5f, "knock: 5 damage gives a quarter of the push (44.3 u/s)" );
-	// e: a frag (blast, 100 damage from the grenade at the shooter's place): 236.2 u/s
+	Check( fabsf( z->pev->velocity.x * dir.x + z->pev->velocity.y * dir.y - cap * 0.25f ) < 0.5f, "knock: 5 damage gives a quarter of the push (66.4 u/s)" );
+	// e: a frag (blast, 100 damage from the grenade at the shooter's place): 354.3 u/s
 	tf_zombie_server::DevResetHeal( z );
 	z->pev->velocity = g_vecZero;
 	z->TakeDamage( h->pev, h->pev, 100.0f, DMG_BLAST );
-	Check( fabsf( z->pev->velocity.x * dir.x + z->pev->velocity.y * dir.y - blastCap ) < 0.5f && z->pev->velocity.z == 0.0f, "knock: a frag of 100 damage shoves 236.2 u/s, never upward" );
+	Check( fabsf( z->pev->velocity.x * dir.x + z->pev->velocity.y * dir.y - blastCap ) < 0.5f && z->pev->velocity.z == 0.0f, "knock: a frag of 100 damage shoves 354.3 u/s, never upward" );
 	// f: a flashbang (concussion) and a fall: no shove (concussion none; a fall keeps the P15cd.3 push)
 	tf_zombie_server::DevResetHeal( z );
 	z->pev->velocity = g_vecZero;
@@ -814,7 +895,7 @@ void TestKnock( void )
 	h->pev->health = 100.0f;
 	h->pev->velocity = g_vecZero;
 	h->TakeDamage( h->pev, h->pev, 40.0f, DMG_BULLET );
-	Check( h->pev->velocity.Length2D() <= kb::kHitMaxMps * kb::kInchesPerMeter + 0.05f && !strcmp( PhysValue( h, tf_speed::kZombieStaggerPhysKey ), "0" ) || !PhysValue( h, tf_speed::kZombieStaggerPhysKey )[0], "knock: a human hit keeps the P15cd.3 push (<= 9.84 u/s), no stagger" );
+	Check( h->pev->velocity.Length2D() <= kb::kHitMaxMps * kb::kInchesPerMeter + 0.05f && !strcmp( PhysValue( h, tf_speed::kZombieStaggerPhysKey ), "0" ) || !PhysValue( h, tf_speed::kZombieStaggerPhysKey )[0], "knock: a human hit keeps the P15cd.3 push (<= 9.84 u/s, P15cd.3), no stagger" );
 	tf_zombie_server::DevResetHeal( z );
 	z->pev->velocity = g_vecZero;
 	z->pev->health = 2500.0f;
@@ -1090,6 +1171,27 @@ void TestKnockTrace( void )
 	z->TakeDamage( h->pev, h->pev, 36.0f, DMG_BULLET );
 }
 
+// P15cw.1: gives a human the gun of a class directly (a touch pick-up is refused by the carry rules; this is about the shove) and selects it
+bool GiveGun( CBasePlayer *p, const char *classname )
+{
+	if( p->m_pActiveItem && FClassnameIs( p->m_pActiveItem->pev, classname ))
+		return true;
+	p->RemoveAllItems( FALSE );
+	if( CBaseEntity *ent = CreateEntityByName( classname ))
+	{
+		ent->SetAbsOrigin( p->GetAbsOrigin());
+		ent->pev->spawnflags |= SF_NORESPAWN;
+		if( DispatchSpawn( ent->edict()) >= 0 )
+		{
+			CBasePlayerItem *it = (CBasePlayerItem *)ent;
+			if( p->AddPlayerItem( it ))
+				it->AttachToPlayer( p );
+		}
+	}
+	p->SelectItem( classname, tf_weapon_switch::How::Instant );
+	return p->m_pActiveItem && FClassnameIs( p->m_pActiveItem->pev, classname );
+}
+
 // tf_test_zombie chase [runs] (P15cp.4): the measured effect of the shove, a zombie bot hunting a standing, godded human (the shooter) who fires one 30-damage bullet every 0.1 s
 struct Chase
 {
@@ -1165,7 +1267,7 @@ bool ChaseFindAnchor( CBasePlayer *h, Vector &anchor )
 	return false;
 }
 
-bool ChasePlace( CBasePlayer *z, CBasePlayer *h, int run )
+bool ChasePlace( CBasePlayer *z, CBasePlayer *h, int run, float metres = 25.0f )
 {
 	int valid = 0, total = 0;
 	for( int k = 0; k < 24; k++ )
@@ -1179,7 +1281,7 @@ bool ChasePlace( CBasePlayer *z, CBasePlayer *h, int run )
 	{
 		const float yaw = 15.0f * (float)k;
 		UTIL_MakeVectors( Vector( 0, yaw, 0 ));
-		const Vector spot = g_ch.anchor + gpGlobals->v_forward * ( 25.0f * 39.37f );
+		const Vector spot = g_ch.anchor + gpGlobals->v_forward * ( metres * 39.37f );
 		if( !ChaseFlat( h, g_ch.anchor, spot ))
 			continue;
 		if( valid++ < run % total )	// the (run mod total)-th valid line, so every run uses the same lines before and after a change
@@ -1226,6 +1328,8 @@ void ChaseFrame( void )
 			return;
 		}
 		UTIL_SetOrigin( h, g_ch.anchor );
+		if( !GiveGun( h, "weapon_ak47" ))	// P15cw.1: the rifle (the base shove) in every run, whatever the human spawned with
+			ALERT( at_console, "TFZOMBIETEST FAIL chase: the rifle was not given\n" );
 		g_ch.nextRun = now + 1.0f;
 	}
 	h->pev->velocity = g_vecZero;
@@ -1286,6 +1390,155 @@ void ChaseFrame( void )
 	{
 		g_ch.nextShot = now + 0.1f;
 		z->TakeDamage( h->pev, h->pev, 30.0f, DMG_BULLET );
+	}
+}
+
+// tf_test_zombie stepback [runs] [rifle|shotgun|pistol|sniper] (P15cw.1): how far one hit pushes a still zombie back
+struct Step
+{
+	bool on = false, placed = false, fired = false;
+	int runs = 0, run = 0;
+	char kind[16] = "rifle";
+	char kinds[4][16] = { "rifle", "", "", "" };	// the kinds to run one after the other
+	int kindCount = 1, kindAt = 0;
+	float placedAt = 0.0f, nextRun = 0.0f, firedAt = 0.0f, peak = 0.0f, d0 = 0.0f, peakAt = 0.0f, sumTravel = 0.0f, sumPeak = 0.0f, sumTime = 0.0f;
+	Vector hold;	// where the zombie stands until the shot
+	float yaw = 0.0f;
+	int zIdx = 0;	// the zombie bot: after the hit it holds forward at the human (TF_Zombie_ChaseDrive), as in the chase
+};
+Step g_st;
+
+void TestStepBack( void )
+{
+	g_st = Step();
+	int n = 1;
+	g_st.kindCount = 0;
+	for( int i = 2; i < CMD_ARGC(); i++ )
+	{
+		const char *a = CMD_ARGV( i );
+		if( a[0] >= '0' && a[0] <= '9' )
+			n = atoi( a );
+		else if( g_st.kindCount < 4 )
+		{
+			strncpy( g_st.kinds[g_st.kindCount], a, 15 );
+			g_st.kinds[g_st.kindCount++][15] = 0;
+		}
+	}
+	if( !g_st.kindCount )
+		g_st.kindCount = 1;	// rifle
+	strcpy( g_st.kind, g_st.kinds[0] );
+	g_st.runs = n < 1 ? 1 : n;
+	g_st.on = true;
+	ALERT( at_console, "TFZOMBIETEST stepback armed runs=%d kinds=%d first=%s (starts when a Live round has a zombie and a human)\n", g_st.runs, g_st.kindCount, g_st.kind );
+}
+
+void StepFrame( void )
+{
+	if( !g_st.on || !tf_zombie_server::MatchOn() || !tf_zombie_server::RoundLive())
+		return;
+	CBasePlayer *z = ZombieOf( nullptr ), *h = Human( nullptr, nullptr );
+	if( !z || !h )
+		return;
+	const float now = gpGlobals->time;
+	const char *cls = !strcmp( g_st.kind, "shotgun" ) ? "weapon_m3" : !strcmp( g_st.kind, "pistol" ) ? "weapon_glock18" : !strcmp( g_st.kind, "sniper" ) ? "weapon_awp" : "weapon_ak47";
+	h->pev->flags |= FL_GODMODE;
+	h->pev->health = h->pev->max_health = 100000.0f;
+	z->pev->max_health = 2500.0f;
+	z->pev->health = 450.0f;	// 500 HP and below refuses the skill press (250 u/s in every run); the hits cannot kill him
+	if( g_ch.anchor == g_vecZero )
+	{
+		if( !ChaseFindAnchor( h, g_ch.anchor ))
+		{
+			ALERT( at_console, "TFZOMBIETEST FAIL stepback: no standing place with flat open lines near the players\n" );
+			g_st.on = false;
+			return;
+		}
+		g_st.nextRun = now + 1.0f;
+	}
+	if(( h->pev->origin - g_ch.anchor ).Length() > 2.0f )
+		UTIL_SetOrigin( h, g_ch.anchor );
+	h->pev->velocity = g_vecZero;
+	if( !g_st.placed )
+	{
+		if( now < g_st.nextRun )
+			return;
+		if( !GiveGun( h, cls ))
+		{
+			ALERT( at_console, "TFZOMBIETEST FAIL stepback: %s was not given\n", cls );
+			g_st.on = false;
+			return;
+		}
+		if( !ChasePlace( z, h, g_st.run, 6.0f ))
+		{
+			ALERT( at_console, "TFZOMBIETEST FAIL stepback: no flat open 6 m line from the human's place\n" );
+			g_st.on = false;
+			return;
+		}
+		g_st.hold = z->pev->origin;
+		g_st.yaw = g_ch.yaw;
+		g_st.placed = true;
+		g_st.fired = false;
+		g_st.placedAt = now;
+		g_st.peak = 0.0f;
+		return;
+	}
+	h->pev->angles = h->pev->v_angle = Vector( 0, g_st.yaw, 0 );
+	h->pev->fixangle = 1;
+	if( !g_st.fired )
+	{
+		UTIL_SetOrigin( z, g_st.hold );	// still until the hit
+		z->pev->velocity = g_vecZero;
+		if( now - g_st.placedAt < 0.4f )
+			return;
+		g_st.fired = true;
+		g_st.firedAt = now;
+		g_st.zIdx = z->entindex();
+		g_st.d0 = ( z->pev->origin - g_ch.anchor ).Length2D();
+		z->pev->flags |= FL_ONGROUND;
+		if( !strcmp( g_st.kind, "shotgun" ))
+		{
+			Vector src = h->EyePosition(), dir = ( z->pev->origin + Vector( 0, 0, 10.0f ) - src ).Normalize();
+			Vector right = CrossProduct( Vector( 0, 0, 1 ), dir ).Normalize();
+			const Vector up = CrossProduct( dir, right );
+			const matrix3x3 orientation( dir.x, dir.y, dir.z, right.x, right.y, right.z, up.x, up.y, up.z );
+			ClearMultiDamage();
+			TF_FireBullets( h, M3_PELLETS, src, orientation, M3_DISTANCE, 0.0f, BULLET_PLAYER_12GAUGE, (uint32_t)( 1000 + g_st.run ), 0, nullptr );
+		}
+		else
+		{
+			const float dmg = !strcmp( g_st.kind, "sniper" ) ? 100.0f : 30.0f;	// the shove is full from 30; the sniper's own damage is irrelevant
+			z->TakeDamage( h->pev, h->pev, dmg, DMG_BULLET );
+		}
+		return;
+	}
+	const float t = now - g_st.firedAt, d = ( z->pev->origin - g_ch.anchor ).Length2D();
+	if( d - g_st.d0 > g_st.peak )
+	{
+		g_st.peak = d - g_st.d0;
+		g_st.peakAt = t;
+	}
+	if( t < 0.6f )
+		return;
+	const float travel = d - g_st.d0;
+	ALERT( at_console, "TFZOMBIETEST stepback run=%d kind=%s travel=%.2f peak=%.2f peak-at=%.2f\n", g_st.run, g_st.kind, travel / 39.37f, g_st.peak / 39.37f, g_st.peakAt );
+	g_st.sumTravel += travel / 39.37f;
+	g_st.sumPeak += g_st.peak / 39.37f;
+	g_st.sumTime += g_st.peakAt;
+	g_st.placed = false;
+	g_st.fired = false;
+	g_st.zIdx = 0;
+	g_st.nextRun = now;	// the next run is placed in the next frame: a free zombie would reach the human and infect him (a 2-player round would end)
+	if( ++g_st.run >= g_st.runs )
+	{
+		ALERT( at_console, "TFZOMBIETEST stepback summary kind=%s runs=%d mean-peak=%.2f m (%.1f u) mean-peak-at=%.2f s\n", g_st.kind, g_st.runs, g_st.sumPeak / g_st.runs, g_st.sumPeak / g_st.runs * 39.37f, g_st.sumTime / g_st.runs );
+		if( ++g_st.kindAt >= g_st.kindCount )
+		{
+			g_st.on = false;
+			return;
+		}
+		strcpy( g_st.kind, g_st.kinds[g_st.kindAt] );
+		g_st.run = 0;
+		g_st.sumPeak = g_st.sumTravel = g_st.sumTime = 0.0f;
 	}
 }
 
@@ -1657,6 +1910,8 @@ void Cmd_TestZombie_f( void )
 		TestKnock();		// "knock climb" (P15cp.3) is inside
 	else if( !strcmp( stage, "chase" ))
 		TestChase();
+	else if( !strcmp( stage, "stepback" ))
+		TestStepBack();
 	else if( !strcmp( stage, "regen" ))
 		TestRegen();
 	else if( !strcmp( stage, "blink" ))
@@ -1671,7 +1926,7 @@ void Cmd_TestZombie_f( void )
 		TestKnockTrace();
 	else
 	{
-		ALERT( at_console, "usage: tf_test_zombie <match|look|zombify|speed|heal|skill|round|infect|damage|flash|frag|knock|chase|regen|blink|sprintfx|ammo>\n" );
+		ALERT( at_console, "usage: tf_test_zombie <match|look|zombify|speed|heal|skill|round|infect|damage|flash|frag|knock|knock guns|chase|stepback|regen|blink|sprintfx|ammo>\n" );
 		return;
 	}
 	ALERT( at_console, "tf_test_zombie: %d passed, %d failed\n", g_passed, g_failed );
@@ -1680,6 +1935,14 @@ void Cmd_TestZombie_f( void )
 
 bool TF_Zombie_ChaseDrive( CBasePlayer *pl, float &yaw, float &forward, float &side )
 {
+	if( g_st.on && g_st.fired && pl && pl->entindex() == g_st.zIdx )	// P15cw.1 stepback: holds forward at the human after the hit
+	{
+		const Vector toH = g_ch.anchor - pl->pev->origin;
+		yaw = atan2f( toH.y, toH.x ) * 180.0f / 3.14159265f;
+		forward = 1000.0f;
+		side = 0.0f;
+		return true;
+	}
 	if( !g_ch.on || !g_ch.placed || !pl || pl->entindex() != g_ch.zIdx )
 		return false;
 	const Vector to = g_ch.anchor - pl->pev->origin;
@@ -1692,6 +1955,7 @@ bool TF_Zombie_ChaseDrive( CBasePlayer *pl, float &yaw, float &forward, float &s
 void TF_Zombie_TestFrame( void )
 {
 	ChaseFrame();
+	StepFrame();
 	if( g_traceStart < 0.0f )
 		return;
 	const float t = gpGlobals->time - g_traceStart;

@@ -38,7 +38,7 @@ constexpr float kZombieClassicRunSpeed = 250.0f;
 constexpr float kZombieClassicSkillSpeed = 275.0f;
 // the physics info key both sides read (the ghost's way): the server sets it for a living zombie: "" or "0" plain, "1" a Classic zombie, "1s" a Classic zombie with his skill running (P15ci.4); the prediction, PM_Duck and the knife's hand model read it
 constexpr const char *kZombiePhysKey = "tfzm";
-// P15ci.8: the stagger key: the server sets "1" for 0.15 s after a human's hit shoved a zombie, "0" otherwise; the run and crouch factors of a zombie are then times kZombieStaggerFactor (a fifth). Honoured only with a zombie key.
+// P15ci.8: the stagger key: the server sets "1" for tf_knockback::kZombieStaggerSeconds (0.3125 s since P15cw.1) after a human's hit shoved a zombie, "0" otherwise; the run and crouch factors of a zombie are then times kZombieStaggerFactor (a fifth). Honoured only with a zombie key.
 constexpr const char *kZombieStaggerPhysKey = "tfzk";
 
 // the two factors of a player: run (the top speed after the weapon penalty) and crouch (the crouch floor). A Special Force player and every non-Ghost player is kPlainFactors.

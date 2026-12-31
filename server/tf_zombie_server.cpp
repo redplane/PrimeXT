@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "tf_zombie_server.h"
 #include "tf_knockback.h"
+#include "weapons/tf_magazines.h"
 #include "tf_zombie_rules.h"
 #include "tf_zombie_mode.h"
 #include "tf_survivor_rules.h"
@@ -864,8 +865,14 @@ bool Shove( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attacker, tf_d
 	const Vector v = victim->GetAbsVelocity();
 	const tf_zombie_class::Def *cls = ClassOf( victim );
 	tf_knockback::ShoveIn in = { k, damage, v.x, v.y, ax, ay, gpGlobals->time, g_lastShove[i] };
-	in.strength = cls->shoveScale;	// P15cs.1: a nemesis is shoved at half strength and never staggered
+	in.strength = cls->shoveScale;	// P15cs.1 / P15cw.1: a nemesis is shoved at 80 % strength and never staggered
 	in.stagger = cls->staggers;
+	if( k == tf_damage_kind::Kind::Bullet && human->m_pActiveItem )	// P15cw.1: the gun kind of the attacker's weapon (None when it is not a gun of the table)
+	{
+		const tf_magazines::Row *row = tf_magazines::Find( STRING( human->m_pActiveItem->pev->classname ));
+		if( row )
+			in.gun = row->kind;
+	}
 	const tf_knockback::ShoveOut out = tf_knockback::ZombieShove( in );
 	if( !out.shoved )
 		return false;
@@ -875,7 +882,7 @@ bool Shove( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attacker, tf_d
 	g_staggerLogged[i] = cls->staggers;
 	SyncPhysKey( victim );	// "1" now, not at the next PostThink
 	ALERT( at_aiconsole, "TFZOMBIE shove victim=%d attacker=%d kind=%s dmg=%.1f push=%.1f before=%.1f,%.1f,%.1f after=%.1f,%.1f,%.1f scale=%.2f stagger=%d\n", i, human->entindex(), tf_damage_kind::Name( k ), damage, out.push,
-		v.x, v.y, v.z, out.vx, out.vy, v.z, cls->shoveScale, cls->staggers ? 1 : 0 );
+		v.x, v.y, v.z, out.vx, out.vy, v.z, cls->shoveScale, cls->staggers ? 1 : 0, tf_magazines::KindName( in.gun ));
 	if( cls->staggers )
 		ALERT( at_aiconsole, "TFZOMBIE stagger player=%d on\n", i );
 	return true;

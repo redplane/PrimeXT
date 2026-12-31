@@ -50,8 +50,8 @@ struct Def
 	const char *regainSound;	// the healing sound
 	const char *skillSound;		// P15ci.4: the sound of the skill starting (heard by everybody near)
 	float handDamageScale;		// P15cs.1: the hand's slash and stab damage x this (Nemesis 2, Classic 1)
-	float shoveScale;		// P15cs.1: the human-hit shove x this (Nemesis 0.5, Classic 1)
-	bool staggers;			// P15cs.1: a shove slows him for 0.25 s (Nemesis false)
+	float shoveScale;		// P15cs.1: the human-hit shove x this (Nemesis 0.8 since P15cw.1, Classic 1)
+	bool staggers;			// P15cs.1: a shove slows him for tf_knockback::kZombieStaggerSeconds (Nemesis false)
 	bool infects;			// P15cs.1: his hit may infect in a Classic round (Nemesis false; documentation, the round kind decides)
 	float skillGravity;		// P15cs.2: gravity x this while the skill runs (Nemesis 0.8), 1 otherwise
 };
