@@ -4,7 +4,7 @@ tf_nemesis_test.cpp - Tactical Force P15cs.1: tf_test_nemesis (test build only)
   tf_test_nemesis pick:     right after the pick of a Nemesis round: the nemeses on the Zombie side (the count of the rule) with 10000 HP, max 10000, no armour, tfzm "2"; every other living player a human with his weapons
   tf_test_nemesis heal setup <health> [nemesis]: sets the nemesis's health, freezes him (still) and restarts the heal clock; tf_test_nemesis heal check <expected> reads the result and unfreezes him
   tf_test_nemesis hit [nemesis [human]]: a slash on a 100 HP human with Kevlar + Helmet does the doubled knife damage (70, 63 health), a full stab kills; never an infection
-  tf_test_nemesis shove bullet|blast [nemesis [human]]: a human's bullet of 30 / explosion of 100 shoves the nemesis at half strength (88.6 / 118.1 u/s), no stagger key
+  tf_test_nemesis shove bullet|blast [nemesis [human]]: a human's bullet of 30 / explosion of 100 shoves the nemesis at 80 % strength (212.6 / 283.5 u/s with a rifle in hand; the gun kind scales a bullet), no stagger key
   tf_test_nemesis death [nemesis [human]]: a killed human and a killed nemesis stay dead on their side (no infection, no zombify)
   tf_test_nemesis stand [a [b]]: nemesis b stands frozen in front of nemesis a (the tag screenshot)
   tf_test_nemesis late <player>: a player who joined after the pick is not alive in the round
@@ -299,8 +299,13 @@ void TestShove( void )
 	const float speed = sqrtf( v.x * v.x + v.y * v.y );
 	ALERT( at_console, "TFNEMESISTEST shove %s nemesis=%d shoved=%d speed=%.1f stagger-key=%s staggered=%d\n", blast ? "blast" : "bullet", z->entindex(), done ? 1 : 0, speed, KeyOf( z, tf_speed::kZombieStaggerPhysKey ), tf_zombie_server::Staggered( z ) ? 1 : 0 );
 	Check( done, "shove: the human's hit shoves the nemesis" );
-	const float want = blast ? 118.1f : 88.6f;
-	Check( fabsf( speed - want ) < 0.5f, blast ? "shove: an explosion of 100 pushes 118.1 u/s (half of 236.2)" : "shove: a bullet of 30 pushes 88.6 u/s (half of 177.2)" );
+	// P15cw.1: a bullet shove takes the gun kind of the human's weapon (0.8 x the zombie shove for the nemesis)
+	tf_magazines::Kind gk = tf_magazines::Kind::None;
+	if( h->m_pActiveItem )
+		if( const tf_magazines::Row *row = tf_magazines::Find( STRING( h->m_pActiveItem->pev->classname )))
+			gk = row->kind;
+	const float want = blast ? 283.5f : tf_knockback::ZombieShoveSpeed( tf_damage_kind::Kind::Bullet, 30.0f, gk ) * 0.8f;
+	Check( fabsf( speed - want ) < 0.5f, blast ? "shove: an explosion of 100 pushes 283.5 u/s (80 % of 354.3)" : "shove: a bullet of 30 pushes 80 % of the zombie shove of the human's gun kind (212.6 u/s for a rifle)" );
 	Check( !tf_zombie_server::Staggered( z ) && strcmp( KeyOf( z, tf_speed::kZombieStaggerPhysKey ), "1" ) != 0, "shove: a nemesis is never staggered (tfzk is not 1)" );
 	z->pev->velocity = g_vecZero;
 }

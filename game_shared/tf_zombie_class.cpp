@@ -49,7 +49,7 @@ const Def g_table[] =
 		{ "npc/zombie/zombie_die1.wav", "npc/zombie/zombie_die2.wav", "npc/zombie/zombie_die3.wav", "npc/zombie/zombie_die4.wav", "npc/zombie/zombie_die5.wav" },
 		ZC_SOUND( "regain" ),
 		ZC_SOUND( "skill" ),
-		2.0f, 0.5f, false, false, 0.8f,
+		2.0f, 0.8f, false, false, 0.8f,
 	},
 };
 }
