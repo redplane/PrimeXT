@@ -424,13 +424,18 @@ bool ReplaceScientist( const char *classname, const char *map, bool keepsHostage
 	return keepsHostages && IsScientistOnCsMap( classname, map );
 }
 
-tf_round_rules::HostageKiller KillerOf( int attackerTeam )
+int HostageFragFor( int killerTeam )
 {
-	if( attackerTeam == 1 )
-		return tf_round_rules::HostageKiller::Rebel;
-	if( attackerTeam == 2 )
-		return tf_round_rules::HostageKiller::SpecialForce;
-	return tf_round_rules::HostageKiller::None;
+	if( killerTeam == 1 )
+		return 1;	// H123: a Rebel who kills a hostage +1
+	if( killerTeam == 2 )
+		return -1;	// a Special Force player who kills a hostage -1
+	return 0;
+}
+
+bool KnowsHostages( int tfTeam )
+{
+	return tfTeam == 2 || tfTeam == 0;	// Special Force and a team-less spectator
 }
 
 // ---- P15cm.2 ----
@@ -892,16 +897,17 @@ bool NoRouteHop( float noRouteFor, float leaderDist )
 // ---- P15cm.5: the hostage HUD ----
 static unsigned char ClampByte( int v ) { return (unsigned char)( v < 0 ? 0 : ( v > 255 ? 255 : v )); }
 
-int EncodeCounts( const HudCounts &c, unsigned char out[4] )
+int EncodeCounts( const HudCounts &c, unsigned char out[5] )
 {
 	out[0] = (unsigned char)kMsgCounts;
 	out[1] = ClampByte( c.alive );
 	out[2] = ClampByte( c.rescued );
 	out[3] = ClampByte( c.dead );
-	return 4;
+	out[4] = ClampByte( c.target );
+	return 5;
 }
 
-int EncodeKilled( int killerIndex, unsigned char out[4] )
+int EncodeKilled( int killerIndex, unsigned char out[5] )
 {
 	out[0] = (unsigned char)kMsgKilled;
 	out[1] = (unsigned char)( killerIndex < 1 ? 1 : ( killerIndex > 32 ? 32 : killerIndex ));
@@ -914,12 +920,13 @@ bool DecodeHostageMsg( const unsigned char *in, int size, int &kind, HudCounts &
 		return false;
 	if( in[0] == kMsgCounts )
 	{
-		if( size < 4 )
+		if( size < 4 || size > kMsgMaxSize )
 			return false;
 		kind = kMsgCounts;
 		counts.alive = in[1];
 		counts.rescued = in[2];
 		counts.dead = in[3];
+		counts.target = size >= 5 ? in[4] : 0;
 		return true;
 	}
 	if( in[0] == kMsgKilled )
@@ -935,16 +942,15 @@ const char *RoundEndText( tf_round_rules::Why w )
 {
 	switch( w )
 	{
-	case tf_round_rules::Why::HostagesRescued: return "All hostages have been rescued";
-	case tf_round_rules::Why::HostagesNotRescued: return "The hostages have not been rescued";
-	case tf_round_rules::Why::LastHostageKilled: return "%s killed the last hostage";
-	case tf_round_rules::Why::HostagesDead: return "Every hostage is dead";
+	case tf_round_rules::Why::HostagesRescued: return "Special Force rescued enough hostages";
+	case tf_round_rules::Why::HostagesKilled: return "The Rebels killed enough hostages";
+	case tf_round_rules::Why::HostagesNotRescued: return "Special Force failed to rescue the hostages";
 	default: return nullptr;
 	}
 }
 
-bool ShowsHostageCounts( int tfMode, int phase )
+bool ShowsHostageCounts( int tfMode, int phase, int localTeam )
 {
-	return tfMode == 7 && ( phase == (int)tf_round_rules::Phase::Freeze || phase == (int)tf_round_rules::Phase::Live || phase == (int)tf_round_rules::Phase::Ended );
+	return localTeam != 1 && tfMode == 7 && ( phase == (int)tf_round_rules::Phase::Freeze || phase == (int)tf_round_rules::Phase::Live || phase == (int)tf_round_rules::Phase::Ended );
 }
 }

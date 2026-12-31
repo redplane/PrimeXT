@@ -18,7 +18,7 @@ enum class Winner : unsigned char { None = 0, Rebel, SpecialForce, Draw, Player 
 enum class Why : unsigned char { None = 0, TargetBombed, BombDefused, SfEliminated, RebelsEliminated, AllDead, TargetSaved, TimeUp,
 	VipEscaped, VipAssassinated, VipNotEscaped, HumansInfected, ZombiesEliminated,
 	HostagesRescued, HostagesNotRescued, LastHostageKilled, HostagesDead,
-	SurvivorsKilled, HumansKilled };	// P15az.7: TimeUp (a team-round draw by the clock); P15ba.2: the three VIP reasons (appended); P15ci.1: HumansInfected, ZombiesEliminated (appended); P15cm.1: the four hostage reasons (appended); P15cr.4: SurvivorsKilled; P15cs.1: HumansKilled (appended last)
+	SurvivorsKilled, HumansKilled, HostagesKilled };	// P15az.7: TimeUp (a team-round draw by the clock); P15ba.2: the three VIP reasons (appended); P15ci.1: HumansInfected, ZombiesEliminated (appended); P15cm.1: the four hostage reasons (appended); P15cr.4: SurvivorsKilled; P15cs.1: HumansKilled; P15cv.3: HostagesKilled (appended last; LastHostageKilled and HostagesDead stay for the numbering but are never produced again)
 enum class VipState : unsigned char { None = 0, Alive, Escaped, Dead };	// P15ba.2: None = no VIP this round
 
 // the players who take part in the round (a player who joined late and waits for the next round is not counted)
@@ -45,13 +45,14 @@ Decision DecideElimination( const Counts &c, bool clockExpired, bool roundsWithO
 // The VIP being the last Special Force alive decides nothing.
 Decision DecideVip( const Counts &c, VipState v, bool clockExpired );
 
-// P15cm.1 (H25 to H27): the round decision of a hostage rescue round. `alive` = living and not rescued; total = alive + rescued + dead.
-enum class HostageKiller : unsigned char { None = 0, Rebel, SpecialForce };	// the team of the player who killed the last hostage; None = the world or nobody
-struct HostageCounts { int total, alive, rescued, dead; HostageKiller lastKiller; bool lastKilledLed = false; };	// lastKilledLed (P15cq.4, H60): the last hostage was led by a Special Force member when it died
-// First match wins: nobody on a team -> none; the one-team rule off and a team with no player -> none; total == 0 -> DecideElimination (a map with no hostage, H1);
-// (a) every hostage dead (P15cq.4, H60): a Rebel killer while a Special Force member led it -> Rebel wins; a Rebel killer while it was not being rescued -> Special Force wins; a Special Force killer -> Rebel wins; the world -> Draw / HostagesDead;
-// (b) no hostage left alive and at least one rescued -> Special Force / HostagesRescued; (c, d) the elimination rows; (e) the clock out with a living hostage not rescued -> Rebel / HostagesNotRescued
-// whatever share was rescued (the human: "If time reaches 0 and there are some hostages not rescued, Special Force will lose"); the clock out with every hostage rescued or dead is decided by (a) or (b) before.
+// P15cv.3 (C2, H124): the round decision of a hostage rescue round is by counts only. `alive` = living and not rescued; total = alive + rescued + dead; target = ceil( N / 2 ) with N the hostages at round start.
+// `first` latches the first target reached this round (a kill count at the target = Killed, a rescue count at the target = Rescued); it never changes back, so two events of one frame keep their order.
+enum class HostageFirst : unsigned char { None = 0, Killed, Rescued };
+struct HostageCounts { int total, alive, rescued, dead; int target = 0; HostageFirst first = HostageFirst::None; };
+int HostageTarget( int startCount );	// ( n + 1 ) / 2 for n > 0, else 0: the hostages that must be killed (Rebels) or rescued (Special Force)
+// First match wins: nobody on a team -> none; the one-team rule off and a team with no player -> none; total == 0 or target == 0 -> DecideElimination (a map with no hostage, H1);
+// first == Killed -> Rebel / HostagesKilled; first == Rescued -> Special Force / HostagesRescued; every Rebel dead -> Special Force / RebelsEliminated; every Special Force dead -> Rebel / SfEliminated
+// (both dead in one frame: the elimination tie rule, a draw); the clock out -> Rebel / HostagesNotRescued. Every hostage death counts toward killed (H124): a player, a grenade, a fall, the world.
 Decision DecideHostage( const Counts &c, const HostageCounts &h, bool clockExpired, bool roundsWithOneTeam );
 const char *VipStateName( VipState v );	// "none", "alive", "escaped", "dead"; "" out of range
 

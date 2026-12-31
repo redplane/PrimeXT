@@ -265,11 +265,27 @@ void TestHostageFilter( void )
 		"P15cm.1 ReplaceScientist: only a cs_ scientist in hostage rescue becomes a hostage (H4); elsewhere the HL filter removes it" );
 }
 
-void TestHostageKiller( void )
+// P15cv.3 (H123): the frag a hostage's death gives its killer
+void TestHostageFrag( void )
 {
-	using tf_round_rules::HostageKiller;
-	Check( KillerOf( 1 ) == HostageKiller::Rebel && KillerOf( 2 ) == HostageKiller::SpecialForce && KillerOf( 0 ) == HostageKiller::None && KillerOf( 3 ) == HostageKiller::None && KillerOf( -1 ) == HostageKiller::None,
-		"P15cm.1 KillerOf: Rebel, Special Force; unassigned, spectator, -1 are the world" );
+	Check( HostageFragFor( 1 ) == 1 && HostageFragFor( 2 ) == -1 && HostageFragFor( 0 ) == 0 && HostageFragFor( 3 ) == 0 && HostageFragFor( -1 ) == 0,
+		"P15cv.3 HostageFragFor: Rebel +1, Special Force -1; unassigned, spectator, -1 (the world, an NPC) 0" );
+}
+
+// P15cv.3 (H129, H132): who learns the hostage counts, the kill-feed row (and, in task 62, the minimap markers)
+void TestKnowsHostages( void )
+{
+	Check( KnowsHostages( 2 ) && KnowsHostages( 0 ), "P15cv.3 KnowsHostages: Special Force and a team-less spectator" );
+	Check( !KnowsHostages( 1 ) && !KnowsHostages( 3 ) && !KnowsHostages( -1 ) && !KnowsHostages( 99 ), "P15cv.3 KnowsHostages: a Rebel (a ghost too) and anything else never" );
+}
+
+// P15cv.3 (C2): the target is half the hostages at round start, rounded up
+void TestHostageTarget( void )
+{
+	using tf_round_rules::HostageTarget;
+	Check( HostageTarget( 0 ) == 0 && HostageTarget( -3 ) == 0 && HostageTarget( 1 ) == 1 && HostageTarget( 2 ) == 1 && HostageTarget( 3 ) == 2 && HostageTarget( 4 ) == 2 && HostageTarget( 5 ) == 3 && HostageTarget( 6 ) == 3,
+		"P15cv.3 HostageTarget: 0 0, 1 1, 2 1, 3 2, 4 2, 5 3, 6 3" );
+	Check( HostageTarget( 12 ) == 6 && HostageTarget( 13 ) == 7, "P15cv.3 HostageTarget: 12 -> 6, 13 -> 7" );
 }
 
 void TestHostageTrait( void )
@@ -309,76 +325,67 @@ void TestDecideHostage( void )
 	auto is = []( const Decision &d, Winner w, Why y ) { return d.winner == w && d.why == y; };
 	const Counts alive = { 3, 3, 0, 3, 3, 0 };	// rebels, rebelsAlive, rebelsDead, sf, sfAlive, sfDead
 	const Counts none = {};
-	const HostageKiller N = HostageKiller::None, R = HostageKiller::Rebel, S = HostageKiller::SpecialForce;
-	const HostageCounts four = { 4, 4, 0, 0, N };	// total, alive, rescued, dead, last killer (lastKilledLed defaults to false)
+	const Counts rebelsDead = { 3, 0, 3, 3, 3, 0 }, sfDead = { 3, 3, 0, 3, 0, 3 }, allDead = { 3, 0, 3, 3, 0, 3 };
+	const Counts onlySf = { 0, 0, 0, 3, 3, 0 };
+	const auto H = []( int total, int alive, int rescued, int dead, HostageFirst first ) { return HostageCounts{ total, alive, rescued, dead, HostageTarget( total ), first }; };
+	const HostageCounts four = H( 4, 4, 0, 0, HostageFirst::None );
+	const HostageCounts noHostage = {};
 
 	Check( is( DecideHostage( none, four, true, true ), Winner::None, Why::None ), "P15cm.1 DecideHostage: nobody on a team -> no decision (also with the clock out)" );
-	const Counts onlySf = { 0, 0, 0, 2, 2, 0 };
 	Check( is( DecideHostage( onlySf, four, false, false ), Winner::None, Why::None ) && is( DecideHostage( onlySf, four, true, false ), Winner::None, Why::None ), "P15cm.1 DecideHostage: the one-team rule off and a team with no player -> no decision" );
-	Check( is( DecideHostage( onlySf, four, true, true ), Winner::Rebel, Why::HostagesNotRescued ), "P15cm.1 DecideHostage: the one-team rule on, the clock out with hostages alive -> Rebel / hostages-not-rescued" );
-
-	// total 0: a map with no hostage is an elimination round (H1)
-	const HostageCounts noHostage = { 0, 0, 0, 0, N };
-	const Counts rebelsDead = { 3, 0, 3, 3, 3, 0 }, sfDead = { 3, 3, 0, 3, 0, 3 };
+	Check( is( DecideHostage( onlySf, four, true, true ), Winner::Rebel, Why::HostagesNotRescued ), "P15cm.1 DecideHostage: the one-team rule on, the clock out before the target -> Rebel / hostages-not-rescued" );
+	// no hostage on the map: the elimination answers (H1); a total of 0 or a target of 0 alike
 	Check( is( DecideHostage( rebelsDead, noHostage, false, true ), Winner::SpecialForce, Why::RebelsEliminated ) && is( DecideHostage( sfDead, noHostage, false, true ), Winner::Rebel, Why::SfEliminated )
 		&& is( DecideHostage( alive, noHostage, true, true ), Winner::Draw, Why::TimeUp ) && is( DecideHostage( alive, noHostage, false, true ), Winner::None, Why::None ), "P15cm.1 DecideHostage: no hostage on the map -> the elimination answers (H1)" );
+	Check( is( DecideHostage( alive, { 4, 4, 0, 0, 0, HostageFirst::None }, true, true ), Winner::Draw, Why::TimeUp ), "P15cv.3 DecideHostage: hostages but no target -> elimination" );
 
-	// (a) every hostage dead: the last killer's team loses
-	const HostageCounts deadR = { 4, 0, 0, 4, R }, deadS = { 4, 0, 0, 4, S }, deadW = { 4, 0, 0, 4, N };
-	Check( is( DecideHostage( alive, deadR, false, true ), Winner::SpecialForce, Why::LastHostageKilled ), "P15cm.1 DecideHostage (a): the last hostage killed by a Rebel -> Special Force wins (the Rebels lose)" );
-	Check( is( DecideHostage( alive, deadS, false, true ), Winner::Rebel, Why::LastHostageKilled ), "P15cm.1 DecideHostage (a): the last hostage killed by Special Force -> Rebels win" );
-	Check( is( DecideHostage( alive, deadW, false, true ), Winner::Draw, Why::HostagesDead ), "P15cm.1 DecideHostage (a): the last hostage killed by the world -> draw / hostages-dead" );
-	Check( is( DecideHostage( rebelsDead, deadR, false, true ), Winner::SpecialForce, Why::LastHostageKilled ) && is( DecideHostage( sfDead, deadR, false, true ), Winner::SpecialForce, Why::LastHostageKilled ),
-		"P15cm.1 DecideHostage: (a) is decided before (c) and (d): the hostage rule wins in the same frame" );
-	Check( is( DecideHostage( alive, deadR, true, true ), Winner::SpecialForce, Why::LastHostageKilled ), "P15cm.1 DecideHostage: (a) with the clock out in the same frame is still (a)" );
-	const HostageCounts mixed = { 4, 0, 2, 2, R };	// 2 rescued, 2 dead: every hostage is decided, not every one is dead
-	Check( is( DecideHostage( alive, mixed, false, true ), Winner::SpecialForce, Why::HostagesRescued ), "P15cm.1 DecideHostage (b): 2 rescued and 2 dead (the last killed by a Rebel) -> Special Force / hostages-rescued, not (a)" );
-
-	// P15cq.4 (H60): the last hostage killed by a Rebel while a Special Force member led it -> the Rebels win
-	const HostageCounts deadRLed = { 4, 0, 0, 4, R, true }, deadSLed = { 4, 0, 0, 4, S, true }, deadWLed = { 4, 0, 0, 4, N, true };
-	Check( is( DecideHostage( alive, deadRLed, false, true ), Winner::Rebel, Why::LastHostageKilled ), "P15cq.4 DecideHostage (a): the last hostage killed by a Rebel while led by Special Force -> Rebel / last-hostage-killed (H60)" );
-	Check( is( DecideHostage( alive, deadRLed, true, true ), Winner::Rebel, Why::LastHostageKilled ), "P15cq.4 DecideHostage (a): the same with the clock out in that frame -> Rebel" );
-	Check( is( DecideHostage( sfDead, deadRLed, false, true ), Winner::Rebel, Why::LastHostageKilled ) && is( DecideHostage( rebelsDead, deadRLed, false, true ), Winner::Rebel, Why::LastHostageKilled ),
-		"P15cq.4 DecideHostage (a): with every Special Force dead in that frame -> Rebel; with every Rebel dead -> Rebel (row (a) before (c))" );
-	Check( is( DecideHostage( alive, deadSLed, false, true ), Winner::Rebel, Why::LastHostageKilled ), "P15cq.4 DecideHostage (a): a Special Force killer while led -> Rebel (as before)" );
-	Check( is( DecideHostage( alive, deadWLed, false, true ), Winner::Draw, Why::HostagesDead ), "P15cq.4 DecideHostage (a): the world, led -> draw / hostages-dead" );
-	Check( is( DecideHostage( alive, { 4, 0, 2, 2, R, true }, false, true ), Winner::SpecialForce, Why::HostagesRescued ), "P15cq.4 DecideHostage (b): 2 rescued and 2 dead, the last killed by a Rebel while led -> Special Force / hostages-rescued (H26, H61)" );
-	Check( is( DecideHostage( alive, { 4, 1, 0, 3, R, true }, false, true ), Winner::None, Why::None ), "P15cq.4 DecideHostage: lastKilledLed with a hostage alive -> the round goes on" );
-
-	// (b) every living hostage rescued, at least one rescued
-	const HostageCounts rescuedAll = { 4, 0, 4, 0, N }, rescuedSome = { 4, 0, 1, 3, S };
-	Check( is( DecideHostage( alive, rescuedAll, false, true ), Winner::SpecialForce, Why::HostagesRescued ) && is( DecideHostage( alive, rescuedSome, false, true ), Winner::SpecialForce, Why::HostagesRescued ),
-		"P15cm.1 DecideHostage (b): every hostage rescued, or one rescued and the others dead -> Special Force / hostages-rescued while the Rebels live" );
-	Check( is( DecideHostage( rebelsDead, rescuedAll, false, true ), Winner::SpecialForce, Why::HostagesRescued ) && is( DecideHostage( sfDead, rescuedAll, false, true ), Winner::SpecialForce, Why::HostagesRescued ),
-		"P15cm.1 DecideHostage (b): the rescue is decided before (c) and (d), also when Special Force is wiped out in the same frame" );
-	const HostageCounts oneAlive = { 4, 1, 3, 0, N };
-	Check( is( DecideHostage( alive, oneAlive, false, true ), Winner::None, Why::None ), "P15cm.1 DecideHostage (b): a hostage still alive -> the round goes on" );
-
-	// (c), (d): the elimination rows while hostages live
-	Check( is( DecideHostage( rebelsDead, four, false, true ), Winner::SpecialForce, Why::RebelsEliminated ), "P15cm.1 DecideHostage (c): every Rebel dead, hostages alive -> Special Force / rebels-eliminated" );
-	Check( is( DecideHostage( sfDead, four, false, true ), Winner::Rebel, Why::SfEliminated ), "P15cm.1 DecideHostage (d): every Special Force dead, hostages alive -> Rebel / sf-eliminated" );
-	const Counts allDead = { 3, 0, 3, 3, 0, 3 };
-	Check( is( DecideHostage( allDead, four, false, true ), Winner::Draw, Why::AllDead ), "P15cm.1 DecideHostage: both teams dead, hostages alive -> draw / all-dead" );
-
-	// (e) the clock: any living hostage not rescued at time 0 means the Rebels win, whatever share was rescued (human 2026-12-26)
-	Check( is( DecideHostage( alive, four, true, true ), Winner::Rebel, Why::HostagesNotRescued ) && is( DecideHostage( alive, four, false, true ), Winner::None, Why::None ), "P15cm.1 DecideHostage (e): the clock out with 4 hostages alive -> Rebel / hostages-not-rescued; before the clock nothing" );
-	Check( is( DecideHostage( alive, oneAlive, true, true ), Winner::Rebel, Why::HostagesNotRescued ), "P15cm.1 DecideHostage (e): 3 of 4 rescued and one alive at time 0 -> still Rebel (no majority rule)" );
-	// the clock out with no hostage alive and not all decided cannot happen: with nobody alive, every hostage was rescued (b) or killed (a), and those end the round before the clock matters. Never a draw.
+	// C2: N = 1 to 6 and 12: the latch decides at the target; below it the round goes on
+	for( int n : { 1, 2, 3, 4, 5, 6, 12 } )
+	{
+		const int t = HostageTarget( n );
+		char name[120];
+		snprintf( name, sizeof( name ), "P15cv.3 DecideHostage N=%d target=%d: killed target -> Rebel / hostages-killed, rescued target -> Special Force / hostages-rescued", n, t );
+		Check( t == ( n + 1 ) / 2
+			&& is( DecideHostage( alive, H( n, n - t, 0, t, HostageFirst::Killed ), false, true ), Winner::Rebel, Why::HostagesKilled )
+			&& is( DecideHostage( alive, H( n, n - t, t, 0, HostageFirst::Rescued ), false, true ), Winner::SpecialForce, Why::HostagesRescued ), name );
+		snprintf( name, sizeof( name ), "P15cv.3 DecideHostage N=%d: below both targets the round goes on, the clock out -> Rebel / hostages-not-rescued", n );
+		Check( is( DecideHostage( alive, H( n, n, 0, 0, HostageFirst::None ), false, true ), Winner::None, Why::None )
+			&& is( DecideHostage( alive, H( n, n, 0, 0, HostageFirst::None ), true, true ), Winner::Rebel, Why::HostagesNotRescued ), name );
+	}
+	// the latch wins over the elimination rows: the target event happened first
+	Check( is( DecideHostage( rebelsDead, H( 4, 2, 0, 2, HostageFirst::Killed ), false, true ), Winner::Rebel, Why::HostagesKilled ), "P15cv.3 DecideHostage: first Killed with every Rebel dead in the same counts -> Rebel (the latch wins)" );
+	Check( is( DecideHostage( sfDead, H( 4, 2, 2, 0, HostageFirst::Rescued ), false, true ), Winner::SpecialForce, Why::HostagesRescued ), "P15cv.3 DecideHostage: first Rescued with every Special Force dead in the same counts -> Special Force" );
+	Check( is( DecideHostage( alive, H( 4, 0, 2, 2, HostageFirst::Killed ), true, true ), Winner::Rebel, Why::HostagesKilled ) && is( DecideHostage( alive, H( 4, 0, 2, 2, HostageFirst::Rescued ), true, true ), Winner::SpecialForce, Why::HostagesRescued ),
+		"P15cv.3 DecideHostage: both targets in the counts, the first recorded wins (the clock out too)" );
+	// the world counted: the counts carry no killer, so a world kill is a kill like any other
+	Check( is( DecideHostage( alive, H( 2, 1, 0, 1, HostageFirst::Killed ), false, true ), Winner::Rebel, Why::HostagesKilled ), "P15cv.3 DecideHostage: every hostage death counts, the world's too (the counts hold no killer)" );
+	// the elimination rows
+	Check( is( DecideHostage( rebelsDead, four, false, true ), Winner::SpecialForce, Why::RebelsEliminated ), "P15cv.3 DecideHostage: every Rebel dead before a target -> Special Force / rebels-eliminated" );
+	Check( is( DecideHostage( sfDead, four, false, true ), Winner::Rebel, Why::SfEliminated ), "P15cv.3 DecideHostage: every Special Force dead before a target -> Rebel / sf-eliminated" );
+	Check( is( DecideHostage( allDead, four, false, true ), Winner::Draw, Why::AllDead ), "P15cm.1 DecideHostage: both teams dead, no target -> draw / all-dead" );
+	Check( is( DecideHostage( rebelsDead, four, true, true ), Winner::SpecialForce, Why::RebelsEliminated ), "P15cv.3 DecideHostage: the elimination wins over the clock in the same frame" );
+	// a round never ends in a time-up draw once there are hostages
 	bool neverDraw = true;
-	for( int rescued = 0; rescued <= 4; rescued++ )
+	for( int n = 1; n <= 6; n++ )
 		for( int k = 0; k < 3; k++ )
-			for( int led = 0; led < 2; led++ )
+		{
+			const Decision d = DecideHostage( alive, H( n, n, 0, 0, (HostageFirst)k ), true, true );
+			neverDraw = neverDraw && d.winner != Winner::Draw;
+		}
+	Check( neverDraw, "P15cv.3 DecideHostage: the clock out with hostages is never a draw" );
+	// retired reasons are never produced; the names
+	bool retired = true;
+	for( int n = 0; n <= 6; n++ )
+		for( int f = 0; f < 3; f++ )
+			for( int c = 0; c < 2; c++ )
 			{
-				const HostageCounts h = { 4, 0, rescued, 4 - rescued, k == 0 ? N : ( k == 1 ? R : S ), led != 0 };
-				const Decision d = DecideHostage( alive, h, true, true );
-				neverDraw = neverDraw && ( ( d.winner == Winner::Draw ) == ( rescued == 0 && k == 0 ));	// only the world killing every hostage (a) is a draw
+				const Decision d = DecideHostage( c ? rebelsDead : alive, H( n, n, 0, 0, (HostageFirst)f ), c != 0, true );
+				retired = retired && d.why != Why::LastHostageKilled && d.why != Why::HostagesDead;
 			}
-	Check( neverDraw, "P15cm.1 DecideHostage: the clock out with no hostage alive is decided by (a) or (b), never a time-up draw (only the world killing every hostage draws)" );
-	Check( is( DecideHostage( alive, { 4, 0, 2, 2, N }, true, true ), Winner::SpecialForce, Why::HostagesRescued ) && is( DecideHostage( alive, { 4, 0, 0, 4, S }, true, true ), Winner::Rebel, Why::LastHostageKilled ),
-		"P15cm.1 DecideHostage: 2 rescued and 2 dead at time 0 -> Special Force (b); all dead by Special Force at time 0 -> Rebel (a)" );
-
+	Check( retired, "P15cv.3 DecideHostage never returns last-hostage-killed or hostages-dead" );
 	Check( !strcmp( WhyName( Why::HostagesRescued ), "hostages-rescued" ) && !strcmp( WhyName( Why::HostagesNotRescued ), "hostages-not-rescued" ) && !strcmp( WhyName( Why::LastHostageKilled ), "last-hostage-killed" )
-		&& !strcmp( WhyName( Why::HostagesDead ), "hostages-dead" ) && WhyName( (Why)40 )[0] == 0, "P15cm.1 WhyName: the four hostage reasons, past the end is empty" );
+		&& !strcmp( WhyName( Why::HostagesDead ), "hostages-dead" ) && !strcmp( WhyName( Why::HostagesKilled ), "hostages-killed" ) && WhyName( (Why)40 )[0] == 0, "P15cv.3 WhyName: the hostage reasons incl. hostages-killed, past the end is empty" );
+	Check( (int)Why::HumansKilled + 1 == (int)Why::HostagesKilled, "P15cv.3 hostages-killed is appended after the last reason (the numbering on the wire is kept)" );
 	// the older deciders never return a hostage reason
 	bool never = true;
 	for( int a = 0; a < 4; a++ )
@@ -389,7 +396,7 @@ void TestDecideHostage( void )
 				const BombState bs = { false, false, false };
 				const Decision d[2] = { DecideElimination( c, k != 0, true ), Decide( c, bs, k != 0, true ) };
 				for( const Decision &x : d )
-					never = never && x.why != Why::HostagesRescued && x.why != Why::HostagesNotRescued && x.why != Why::LastHostageKilled && x.why != Why::HostagesDead;
+					never = never && x.why != Why::HostagesRescued && x.why != Why::HostagesNotRescued && x.why != Why::LastHostageKilled && x.why != Why::HostagesDead && x.why != Why::HostagesKilled;
 			}
 	Check( never, "P15cm.1 the elimination and bomb deciders never return a hostage reason" );
 }
@@ -1166,24 +1173,29 @@ void TestHostageYield( void )
 // P15cm.5: the TFHostage message
 void TestHostageMsg( void )
 {
-	unsigned char b[4] = { 9, 9, 9, 9 };
+	unsigned char b[5] = { 9, 9, 9, 9, 9 };
 	int kind = -1, killer = -1;
-	HudCounts c = { -1, -1, -1 };
-	HudCounts in = { 4, 0, 0 };
-	Check( EncodeCounts( in, b ) == 4 && b[0] == 0 && b[1] == 4 && b[2] == 0 && b[3] == 0, "P15cm.5 EncodeCounts 4/0/0: kind 0, three bytes, size 4" );
-	Check( DecodeHostageMsg( b, 4, kind, c, killer ) && kind == 0 && c.alive == 4 && c.rescued == 0 && c.dead == 0, "P15cm.5 DecodeHostageMsg: the round trip 4/0/0" );
-	in = { 255, 255, 255 };
+	HudCounts c = { -1, -1, -1, -1 };
+	HudCounts in = { 4, 0, 0, 2 };
+	Check( EncodeCounts( in, b ) == 5 && b[0] == 0 && b[1] == 4 && b[2] == 0 && b[3] == 0 && b[4] == 2, "P15cv.3 EncodeCounts 4/0/0 target 2: kind 0, four bytes, size 5" );
+	Check( DecodeHostageMsg( b, 5, kind, c, killer ) && kind == 0 && c.alive == 4 && c.rescued == 0 && c.dead == 0 && c.target == 2, "P15cv.3 DecodeHostageMsg: the round trip 4/0/0 target 2" );
+	c = { -1, -1, -1, -1 };
+	Check( DecodeHostageMsg( b, 4, kind, c, killer ) && kind == 0 && c.alive == 4 && c.target == 0, "P15cv.3 a 4-byte counts message (an older server) still decodes, target 0 = unknown" );
+	b[0] = 0;
+	unsigned char six[6] = { 0, 1, 2, 3, 4, 5 };
+	Check( !DecodeHostageMsg( six, 6, kind, c, killer ), "P15cv.3 a 6-byte counts message is refused" );
+	in = { 255, 255, 255, 255 };
 	EncodeCounts( in, b );
-	Check( DecodeHostageMsg( b, 4, kind, c, killer ) && c.alive == 255 && c.rescued == 255 && c.dead == 255, "P15cm.5 the round trip 255/255/255" );
-	in = { 300, 1000, 256 };
+	Check( DecodeHostageMsg( b, 5, kind, c, killer ) && c.alive == 255 && c.rescued == 255 && c.dead == 255 && c.target == 255, "P15cm.5 the round trip 255/255/255/255" );
+	in = { 300, 1000, 256, 999 };
 	EncodeCounts( in, b );
-	Check( b[1] == 255 && b[2] == 255 && b[3] == 255, "P15cm.5 EncodeCounts: 300, 1000 and 256 clamp to 255" );
-	in = { -1, -50, 2 };
+	Check( b[1] == 255 && b[2] == 255 && b[3] == 255 && b[4] == 255, "P15cm.5 EncodeCounts: 300, 1000, 256 and 999 clamp to 255" );
+	in = { -1, -50, 2, -7 };
 	EncodeCounts( in, b );
-	Check( b[1] == 0 && b[2] == 0 && b[3] == 2, "P15cm.5 EncodeCounts: negative values clamp to 0" );
-	in = { 2, 1, 1 };
+	Check( b[1] == 0 && b[2] == 0 && b[3] == 2 && b[4] == 0, "P15cm.5 EncodeCounts: negative values clamp to 0" );
+	in = { 2, 1, 1, 1 };
 	EncodeCounts( in, b );
-	Check( DecodeHostageMsg( b, 4, kind, c, killer ) && c.alive == 2 && c.rescued == 1 && c.dead == 1, "P15cm.5 the round trip 2/1/1" );
+	Check( DecodeHostageMsg( b, 5, kind, c, killer ) && c.alive == 2 && c.rescued == 1 && c.dead == 1 && c.target == 1, "P15cm.5 the round trip 2/1/1 target 1" );
 	Check( EncodeKilled( 5, b ) == 2 && b[0] == 1 && b[1] == 5, "P15cm.5 EncodeKilled 5: kind 1, the index, size 2" );
 	kind = -1; killer = -1;
 	Check( DecodeHostageMsg( b, 2, kind, c, killer ) && kind == 1 && killer == 5, "P15cm.5 DecodeHostageMsg: kind 1 gives the killer" );
@@ -1203,39 +1215,32 @@ void TestHostageMsg( void )
 	b[0] = 255;
 	Check( !DecodeHostageMsg( b, 4, kind, c, killer ), "P15cm.5 DecodeHostageMsg: an unknown kind 255: false" );
 	Check( !DecodeHostageMsg( nullptr, 4, kind, c, killer ), "P15cm.5 DecodeHostageMsg: nullptr: false" );
-	kind = 77; c = { 8, 8, 8 }; killer = 66;
+	kind = 77; c = { 8, 8, 8, 8 }; killer = 66;
 	b[0] = 5;
 	DecodeHostageMsg( b, 4, kind, c, killer );
 	Check( kind == 77 && c.alive == 8 && killer == 66, "P15cm.5 DecodeHostageMsg: a failed decode leaves the outputs untouched" );
-	Check( kMsgMaxSize == 4 && kMsgCounts == 0 && kMsgKilled == 1, "P15cm.5 the message constants" );
+	Check( kMsgMaxSize == 5 && kMsgCounts == 0 && kMsgKilled == 1, "P15cm.5 the message constants" );
 }
 
 // P15cm.5: the round-end texts
 void TestHostageEndText( void )
 {
 	using tf_round_rules::Why;
-	Check( !strcmp( RoundEndText( Why::HostagesRescued ), "All hostages have been rescued" ), "P15cm.5 RoundEndText HostagesRescued" );
-	Check( !strcmp( RoundEndText( Why::HostagesNotRescued ), "The hostages have not been rescued" ), "P15cm.5 RoundEndText HostagesNotRescued" );
-	Check( !strcmp( RoundEndText( Why::LastHostageKilled ), "%s killed the last hostage" ), "P15cm.5 RoundEndText LastHostageKilled" );
-	Check( !strcmp( RoundEndText( Why::HostagesDead ), "Every hostage is dead" ), "P15cm.5 RoundEndText HostagesDead" );
+	Check( !strcmp( RoundEndText( Why::HostagesRescued ), "Special Force rescued enough hostages" ), "P15cv.3 RoundEndText HostagesRescued" );
+	Check( !strcmp( RoundEndText( Why::HostagesKilled ), "The Rebels killed enough hostages" ), "P15cv.3 RoundEndText HostagesKilled" );
+	Check( !strcmp( RoundEndText( Why::HostagesNotRescued ), "Special Force failed to rescue the hostages" ), "P15cv.3 RoundEndText HostagesNotRescued" );
+	Check( RoundEndText( Why::LastHostageKilled ) == nullptr && RoundEndText( Why::HostagesDead ) == nullptr, "P15cv.3 RoundEndText: the retired reasons LastHostageKilled and HostagesDead have no text" );
 	bool others = true;
 	for( int w = (int)Why::None; w <= (int)Why::ZombiesEliminated; w++ )
 		others = others && RoundEndText( (Why)w ) == nullptr;
-	Check( others, "P15cm.5 RoundEndText: nullptr for every reason None .. ZombiesEliminated" );
-	Check( RoundEndText( (Why)( (int)Why::HostagesDead + 1 )) == nullptr && RoundEndText( (Why)200 ) == nullptr, "P15cm.5 RoundEndText: nullptr past the end" );
-	const char *t = RoundEndText( Why::LastHostageKilled );
-	int percents = 0, others2 = 0;
-	for( const char *p = t; *p; p++ )
-		if( *p == '%' )
-		{
-			if( p[1] == 's' ) percents++;
-			else others2++;
-		}
-	Check( percents == 1 && others2 == 0, "P15cm.5 the LastHostageKilled text holds exactly one %s" );
+	for( Why w : { Why::SurvivorsKilled, Why::HumansKilled } )
+		others = others && RoundEndText( w ) == nullptr;
+	Check( others, "P15cm.5 RoundEndText: nullptr for every other reason" );
+	Check( RoundEndText( (Why)( (int)Why::HostagesKilled + 1 )) == nullptr && RoundEndText( (Why)200 ) == nullptr, "P15cm.5 RoundEndText: nullptr past the end" );
 	int plain = 0;
-	for( Why w : { Why::HostagesRescued, Why::HostagesNotRescued, Why::HostagesDead } )
+	for( Why w : { Why::HostagesRescued, Why::HostagesKilled, Why::HostagesNotRescued } )
 		plain += strchr( RoundEndText( w ), '%' ) == nullptr ? 1 : 0;
-	Check( plain == 3, "P15cm.5 the other three texts hold no format character" );
+	Check( plain == 3, "P15cv.3 the three texts hold no format character" );
 	Check( !strcmp( kKillFeedVictim, "a hostage" ), "P15cm.5 the kill-feed victim is \"a hostage\"" );
 }
 
@@ -1243,13 +1248,20 @@ void TestHostageEndText( void )
 void TestShowsHostageCounts( void )
 {
 	using tf_round_rules::Phase;
-	Check( ShowsHostageCounts( 7, (int)Phase::Freeze ) && ShowsHostageCounts( 7, (int)Phase::Live ) && ShowsHostageCounts( 7, (int)Phase::Ended ), "P15cm.5 ShowsHostageCounts: mode 7 in Freeze, Live and Ended" );
-	Check( !ShowsHostageCounts( 7, (int)Phase::Idle ) && !ShowsHostageCounts( 7, -1 ) && !ShowsHostageCounts( 7, 4 ), "P15cm.5 ShowsHostageCounts: mode 7 Idle, -1 and past the end: false" );
-	bool other = false;
-	for( int m = 0; m <= 6; m++ )
-		for( int p = 0; p <= 3; p++ )
-			other = other || ShowsHostageCounts( m, p );
-	Check( !other && !ShowsHostageCounts( 8, 2 ) && !ShowsHostageCounts( -1, 2 ), "P15cm.5 ShowsHostageCounts: modes 0..6, 8 and -1 never" );
+	for( int team : { 0, 2 } )
+	{
+		Check( ShowsHostageCounts( 7, (int)Phase::Freeze, team ) && ShowsHostageCounts( 7, (int)Phase::Live, team ) && ShowsHostageCounts( 7, (int)Phase::Ended, team ), "P15cm.5 ShowsHostageCounts: mode 7 in Freeze, Live and Ended for Special Force and a team-less spectator" );
+		Check( !ShowsHostageCounts( 7, (int)Phase::Idle, team ) && !ShowsHostageCounts( 7, -1, team ) && !ShowsHostageCounts( 7, 4, team ), "P15cm.5 ShowsHostageCounts: mode 7 Idle, -1 and past the end: false" );
+		bool other = false;
+		for( int m = 0; m <= 6; m++ )
+			for( int p = 0; p <= 3; p++ )
+				other = other || ShowsHostageCounts( m, p, team );
+		Check( !other && !ShowsHostageCounts( 8, 2, team ) && !ShowsHostageCounts( -1, 2, team ), "P15cm.5 ShowsHostageCounts: modes 0..6, 8 and -1 never" );
+	}
+	bool rebel = false;
+	for( int p = -1; p <= 4; p++ )
+		rebel = rebel || ShowsHostageCounts( 7, p, 1 );
+	Check( !rebel, "P15cv.3 ShowsHostageCounts: a Rebel (a ghost too) never sees the counters, in any phase (H129)" );
 }
 
 // P15cm.5: the three frames above the bottom clock
@@ -1757,7 +1769,9 @@ static void HostageSelfTest_f( void )
 	TestNarrowLink();
 	TestLinkTurns();
 	TestHostageFilter();
-	TestHostageKiller();
+	TestHostageFrag();
+	TestKnowsHostages();
+	TestHostageTarget();
 	TestHostageTrait();
 	TestDecideHostage();
 	TestHostageMode();

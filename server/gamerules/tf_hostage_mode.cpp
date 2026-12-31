@@ -108,6 +108,7 @@ public:
 	void Think() override
 	{
 		CTeamRoundModeBase::Think();
+		tf_hostage_server::CountsFrame();	// P15cv.3 (H129): the counters go to Special Force and team-less spectators only; a client that switched team is brought up to date
 #ifdef TF_DEV_TESTS
 		TestThink();
 #endif
@@ -132,20 +133,13 @@ protected:
 	}
 	const char *MatchKind( void ) const override { return "hostage-rescue"; }
 
-	// P15cm.5: the centre text of the four hostage reasons (any other reason: nothing here, the mission-result images and "Round draw" of the base stay); the last-hostage text has the killer's name,
-	// which is the name remembered at the kill when the killer has left since
+	// P15cm.5, P15cv.3 (H129): the centre text of the three hostage reasons, shown to everyone as the round ends (any other reason: nothing here, the mission-result images and "Round draw" of the base stay)
 	void EndText( const tf_round_rules::Decision &d )
 	{
 		const char *text = tf_hostage_rules::RoundEndText( d.why );
 		if( !text )
 			return;
-		if( d.why == tf_round_rules::Why::LastHostageKilled )
-		{
-			const char *name = tf_hostage_server::LastKillerName();
-			UTIL_ClientPrintAll( HUD_PRINTCENTER, text, name );
-		}
-		else
-			UTIL_ClientPrintAll( HUD_PRINTCENTER, text );
+		UTIL_ClientPrintAll( HUD_PRINTCENTER, text );
 		ALERT( at_console, "TFHOSTAGE end-text why=%s\n", tf_round_rules::WhyName( d.why ));
 	}
 
@@ -179,8 +173,8 @@ protected:
 	{
 		EndText( d );
 		const tf_round_rules::HostageCounts h = tf_hostage_server::Counts();
-		ALERT( at_console, "TFHOSTAGE end why=%s winner=%s hostages=%d alive=%d rescued=%d dead=%d killer=%d\n", tf_round_rules::WhyName( d.why ), tf_round_rules::WinnerName( d.winner ),
-			h.total, h.alive, h.rescued, h.dead, tf_hostage_server::LastKillerIndex());
+		ALERT( at_console, "TFHOSTAGE end why=%s winner=%s hostages=%d alive=%d rescued=%d dead=%d target=%d first=%d\n", tf_round_rules::WhyName( d.why ), tf_round_rules::WinnerName( d.winner ),
+			h.total, h.alive, h.rescued, h.dead, h.target, (int)h.first);
 #ifdef TF_DEV_TESTS
 		m_endWinner = d.winner;
 		m_endWhy = d.why;
@@ -196,6 +190,8 @@ public:
 	// the scripted stages of tf_test_hostage (one TFHOSTAGETEST line each)
 	struct Pending { const char *stage; float at, deadline; Winner winner; tf_round_rules::Why why; int kind; int round; int total; } m_pend = {};
 	char m_stageName[32] = {};	// the stage name outlives the console command that gave it
+	int m_fragSlot = 0, m_fragExpect = 0;	// P15cv.3 (AC3): the killer's slot and the frag change a stage expects (0 = nothing checked)
+	float m_fragBefore = 0.0f;
 	void RunStage( const char *what );
 	void TestThink( void );
 	void Report( const char *stage, bool ok, const char *fmt = "", ... );
@@ -243,9 +239,16 @@ void CHostageMode::TestThink( void )
 		if( !ended && gpGlobals->time < m_pend.deadline )
 			return;
 		const tf_round_rules::HostageCounts h = tf_hostage_server::Counts();
-		Report( m_pend.stage, ended && m_endWinner == m_pend.winner && m_endWhy == m_pend.why, "winner=%s why=%s hostages=%d alive=%d rescued=%d dead=%d killer=%d",
-			tf_round_rules::WinnerName( ended ? m_endWinner : Winner::None ), tf_round_rules::WhyName( ended ? m_endWhy : tf_round_rules::Why::None ), h.total, h.alive, h.rescued, h.dead,
-			tf_hostage_server::LastKillerIndex());
+		float fragNow = 0.0f;
+		if( m_fragSlot > 0 )
+		{
+			CBasePlayer *fp = (CBasePlayer *)UTIL_PlayerByIndex( m_fragSlot );
+			fragNow = fp ? fp->pev->frags : m_fragBefore;
+		}
+		const int fragDelta = m_fragSlot > 0 ? (int)( fragNow - m_fragBefore ) : 0;
+		Report( m_pend.stage, ended && m_endWinner == m_pend.winner && m_endWhy == m_pend.why && ( m_fragSlot <= 0 || fragDelta == m_fragExpect ), "winner=%s why=%s hostages=%d alive=%d rescued=%d dead=%d target=%d frag-delta=%d expect=%d slot=%d",
+			tf_round_rules::WinnerName( ended ? m_endWinner : Winner::None ), tf_round_rules::WhyName( ended ? m_endWhy : tf_round_rules::Why::None ), h.total, h.alive, h.rescued, h.dead, h.target, fragDelta, m_fragExpect, m_fragSlot );
+		m_fragSlot = 0;
 	}
 	else if( m_pend.kind == 2 )
 	{
@@ -336,8 +339,11 @@ void CHostageMode::RunStage( const char *what )
 		m_pend = { m_stageName, gpGlobals->time + 0.2f, gpGlobals->time + 30.0f, Winner::None, tf_round_rules::Why::None, 1, m_round, h.total };
 		return;
 	}
-	if( !strcmp( what, "rescue" ))
+	if( !strcmp( what, "rescue" ) || !strcmp( what, "rescuehalf" ) || !strcmp( what, "sametick" ))
 	{
+		// rescue: every living hostage into the zone; rescuehalf: just enough for the target (Special Force win, hostages-rescued); sametick (P15cv.3, AC1): the Rebels' target and the Special Force
+		// target reached in one frame: target - 1 hostages are killed by the world first, then one more is killed and the rescuers move into the zone in the same frame: the kill is recorded first (Rebel / hostages-killed)
+		const bool half = strcmp( what, "rescue" ) != 0, same = !strcmp( what, "sametick" );
 		Vector c;
 		CBasePlayer *leader = nullptr;
 		for( int i = 1; i <= gpGlobals->maxClients && i < 33 && !leader; i++ )
@@ -351,7 +357,23 @@ void CHostageMode::RunStage( const char *what )
 			Report( "rescue", false, "needs a living Special Force player and a rescue zone" );
 			return;
 		}
-		for( int i = 0; i < n; i++ )
+		int move = n, victims = 0;
+		if( half && !same )
+			move = h.target - h.rescued > 0 ? h.target - h.rescued : 1;
+		if( same )
+		{
+			victims = h.target - h.dead;	// kills still needed (the last one is the same-frame kill)
+			move = h.target - h.rescued;
+			if( victims < 1 || move < 1 || victims + move > n )
+			{
+				Report( what, false, "needs %d victims and %d rescuers among %d living hostages (target %d)", victims, move, n, h.target );
+				return;
+			}
+			for( int i = 0; i < victims - 1; i++ )
+				ents[n - 1 - i]->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 1000.0f, DMG_BULLET );
+		}
+		m_fragSlot = 0;
+		for( int i = 0; i < n && i < move; i++ )
 		{
 			CNpcHostage *host = dynamic_cast<CNpcHostage *>( ents[i] );
 			if( !host )
@@ -359,8 +381,10 @@ void CHostageMode::RunStage( const char *what )
 			host->SetLeader( leader );
 			UTIL_SetOrigin( host, c );
 		}
+		if( same )
+			ents[n - victims]->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 1000.0f, DMG_BULLET );	// recorded first, the rescues arrive in the hostages' own think
 		SetStage( what );
-		m_pend = { m_stageName, gpGlobals->time + 0.3f, gpGlobals->time + 3.0f, Winner::SpecialForce, tf_round_rules::Why::HostagesRescued, 0, m_round, h.total };
+		m_pend = { m_stageName, gpGlobals->time + 0.3f, gpGlobals->time + 3.0f, same ? Winner::Rebel : Winner::SpecialForce, same ? tf_round_rules::Why::HostagesKilled : tf_round_rules::Why::HostagesRescued, 0, m_round, h.total };
 		return;
 	}
 	if( !strcmp( what, "hud-kill" ) || !strcmp( what, "hud-rescue" ) || !strcmp( what, "hud" ))
@@ -411,21 +435,30 @@ void CHostageMode::RunStage( const char *what )
 		Report( what, sent && after.dead == expectDead && sa == after.alive && sr == after.rescued && sd == after.dead && sk > 0, "alive %d->%d dead %d->%d; sent alive=%d rescued=%d dead=%d killer=%d", h.alive, after.alive, h.dead, after.dead, sa, sr, sd, sk );
 		return;
 	}
-	if( !strcmp( what, "lastkill-rebel" ) || !strcmp( what, "lastkill-sf" ) || !strcmp( what, "lastkill-world" ))
+	if( !strcmp( what, "killhalf-rebel" ) || !strcmp( what, "killhalf-sf" ) || !strcmp( what, "killhalf-world" ))
 	{
-		const bool reb = !strcmp( what, "lastkill-rebel" ), sf = !strcmp( what, "lastkill-sf" );
+		// P15cv.3 (AC2, AC3): hostages are killed one by one by the chosen cause until the Rebels' target: the round ends Rebel / hostages-killed; the killer's frags change by +1 (Rebel), -1 (Special Force) or 0 (world) per hostage
+		const bool reb = !strcmp( what, "killhalf-rebel" ), sf = !strcmp( what, "killhalf-sf" );
 		CBasePlayer *killer = reb ? PlayerOfTeam( tf_teams::Team::Rebel, true ) : ( sf ? PlayerOfTeam( tf_teams::Team::SpecialForce, true ) : nullptr );
 		if(( reb || sf ) && !killer )
 		{
 			Report( what, false, "needs a living %s player", reb ? "Rebel" : "Special Force" );
 			return;
 		}
+		const int need = h.target - h.dead;
+		if( need < 1 || need > n )
+		{
+			Report( what, false, "needs %d living hostages to kill (target %d dead %d alive %d)", need, h.target, h.dead, n );
+			return;
+		}
 		entvars_t *atk = killer ? killer->pev : VARS( INDEXENT( 0 ));
-		for( int i = 0; i < n; i++ )
+		m_fragSlot = killer ? killer->entindex() : 0;
+		m_fragBefore = killer ? killer->pev->frags : 0.0f;
+		m_fragExpect = tf_hostage_rules::HostageFragFor( killer ? (int)killer->m_tfTeam : -1 ) * need;
+		for( int i = 0; i < need; i++ )
 			ents[i]->TakeDamage( atk, atk, 1000.0f, DMG_BULLET );
 		SetStage( what );
-		m_pend = { m_stageName, gpGlobals->time + 0.2f, gpGlobals->time + 3.0f, reb ? Winner::SpecialForce : ( sf ? Winner::Rebel : Winner::Draw ),
-			reb || sf ? tf_round_rules::Why::LastHostageKilled : tf_round_rules::Why::HostagesDead, 0, m_round, h.total };
+		m_pend = { m_stageName, gpGlobals->time + 0.2f, gpGlobals->time + 3.0f, Winner::Rebel, tf_round_rules::Why::HostagesKilled, 0, m_round, h.total };
 		return;
 	}
 	if( !strcmp( what, "timeout" ))
@@ -445,7 +478,7 @@ void CHostageMode::RunStage( const char *what )
 		}
 		return;
 	}
-	ALERT( at_console, "tf_test_hostage: unknown stage %s (status zones killone reset rescue hud hud-kill hud-rescue lastkill-rebel lastkill-sf lastkill-world timeout mem-end mem-status mem-status-empty mem-sfkill mem-rebelkill mem-followkill mem-call mem-obey mem-backaway mem-crowd mem-lastkill-host mem-lastkill-sfbot mem-lastkill-rebelbot mem-weapons-penalty mem-weapons-full react aim damage frag flash voice death-floor call-coward call-neutral call-brave stop takeover rebel-use lock gunfight-coward gunfight-neutral leader-dead doorway real-shot lead cull weapons weapons-check botpickup botpickup-enemy)\n", what );
+	ALERT( at_console, "tf_test_hostage: unknown stage %s (status zones killone reset rescue rescuehalf sametick hud hud-kill hud-rescue killhalf-rebel killhalf-sf killhalf-world timeout mem-end mem-status mem-status-empty mem-sfkill mem-rebelkill mem-followkill mem-call mem-obey mem-backaway mem-crowd mem-lastkill-host mem-lastkill-sfbot mem-lastkill-rebelbot mem-weapons-penalty mem-weapons-full react aim damage frag flash voice death-floor call-coward call-neutral call-brave stop takeover rebel-use lock gunfight-coward gunfight-neutral leader-dead doorway real-shot lead cull weapons weapons-check botpickup botpickup-enemy)\n", what );
 }
 #endif
 

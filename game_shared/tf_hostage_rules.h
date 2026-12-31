@@ -60,7 +60,11 @@ bool IsHostageClass( const char *classname );				// hostage_entity, func_hostage
 bool IsScientistOnCsMap( const char *classname, const char *map );	// monster_scientist on a cs_ map
 bool ShouldRemove( const char *classname, const char *map, bool keepsHostages );	// a hostage class outside hostage rescue
 bool ReplaceScientist( const char *classname, const char *map, bool keepsHostages );	// a scientist on a cs_ map in hostage rescue: becomes a hostage_entity (H4)
-tf_round_rules::HostageKiller KillerOf( int attackerTeam );	// tf_teams numbers: 1 Rebel, 2 Special Force, anything else (world, none, spectator, -1) -> None
+// P15cv.3 (H123): the frag a hostage's death gives its killer, by the killer's team (tf_teams numbers): a Rebel +1, a Special Force player -1, the world / an NPC / a player with no team (0, 3, -1) 0
+int HostageFragFor( int killerTeam );
+// P15cv.3 (H129, H132; task 62 reuses it for the radar): who learns the hostage situation (the counters, the kill-feed row, the minimap markers): Special Force (2) and a team-less spectator (0); a Rebel (1), a ghost
+// (a Rebel) and anything else never (tf_teams numbers; a dead or spectating player keeps his team)
+bool KnowsHostages( int tfTeam );
 
 // ---- P15cm.2: what the hostage notices (H8 to H11), what it says (H7), and the animation names it asks the model for ----
 
@@ -228,15 +232,17 @@ const char *TurnName( Turn t );	// "go", "wait"
 constexpr float kNearZoneDist = 6.0f * kInchesPerMeter, kGrenadeNearDist = 6.0f * kInchesPerMeter;
 
 // ---- P15cm.5: the hostage HUD (H14, H28): the TFHostage message, the round-end texts, the kill-feed line ----
-// Wire (user message TFHostage, variable size, at most 4 bytes): byte 0 = kind (0 counts, 1 hostage killed); kind 0: bytes 1..3 = alive (not rescued), rescued, dead, each 0..255 (clamped);
-// kind 1: byte 1 = the killer's player index (1..32). The hostage characteristic is never on the wire (H14).
-struct HudCounts { int alive, rescued, dead; };
-constexpr int kMsgCounts = 0, kMsgKilled = 1, kMsgMaxSize = 4;
-int EncodeCounts( const HudCounts &c, unsigned char out[4] );		// kind 0 + three clamped bytes; returns 4
-int EncodeKilled( int killerIndex, unsigned char out[4] );		// kind 1 + the index (clamped to 1..32); returns 2
-bool DecodeHostageMsg( const unsigned char *in, int size, int &kind, HudCounts &counts, int &killer );	// false on nullptr, a short or unknown message; kind 0 fills counts, kind 1 fills killer
-const char *RoundEndText( tf_round_rules::Why w );	// HostagesRescued "All hostages have been rescued"; HostagesNotRescued "The hostages have not been rescued";
-							// LastHostageKilled "%s killed the last hostage" (the killer's name is the one parameter); HostagesDead "Every hostage is dead"; any other reason nullptr
-bool ShowsHostageCounts( int tfMode, int phase );	// mode 7 (hostage rescue) and phase Freeze / Live / Ended (tf_round_rules::Phase)
+// Wire (user message TFHostage, variable size, at most 5 bytes): byte 0 = kind (0 counts, 1 hostage killed); kind 0: bytes 1..4 = alive (not rescued), rescued, dead, target (P15cv.3, H129: the hostages that
+// decide the round, ceil( N / 2 )), each 0..255 (clamped); an older 4-byte counts message decodes with target 0 (unknown: drawn without "/ n"); kind 1: byte 1 = the killer's player index (1..32).
+// The hostage characteristic is never on the wire (H14). Since P15cv.3 only Special Force and a team-less spectator are sent either kind (KnowsHostages).
+struct HudCounts { int alive, rescued, dead, target; };
+constexpr int kMsgCounts = 0, kMsgKilled = 1, kMsgMaxSize = 5;
+int EncodeCounts( const HudCounts &c, unsigned char out[5] );		// kind 0 + four clamped bytes; returns 5
+int EncodeKilled( int killerIndex, unsigned char out[5] );		// kind 1 + the index (clamped to 1..32); returns 2
+bool DecodeHostageMsg( const unsigned char *in, int size, int &kind, HudCounts &counts, int &killer );	// false on nullptr, a short or unknown message, a counts message over 5 bytes; kind 0 fills counts (target 0 when 4 bytes), kind 1 fills killer
+const char *RoundEndText( tf_round_rules::Why w );	// HostagesRescued "Special Force rescued enough hostages"; HostagesKilled "The Rebels killed enough hostages"; HostagesNotRescued "Special Force failed to rescue the hostages";
+							// every other reason nullptr (LastHostageKilled and HostagesDead are retired, P15cv.3)
+// mode 7 (hostage rescue), phase Freeze / Live / Ended (tf_round_rules::Phase) and the local player's team is not Rebel (P15cv.3, H129: a Rebel, a ghost too, sees no counters)
+bool ShowsHostageCounts( int tfMode, int phase, int localTeam );
 constexpr const char *kKillFeedVictim = "a hostage";	// the kill-feed row: "<killer> -> a hostage"
 }

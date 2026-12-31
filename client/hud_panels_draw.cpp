@@ -538,7 +538,7 @@ void HUD_DrawTdmScorePanel( int sfScore, int rebelScore, int killLimit )
 }
 
 // P15cm.5: the hostage counts above the bottom clock: ALIVE (the HUD colour), RESCUED (the Special Force colour), DEAD (grey); never the hostage characteristic (H14)
-void HUD_DrawHostageCounts( int alive, int rescued, int dead )
+void HUD_DrawHostageCounts( int alive, int rescued, int dead, int target )
 {
 	const Metrics m = HUD_PanelMetrics();
 	const ClockLayout CL = LayoutClock( m );
@@ -558,6 +558,12 @@ void HUD_DrawHostageCounts( int alive, int rescued, int dead )
 		HUD_DrawPanelBox( H.frame[i], "tdm", CL.radius );
 		DrawCodeText( H.label[i].x, H.label[i].y, H.labelScale, words[i], cr[i], cg[i], cb[i] );
 		DrawNumber( s_aDigit, H.field[i], CL.digitW, values[i], true, cr[i], cg[i], cb[i], false, 99 );
+		if( i > 0 && target > 0 )
+		{
+			char suffix[16];
+			Q_snprintf( suffix, sizeof( suffix ), "/ %d", target > 99 ? 99 : target );	// P15cv.3 (H129): RESCUED 1 / 2, DEAD 1 / 2
+			DrawCodeText( H.suffix[i].x, H.suffix[i].y, H.labelScale, suffix, cr[i], cg[i], cb[i] );
+		}
 	}
 	SetMode( kRenderNormal );
 }

@@ -71,7 +71,7 @@ int CHudSpectate::Draw( float flTime )
 	const int target = tf_spectate_client::Target();
 	const int lineH = gHUD.m_scrinfo.iCharHeight > 0 ? gHUD.m_scrinfo.iCharHeight : 12;
 	// P15cm.7d (H51): above the hostage counts (ALIVE / RESCUED / DEAD) when they are shown, never over them
-	const bool counts = gEngfuncs.GetMaxClients() > 1 && gHUD.m_iIntermission == 0 && tf_hostage_rules::ShowsHostageCounts( gHUD.m_tfMode, gHUD.m_tfRoundPhase );
+	const bool counts = gEngfuncs.GetMaxClients() > 1 && gHUD.m_iIntermission == 0 && tf_hostage_rules::ShowsHostageCounts( gHUD.m_tfMode, gHUD.m_tfRoundPhase, CHudHostage::LocalTeam());
 	const int y = hud_panels::SpectateTextTop( HUD_PanelMetrics(), lineH, counts );
 
 	char line[160];

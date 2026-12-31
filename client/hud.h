@@ -436,7 +436,9 @@ public:
 	int VidInit( void );
 	int Draw( float flTime );
 	int MsgFunc_TFHostage( const char *pszName, int iSize, void *pbuf );
-	int m_alive = 0, m_rescued = 0, m_dead = 0;	// the last counts the server sent (0 / 0 / 0 until then)
+	int m_alive = 0, m_rescued = 0, m_dead = 0, m_target = 0;	// the last counts the server sent (0 until then); P15cv.3: the target (0 = unknown, drawn without "/ n")
+	int m_lastTeam = -2;	// the local team seen last frame: a switch to Rebel clears the counts at once
+	static int LocalTeam( void );	// the local player's team number (0 none / spectator, 1 Rebel, 2 Special Force)
 };
 
 // Tactical Force P15ch.1: the player marks under the top-centre team score display (hud_player_marks.cpp)

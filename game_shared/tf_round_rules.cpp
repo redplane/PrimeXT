@@ -88,29 +88,28 @@ Decision DecideVip( const Counts &c, VipState v, bool clockExpired )
 	return { Winner::None, Why::None };
 }
 
+int HostageTarget( int startCount )
+{
+	return startCount > 0 ? ( startCount + 1 ) / 2 : 0;
+}
+
 Decision DecideHostage( const Counts &c, const HostageCounts &h, bool clockExpired, bool roundsWithOneTeam )
 {
 	if( c.rebels + c.sf <= 0 )
 		return { Winner::None, Why::None };	// nobody on a team: no round
 	if( !roundsWithOneTeam && ( c.rebels <= 0 || c.sf <= 0 ))
 		return { Winner::None, Why::None };
-	if( h.total <= 0 )
+	if( h.total <= 0 || h.target <= 0 )
 		return DecideElimination( c, clockExpired, roundsWithOneTeam );	// H1: a map with no hostage is decided as an elimination round
-	if( h.dead >= h.total )
-	{
-		if( h.lastKiller == HostageKiller::Rebel )
-			return { h.lastKilledLed ? Winner::Rebel : Winner::SpecialForce, Why::LastHostageKilled };	// H60
-		if( h.lastKiller == HostageKiller::SpecialForce )
-			return { Winner::Rebel, Why::LastHostageKilled };
-		return { Winner::Draw, Why::HostagesDead };
-	}
-	if( h.alive <= 0 && h.rescued > 0 )
+	if( h.first == HostageFirst::Killed )
+		return { Winner::Rebel, Why::HostagesKilled };	// C2: the target event happened first, so it is checked before the elimination rows
+	if( h.first == HostageFirst::Rescued )
 		return { Winner::SpecialForce, Why::HostagesRescued };
 	const Decision e = Eliminated( c, false );
 	if( e.winner != Winner::None )
 		return e;
 	if( clockExpired )
-		return { Winner::Rebel, Why::HostagesNotRescued };	// never a draw: at this point (a) and (b) did not apply, so at least one hostage is not rescued (alive == 0 cannot reach here with consistent counts)
+		return { Winner::Rebel, Why::HostagesNotRescued };	// the clock out before Special Force reached the rescue target
 	return { Winner::None, Why::None };
 }
 
@@ -265,6 +264,7 @@ const char *WhyName( Why w )
 	case Why::HostagesDead: return "hostages-dead";
 	case Why::SurvivorsKilled: return "survivors-killed";
 	case Why::HumansKilled: return "humans-killed";
+	case Why::HostagesKilled: return "hostages-killed";
 	default: return "";
 	}
 }
