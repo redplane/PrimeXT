@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons.h"
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
+#include "tf_gungame_server.h"	// P15cz.4
 #include "weapons/tf_weapon_registry.h"
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_chat_server.h"
@@ -166,7 +167,7 @@ void CTfBot::AmmoStep( CBasePlayer *pl, float now, bool haveSeen, float nearest 
 	in.otherLow = otherLow;
 	// the human's rule: nothing to switch to, fighting -> one roll per occurrence; the search only after a won roll
 	const bool nothingToSwitch = other == nullptr;
-	if( nothingToSwitch && fighting && !m_lowRolled && !m_isVip )		// P15ba.6: the VIP picks nothing up
+	if( nothingToSwitch && fighting && !m_lowRolled && !m_isVip && !tf_gungame_server::MatchOn())		// P15ba.6: the VIP picks nothing up
 	{
 		m_lowRolled = true;
 		float roll = RANDOM_FLOAT( 0.0f, 0.9999f );

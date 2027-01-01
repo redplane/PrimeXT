@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_bomb_drop.h"
 #include "tf_bomb_vis.h"
 #include "tf_ghost_server.h"
+#include "tf_gungame_server.h"	// P15cz.4
 #include "tf_hostage_server.h"	// P15cm.6
 #include "tf_weather_server.h"	// P15ck.6
 #include "tf_weather_fog.h"
@@ -184,7 +185,7 @@ bool tf_bot_perception::HostageRebelPickup( CBasePlayer *pl )
 
 bool tf_bot_perception::PickupEnabled( void )
 {
-	return tf_bot_pickup_weapons.value != 0.0f;
+	return tf_bot_pickup_weapons.value != 0.0f && !tf_gungame_server::MatchOn();	// P15cz.4 (D4.2): no pick-up walks in a Gun game match (a dry bot fights with the knife)
 }
 
 int tf_bot_perception::TracesUsedThisSecond( void )

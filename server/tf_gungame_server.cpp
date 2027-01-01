@@ -23,6 +23,10 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_switch.h"
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_magazines.h"
+#include "bot/tf_bot_manager.h"	// P15cz.4: OnGunGameReequip
+#ifdef TF_DEV_TESTS
+#include "bot/tf_bot.h"
+#endif
 #include <string.h>
 #include <stdio.h>
 
@@ -34,6 +38,9 @@ cvar_t tf_deathmatch_type_cvar = { "tf_deathmatch_type", "default", FCVAR_SERVER
 cvar_t tf_deathmatch_type_vote_cvar = { "tf_deathmatch_type_vote", "", FCVAR_UNLOGGED };	// P15cz.3: internal, the vote's kind for the next map only (read and cleared by BeginMap)
 #ifdef TF_DEV_TESTS
 cvar_t tf_dev_gungame_force_cvar = { "tf_dev_gungame_force", "", 0 };	// a weapon class: every draw returns it when it is in the pool
+cvar_t tf_dev_gungame_hold_cvar = { "tf_dev_gungame_hold", "0", 0 };	// P15cz.4: 1 = a kill queues no roll (the tf_test_gungame botguns check)
+void BotGunsFrame( void );
+void BotGunsKill( CBasePlayer *killer );
 #endif
 
 bool g_match = false;
@@ -221,6 +228,8 @@ void Reequip( CBasePlayer *pl, const char *why, bool knifeOnly, int weaponId )
 		ClassOf( g_last[s] ), score, limit, idx >= 0 ? pl->m_rgAmmo[idx] : 0, idx >= 0 ? pl->m_tfAmmoLimit[idx] : 0 );
 	if( gun && idx >= 0 )
 		ALERT( at_console, "TFGUNGAME carry weapon=%s type=%s limit=%d reserve=%d\n", gun, type, pl->m_tfAmmoLimit[idx], pl->m_rgAmmo[idx] );
+	if( IsBot( pl ))
+		tf_bot_manager::OnGunGameReequip( pl );	// P15cz.4 (D4.3): the bot drops the per-weapon state of the removed gun
 }
 }
 
@@ -230,6 +239,7 @@ void RegisterCvars( void )
 	CVAR_REGISTER( &tf_deathmatch_type_vote_cvar );
 #ifdef TF_DEV_TESTS
 	CVAR_REGISTER( &tf_dev_gungame_force_cvar );
+	CVAR_REGISTER( &tf_dev_gungame_hold_cvar );
 	RegisterDevCommands();
 #endif
 }
@@ -378,6 +388,11 @@ void OnKill( CBasePlayer *killer, const tf_gungame_rules::KillVerdict &v )
 	const int s = Slot( killer );
 	if( s < 0 || !g_match || !v.counts || !v.reroll )
 		return;
+#ifdef TF_DEV_TESTS
+	BotGunsKill( killer );
+	if( tf_dev_gungame_hold_cvar.value != 0.0f )
+		return;
+#endif
 	if( g_pending[s] < tf_gungame_rules::kMaxPendingRolls )
 		g_pending[s]++;
 }
@@ -430,6 +445,9 @@ void Frame( void )
 		PollAnnounce();	// P15cz.3: a human whose HUD starts after the match start is told now
 	if( !g_match )
 		return;
+#ifdef TF_DEV_TESTS
+	BotGunsFrame();
+#endif
 	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
 	{
 		CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( i );
@@ -1189,6 +1207,358 @@ void StageRandom( CBasePlayer *h )
 	ALERT( at_console, "TFGUNGAME randomtest type=%s announced=%d count=%d\n", tf_deathmatch_type::Word( MatchType()), g_announced ? 1 : 0, g_announceCount );
 }
 
+// P15cz.4 (D4.7): tf_test_gungame botguns [seconds]: every pool gun is handed to the living bots in turn (Free For All); a gun passes with one kill, else one hit and a shot
+// (a gun that fails is tried up to 3 times); a test bot's kills never re-roll it (tf_dev_gungame_hold) and its frags stay 0. Driven by Frame().
+struct BotGunAsg { int gun = -1; float start = 0.0f; int lastClip = -1; bool wasReload = false; int shots = 0, hits = 0, kills = 0, reloads = 0; };
+struct BotGunRes { bool done = false, pass = false; int tries = 0, shots = 0, hits = 0, kills = 0, zoomed = 0, switches = 0, reloads = 0; };
+struct BotGunsState
+{
+	bool on = false;
+	float per = 40.0f, startedAt = 0.0f;
+	BotGunRes res[tf_gungame_rules::kMaxPool];
+	BotGunAsg asg[33];
+	int n = 0;
+} g_bg;
+
+int PoolIndexOf( int id ) { for( int i = 0; i < g_bg.n; i++ ) if( g_pool[i] == id ) return i; return -1; }
+
+CBasePlayerItem *ItemOf( CBasePlayer *pl, int id )
+{
+	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+		for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+			if( it->iWeaponID() == id )
+				return it;
+	return nullptr;
+}
+
+int ClipOf( CBasePlayerItem *it )
+{
+	CBasePlayerWeapon *w = it ? (CBasePlayerWeapon *)it->GetWeaponPtr() : nullptr;
+	return ( w && w->m_pWeaponContext ) ? w->m_pWeaponContext->m_iClip : -1;
+}
+
+void BotGunsFinish( int slot, bool timedOut )
+{
+	BotGunAsg &a = g_bg.asg[slot];
+	if( a.gun < 0 )
+		return;
+	BotGunRes &r = g_bg.res[a.gun];
+	CBasePlayer *pl = Player( slot );
+	CTfBot *b = pl ? tf_bot_manager::Find( slot ) : nullptr;
+	r.tries++;
+	r.shots = a.shots; r.hits = a.hits; r.kills = a.kills; r.reloads = a.reloads;
+	r.zoomed = b ? b->Tactics().firesZoomed : 0;
+	r.switches = b ? b->Tactics().switches : 0;
+	r.pass = a.kills > 0 || ( a.hits > 0 && a.shots > 0 );
+	if( r.pass || r.tries >= 3 )
+		r.done = true;
+	ALERT( at_console, "TFBOTGG botgun weapon=%s bot=%d shots=%d hits=%d kills=%d zoomed=%d mode-switches=%d reloads=%d tries=%d%s result=%s\n", ClassOf( g_pool[a.gun] ), slot, a.shots, a.hits, a.kills, r.zoomed, r.switches, a.reloads,
+		r.tries, timedOut ? " timeout=1" : "", r.pass ? "pass" : "fail" );
+	a = BotGunAsg();
+}
+
+bool BotGunsAssign( CBasePlayer *pl )
+{
+	const int slot = pl->entindex();
+	bool taken[tf_gungame_rules::kMaxPool] = {};
+	for( int i = 1; i < 33; i++ )
+		if( g_bg.asg[i].gun >= 0 )
+			taken[g_bg.asg[i].gun] = true;
+	int pick = -1;
+	for( int i = 0; i < g_bg.n; i++ )
+		if( !g_bg.res[i].done && !taken[i] && ( pick < 0 || g_bg.res[i].tries < g_bg.res[pick].tries ))
+			pick = i;
+	if( pick < 0 )
+		return false;
+	Reequip( pl, "botguns", false, g_pool[pick] );
+	BotGunAsg &a = g_bg.asg[slot];
+	a = BotGunAsg();
+	a.gun = pick;
+	a.start = gpGlobals->time;
+	a.lastClip = ClipOf( ItemOf( pl, g_pool[pick] ));
+	if( CTfBot *b = tf_bot_manager::Find( slot ))
+		b->TestResetTactics();
+	ALERT( at_console, "TFBOTGG botgun-assign weapon=%s bot=%d try=%d\n", ClassOf( g_pool[pick] ), slot, g_bg.res[pick].tries + 1 );
+	return true;
+}
+
+void BotGunsHit( CBasePlayer *attacker, float damage )
+{
+	const int s = Slot( attacker );
+	if( !g_bg.on || s < 0 || !( damage > 0.0f ) || g_bg.asg[s].gun < 0 || !attacker->m_pActiveItem || attacker->m_pActiveItem->iWeaponID() != g_pool[g_bg.asg[s].gun] )
+		return;
+	g_bg.asg[s].hits++;
+}
+
+void BotGunsKill( CBasePlayer *killer )
+{
+	const int s = Slot( killer );
+	if( !g_bg.on || s < 0 || g_bg.asg[s].gun < 0 || !killer->m_pActiveItem || killer->m_pActiveItem->iWeaponID() != g_pool[g_bg.asg[s].gun] )
+		return;
+	g_bg.asg[s].kills++;
+}
+
+void BotGunsFrame( void )
+{
+	if( !g_bg.on )
+		return;
+	const float now = gpGlobals->time;
+	bool busy = false, any = false;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *pl = Player( i );
+		if( !pl || !IsBot( pl ) || !tf_bot_manager::Find( i ))
+			continue;
+		any = true;
+		pl->pev->frags = 0.0f;		// a test bot never reaches the knife stage
+		BotGunAsg &a = g_bg.asg[i];
+		if( a.gun >= 0 )
+		{
+			if( !pl->IsAlive())
+			{
+				a.start = now;	// the time of a dead bot does not count
+				busy = true;
+				continue;
+			}
+			const int id = g_pool[a.gun];
+			CBasePlayerItem *it = ItemOf( pl, id );
+			if( !it )
+				Reequip( pl, "botguns-respawn", false, id );	// the respawn gave another random gun: the assigned one again
+			it = ItemOf( pl, id );
+			const int clip = ClipOf( it );
+			if( clip >= 0 && a.lastClip >= 0 && clip < a.lastClip )
+				a.shots += a.lastClip - clip;
+			a.lastClip = clip;
+			CBasePlayerWeapon *w = it ? (CBasePlayerWeapon *)it->GetWeaponPtr() : nullptr;
+			const bool rel = w && w->m_pWeaponContext && w->m_pWeaponContext->m_fInReload;
+			if( rel && !a.wasReload )
+				a.reloads++;
+			a.wasReload = rel;
+			if( a.kills > 0 )
+				BotGunsFinish( i, false );
+			else if( now - a.start >= g_bg.per )
+				BotGunsFinish( i, true );
+			else
+			{
+				busy = true;
+				continue;
+			}
+		}
+		if( pl->IsAlive() && BotGunsAssign( pl ))
+			busy = true;
+	}
+	bool left = false;
+	for( int i = 0; i < g_bg.n; i++ )
+		if( !g_bg.res[i].done )
+			left = true;
+	if(( !left && !busy ) || !any || now - g_bg.startedAt > g_bg.per * ( g_bg.n + 4 ))
+	{
+		int passed = 0;
+		char failed[512] = "";
+		for( int i = 0; i < g_bg.n; i++ )
+		{
+			if( g_bg.res[i].pass )
+				passed++;
+			else
+				snprintf( failed + strlen( failed ), sizeof( failed ) - strlen( failed ), "%s%s", failed[0] ? "," : "", ClassOf( g_pool[i] ));
+		}
+		ALERT( at_console, "TFBOTGG botguns passed=%d/%d failed=%s\n", passed, g_bg.n, failed[0] ? failed : "none" );
+		g_bg.on = false;
+		CVAR_SET_FLOAT( "tf_dev_gungame_hold", 0.0f );
+	}
+}
+
+void StageBotGuns( CBasePlayer *h )
+{
+	(void)h;
+	if( g_bg.on )
+	{
+		Check( false, "botguns already running" );
+		return;
+	}
+	int bots = 0;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+		if( Player( i ) && IsBot( Player( i )) && tf_bot_manager::Find( i ))
+			bots++;
+	Check( FfaMode() && bots >= 2 && g_poolN > 0, "Free For All with at least 2 bots and a pool" );
+	if( !FfaMode() || bots < 2 || g_poolN <= 0 )
+		return;
+	g_bg = BotGunsState();
+	g_bg.n = g_poolN;
+	const float sec = (float)atof( CMD_ARGV( 2 ));
+	g_bg.per = sec > 1.0f ? sec : 40.0f;
+	g_bg.startedAt = gpGlobals->time;
+	g_bg.on = true;
+	CVAR_SET_FLOAT( "tf_dev_gungame_hold", 1.0f );
+	ALERT( at_console, "TFBOTGG botguns start guns=%d bots=%d seconds=%.0f\n", g_bg.n, bots, g_bg.per );
+}
+
+// P15cz.4: the short bot stages. bot-same-rules; bot-dry then (2 s later) bot-dry-check; bot-reroll then bot-reroll-check; bot-rush then (3 s later) bot-rush-check
+int g_stageBot = 0, g_stageGun = 0;
+float g_stageDist = 0.0f;
+
+CBasePlayer *FirstBotWithGun( void )
+{
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = Player( i );
+		if( p && IsBot( p ) && p->IsAlive() && tf_bot_manager::Find( i ) && CountPoolGuns( p ) == 1 && IsPoolId( ActiveId( p )))
+			return p;
+	}
+	return nullptr;
+}
+
+void StageBotSameRules( CBasePlayer *h )
+{
+	(void)h;
+	int n = 0;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = Player( i );
+		if( !p || !IsBot( p ) || !p->IsAlive() || !tf_bot_manager::Find( i ))
+			continue;
+		n++;
+		const int gun = ActiveId( p );
+		const int idx = AmmoIndexOf( gun );
+		char name[96];
+		snprintf( name, sizeof( name ), "bot %d: the knife and one pool gun, no grenade, no armour (%d items, armour %.0f)", i, CountItems( p ), p->pev->armorvalue );
+		Check( p->HasNamedPlayerItem( "weapon_knife" ) && CountPoolGuns( p ) == 1 && CountItems( p ) == 2 && p->pev->armorvalue == 0, name );
+		snprintf( name, sizeof( name ), "bot %d: carry-limited like a human (reserve %d, limit %d)", i, idx >= 0 ? p->m_rgAmmo[idx] : -1, idx >= 0 ? p->m_tfAmmoLimit[idx] : -1 );
+		Check( idx >= 0 && p->m_tfAmmoLimit[idx] > 0 && p->m_rgAmmo[idx] <= p->m_tfAmmoLimit[idx], name );
+	}
+	Check( n > 0, "at least one living bot" );
+}
+
+void StageBotDry( CBasePlayer *h )
+{
+	(void)h;
+	CBasePlayer *b = FirstBotWithGun();
+	Check( b != nullptr, "a living bot holds a pool gun" );
+	if( !b )
+		return;
+	CBasePlayerItem *it = b->m_pActiveItem;
+	CBasePlayerWeapon *w = (CBasePlayerWeapon *)it->GetWeaponPtr();
+	const int idx = AmmoIndexOf( it->iWeaponID());
+	if( w && w->m_pWeaponContext )
+		w->m_pWeaponContext->m_iClip = 0;
+	if( idx >= 0 )
+		b->m_rgAmmo[idx] = 0;
+	g_stageBot = b->entindex();
+	g_stageGun = it->iWeaponID();
+	Check( true, "the bot's clip and reserve set to 0 (run bot-dry-check 2 s later)" );
+}
+
+void StageBotDryCheck( CBasePlayer *h )
+{
+	(void)h;
+	CBasePlayer *b = Player( g_stageBot );
+	CTfBot *bot = b ? tf_bot_manager::Find( g_stageBot ) : nullptr;
+	if( !b || !bot || !b->IsAlive())
+	{
+		Check( false, "the dry bot is alive" );
+		return;
+	}
+	Check( b->m_pActiveItem && !strcmp( STRING( b->m_pActiveItem->pev->classname ), "weapon_knife" ), "a dry bot has the knife in hand" );
+	Check( strcmp( bot->TaskName(), "pickup" ) != 0, "a dry bot never walks to pick a weapon up (no pickup task)" );
+	Check( CountPoolGuns( b ) == 1 && ActiveId( b ) != g_stageGun, "the empty gun is still carried (nothing picked up, nothing dropped)" );
+}
+
+void StageBotReroll( CBasePlayer *h )
+{
+	(void)h;
+	CBasePlayer *b = FirstBotWithGun();
+	Check( b != nullptr, "a living bot holds a pool gun" );
+	if( !b )
+		return;
+	g_stageBot = b->entindex();
+	g_stageGun = ActiveId( b );
+	g_pending[g_stageBot] = 1;
+	Check( true, "a roll queued for the bot mid-fight (run bot-reroll-check next frame)" );
+}
+
+void StageBotRerollCheck( CBasePlayer *h )
+{
+	(void)h;
+	CBasePlayer *b = Player( g_stageBot );
+	CTfBot *bot = b ? tf_bot_manager::Find( g_stageBot ) : nullptr;
+	if( !b || !bot || !b->IsAlive())
+	{
+		Check( false, "the bot is alive" );
+		return;
+	}
+	Check( ActiveId( b ) != g_stageGun && IsPoolId( ActiveId( b )) && CountPoolGuns( b ) == 1 && b->HasNamedPlayerItem( "weapon_knife" ), "the new gun is in hand, one gun and the knife" );
+	Check( bot->AmmoActionNow() == 0, "the per-weapon state was reset (low-ammo action None)" );
+}
+
+void StageBotRush( CBasePlayer *h )
+{
+	(void)h;
+	CBasePlayer *b = FirstBotWithGun();
+	Check( b != nullptr, "a living bot holds a pool gun" );
+	if( !b )
+		return;
+	g_stageBot = b->entindex();
+	SetScore( b, Limit( b ) - 1 );
+	CBasePlayer *b2 = nullptr;	// a second knife fighter: two rushers meet each other as well as the host
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33 && !b2; i++ )
+	{
+		CBasePlayer *p = Player( i );
+		if( p && p != b && IsBot( p ) && p->IsAlive() && tf_bot_manager::Find( i ) && FfaMode())
+			b2 = p;
+	}
+	if( b2 )
+		SetScore( b2, Limit( b2 ) - 1 );
+	if( !strcmp( CMD_ARGV( 2 ), "near" ) && h )
+	{
+		// evidence helper: the rushers start 350 u in front of the host (the first clear spot along his view), so the approach and the swing are seen within seconds
+		CBasePlayer *rushers[2] = { b, b2 };
+		Vector fwd, r, u;
+		UTIL_MakeVectors( Vector( 0, h->pev->v_angle.y, 0 ));
+		fwd = gpGlobals->v_forward;
+		r = gpGlobals->v_right;
+		for( int k = 0; k < 2; k++ )
+		{
+			if( !rushers[k] )
+				continue;
+			const Vector from = h->pev->origin;
+			const Vector to = from + fwd * 350.0f + r * ( k == 0 ? 0.0f : 120.0f );
+			TraceResult tr;
+			UTIL_TraceHull( from, to, ignore_monsters, human_hull, h->edict(), &tr );
+			UTIL_SetOrigin( rushers[k], tr.vecEndPos );
+			rushers[k]->pev->velocity = g_vecZero;
+			ALERT( at_console, "TFBOTGG rush-near bot=%d placed %.0f u from the host\n", rushers[k]->entindex(), ( tr.vecEndPos - from ).Length());
+		}
+	}
+	Check( true, "the bots' standing set to limit - 1 (run bot-rush-check 3 s later)" );
+}
+
+void StageBotRushCheck( CBasePlayer *h )
+{
+	(void)h;
+	int rushing = 0, knives = 0, n = 0;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = Player( i );
+		CTfBot *bot = ( p && IsBot( p ) && p->IsAlive()) ? tf_bot_manager::Find( i ) : nullptr;
+		if( !bot || !KnifeStage( p ))
+			continue;
+		n++;
+		if( KnifeOnly( p ))
+			knives++;
+		if( bot->GunGameRush() && bot->GunGameTarget() > 0 )
+			rushing++;
+		CBasePlayer *t = Player( bot->GunGameTarget());
+		ALERT( at_console, "TFBOTGG rushcheck bot=%d target=%d dist=%.0f task=%s knife=%d\n", i, bot->GunGameTarget(), t ? ( t->pev->origin - p->pev->origin ).Length() : -1.0f, bot->TaskName(), KnifeOnly( p ) ? 1 : 0 );
+		Check( strcmp( bot->TaskName(), "cover" ) != 0 && strcmp( bot->TaskName(), "camp" ) != 0, "a knife-stage bot does not hide or hold a post" );
+	}
+	if( n == 0 )
+	{
+		ALERT( at_console, "SKIP tf_test_gungame bot-rush-check: no living knife-stage bot at this moment (killed; see the TFBOTGG rush-step lines)\n" );
+		return;
+	}
+	Check( knives == n && rushing == n, "every living knife-stage bot holds only the knife and rushes a target" );
+}
+
 void Cmd_Test_f( void )
 {
 	g_pass = g_fail = 0;
@@ -1226,6 +1596,14 @@ void Cmd_Test_f( void )
 	else if( !strcmp( g_stage, "give" )) StageGive( h );
 	else if( !strcmp( g_stage, "noextras" )) StageNoExtras( h );
 	else if( !strcmp( g_stage, "random" )) StageRandom( h );
+	else if( !strcmp( g_stage, "botguns" )) StageBotGuns( h );
+	else if( !strcmp( g_stage, "bot-same-rules" )) StageBotSameRules( h );
+	else if( !strcmp( g_stage, "bot-dry" )) StageBotDry( h );
+	else if( !strcmp( g_stage, "bot-dry-check" )) StageBotDryCheck( h );
+	else if( !strcmp( g_stage, "bot-reroll" )) StageBotReroll( h );
+	else if( !strcmp( g_stage, "bot-reroll-check" )) StageBotRerollCheck( h );
+	else if( !strcmp( g_stage, "bot-rush" )) StageBotRush( h );
+	else if( !strcmp( g_stage, "bot-rush-check" )) StageBotRushCheck( h );
 	else { ALERT( at_console, "tf_test_gungame: unknown stage\n" ); return; }
 	ALERT( at_console, "tf_test_gungame %s: %d passed, %d failed\n", g_stage, g_pass, g_fail );
 }
@@ -1243,6 +1621,8 @@ void Cmd_Roll_f( void )
 	g_pending[i] = (unsigned char)( n < 0 ? 0 : n > tf_gungame_rules::kMaxPendingRolls ? tf_gungame_rules::kMaxPendingRolls : n );
 }
 }
+
+void DevNoteHit( CBasePlayer *attacker, float damage ) { BotGunsHit( attacker, damage ); }
 
 void RegisterDevCommands( void )
 {

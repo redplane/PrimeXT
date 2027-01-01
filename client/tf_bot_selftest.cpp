@@ -56,6 +56,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_flank.h"
 #include "bot/tf_bot_escort.h"
 #include "bot/tf_bot_melee.h"
+#include "bot/tf_bot_gungame.h"
 #include "weapons/tf_melee.h"
 #include "tf_armour.h"
 #include "bot/tf_bot_route_learn.h"
@@ -1037,6 +1038,38 @@ void TestJudgeStab( void )
 	Check( !JudgeStab( in ).stab && JudgeStab( in ).why == StabWhy::NoDamage, "judge: a dead target (0 HP) -> no-damage" );
 	in.health = 50.0f; in.armour = 10.0f; in.armourKind = ArmorKind::None;
 	Check( JudgeStab( in ).stab, "judge: armour with kind None counts as Kevlar" );
+}
+
+// P15cz.4 (G18, D-GG6): the knife-stage rush target and strafe
+void TestPickRushTarget( void )
+{
+	using namespace tf_bot;
+	const float nan = NAN;
+	RushCand c[4] = { { 5, 900.0f, 300.0f, true }, { 3, 400.0f, 500.0f, true }, { 7, 99999.0f, 100.0f, false }, { 2, 400.0f, 450.0f, true } };
+	Check( PickRushTarget( c, 4 ) == 2, "rush: the nearest reachable by route wins over a nearer unreachable; a tie takes the lower ent" );
+	c[1].reachable = false; c[3].reachable = false; c[0].reachable = false;
+	Check( PickRushTarget( c, 4 ) == 7, "rush: none reachable -> the nearest by straight line" );
+	RushCand d[2] = { { 4, nan, 200.0f, true }, { 6, 800.0f, 100.0f, true } };
+	Check( PickRushTarget( d, 2 ) == 6, "rush: a NaN route is unreachable" );
+	RushCand e[2] = { { 4, nan, nan, false }, { 6, nan, 90.0f, false } };
+	Check( PickRushTarget( e, 2 ) == 6, "rush: a NaN straight distance is never the nearest" );
+	Check( PickRushTarget( e, 0 ) == -1 && PickRushTarget( nullptr, 3 ) == -1, "rush: n == 0 or no list -> -1" );
+	RushCand f[1] = { { 9, nan, nan, true } };
+	Check( PickRushTarget( f, 1 ) == -1, "rush: every distance NaN -> -1" );
+	RushCand g[2] = { { 8, 500.0f, 500.0f, true }, { 3, 500.0f, 500.0f, true } };
+	Check( PickRushTarget( g, 2 ) == 3, "rush: an exact tie by route -> the lower ent" );
+}
+
+void TestRushStrafe( void )
+{
+	using namespace tf_bot;
+	Check( RushStrafe( 301.0f, 1.0f, 0 ) == 0.0f && RushStrafe( 60.0f, 1.0f, 0 ) == 0.0f && RushStrafe( 10.0f, 1.0f, 0 ) == 0.0f, "strafe: 0 beyond 300 u and inside 60 u" );
+	const float a = RushStrafe( 200.0f, 1.0f, 0 ), b = RushStrafe( 200.0f, 1.0f + kRushStrafePeriodS, 0 );
+	Check(( a == 1.0f || a == -1.0f ) && b == -a, "strafe: alternates sign across one period" );
+	Check( RushStrafe( 200.0f, 1.0f, 0 ) == -RushStrafe( 200.0f, 1.0f, 1 ), "strafe: two seeds differ in phase" );
+	Check( RushStrafe( 300.0f, 2.0f, 2 ) != 0.0f && RushStrafe( 60.1f, 2.0f, 2 ) != 0.0f, "strafe: the band is ( 60, 300 ]" );
+	Check( RushStrafe( NAN, 1.0f, 0 ) == 0.0f && RushStrafe( 200.0f, NAN, 0 ) == 0.0f, "strafe: NaN -> 0" );
+	Check( RushStrafe( 200.0f, 1.0f, -3 ) != 0.0f, "strafe: a negative seed is fine" );
 }
 
 void TestDecideMeleeButtons( void )
@@ -7869,6 +7902,8 @@ void BotSelfTest_f( void )
 	TestStabStrikeDistance();
 	TestJudgeStab();
 	TestDecideMeleeButtons();
+	TestPickRushTarget();
+	TestRushStrafe();
 	TestBotSites();
 	TestBotGoalsMission();
 	TestBotMissionRebel();

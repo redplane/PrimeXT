@@ -247,6 +247,7 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 		else
 			ModeUpkeep( pl, now );		// P15ct.1 (R1): between contacts the fire mode is put right
 		BrainDecide( pl, now );
+		GunGameStep( pl, now );		// P15cz.4: the knife-stage rush of a Gun game match
 		GhostRebelStep( pl, now );		// P15cf.10: a Rebel bot of a Ghost match walks, stalks, strikes or flees
 	}
 	if( GhostRebelMove( pl, dt ))		// P15cf.10: the flee, the wait at the spot, the circle and the stalk take the command first
