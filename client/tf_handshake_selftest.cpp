@@ -130,6 +130,31 @@ void TestZombieTypeKey( void )
 	Check( !strcmp( kZombieTypeKey, "sv_tf_zombie_type" ), "zombie type: the key name" );
 }
 
+// P15cz.3: the optional sv_tf_deathmatch_type key
+void TestDeathmatchTypeKey( void )
+{
+	Answer a;
+	std::string base = kFull;
+	const size_t at = base.find( "Bomb defuse" );
+	Check( at != std::string::npos, "deathmatch type: the full test answer is a Bomb defuse answer" );
+	std::string t = base, f = base;
+	t.replace( at, 11, "Team Deathmatch" );
+	f.replace( at, 11, "Free for all" );
+	Check( ParseAnswer( t.c_str(), a ) && a.deathmatchType == -1 && !strcmp( DisplayLabel( a ), "Team Deathmatch" ), "deathmatch type: a Team Deathmatch answer with no key (an older server) shows Team Deathmatch" );
+	const std::string tg = t + "\\sv_tf_deathmatch_type\\gungame", td = t + "\\sv_tf_deathmatch_type\\default", tb = t + "\\sv_tf_deathmatch_type\\x", te = t + "\\sv_tf_deathmatch_type\\", tr = t + "\\sv_tf_deathmatch_type\\random";
+	Check( ParseAnswer( tg.c_str(), a ) && a.deathmatchType == (int)tf_deathmatch_type::DeathmatchType::GunGame && !strcmp( DisplayLabel( a ), "Team Deathmatch (Gun game)" ) && !strcmp( DisplayName( a ), "Team Deathmatch" ), "deathmatch type: gungame -> Team Deathmatch (Gun game), DisplayName stays Team Deathmatch (the filter)" );
+	Check( ParseAnswer( td.c_str(), a ) && a.deathmatchType == 0 && !strcmp( DisplayLabel( a ), "Team Deathmatch" ), "deathmatch type: default keeps today's label" );
+	Check( ParseAnswer( tb.c_str(), a ) && a.deathmatchType == -1 && !strcmp( DisplayLabel( a ), "Team Deathmatch" ) && ParseAnswer( te.c_str(), a ) && a.deathmatchType == -1 && !strcmp( DisplayLabel( a ), "Team Deathmatch" ), "deathmatch type: a bad or empty value shows Team Deathmatch" );
+	Check( ParseAnswer( tr.c_str(), a ) && a.deathmatchType == -1 && !strcmp( DisplayLabel( a ), "Team Deathmatch" ), "deathmatch type: random is never shown (the server publishes the resolved kind)" );
+	const std::string fg = f + "\\sv_tf_deathmatch_type\\gungame", fu = f + "\\sv_tf_deathmatch_type\\GUNGAME";
+	Check( ParseAnswer( fg.c_str(), a ) && !strcmp( DisplayLabel( a ), "Free for all (Gun game)" ) && !strcmp( DisplayName( a ), "Free for all" ) && ParseAnswer( fu.c_str(), a ) && !strcmp( DisplayLabel( a ), "Free for all (Gun game)" ), "deathmatch type: Free for all (Gun game), letter case ignored" );
+	const std::string bomb = std::string( kFull ) + "\\sv_tf_deathmatch_type\\gungame";
+	Check( ParseAnswer( bomb.c_str(), a ) && !strcmp( DisplayLabel( a ), "Bomb defuse" ), "deathmatch type: a Bomb defuse answer ignores the key" );
+	const std::string gz = tg + "\\sv_tf_ghost\\1", zz = tg + "\\sv_tf_zombie\\1";
+	Check( ParseAnswer( gz.c_str(), a ) && !strcmp( DisplayLabel( a ), "Ghost" ) && ParseAnswer( zz.c_str(), a ) && !strcmp( DisplayLabel( a ), "Zombie" ), "deathmatch type: Ghost and Zombie keep their names" );
+	Check( !strcmp( kDeathmatchTypeKey, "sv_tf_deathmatch_type" ), "deathmatch type: the key name" );
+}
+
 void TestId( void )
 {
 	char buf[32];
@@ -172,6 +197,7 @@ void HandshakeSelfTest_f( void )
 	TestParse();
 	TestGhostKey();	// P15cf.2
 	TestZombieTypeKey();	// P15cr.5
+	TestDeathmatchTypeKey();	// P15cz.3
 	TestId();
 	TestCheckClient();
 	gEngfuncs.Con_Printf( "tf_handshake_selftest: %d passed, %d failed\n", g_passed, g_failed );

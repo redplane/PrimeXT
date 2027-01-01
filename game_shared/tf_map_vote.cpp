@@ -396,6 +396,211 @@ const char *ZombieKindWhyName( ZombieKindWhy w )
 	return "";
 }
 
+int KindCountFor( tf_create_server::GamePlay g )
+{
+	switch( g )
+	{
+	case tf_create_server::GamePlay::Zombie: return kZombieKinds;
+	case tf_create_server::GamePlay::TeamDeathmatch:
+	case tf_create_server::GamePlay::FreeForAll: return kDeathmatchKinds;
+	default: return 0;
+	}
+}
+
+PlayRows MakePlayRows( const std::vector<tf_create_server::GamePlay> &plays )
+{
+	PlayRows r;
+	r.playCount = (int)plays.size();
+	int first = 0;
+	for( tf_create_server::GamePlay g : { tf_create_server::GamePlay::Zombie, tf_create_server::GamePlay::TeamDeathmatch, tf_create_server::GamePlay::FreeForAll } )
+	{
+		const int at = (int)( std::find( plays.begin(), plays.end(), g ) - plays.begin());
+		if( at >= (int)plays.size() || r.n >= kMaxKindRows )
+			continue;
+		r.row[r.n] = { at, KindCountFor( g ), first };
+		first += KindCountFor( g );
+		r.n++;
+	}
+	return r;
+}
+
+std::string PlayContext( const std::string &currentPlayName, const PlayRows &rows )
+{
+	if( rows.n <= 0 )
+		return currentPlayName;
+	std::string s = currentPlayName + "|" + std::to_string( rows.playCount ) + "|";
+	for( int i = 0; i < rows.n; i++ )
+		s += ( i ? "," : "" ) + std::to_string( rows.row[i].playOption ) + ":" + std::to_string( rows.row[i].kindCount );
+	return s;
+}
+
+bool ParsePlayRows( const std::string &ctx, int optionCount, const std::vector<std::string> &options, std::string &currentPlayName, PlayRows &rows )
+{
+	rows = PlayRows();
+	currentPlayName.clear();
+	const size_t bar = ctx.find( '|' );
+	if( bar == std::string::npos )
+	{
+		currentPlayName = ctx;
+		return true;
+	}
+	const size_t bar2 = ctx.find( '|', bar + 1 );
+	if( bar2 != std::string::npos && ctx.find( '|', bar2 + 1 ) != std::string::npos )
+		return false;
+	std::string name, head = bar2 == std::string::npos ? ctx : ctx.substr( 0, bar2 );
+	int playCount = -1;
+	if( !ParsePlayContext( head, name, playCount ) || playCount < 0 )
+		return false;
+	if( bar2 == std::string::npos )
+	{
+		// the P15cr.5 context: one Zombie row when the option count says so
+		const int k = PlayKindCount( playCount, optionCount );
+		int at = -1;
+		for( int i = 0; i < playCount && i < (int)options.size(); i++ )
+			if( options[i] == tf_create_server::GamePlayName( tf_create_server::GamePlay::Zombie ))
+				at = i;
+		currentPlayName = name;
+		rows.playCount = playCount;
+		if( k > 0 && at >= 0 )
+		{
+			rows.row[0] = { at, k, 0 };
+			rows.n = 1;
+		}
+		return true;
+	}
+	const std::string text = ctx.substr( bar2 + 1 );
+	PlayRows r;
+	r.playCount = playCount;
+	int first = 0;
+	size_t p = 0;
+	while( p < text.size())
+	{
+		const size_t comma = text.find( ',', p );
+		const std::string item = text.substr( p, comma == std::string::npos ? std::string::npos : comma - p );
+		const size_t colon = item.find( ':' );
+		if( colon == std::string::npos || colon == 0 || colon + 1 >= item.size() || item.size() > 6 || r.n >= kMaxKindRows )
+			return false;
+		int opt = 0, cnt = 0;
+		for( size_t i = 0; i < item.size(); i++ )
+		{
+			if( i == colon )
+				continue;
+			if( item[i] < '0' || item[i] > '9' )
+				return false;
+			( i < colon ? opt : cnt ) = ( i < colon ? opt : cnt ) * 10 + ( item[i] - '0' );
+		}
+		if( opt >= playCount || cnt < 1 || cnt > kZombieKinds || RowOfPlay( r, opt ) >= 0 )
+			return false;	// a play holds one row
+		r.row[r.n] = { opt, cnt, first };
+		first += cnt;
+		r.n++;
+		if( comma == std::string::npos )
+			break;
+		p = comma + 1;
+	}
+	if( r.n > 0 && playCount + first != optionCount )
+		return false;	// the rows must account for every option after the plays
+	currentPlayName = name;
+	rows = r;
+	return true;
+}
+
+int RowOfPlay( const PlayRows &rows, int playPick )
+{
+	if( playPick < 0 )
+		return -1;
+	for( int i = 0; i < rows.n; i++ )
+		if( rows.row[i].playOption == playPick )
+			return i;
+	return -1;
+}
+
+int RowOfKind( const PlayRows &rows, int kindPos )
+{
+	if( kindPos < 0 )
+		return -1;
+	for( int i = 0; i < rows.n; i++ )
+		if( kindPos >= rows.row[i].firstKind && kindPos < rows.row[i].firstKind + rows.row[i].kindCount )
+			return i;
+	return -1;
+}
+
+bool PlayVoterDone( int playPick, int kindPos, const PlayRows &rows )
+{
+	if( playPick < 0 )
+		return false;
+	const int r = RowOfPlay( rows, playPick );
+	return r < 0 || RowOfKind( rows, kindPos ) == r;
+}
+
+KindTally TallyKindRow( const PlayRow &row, const int *playVotes, const int *kindPos, int voters, int noPickKind, float roll )
+{
+	KindTally t = { false, 0, KindWhy::None, { 0, 0, 0, 0 } };
+	if( !playVotes || row.kindCount < 1 || row.kindCount > kZombieKinds )
+		return t;
+	if( noPickKind < 0 || noPickKind >= row.kindCount )
+		noPickKind = row.kindCount - 1;
+	int n = 0;
+	for( int i = 0; i < voters; i++ )
+	{
+		if( playVotes[i] != row.playOption )
+			continue;
+		n++;
+		const int k = kindPos ? kindPos[i] - row.firstKind : -1;
+		t.counts[kindPos && kindPos[i] >= row.firstKind && k < row.kindCount ? k : noPickKind]++;
+	}
+	if( !n )
+		return t;
+	int best = 0;
+	for( int k = 0; k < row.kindCount; k++ )
+		if( t.counts[k] > best )
+			best = t.counts[k];
+	int tied[kZombieKinds], nt = 0;
+	for( int k = 0; k < row.kindCount; k++ )
+		if( t.counts[k] == best )
+			tied[nt++] = k;
+	if( roll < 0.0f ) roll = 0.0f;
+	if( roll >= 1.0f ) roll = 0.999999f;
+	int pick = (int)( roll * nt );
+	if( pick >= nt ) pick = nt - 1;
+	t.voted = true;
+	t.kind = tied[nt == 1 ? 0 : pick];
+	t.why = nt == 1 ? KindWhy::Votes : KindWhy::TieRandom;
+	return t;
+}
+
+const char *KindWhyName( KindWhy w )
+{
+	switch( w )
+	{
+	case KindWhy::Votes: return "votes";
+	case KindWhy::TieRandom: return "tie-random";
+	case KindWhy::None: return "none";
+	}
+	return "";
+}
+
+const char *PlayKindName( tf_create_server::GamePlay g, int kind )
+{
+	if( kind < 0 || kind >= KindCountFor( g ))
+		return "";
+	if( g == tf_create_server::GamePlay::Zombie )
+		return tf_zombie_type::Label( (tf_zombie_type::ZombieType)kind );
+	return tf_deathmatch_type::Label( (tf_deathmatch_type::DeathmatchType)kind );
+}
+
+std::string PlayKindLabel( tf_create_server::GamePlay g, int kind )
+{
+	if( kind < 0 || kind >= KindCountFor( g ))
+		return "";
+	char buf[48];
+	if( g == tf_create_server::GamePlay::Zombie )
+		tf_zombie_type::DisplayLabel( (tf_zombie_type::ZombieType)kind, buf, (int)sizeof( buf ));
+	else
+		tf_deathmatch_type::DisplayLabel( tf_create_server::GamePlayName( g ), (tf_deathmatch_type::DeathmatchType)kind, buf, (int)sizeof( buf ));
+	return buf;
+}
+
 std::string PlayLabel( tf_create_server::GamePlay g, bool typeVoted, tf_zombie_type::ZombieType t )
 {
 	if( g == tf_create_server::GamePlay::Zombie && typeVoted && t < tf_zombie_type::ZombieType::Count )
@@ -419,16 +624,13 @@ std::string SplitPlayLabel( const std::string &ctx, std::string &label )
 	if( tilde == std::string::npos )
 		return ctx;
 	const std::string l = ctx.substr( tilde + 1 );
-	for( int t = 0; t < (int)tf_zombie_type::ZombieType::Count; t++ )
-	{
-		char buf[48];
-		tf_zombie_type::DisplayLabel( (tf_zombie_type::ZombieType)t, buf, (int)sizeof( buf ));
-		if( l == buf )
-		{
-			label = l;
-			return ctx.substr( 0, tilde );
-		}
-	}
+	for( tf_create_server::GamePlay g : { tf_create_server::GamePlay::Zombie, tf_create_server::GamePlay::TeamDeathmatch, tf_create_server::GamePlay::FreeForAll } )
+		for( int k = 0; k < KindCountFor( g ); k++ )
+			if( l == PlayKindLabel( g, k ))
+			{
+				label = l;
+				return ctx.substr( 0, tilde );
+			}
 	return ctx;	// a map name with a '~' and no known label stays whole
 }
 
@@ -678,7 +880,7 @@ bool ParseStateText( const char *text, State &out )
 	out = State{ 0, Stage::None, 0.0f, 0, 0, {} };
 	if( !text )
 		return false;
-	int v[5 + kMaxWeatherOptions];
+	int v[5 + kMaxStageOptions];
 	int n = 0;
 	const char *p = text;
 	while( *p )
@@ -689,7 +891,7 @@ bool ParseStateText( const char *text, State &out )
 			break;
 		char *end = nullptr;
 		const long x = strtol( p, &end, 10 );
-		if( end == p || ( *end && *end != ' ' ) || n >= 5 + kMaxWeatherOptions )
+		if( end == p || ( *end && *end != ' ' ) || n >= 5 + kMaxStageOptions )
 			return false;
 		v[n++] = (int)x;
 		p = end;

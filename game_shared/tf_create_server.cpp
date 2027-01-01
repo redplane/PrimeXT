@@ -536,12 +536,22 @@ StartCheck PlanGame( const GameForm &f, bool mapInstalled, GamePlan &out )
 		const tf_zombie_type::ZombieType zt = f.play == GamePlay::Zombie && (int)f.zombieType >= 0 && f.zombieType < tf_zombie_type::ZombieType::Count ? f.zombieType : tf_zombie_type::kDefaultType;
 		out.zombieType = { "tf_zombie_type", tf_zombie_type::Word( zt ) };
 	}
+	// P15cz.3: the host's Sub game play; a game play without the row sends default
+	{
+		const tf_deathmatch_type::DeathmatchType dt = DeathmatchTypeRowShown( f.play ) && (int)f.deathmatchType >= 0 && f.deathmatchType < tf_deathmatch_type::DeathmatchType::Count ? f.deathmatchType : tf_deathmatch_type::kDefaultType;
+		out.deathmatchType = { "tf_deathmatch_type", tf_deathmatch_type::Word( dt ) };
+	}
 	return StartCheck::Ok;
 }
 
 bool ZombieTypeRowShown( GamePlay g )
 {
 	return g == GamePlay::Zombie;
+}
+
+bool DeathmatchTypeRowShown( GamePlay g )
+{
+	return g == GamePlay::TeamDeathmatch || g == GamePlay::FreeForAll;
 }
 
 std::vector<tf_weather_choice::HostKind> WeatherKindsFor( GamePlay g )

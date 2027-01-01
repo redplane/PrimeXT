@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules/gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "tf_handshake_server.h"
+#include "tf_gungame_server.h"
 #include "tf_handshake.h"
 #include "tf_zombie_type_server.h"
 #include <string.h>
@@ -72,6 +73,21 @@ void Cmd_TestHandshake_f( void )
 		snprintf( lineZ, sizeof( lineZ ), "%s\\sv_tf_zombie\\%s\\sv_tf_zombie_type\\%s", line, Cv( "sv_tf_zombie" ), Cv( "sv_tf_zombie_type" ));
 		tf_handshake::Answer az;
 		Check( tf_handshake::ParseAnswer( lineZ, az ) && !strcmp( tf_handshake::DisplayLabel( az ), mode == tf_game_mode::Mode::Zombie ? ( std::string( "Zombie (" ) + tf_zombie_type::Label( tf_zombie_type_server::MatchType()) + ")" ).c_str() : tf_handshake::DisplayName( az )), "the published values give the server list label" );
+	}
+
+	// 2c. P15cz.3: sv_tf_deathmatch_type follows the resolved kind of a Team Deathmatch / Free For All match (empty in every other game play) and is put back when changed by hand
+	const bool dmMode = mode == tf_game_mode::Mode::TeamDeathmatch || mode == tf_game_mode::Mode::FreeForAll;
+	const char *wantDm = dmMode ? tf_deathmatch_type::Word( tf_gungame_server::MatchType()) : "";
+	Check( !strcmp( Cv( "sv_tf_deathmatch_type" ), wantDm ), "sv_tf_deathmatch_type follows tf_gungame_server::MatchType() in a Team Deathmatch / Free For All match, empty otherwise" );
+	CVAR_SET_STRING( "sv_tf_deathmatch_type", "random" );
+	tf_handshake_server::Reassert();
+	Check( !strcmp( Cv( "sv_tf_deathmatch_type" ), wantDm ), "a hand-set sv_tf_deathmatch_type is put back (the list never shows random)" );
+	{
+		char lineD[640];
+		snprintf( lineD, sizeof( lineD ), "%s\\sv_tf_deathmatch_type\\%s", line, Cv( "sv_tf_deathmatch_type" ));
+		tf_handshake::Answer ad;
+		const bool gun = dmMode && tf_gungame_server::MatchType() == tf_deathmatch_type::DeathmatchType::GunGame;
+		Check( tf_handshake::ParseAnswer( lineD, ad ) && !strcmp( tf_handshake::DisplayLabel( ad ), gun ? ( std::string( tf_handshake::DisplayName( ad )) + " (Gun game)" ).c_str() : tf_handshake::DisplayName( ad )), "the published kind gives the server list label" );
 	}
 
 	// 3. the connect check (the pure path): a client with no / bad / old / new version

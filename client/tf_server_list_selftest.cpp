@@ -160,6 +160,28 @@ void TestZombieTypeFilter( void )
 	Check( !strcmp( tf_handshake::DisplayLabel( z.answer ), "Zombie (Mix)" ) && !strcmp( tf_handshake::DisplayLabel( y.answer ), "Zombie" ), "the Mode column text: Zombie (Mix) and an older server's Zombie" );
 }
 
+// P15cz.3: a Gun game server shows its kind in the Mode column, the Mode filter "Team Deathmatch" still matches it
+void TestDeathmatchTypeFilter( void )
+{
+	Model m;
+	m.Found( "g:1", Info( "tactical-force" ), false, 1 );
+	m.Found( "d:1", Info( "tactical-force" ), false, 1 );
+	m.Found( "f:1", Info( "tactical-force" ), false, 1 );
+	Answer ga = Ans( Gameplay::TeamDeathmatch, "0000000000000d01" );
+	ga.deathmatchType = (int)tf_deathmatch_type::DeathmatchType::GunGame;
+	m.Handshake( "g:1", true, ga, Verdict::Accepted );
+	Answer da = Ans( Gameplay::TeamDeathmatch, "0000000000000d02" );
+	da.deathmatchType = (int)tf_deathmatch_type::DeathmatchType::Default;
+	m.Handshake( "d:1", true, da, Verdict::Accepted );
+	Answer fa = Ans( Gameplay::FreeForAll, "0000000000000d03" );
+	fa.deathmatchType = (int)tf_deathmatch_type::DeathmatchType::GunGame;
+	m.Handshake( "f:1", true, fa, Verdict::Accepted );
+	const Row &g = *m.Find( "g:1" ), &d = *m.Find( "d:1" ), &f = *m.Find( "f:1" );
+	Check( Model::Passes( g, "Team Deathmatch" ) && Model::Passes( d, "Team Deathmatch" ) && Model::Passes( f, "Free for all" ) && !Model::Passes( g, "Free for all" ), "Passes: the Team Deathmatch filter matches a Gun game server too (P15cz.3)" );
+	Check( !Model::Passes( g, "Team Deathmatch (Gun game)" ), "Passes: the label is not a filter value" );
+	Check( !strcmp( tf_handshake::DisplayLabel( g.answer ), "Team Deathmatch (Gun game)" ) && !strcmp( tf_handshake::DisplayLabel( d.answer ), "Team Deathmatch" ) && !strcmp( tf_handshake::DisplayLabel( f.answer ), "Free for all (Gun game)" ), "the Mode column text: Gun game shows its kind, Default keeps today's label" );
+}
+
 void TestJoin( void )
 {
 	Model m;
@@ -224,6 +246,7 @@ void ServerListSelfTest_f( void )
 	TestDedupe();
 	TestPasses();
 	TestZombieTypeFilter();	// P15cr.5
+	TestDeathmatchTypeFilter();	// P15cz.3
 	TestJoin();
 	TestAddress();
 	TestPacing();

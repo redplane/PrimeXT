@@ -30,13 +30,18 @@ namespace tf_gungame_server
 {
 namespace
 {
-cvar_t tf_deathmatch_type_cvar = { "tf_deathmatch_type", "default", FCVAR_SERVER };	// default | gungame (task 79 adds random)
+cvar_t tf_deathmatch_type_cvar = { "tf_deathmatch_type", "default", FCVAR_SERVER };	// default | gungame | random (P15cz.3: Random is drawn at every map load)
+cvar_t tf_deathmatch_type_vote_cvar = { "tf_deathmatch_type_vote", "", FCVAR_UNLOGGED };	// P15cz.3: internal, the vote's kind for the next map only (read and cleared by BeginMap)
 #ifdef TF_DEV_TESTS
 cvar_t tf_dev_gungame_force_cvar = { "tf_dev_gungame_force", "", 0 };	// a weapon class: every draw returns it when it is in the pool
 #endif
 
 bool g_match = false;
-tf_deathmatch_type::DeathmatchType g_type = tf_deathmatch_type::kDefaultType;
+tf_deathmatch_type::DeathmatchType g_type = tf_deathmatch_type::kDefaultType;	// the resolved kind of this map (Default or GunGame)
+tf_deathmatch_type::DeathmatchType g_requested = tf_deathmatch_type::kDefaultType;	// the word asked for this map (Random stays Random)
+bool g_randomDrawn = false;	// P15cz.3: this map load drew a Random (a Team Deathmatch / Free For All map asked for it)
+bool g_announced = false;	// P15cz.3: a Random match announced its pick at its first match start
+int g_announceCount = 0;	// P15cz.3: announcements sent this map (tf_test_gungame random)
 int g_pool[tf_gungame_rules::kMaxPool];
 int g_poolN = 0;
 int g_last[33] = {};		// the weapon id of the player's last draw
@@ -44,6 +49,7 @@ int g_last[33] = {};		// the weapon id of the player's last draw
 int g_rollTrace[16] = {};		// test build: the weapon ids of the last Frame's chained draws
 int g_rollTraceN = 0;
 #endif
+bool g_toldSlot[33] = {};	// P15cz.3: the slot has been told the Random pick this map
 bool g_noted[33] = {};		// P15cz.2: the loadout note was sent to the slot this map
 #ifdef TF_DEV_TESTS
 int g_devGive = 0;
@@ -151,6 +157,7 @@ void Reequip( CBasePlayer *pl, const char *why, bool knifeOnly, int weaponId )
 void RegisterCvars( void )
 {
 	CVAR_REGISTER( &tf_deathmatch_type_cvar );
+	CVAR_REGISTER( &tf_deathmatch_type_vote_cvar );
 #ifdef TF_DEV_TESTS
 	CVAR_REGISTER( &tf_dev_gungame_force_cvar );
 	RegisterDevCommands();
@@ -163,22 +170,46 @@ void BeginMap( const tf_game_mode::Resolution &res )
 	memset( g_pending, 0, sizeof( g_pending ));
 	memset( g_inKnife, 0, sizeof( g_inKnife ));
 	memset( g_noted, 0, sizeof( g_noted ));
+	memset( g_toldSlot, 0, sizeof( g_toldSlot ));
 	g_match = false;
 	g_type = tf_deathmatch_type::kDefaultType;
+	g_requested = tf_deathmatch_type::kDefaultType;
+	g_announced = false;
+	g_randomDrawn = false;
+	g_announceCount = 0;
 	g_poolN = 0;
-	const char *text = tf_deathmatch_type_cvar.string ? tf_deathmatch_type_cvar.string : "";
+	// P15cz.3 (D3.2): the vote's one-shot kind first (cleared at once: the next map uses the host's setting again), else the host's setting
+	const char *voteText = tf_deathmatch_type_vote_cvar.string ? tf_deathmatch_type_vote_cvar.string : "";
+	const char *hostText = tf_deathmatch_type_cvar.string ? tf_deathmatch_type_cvar.string : "";
 	tf_deathmatch_type::DeathmatchType t = tf_deathmatch_type::kDefaultType;
 	const char *why = "host";
-	if( !tf_deathmatch_type::FromWord( text, t ) && *text )
+	if( *voteText && tf_deathmatch_type::FromWord( voteText, t ))
+		why = "voted";
+	else if( !tf_deathmatch_type::FromWord( hostText, t ) && *hostText )
 	{
 		why = "bad-host";
-		ALERT( at_console, "TFGUNGAME type-bad value=\"%s\"\n", text );
+		ALERT( at_console, "TFGUNGAME type-bad value=\"%s\"\n", hostText );
 	}
+	if( *voteText )
+		CVAR_SET_STRING( kVoteCvar, "" );
+	g_requested = t;
 	const bool applies = gpGlobals->deathmatch && tf_deathmatch_type::AppliesTo( res.mode );
-	if( applies && t == tf_deathmatch_type::DeathmatchType::GunGame )
+	// a Random is drawn once per map load (every map load draws again, a voted Random too), only where the kind applies
+	char rollText[16] = "-";
+	tf_deathmatch_type::DeathmatchType resolved = t;
+	if( applies && t == tf_deathmatch_type::DeathmatchType::Random )
+	{
+		const float roll = RANDOM_FLOAT( 0.0f, 1.0f );
+		resolved = tf_deathmatch_type::Resolve( t, roll );
+		g_randomDrawn = true;
+		snprintf( rollText, sizeof( rollText ), "%.2f", roll );
+	}
+	else if( t == tf_deathmatch_type::DeathmatchType::Random )
+		resolved = tf_deathmatch_type::kDefaultType;
+	if( applies && resolved == tf_deathmatch_type::DeathmatchType::GunGame )
 	{
 		g_match = true;
-		g_type = t;
+		g_type = resolved;
 		g_poolN = tf_gungame_rules::BuildPool( g_pool, tf_gungame_rules::kMaxPool );
 		char list[1024] = "";
 		for( int i = 0; i < g_poolN; i++ )
@@ -188,13 +219,55 @@ void BeginMap( const tf_game_mode::Resolution &res )
 		}
 		ALERT( at_console, "TFGUNGAME pool n=%d list=%s\n", g_poolN, list );
 	}
-	ALERT( at_console, "TFGUNGAME type=%s why=%s match=%s mode=%s\n", tf_deathmatch_type::Word( g_match ? g_type : tf_deathmatch_type::kDefaultType ), why, g_match ? "on" : "off",
+	ALERT( at_console, "TFGUNGAME type=%s requested=%s why=%s roll=%s match=%s mode=%s\n", tf_deathmatch_type::Word( g_match ? g_type : tf_deathmatch_type::kDefaultType ), tf_deathmatch_type::Word( t ), why, rollText, g_match ? "on" : "off",
 		tf_game_mode::Name( res.mode ));
 }
 
 bool MatchOn( void ) { return g_match; }
 
 tf_deathmatch_type::DeathmatchType MatchType( void ) { return g_match ? g_type : tf_deathmatch_type::kDefaultType; }
+
+tf_deathmatch_type::DeathmatchType RequestedType( void ) { return g_requested; }
+
+namespace
+{
+// P15cz.3 (D3.3): "Sub game play: Gun game" / "Sub game play: Default"
+void AnnounceText( char *out, int size )
+{
+	snprintf( out, size, "Sub game play: %s", tf_deathmatch_type::Label( MatchType()));
+}
+bool RandomAnnounced( void )	// a Random request resolved in a Team Deathmatch / Free For All map (a Random that does not apply announces nothing)
+{
+	return g_randomDrawn;
+}
+
+// tells every human whose HUD runs and who was not told yet: the centre text and a chat note to him only; bots nothing
+void PollAnnounce( void )
+{
+	if( !g_announced || !RandomAnnounced())
+		return;
+	char text[48];
+	AnnounceText( text, sizeof( text ));
+	int told = 0;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		if( g_toldSlot[i] )
+			continue;
+		CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !pl || !pl->IsPlayer() || IsBot( pl ) || !FBitSet( pl->pev->flags, FL_CLIENT ) || !pl->m_fGameHUDInitialized )
+			continue;
+		ClientPrint( pl->pev, HUD_PRINTCENTER, text );	// the centre text: the engine's centre print (the same path as the C4 notes); UTIL_HudMessage's TE text does not draw in this client
+		tf_chat_server::Note( tf_chat::Audience::One( i ), text );
+		g_toldSlot[i] = true;
+		told++;
+	}
+	if( told )
+	{
+		g_announceCount += told;
+		ALERT( at_console, "TFGUNGAME announce type=%s humans=%d\n", tf_deathmatch_type::Word( MatchType()), told );
+	}
+}
+}
 
 bool KnifeStage( const CBasePlayer *pl )
 {
@@ -209,6 +282,7 @@ void EquipSpawn( CBasePlayer *pl, const char *why )
 	if( s < 0 )
 		return;
 	g_pending[s] = 0;
+	AnnounceToLateJoiner( pl );	// P15cz.3
 	NoteLoadoutUnused( pl );
 	bool knife = KnifeStage( pl );
 	const char *reason = why;
@@ -240,6 +314,20 @@ void OnMatchStart( void )
 {
 	memset( g_pending, 0, sizeof( g_pending ));
 	memset( g_inKnife, 0, sizeof( g_inKnife ));
+	// P15cz.3 (D3.3): a Random match tells every human which kind it drew, once per map load. The first match start opens the announcement; a human is told as soon as his HUD runs
+	// (at the match start of a new map the client is still loading: a message sent then is lost), so the first match start and the frames after it tell whoever is ready
+	if( g_announced || !RandomAnnounced())
+		return;
+	g_announced = true;
+	PollAnnounce();
+}
+
+void AnnounceToLateJoiner( CBasePlayer *pl )
+{
+	const int s = Slot( pl );
+	if( s < 0 || !g_announced || g_toldSlot[s] )
+		return;
+	PollAnnounce();
 }
 
 void OnDisconnect( CBasePlayer *pl )
@@ -251,10 +339,13 @@ void OnDisconnect( CBasePlayer *pl )
 	g_pending[s] = 0;
 	g_inKnife[s] = false;
 	g_noted[s] = false;
+	g_toldSlot[s] = false;
 }
 
 void Frame( void )
 {
+	if( g_announced )
+		PollAnnounce();	// P15cz.3: a human whose HUD starts after the match start is told now
 	if( !g_match )
 		return;
 	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
@@ -944,6 +1035,25 @@ void StageNoExtras( CBasePlayer *h )
 	}
 }
 
+// P15cz.3: tf_test_gungame random: the draw gives both kinds, the resolved kind is never Random, and a Random map load announced its pick once (run on a map loaded with tf_deathmatch_type random)
+void StageRandom( CBasePlayer *h )
+{
+	(void)h;
+	int n[3] = { 0, 0, 0 };
+	for( int i = 0; i < 40; i++ )
+		n[(int)tf_deathmatch_type::Resolve( tf_deathmatch_type::DeathmatchType::Random, RANDOM_FLOAT( 0.0f, 1.0f ))]++;
+	Check( n[0] > 0 && n[1] > 0 && n[2] == 0, "40 draws of Random give both Default and Gun game" );
+	Check( MatchType() != tf_deathmatch_type::DeathmatchType::Random && MatchType() != tf_deathmatch_type::DeathmatchType::Count, "the resolved kind of the map is never Random" );
+	Check( RequestedType() == tf_deathmatch_type::DeathmatchType::Random, "the map was loaded with tf_deathmatch_type random (requested=random)" );
+	Check( g_randomDrawn && g_announced && g_announceCount >= 1, "a Random map load announced its pick to the human" );
+	bool once = true;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+		if( g_toldSlot[i] != ( Player( i ) && !IsBot( Player( i )) && g_toldSlot[i] ))
+			once = false;
+	Check( once, "only humans were told" );
+	ALERT( at_console, "TFGUNGAME randomtest type=%s announced=%d count=%d\n", tf_deathmatch_type::Word( MatchType()), g_announced ? 1 : 0, g_announceCount );
+}
+
 void Cmd_Test_f( void )
 {
 	g_pass = g_fail = 0;
@@ -956,7 +1066,7 @@ void Cmd_Test_f( void )
 		ALERT( at_console, "tf_test_gungame <spawn|roll|nocount|multikill|knife-ffa|knife-tdm|carry|join|default|noloadout>: needs a living player 1\n" );
 		return;
 	}
-	if( strcmp( g_stage, "default" ) && strcmp( g_stage, "noloadout" ) && strcmp( g_stage, "noextras" ) && !MatchOn())
+	if( strcmp( g_stage, "default" ) && strcmp( g_stage, "noloadout" ) && strcmp( g_stage, "noextras" ) && strcmp( g_stage, "random" ) && !MatchOn())
 	{
 		ALERT( at_console, "tf_test_gungame: needs tf_mode tdm|ffa with tf_deathmatch_type gungame\n" );
 		return;
@@ -978,6 +1088,7 @@ void Cmd_Test_f( void )
 	else if( !strcmp( g_stage, "ammo" )) StageAmmo( h );
 	else if( !strcmp( g_stage, "give" )) StageGive( h );
 	else if( !strcmp( g_stage, "noextras" )) StageNoExtras( h );
+	else if( !strcmp( g_stage, "random" )) StageRandom( h );
 	else { ALERT( at_console, "tf_test_gungame: unknown stage\n" ); return; }
 	ALERT( at_console, "tf_test_gungame %s: %d passed, %d failed\n", g_stage, g_pass, g_fail );
 }

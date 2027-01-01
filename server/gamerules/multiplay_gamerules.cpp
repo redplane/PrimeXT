@@ -204,7 +204,7 @@ void CHalfLifeMultiplay :: Think ( void )
 			if( tf_map_vote_server::Frame( gpGlobals->time, out ) == tf_map_vote_server::FrameResult::Finished )
 			{
 				tf_team_vote_server::Commit( out.teamPlan );	// P15cn.2: the placement of the humans for the voted map (ignored when empty)
-				ChangeLevel( out.map.c_str(), out.setMode ? out.tfMode.c_str() : nullptr, out.weatherVote.c_str(), out.zombieTypeVote.c_str());
+				ChangeLevel( out.map.c_str(), out.setMode ? out.tfMode.c_str() : nullptr, out.weatherVote.c_str(), out.zombieTypeVote.c_str(), out.deathmatchTypeVote.c_str());
 			}
 			return;
 		}
@@ -1250,7 +1250,7 @@ static bool NextMapValid( const char *map, void * )
 	return IS_MAP_VALID( (char *)map ) != 0;
 }
 
-void CHalfLifeMultiplay :: ChangeLevel( const char *chosenMap, const char *tfMode, const char *weatherVote, const char *zombieTypeVote )
+void CHalfLifeMultiplay :: ChangeLevel( const char *chosenMap, const char *tfMode, const char *weatherVote, const char *zombieTypeVote, const char *deathmatchTypeVote )
 {
 	std::vector<std::string> installed;
 	int num = 0;
@@ -1288,6 +1288,12 @@ void CHalfLifeMultiplay :: ChangeLevel( const char *chosenMap, const char *tfMod
 		// P15cr.5: the vote's Zombie type for the next map only: tf_zombie_type_server::BeginMap reads and clears it at the next map load
 		CVAR_SET_STRING( "tf_zombie_type_vote", zombieTypeVote );
 		ALERT( at_console, "TFVOTE zombie tf_zombie_type_vote=\"%s\"\n", zombieTypeVote );
+	}
+	if( voted && deathmatchTypeVote && deathmatchTypeVote[0] )
+	{
+		// P15cz.3: the vote's Team Deathmatch / Free For All kind for the next map only: tf_gungame_server::BeginMap reads and clears it at the next map load
+		CVAR_SET_STRING( tf_gungame_server::kVoteCvar, deathmatchTypeVote );
+		ALERT( at_console, "TFVOTE deathmatch tf_deathmatch_type_vote=\"%s\"\n", deathmatchTypeVote );
 	}
 	ALERT( at_console, "TFNEXTMAP current=%s kind=%s candidates=%d skipped=%d next=%s why=%s\n", current, kind.c_str(), pick.candidates, pick.skipped, szNextMap, voted ? "vote" : ( pick.sameMap ? "same-map" : "random" ));
 

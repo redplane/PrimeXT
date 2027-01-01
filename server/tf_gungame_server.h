@@ -17,12 +17,15 @@ class CBasePlayer;
 
 namespace tf_gungame_server
 {
-constexpr const char *kHostCvar = "tf_deathmatch_type";
+constexpr const char *kHostCvar = "tf_deathmatch_type", *kVoteCvar = "tf_deathmatch_type_vote";	// P15cz.3: the host's setting (default | gungame | random) and the vote's one-shot kind for the next map only
 void RegisterCvars( void );				// server/game.cpp GameDLLInit; the test build adds tf_dev_gungame_force, tf_dev_gungame_roll, tf_test_gungame
-// InstallGameRules, once per map load: reads the host setting; logs "TFGUNGAME type=<word> why=<host|bad-host> match=<on|off> mode=<name>" and "TFGUNGAME pool n= list="
+// InstallGameRules, once per map load: reads the vote's one-shot tf_deathmatch_type_vote (valid word: why=voted, cleared at once), else the host setting; a Random is drawn here (50 / 50, once per map load);
+// logs "TFGUNGAME type=<resolved> requested=<word> why=<host|voted|bad-host> roll=<r|-> match=<on|off> mode=<name>" and "TFGUNGAME pool n= list="
 void BeginMap( const tf_game_mode::Resolution &res );
 bool MatchOn( void );					// a Gun game match is running on this map
-tf_deathmatch_type::DeathmatchType MatchType( void );	// Default outside Team Deathmatch / Free For All
+tf_deathmatch_type::DeathmatchType MatchType( void );	// the resolved kind (Default or GunGame; never Random); Default outside Team Deathmatch / Free For All
+tf_deathmatch_type::DeathmatchType RequestedType( void );	// P15cz.3: the word asked for this map (Random stays Random)
+void AnnounceToLateJoiner( CBasePlayer *pl );		// P15cz.3 (D3.3): a human who joins a Random match after its start gets the chat note once at his first spawn
 void EquipSpawn( CBasePlayer *pl, const char *why );	// humans and bots: the knife and one random gun (knife only in the knife stage and on a fy_ / aim_ map)
 bool KnifeStage( const CBasePlayer *pl );		// his standing (player in FFA, team in TDM) is at limit - 1
 void OnKill( CBasePlayer *killer, const tf_gungame_rules::KillVerdict &v );	// a counted kill queues a roll (at most kMaxPendingRolls)
