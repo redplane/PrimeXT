@@ -287,7 +287,7 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 	const bool rescuing = fs::Rescuing();		// P15cx.2: the rescue plan (rescuers lead, attackers sweep the routes)
 	const bool newRules = rescuing && !fs::RescueOld();		// P15cx.6: fixes 1 to 3, H173 to H175
 	m_rescueLeash = false;
-	if( rescuing && fs::IsRescuer( m_index ) && m_tasks.Has( TaskId::HuntEnemy ))
+	if( rescuing && fs::IsRescuer( m_index ) && ( m_role == Role::Rescue || m_role == Role::LeadOut ) && m_tasks.Has( TaskId::HuntEnemy ))
 		m_rescuerStrayed = true;		// P15cx.7 (H181): a rescuer that hunts has left his hostages
 	if( rescuing && planRole == fs::Role::Attacker )
 	{
