@@ -380,6 +380,16 @@ public:
 		Vector hostPos = Vector( 0, 0, 0 ), hostBackPt = Vector( 0, 0, 0 );
 		float hostYaw = 0.0f, hostZoneU = 1e9f;
 		bool hostLast = false;
+		// P15cx.4 (H157): the near hostage: the route check cache (one search per 0.5 s), the hostages that are near now (a near-event each) and what happened to each
+		int routeEnt = 0;
+		float routeAt = -100.0f, routeU = -1.0f, routeBudgetAt = 0.0f;
+		int nearEnt[8] = {};
+		unsigned char nearState[8] = {};		// bit 0 went, bit 1 held logged
+		int nearCount = 0;
+		float nearLogAt = -100.0f;
+		int nearLogEnt = 0;			// the hostage whose 'target' line was logged last (the line is not repeated while the go is held)
+		bool nearWent = false, nearHeld = false;	// this near episode (the set was empty before): went / held was counted
+		bool spotRoute = false;				// the hold spot is a route spot of the team (H142): no 45 s repick, no 'seen' leave
 		int arcWaits = 0;
 		float arcLogAt = -100.0f;
 		Vector interceptPt = Vector( 0, 0, 0 );
@@ -393,6 +403,7 @@ public:
 	int GhostSneakPick( CBasePlayer *pl, float now, const int *ents, const float *distU, int n, int &watchersOut );		// P15cu.6 (D6.1): the mission target among the known Special Force players (0 none), reason in m_gr.sneakWhy
 	bool GhostSneakMove( CBasePlayer *pl, const Vector &tpos, float dt );		// P15cu.6: the wait, the walk to the side point (pace, crouch), the flank entry; true when it took the command
 	void GhostSpotUpdate( CBasePlayer *pl, float now, bool ambushOk );		// P15cu.6 (D6.6, D6.1 cover): the hold spot choice (tf_bot_ghost_ambush.cpp)
+	int GhostNearHostagePick( CBasePlayer *pl, float now, int watchers );		// P15cx.4 (H157): the living hostage within 10 m, a clear line and a route of at most 15 m (0 none); counts the near-events
 	int GhostHostagePick( CBasePlayer *pl, float now, int sneakEnt, int sneakWatchers );		// P15cu.6b (D7.1): the led hostage the HunterPick rule says to hit (its entity index, 0 none); (tf_bot_ghost_run.cpp)
 	bool GhostHostageMove( CBasePlayer *pl, float dt );		// P15cu.6b: the sneak to the hostage's back and the knife swings at it (only while Special Force leads it); true when it took the command
 	bool GhostSpotMove( CBasePlayer *pl, float dt );		// P15cu.6: the walk to the hold spot and the crouched hold; true when it took the command

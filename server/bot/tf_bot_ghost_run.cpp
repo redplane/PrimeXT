@@ -47,6 +47,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/flashbang.h"
 #include "bot/tf_bot_steer.h"
 #include <math.h>
+#include <algorithm>
 
 using namespace tf_bot;
 
@@ -684,7 +685,8 @@ int CTfBot::GhostSneakPick( CBasePlayer *pl, float now, const int *ents, const f
 	}
 	GhostTargetCand cand[kMaxKnownPick];
 	int m = 0;
-	const bool holding = g.spotKind == 1 && g.spotArrived;		// an ambusher in place waits for a passer within 10 m only
+	const bool holding = g.spotKind == 1 && g.spotArrived;		// an ambusher in place waits for a passer within 10 m only (12 m at a route spot: the spots lie 3-12 m off the route)
+	const float holdM = g.spotRoute ? 12.0f : kAmbushMaxM;
 	for( int i = 0; i < n && m < kMaxKnownPick; i++ )
 	{
 		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( ents[i] );
@@ -693,7 +695,7 @@ int CTfBot::GhostSneakPick( CBasePlayer *pl, float now, const int *ents, const f
 		const int e = ents[i];
 		GhostTargetCand &c = cand[m++];
 		c.ent = e;
-		c.known = g.avoidUntil[e] <= now && !( holding && distU[i] > kAmbushMaxM * kUnitsPerMeter );
+		c.known = g.avoidUntil[e] <= now && !( holding && distU[i] > holdM * kUnitsPerMeter );
 		c.isVip = f.vipRound && e == f.vipEnt;
 		c.defusing = planted && tf_bomb::IsFrozen( p );
 		c.leadsHostages = leads[e];
@@ -1476,7 +1478,46 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 	GhostSpotUpdate( pl, now, g.sneak && g.flee == 0 );
 	// ---- P15cv.5 (H127, D7): a hostage this ghost hunter sees (any state): the sneak up to it and the knife ----
 	g.hostWaiting = false;
-	if( g.sneak && SneakBOn() && g.flee == 0 && g.mission == GhostMission::Hostage && !g.guessing && !g.pushing && !hitRecently && ( nearest > 100.0f || g.hostEnt > 0 ))
+	if( g.sneak && SneakBOn() && g.mission == GhostMission::Hostage && tf_bot_team::HostageGhostMatch())
+	{
+		// P15cx.4 (H157): a near hostage is this ghost's FIRST target, ahead of every Special Force player; no ghost-wait, no 2.5 m, no hit-recently, no guess / push gate; only a grenade throw in progress holds it
+		const float up[3] = { g.hostBackPt.x, g.hostBackPt.y, g.hostBackPt.z + 36.0f };
+		const int hw = g.hostEnt > 0 ? WayWatchers( entsK, nk, 0, chest, Vector( up[0], up[1], up[2] )) : 0;
+		const int ne = GhostNearHostagePick( pl, now, hw );
+		g.hostWatchers = hw;
+		if( ne > 0 && g.flee != 0 )
+		{
+			if( !g.nearHeld )
+			{
+				g.nearHeld = true;
+				tf_bot_team::GhostNote( 5 );
+				ALERT( at_console, "TFBOT ghost-hostage slot=%d hostage=%d held why=flee\n", m_index, ne );
+			}
+			g.hostEnt = 0;
+		}
+		else if( ne > 0 && !tf_bot::NearHostageMayGo( m_throw.active ))
+		{
+			if( !g.nearHeld )
+			{
+				g.nearHeld = true;
+				tf_bot_team::GhostNote( 4 );
+				ALERT( at_console, "TFBOT ghost-hostage slot=%d hostage=%d held why=throw\n", m_index, ne );
+			}
+			g.hostEnt = 0;
+		}
+		else if( ne > 0 )
+		{
+			g.hostEnt = ne;
+			if( !g.nearWent )
+			{
+				g.nearWent = true;
+				tf_bot_team::GhostNote( 1 );
+			}
+		}
+		else
+			g.hostEnt = 0;
+	}
+	else if( g.sneak && SneakBOn() && g.flee == 0 && g.mission == GhostMission::Hostage && !g.guessing && !g.pushing && !hitRecently && ( nearest > 100.0f || g.hostEnt > 0 ))
 	{
 		if( GhostHostagePick( pl, now, sneakEnt, sneakWatchers ) > 0 )
 		{
@@ -1892,6 +1933,8 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		const float hd = ( g.hostPos - chest ).Length();
 		const bool urgent = false;		// P15cv.5: no rescue-about-to-finish rush any more (the HunterPick rule is gone)
 		run = urgent || hd <= kFinalDashU || ( hd > kSneakM * kUnitsPerMeter && safeRun && now >= g.walkUntil );
+		if( tf_bot_team::HostageGhostMatch())
+			run = tf_bot::HostageDash( hd, g.inView );		// P15cx.4 (H157): the sneak walk only while the hostage is more than 3 m away and nobody sees the ghost, else the dash
 		why = run ? "hostage-run" : "hostage-sneak";
 		m_moveCap = run ? 0.0f : tf_speed::kMinMaxSpeed;
 		g.paceCrouch = !run && g.hostWatchers > 0 && hd <= kSneakM * kUnitsPerMeter;
@@ -1977,7 +2020,7 @@ bool CTfBot::GhostRebelMove( CBasePlayer *pl, float dt )
 	if( g.sneak && g.hostEnt > 0 && GhostHostageMove( pl, dt ))
 		return true;
 	// P15cu.6: an ambusher or the plant cover walks to its spot and holds it crouched, when nothing is in play
-	if( g.sneak && g.atkTarget <= 0 && g.spotKind != 0 && !m_throw.active )
+	if( g.sneak && g.atkTarget <= 0 && g.spotKind != 0 && !m_throw.active && tf_bot_team::HostageAnswerZone( m_index ) < 0 )
 	{
 		const TaskId c0 = m_tasks.Current().id;
 		if(( c0 == TaskId::Normal || c0 == TaskId::Pause || c0 == TaskId::MoveToPosition || c0 == TaskId::Camp || c0 == TaskId::HuntEnemy ) && GhostSpotMove( pl, dt ))
@@ -2221,6 +2264,202 @@ int CTfBot::GhostHostagePick( CBasePlayer *pl, float now, int sneakEnt, int snea
 	return g.hostEnt = hent;
 }
 
+// ---- P15cx.4 (H157): the hostage a ghost goes for first ----
+// The 10 Hz pick: the nearest living hostage (any state but Rescued or Dead) within 10 m straight line of the ghost's eye (12 m once it is the target), with a clear line (never through a wall;
+// no view cone) and a walking route of at most 15 m (one search per ghost per 0.5 s) is the ghost's first target. Every ghost may; nothing but a throw in progress holds it (the caller).
+// Counts a near-event when a hostage first becomes near to this ghost. Returns its entity index, 0 none.
+int CTfBot::GhostNearHostagePick( CBasePlayer *pl, float now, int watchers )
+{
+	GhostRebel &g = m_gr;
+	const int hadEnt = g.hostEnt;
+	CBaseEntity *hs[tf_hostage_server::kMaxRecords];
+	const int nh = tf_hostage_server::HostageEntitiesFrame( hs, tf_hostage_server::kMaxRecords );
+	const Vector eye = pl->EyePosition();
+	const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
+	struct Cand { CBaseEntity *e; float d; Vector c; };
+	Cand cands[tf_hostage_server::kMaxRecords];
+	int nc = 0;
+	float hadD = -1.0f, hadFrac = -1.0f;
+	for( int i = 0; i < nh; i++ )
+	{
+		const tf_hostage_control::Control c = tf_hostage_server::ControlOf( hs[i] );
+		if( c == tf_hostage_control::Control::Rescued || c == tf_hostage_control::Control::Dead )
+			continue;
+		const Vector c0 = ( hs[i]->pev->absmin + hs[i]->pev->absmax ) * 0.5f;
+		const float d = ( c0 - eye ).Length();
+		const float lim = ( hs[i]->entindex() == hadEnt ? kNearHostageKeepM : kNearHostageM ) * kUnitsPerMeter;
+		if( hs[i]->entindex() == hadEnt )
+			hadD = d;
+		if( d > lim )
+			continue;
+		TraceResult tr;
+		UTIL_TraceLine( eye, c0, ignore_monsters, ignore_glass, pl->edict(), &tr );
+		if( hs[i]->entindex() == hadEnt )
+			hadFrac = tr.flFraction;
+		if( tr.flFraction < 0.99f )
+			continue;		// a wall between: never a target, never known through it
+		cands[nc++] = { hs[i], d, c0 };
+	}
+	std::sort( cands, cands + nc, []( const Cand &a, const Cand &b ) { return a.d < b.d; } );
+	CBaseEntity *best = nullptr;
+	float bestD = 0.0f;
+	int newNear[8], nNew = 0, nearList[8], nNearList = 0;
+	for( int i = 0; i < nc; i++ )
+	{
+		const int ent = cands[i].e->entindex();
+		float routeU = -1.0f;
+		bool known = true;
+		bool inSet = ent == hadEnt;
+		for( int q = 0; q < g.nearCount; q++ )
+			inSet = inSet || g.nearEnt[q] == ent;
+		if( inSet )
+			routeU = 0.0f;		// kept: the route was checked when it became near
+		else if( g.routeEnt == ent && now - g.routeAt < 0.5f )
+			routeU = g.routeU;
+		else if( now >= g.routeBudgetAt )
+		{
+			g.routeBudgetAt = now + 0.5f;
+			const int from = tf_nav_world::NearestReachableNode( feet, tf_bot_nav::kMask, m_edict );
+			const Vector hf( cands[i].c.x, cands[i].c.y, cands[i].e->pev->absmin.z );
+			const int to = tf_bot_nav::NodeNearPoint( hf, 300.0f, m_edict );
+			if( from < 0 || to < 0 || from == to )
+				routeU = cands[i].d;		// no graph under one of them: the straight line is the walk
+			else
+			{
+				tf_nav::Path *path = new tf_nav::Path();
+				const tf_nav::SearchResult r = tf_nav_world::FindPath( from, to, tf_bot_nav::kMask, &m_blacklist, now, *path, nullptr, (int)pl->m_tfTeam, false );
+				if( r == tf_nav::SearchResult::Found )
+				{
+					// the walk's real length (the search cost holds penalties): feet -> node floors -> the hostage
+					const tf_nav::Graph &gr = tf_nav_world::Graph();
+					Vector a = feet;
+					routeU = 0.0f;
+					for( int k = 0; k < path->count; k++ )
+					{
+						const Vector b = tf_nav_world::ToVector( gr.At( path->nodes[k] ).floor );
+						routeU += ( b - a ).Length();
+						a = b;
+					}
+					routeU += ( hf - a ).Length();
+				}
+				else if( r == tf_nav::SearchResult::NoPath )
+					routeU = -1.0f;
+				else
+					known = false;		// Busy: asked again next tick
+				delete path;
+			}
+			if( known )
+			{
+				g.routeEnt = ent;
+				g.routeAt = now;
+				g.routeU = routeU;
+			}
+		}
+		else
+			known = false;
+		if( !known )
+			continue;
+		const NearHostageIn in = { cands[i].d, true, routeU, true };
+		if( !HostageIsNear( in ) && !( inSet && cands[i].d <= kNearHostageKeepM * kUnitsPerMeter ))
+		{
+			if( now >= g.nearLogAt )
+			{
+				g.nearLogAt = now + 1.0f;
+				ALERT( at_console, "TFBOT ghost-hostage slot=%d hostage=%d refused dist=%.1f route=%.1f\n", m_index, ent, cands[i].d / kUnitsPerMeter, routeU / kUnitsPerMeter );
+			}
+			continue;		// beyond 10 m, or the walk to it is over 15 m
+		}
+		bool had = false;
+		for( int q = 0; q < g.nearCount; q++ )
+			had = had || g.nearEnt[q] == ent;
+		if( !had && nNew < 8 )
+			newNear[nNew++] = ent;
+		nearList[nNearList++] = ent;
+		if( !best || ( ent == hadEnt && best->entindex() != hadEnt ))
+		{
+			best = cands[i].e;		// the nearest, but the hostage already being struck stays the target while it is near (no flip between the hostages of a led group)
+			bestD = cands[i].d;
+		}
+	}
+	// the set of hostages near this ghost now: the new ones are near-events
+	int keep[8];
+	unsigned char keepState[8];
+	int nKeep = 0;
+	for( int i = 0; i < nNearList && nKeep < 8; i++ )
+	{
+		const int ent = nearList[i];
+		keep[nKeep] = ent;
+		keepState[nKeep] = 0;
+		for( int q = 0; q < g.nearCount; q++ )
+			if( g.nearEnt[q] == ent )
+				keepState[nKeep] = g.nearState[q];
+		nKeep++;
+	}
+	if( nNew > 0 && g.nearCount == 0 )
+	{
+		tf_bot_team::GhostNote( 0 );		// a near episode starts: one near-event however many hostages come near together
+		g.nearWent = g.nearHeld = false;
+	}
+	for( int q = 0; q < nNew; q++ )
+	{
+		for( int i = 0; i < nc; i++ )
+			if( cands[i].e->entindex() == newNear[q] )
+				ALERT( at_console, "TFBOT ghost-hostage slot=%d hostage=%d near=1 dist=%.1f watchers=%d sf-near=%d hit-recent=%d control=%s\n", m_index, newNear[q], cands[i].d / kUnitsPerMeter, watchers, g.nearestU <= 2.5f * kUnitsPerMeter ? 1 : 0, now - m_hitAt < kSfFresh ? 1 : 0, tf_hostage_control::ControlName( tf_hostage_server::ControlOf( cands[i].e )));
+	}
+	g.nearCount = nKeep;
+	for( int q = 0; q < nKeep; q++ )
+	{
+		g.nearEnt[q] = keep[q];
+		g.nearState[q] = keepState[q];
+	}
+	if( !best )
+	{
+		g.nearLogEnt = 0;
+		if( hadEnt > 0 )
+		{
+			CBaseEntity *he = nullptr;
+			for( int i = 0; i < nh; i++ )
+				if( hs[i]->entindex() == hadEnt )
+					he = hs[i];
+			const tf_hostage_control::Control c = he ? tf_hostage_server::ControlOf( he ) : tf_hostage_control::Control::Dead;
+			if( c == tf_hostage_control::Control::Dead )
+				tf_bot_team::GhostNote( 3 );		// the hostage this ghost was going for died (by its knife or not)
+		}
+		if( hadEnt > 0 && now >= g.nearLogAt )
+		{
+			g.nearLogAt = now + 0.5f;
+			CBaseEntity *he = nullptr;
+			for( int i = 0; i < nh; i++ )
+				if( hs[i]->entindex() == hadEnt )
+					he = hs[i];
+			const tf_hostage_control::Control c = he ? tf_hostage_server::ControlOf( he ) : tf_hostage_control::Control::Dead;
+			ALERT( at_console, "TFBOT ghost-hostage slot=%d hostage=%d dropped why=%s dist=%.1f line=%.2f\n", m_index, hadEnt, c == tf_hostage_control::Control::Dead ? "dead" : ( c == tf_hostage_control::Control::Rescued ? "rescued" : ( hadD > kNearHostageKeepM * kUnitsPerMeter ? "far" : "no-line" )), hadD / kUnitsPerMeter, hadFrac );
+		}
+		return g.hostEnt = 0;
+	}
+	(void)bestD;
+	const int hent = best->entindex();
+	const Vector bc = ( best->pev->absmin + best->pev->absmax ) * 0.5f;
+	g.hostSeenAt = now;
+	g.hostPos = bc;
+	g.hostYaw = best->pev->angles.y;
+	g.hostZoneU = 1e9f;
+	g.hostLast = false;
+	const float org[3] = { g.hostPos.x, g.hostPos.y, g.hostPos.z };
+	float bp[3];
+	SidePoint( org, g.hostYaw, AttackSide::Back, kStandOffU, bp );
+	g.hostBackPt = Vector( bp[0], bp[1], bp[2] - 36.0f );
+	if( g.hostEnt != hent && g.nearLogEnt != hent )
+	{
+		g.nearLogEnt = hent;
+		g.hostSince = now;
+		g.hostHunts++;
+		g.hostWaitSince = -100.0f;
+		ALERT( at_console, "TFBOT ghost-target slot=%d target=%d why=hostage-near hostage=1 control=%d dist=%.1f\n", m_index, hent, (int)tf_hostage_server::ControlOf( best ), bestD / kUnitsPerMeter );
+	}
+	return hent;
+}
+
 // every frame while a hostage is hunted: wait while a group watches the way, walk to the hostage's back (the pace is the step's), then swing the knife at it, only while Special Force leads it
 bool CTfBot::GhostHostageMove( CBasePlayer *pl, float dt )
 {
@@ -2238,6 +2477,8 @@ bool CTfBot::GhostHostageMove( CBasePlayer *pl, float dt )
 			h = hs[i];
 	if( !h || tf_hostage_server::ControlOf( h ) == tf_hostage_control::Control::Rescued || tf_hostage_server::ControlOf( h ) == tf_hostage_control::Control::Dead || m_throw.active )
 	{
+		if( tf_bot_team::HostageGhostMatch() && h && tf_hostage_server::ControlOf( h ) == tf_hostage_control::Control::Dead )
+			tf_bot_team::GhostNote( 3 );		// P15cx.4: the hostage this ghost went for died
 		ALERT( at_console, "TFBOT ghost-hostage slot=%d hostage=%d dropped why=%s\n", m_index, g.hostEnt, !h ? "gone" : ( m_throw.active ? "throwing" : "not-a-hostage" ));
 		g.hostEnt = 0;		// the hostage died, was rescued, or is no longer led by Special Force: nothing is struck
 		return false;
@@ -2296,10 +2537,12 @@ bool CTfBot::GhostHostageMove( CBasePlayer *pl, float dt )
 	float fwd = 0.0f;
 	if( !in.friendInLine && ( out.approach || ( out.attack && in.reachDist > def->slashReach * 0.8f )))
 		fwd = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed;
+	if( out.attack )
+		g.hostHits++;
 	if( out.attack && now >= g.hostLogAt )
 	{
 		g.hostLogAt = now + 0.5f;
-		g.hostHits++;
+		tf_bot_team::GhostNote( 2 );
 		const float rear = tf_ghost_rules::RearOffDeg( g.hostYaw, h->pev->origin.x, h->pev->origin.y, feet.x, feet.y );
 		ALERT( at_console, "TFBOT ghost-hostage slot=%d hostage=%d action=swing dist=%.1f rear=%.0f behind=%d control=%d\n", m_index, g.hostEnt, dist / kUnitsPerMeter, rear, tf_ghost_rules::FromBehind( rear ) ? 1 : 0, (int)tf_hostage_server::ControlOf( h ));
 	}
