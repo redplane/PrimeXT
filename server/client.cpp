@@ -32,6 +32,7 @@
 #include "tf_dropped_items_server.h"
 #include "spectator.h"
 #include "client.h"
+#include "weapons/tf_attach_net.h"
 #include "soundent.h"
 #include "gamerules.h"
 #include "game.h"
@@ -1723,6 +1724,7 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 			iBackId = 0;
 		state->playerclass = tf_weapon_pose::PackPlayerClass( iBackId, pBackPlayer->IsPlayer() ? pBackPlayer->TF_WeaponPoseBits() : 0 );	// P15p B / P15q: id in bits 0-5, pose bits 6-7 (8 bits in delta.lst)
 		state->weaponanim = iBackModel;
+		state->iuser4 = pBackPlayer->IsPlayer() ? pBackPlayer->TF_AttachPacked() : 0;	// P15db.4: the Scope item of the gun in hand (bits 0-1) and of the gun on the back (bits 2-3)
 		if ( pBackPlayer->IsPlayer() && ( iBackId != pBackPlayer->m_iTfBackWeaponLogged || iBackModel != pBackPlayer->m_iTfBackModelLogged ))
 		{
 			const tf_weapon_registry::WeaponEntry *pBackEntry = tf_weapon_registry::FindById( iBackId );
@@ -1748,6 +1750,7 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 		state->weaponmodel = 0;
 		state->weaponanim = 0;
 		state->playerclass = tf_weapon_pose::PackPlayerClass( 0, tf_weapon_pose::PoseBitsOf( state->playerclass ));
+		state->iuser4 = 0;	// P15db.4: no ACOG of a hidden ghost
 		return 1;
 	}
 
@@ -2147,6 +2150,7 @@ int GetWeaponData( struct edict_s *player, struct weapon_data_s *info )
 						data->m_flNextSecondaryAttack = std::max(ctx->m_flNextSecondaryAttack, -0.001f);
 						data->m_fInReload = ctx->m_fInReload;
 						data->m_fInSpecialReload = ctx->m_fInSpecialReload;
+						data->m_fAimedDamage = ctx->AsGun() ? tf_attach_net::WeaponDataValue( ctx->AsGun()->ScopeItem()) : 0.0f;	// P15db.4: the instance's Scope item (this field was unused): the owner's prediction and view model
 
 						const CBasePlayerGun *gun = ctx->AsGun();	// P15az.4: a non-gun sends the neutral values (the same bytes as before)
 						if (gun && tf_accuracy::GetProfile(itemInfo.iId))
@@ -2234,6 +2238,7 @@ void UpdateClientData ( const struct edict_s *ent, int sendweapons, struct clien
 	cd->pushmsec		= pev->pushmsec;
 	cd->vuser2.x = player ? (float)tf_viewmodel_opacity::EncodeCode( tf_viewmodel_opacity::SelfAmt( tf_ghost_server::ViewModelAmt( player ), pev->rendermode, pev->renderamt )) : 0.0f;	// P15cg.3: the view model takes the player's own opacity (0 = opaque)
 	cd->vuser2.y = ( player && tf_zombie_server::SkillActive( player )) ? 1.0f : 0.0f;	// P15cr.1: this zombie's sprint is running (the client widens his view)
+	cd->vuser2.z = player ? (float)(int)player->TF_HandScopeItem() : 0.0f;	// P15db.4: the Scope item of the gun in the hand (the view model draws the ACOG); a spectator in the in-eye view takes the watched player's below
 	tf_spectate::FillClientData( player, cd );	// P15ca.15: the spectator's iuser1 / iuser2 and, in first person, the watched player's view model
 
 	if (sendweapons && player)

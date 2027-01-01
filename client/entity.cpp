@@ -29,6 +29,7 @@
 #include "exportdef.h"
 #include "tf_delayed_shells.h"
 #include "tf_back_weapon_draw.h"
+#include "tf_attach_draw.h"
 #include "weapon_predicting_context.h"
 #include "tf_ground_weapon_draw.h"
 #include "weapons/tf_occlusion.h"
@@ -67,6 +68,7 @@ int DLLEXPORT HUD_AddEntity(int type, struct cl_entity_s *ent, const char *model
 #endif
 	TF_NetModel_LogPlayer( ent );	// P13n
 	TF_GroundWeapon_Prepare( ent );	// P13p: the automatic ground row of a weapon lying in the world
+	TF_Attach_NoteFloor( ent );	// P15db.4 (V16): a gun on the floor that carries an ACOG gets its attachment entity this frame
 	TF_NpcGroundDraw_Apply( type, ent, modelname );	// P14n: draw-only grounding of an NPC on stairs and slopes
 
 	if( ent->curstate.rendermode == kRenderTransAlpha && ent->model && ent->model->type == mod_brush )
@@ -138,8 +140,8 @@ void DLLEXPORT HUD_TxferLocalOverrides( struct entity_state_s *state, const stru
 	// Duck prevention
 	state->iuser3 = client->iuser3;
 
-	// Fire prevention
-	state->iuser4 = client->iuser4;
+	// P15db.4: clientdata has no iuser4 in delta.lst (this copy always wrote 0), and entity_state_t::iuser4 of a player now carries the attachment codes of his guns: it is left alone
+	tf_attach_client::NoteServer( (int)client->vuser2.z );	// P15db.4: the Scope item of the gun in the hand of the player whose view this is (the view model draws the ACOG)
 
 	// always have valid PVS message
 	r_currentMessageNum = state->messagenum;
@@ -210,6 +212,7 @@ void DLLEXPORT HUD_ProcessPlayerState( struct entity_state_s *dst, const struct 
 	dst->vuser2	= src->vuser2;
 	dst->vuser3	= src->vuser3;
 	dst->vuser4	= src->vuser4;
+	dst->iuser4	= src->iuser4;	// P15db.4: the Scope items of the gun in the hand (bits 0-1) and on the back (bits 2-3)
 
 	memcpy( &dst->controller[0], &src->controller[0], 4 * sizeof( byte ));
 	memcpy( &dst->blending[0], &src->blending[0], 2 * sizeof( byte ));
@@ -315,6 +318,7 @@ void DLLEXPORT HUD_CreateEntities( void )
 
 	tf_killcam_client::CreateEntities();	// P15ca.14: the puppets and the shot effects of a killcam
 	TF_BackWeapon_CreateEntities();	// P13e: the primary weapon on the back of every player that does not hold it
+	TF_Attach_CreateEntities();	// P15db.4: the ACOG on the guns in hands, on backs and on the floor (after the back weapons: a back ACOG follows its back weapon entity)
 	TF_VmFlash_Frame();	// P13u: the first-person muzzle flash, rebuilt every frame at the tracked barrel tip
 	TF_MuzzleDebug_Frame();	// P13t
 #ifdef TF_DEV_TESTS

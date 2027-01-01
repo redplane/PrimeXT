@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_back_fit.h"
 #include "tf_weapon_data.h"
 #include "tf_back_weapon_draw.h"
+#include "tf_attach_draw.h"
 #include "weapons/tf_back_weapon.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_weapon_assets.h"
@@ -542,6 +543,7 @@ void TF_BackWeapon_CreateEntities( void )
 			e->curstate.angles = g_vecZero;
 			e->prevstate = e->curstate;
 			gEngfuncs.CL_CreateVisibleEntity( ET_NORMAL, e );
+			TF_Attach_NoteBack( pl, e, id );	// P15db.4: an ACOG on this back gun follows this entity
 		}
 	}
 }

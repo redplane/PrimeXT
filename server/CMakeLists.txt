@@ -85,6 +85,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_eye_server.cpp"
 	"tf_loadout_server.cpp"
 	"tf_attach_server.cpp"	# P15db.1
+	"tf_attach_test.cpp"	# P15db.4 (test build only inside)
 	"tf_loadout_lock_server.cpp"	# P15da.1
 	"tf_loadout_lock_test.cpp"	# P15da.1
 	"tf_magazines_server.cpp"	# P15cr.2

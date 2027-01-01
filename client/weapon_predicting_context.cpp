@@ -63,6 +63,8 @@ GNU General Public License for more details.
 #include "weapons/tf_scope.h"
 #include "weapons/tf_weapon_select.h"
 #include "weapons/tf_weapon_switch.h"
+#include "weapons/tf_attach_net.h"
+#include "tf_attach_draw.h"
 #include "weapons/tf_dev_primary.h"
 #include "weapons/tf_dev_meter.h"
 #include <cstring>
@@ -167,6 +169,17 @@ void CWeaponPredictingContext::PostThink(local_state_t *from, local_state_t *to,
 			int viewFrames = 0;
 			const bool hold = frameWeapon && frameWeapon->ViewFrameOverride(viewFrame, viewFrames);
 			TF_NoteViewFrameOverride(hold, viewFrame, viewFrames);
+		}
+		{	// P15db.4: the Scope item of the weapon in hand after this command: a predicted switch shows or hides the ACOG with the new v_ model
+			CBaseWeaponContext *held = playerAlive ? GetWeaponContext(to->client.m_iId) : nullptr;
+			const CBasePlayerGun *heldGun = held ? held->AsGun() : nullptr;
+			tf_attach_client::NotePredicted(heldGun ? heldGun->ScopeItem() : tf_weapon_attach::ItemId::None);
+			for (int id = 1; id < 64; id++)
+			{
+				CBaseWeaponContext *w = GetWeaponContext(id);
+				const CBasePlayerGun *g = w ? w->AsGun() : nullptr;
+				tf_attach_client::NotePredictedWeapon(id, g ? g->ScopeItem() : tf_weapon_attach::ItemId::None);
+			}
 		}
 		g_predictedPending.id = m_playerState.pendingSwitch;	// P15p
 		g_predictedPending.time = gEngfuncs.GetClientTime();
@@ -339,6 +352,11 @@ void CWeaponPredictingContext::ReadWeaponSpecificData(CBaseWeaponContext *weapon
 	if (gun)
 	{
 		gun->ApplyRateOfFireState(data.iuser4);	// P15x: the RPM the server picked for this instance (0 = none; sanitised to the weapon range)
+		{
+			tf_weapon_attach::Mounted m = gun->Attachments();	// P15db.4: the instance's Scope item (m_fAimedDamage, unused since Half-Life)
+			m.item[(int)tf_weapon_attach::SlotKind::Scope] = tf_attach_net::FromWeaponData(data.m_fAimedDamage);
+			gun->SetAttachments(m);
+		}
 		gun->m_flShootAnimEnd = data.m_flNextReload;	// P12i: the end of the shoot animation
 		gun->m_fReloadQueued = data.m_fInZoom;		// P12i: a reload is queued
 	}
@@ -381,6 +399,7 @@ void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapo
 
 	data.iuser2 = weapon->m_fTriggerLatched;	// P11c: the trigger latch (P12i: every weapon)
 	data.iuser4 = gun ? gun->m_iRateOfFire : tf_rate_of_fire::kUndefined;	// P15x
+	data.m_fAimedDamage = gun ? tf_attach_net::WeaponDataValue(gun->ScopeItem()) : 0.0f;	// P15db.4
 	data.m_flNextReload = gun ? gun->m_flShootAnimEnd : -0.001f;	// P12i
 	data.m_fInZoom = gun ? gun->m_fReloadQueued : 0;		// P12i
 	data.m_iWeaponState = tf_weapon_anim::PackDrawn(tf_trigger::PackNetState(weapon->GetTriggerMode(), weapon->m_fSwitchLatched, gun ? gun->m_iBurstLeft : 0), weapon->m_fDrawnBefore != 0);	// P12i / P12o; P15p: bit 6 = drawn before

@@ -16,9 +16,16 @@ Row g_rows[kMaxId + 1];
 bool g_has[kMaxId + 1];
 }
 
-int MakeTag( int weaponId )
+int MakeTag( int weaponId, tf_weapon_attach::ItemId scope )
 {
-	return ( weaponId >= 1 && weaponId <= kMaxId ) ? ( kTagBit | weaponId ) : 0;
+	if( !( weaponId >= 1 && weaponId <= kMaxId )) return 0;
+	const int item = (int)scope;
+	return kTagBit | weaponId | (( item >= 0 && item <= tf_weapon_attach::kMaxItemCode ? item : 0 ) << kScopeShift );
+}
+
+tf_weapon_attach::ItemId TagScopeItem( int iuser2 )
+{
+	return TagWeaponId( iuser2 ) ? (tf_weapon_attach::ItemId)(( iuser2 >> kScopeShift ) & 3 ) : tf_weapon_attach::ItemId::None;
 }
 
 int TagWeaponId( int iuser2 )

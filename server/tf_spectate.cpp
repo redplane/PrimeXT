@@ -429,6 +429,7 @@ void FillClientData( const CBasePlayer *pl, struct clientdata_s *cd )
 		return;
 	cd->vuser2.y = 0.0f;	// P15cr.1: no sprint effect for a spectator's own view; the in-eye view takes the watched zombie's
 	cd->vuser2.x = 0.0f;	// P15cg.3: a spectator's own view model code is opaque; only the in-eye view takes the watched player's
+	cd->vuser2.z = 0.0f;	// P15db.4: no ACOG on a spectator's own view; the in-eye view takes the watched player's
 	const State &s = g_state[const_cast<CBasePlayer *>( pl )->entindex()];
 	cd->iuser1 = pl->pev->iuser1;
 	cd->iuser2 = pl->pev->iuser2;
@@ -441,6 +442,7 @@ void FillClientData( const CBasePlayer *pl, struct clientdata_s *cd )
 			cd->weaponanim = t->pev->weaponanim;
 			cd->fov = t->pev->fov;
 			cd->vuser2.y = tf_zombie_server::SkillActive( t ) ? 1.0f : 0.0f;	// P15cr.1: the watched zombie's sprint effect
+			cd->vuser2.z = (float)(int)t->TF_HandScopeItem();	// P15db.4: the watched player's gun carries the ACOG or not
 			cd->vuser2.x = (float)tf_viewmodel_opacity::EncodeCode( tf_viewmodel_opacity::SelfAmt( tf_ghost_server::ViewModelAmt( t ), t->pev->rendermode, t->pev->renderamt ));	// P15cg.3 (Q13)
 			return;
 		}

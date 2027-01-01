@@ -222,6 +222,7 @@ private:
 	// Merge cached bones with current bones for model
 	// P13h: the two-point back-weapon sling (tf_back_fit.h): the reference pose of a player model, and the per-frame root of the back weapon
 	void StudioMergeBones( matrix3x4 &transform, matrix3x4 bones[], matrix3x4 cached_bones[], model_t *pModel, model_t *pParentModel );
+	bool StudioAttachRoot( matrix3x4 &root );	// P15db.4: the root matrix of the current attachment entity (the ACOG): the parent's mount bone of this frame times the gun's fit row; false = draw nothing this frame
 
 	// Determine interpolation fraction
 	float StudioEstimateInterpolant();

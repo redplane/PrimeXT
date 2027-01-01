@@ -18,6 +18,7 @@
 
 #include "pm_materials.h"
 #include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_weapon_attach.h"
 #include "weapons/tf_player_anim.h"
 #include "tf_teams.h"
 #include "tf_kill_mark.h"
@@ -359,6 +360,8 @@ public:
 	void TF_EndReloadPose( const char *why );
 	int TF_WeaponPoseBits( void );	// P15p B: tf_weapon_pose bits (hand weapon empty, back weapon empty), sent in playerclass
 	int TF_BackWeaponId( void );		// P13e: the Primary-slot weapon id shown on this player's back (0 = none), see game_shared/weapons/tf_back_weapon.h
+	int TF_AttachPacked( void );		// P15db.4: tf_attach_net::PackPlayer( the Scope item of the gun in hand, the Scope item of the gun shown on the back ); 0 = none
+	tf_weapon_attach::ItemId TF_HandScopeItem( void );	// P15db.4: the Scope item of the gun in hand (None when none)
 	int TF_BackWeaponModelIndex( int backId );	// P13m: the server precache index of the carried Primary-slot weapon's p_ model (0 = none or not precached)
 	int m_iTfBackModelLogged;	// P13m: the last model index logged by TFBACK (not saved)
 	int m_iTfNetWeaponModelLogged;	// P13n: the last pev->weaponmodel string logged by TFNET server (not saved)

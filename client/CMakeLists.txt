@@ -38,6 +38,7 @@ list(APPEND CLDLL_SOURCES
 	"hud_panels_selftest.cpp"
 	"tf_delayed_shells.cpp"
 	"tf_back_weapon_draw.cpp"
+	"tf_attach_draw.cpp"	# P15db.4
 	"tf_npc_ground_draw.cpp"
 	"tf_back_fit.cpp"
 	"tf_ground_fit.cpp"

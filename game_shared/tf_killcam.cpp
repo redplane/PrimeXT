@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_killcam.h"
 #include "tf_round_rules.h"
 #include "weapons/tf_scope.h"
+#include "weapons/tf_attach_net.h"
 #include "tf_ghost_rules.h"
 #include "tf_hostage_hp.h"
 #include <math.h>
@@ -226,7 +227,7 @@ int EncodeTrackChunk( int slot, const Sample *s, int count, float windowStart, u
 		PutU16( p, QAng( a.bodyYaw ));
 		for( int k = 0; k < 2; k++ ) PutU8( p, a.blending[k] );
 		for( int k = 0; k < 4; k++ ) PutU8( p, a.controller[k] );
-		PutU8( p, a.fov ); PutU8( p, a.weaponId );
+		PutU8( p, a.fov ); PutU8( p, tf_attach_net::PackWeaponByte( a.weaponId, (tf_weapon_attach::ItemId)a.attach ));
 	}
 	written = fit;
 	return (int)( p - out );
@@ -254,7 +255,8 @@ bool DecodeTrackChunk( const unsigned char *in, int len, float windowStart, int 
 		a.bodyYaw = DAng( GetU16( p ));
 		for( int k = 0; k < 2; k++ ) a.blending[k] = (unsigned char)GetU8( p );
 		for( int k = 0; k < 4; k++ ) a.controller[k] = (unsigned char)GetU8( p );
-		a.fov = (unsigned char)GetU8( p ); a.weaponId = (unsigned char)GetU8( p );
+		a.fov = (unsigned char)GetU8( p );
+		{ int wid = 0; tf_weapon_attach::ItemId hand = tf_weapon_attach::ItemId::None; tf_attach_net::UnpackWeaponByte( GetU8( p ), wid, hand ); a.weaponId = (unsigned char)wid; a.attach = (unsigned char)hand; }
 		a.animTime = a.time;
 		appendTo.push_back( a );
 	}

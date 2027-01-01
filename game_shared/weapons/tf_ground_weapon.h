@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #pragma once
+#include "tf_weapon_attach.h"
 
 namespace tf_ground_weapon
 {
@@ -16,9 +17,11 @@ constexpr int kTagBit = 0x2000;		// in entity_state_t::iuser2 of a floor item (1
 constexpr int kMaxId = 63;		// P15d: 6 bits (the C4 is id 32, the 6-bit m_iId of delta.lst); tf_back_weapon::kMaxId is 63 too since P15q (the SG 552, id 33, is a back weapon)
 constexpr int kMinIuser2Bits = 14;	// the delta.lst width the tag needs (checked by the self-test)
 
-int MakeTag( int weaponId );		// 1..kMaxId -> kTagBit | id; anything else -> 0 (no tag)
+int MakeTag( int weaponId, tf_weapon_attach::ItemId scope = tf_weapon_attach::ItemId::None );	// 1..kMaxId -> kTagBit | id (P15db.4: | scope item << kScopeShift); anything else -> 0 (no tag)
 bool IsTag( int iuser2 );		// ( iuser2 & kTagBit ) and the id in 1..kMaxId
 int TagWeaponId( int iuser2 );		// the id, 0 when not a tag
+constexpr int kScopeShift = 6;		// P15db.4 (V16): bits 6-7 of the tag = the Scope item the gun on the floor carries (an armoury item and a map weapon send 0)
+tf_weapon_attach::ItemId TagScopeItem( int iuser2 );	// None when not a tag
 
 struct Row { int weaponId; float origin[3]; float angles[3]; };
 

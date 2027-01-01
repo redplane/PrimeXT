@@ -177,6 +177,7 @@ entity_state_player_t gamedll Player_Encode
 	DEFINE_DELTA( team, DT_INTEGER, 4, 1.0 )
 	DEFINE_DELTA( playerclass, DT_INTEGER, 8, 1.0 )	// P13e / P15q: the back weapon id (bits 0-5, 6 bits since the SG 552, id 33); P15p B: bit 6 hand weapon empty, bit 7 back weapon empty
 	DEFINE_DELTA( weaponanim, DT_INTEGER, 12, 1.0 ),	// P13m: the back weapon's p_ model index in the server precache list (0 = none)
+	DEFINE_DELTA( iuser4, DT_INTEGER, 4, 1.0 ),	// P15db.4: the Scope item of the gun in the hand (bits 0-1) and of the gun on the back (bits 2-3), tf_attach_net::PackPlayer
 	DEFINE_DELTA( owner, DT_INTEGER, 5, 1.0 ),
 	DEFINE_DELTA( onground, DT_INTEGER, 10, 1.0 ),
 	DEFINE_DELTA( effects, DT_INTEGER, 32, 1.0 ),	// P15cf.7: 32 bits (was 8): a ghost carries EF_NOSHADOW (1 << 28); an 8 bit field clamped it to 255 and the player was not drawn (EF_NODRAW)
@@ -276,7 +277,7 @@ weapon_data_t none
 	DEFINE_DELTA( m_fInSpecialReload, DT_INTEGER, 2, 1.0 ),
 	DEFINE_DELTA( m_fReloadTime, DT_FLOAT, 16, 100.0 ),
 	DEFINE_DELTA( m_fInReload, DT_INTEGER, 1, 1.0 ),
-	DEFINE_DELTA( m_fAimedDamage, DT_FLOAT, 6, 0.1 ),
+	DEFINE_DELTA( m_fAimedDamage, DT_FLOAT, 6, 1.0 ),	// P15db.4: the Scope item code of the weapon instance (0..3; was unused, x0.1)
 	DEFINE_DELTA( m_fInZoom, DT_INTEGER, 1, 1.0 ),
 	DEFINE_DELTA( m_iWeaponState, DT_INTEGER, 7, 1.0 ),
 	DEFINE_DELTA( m_iId, DT_INTEGER, 6, 1.0 ),

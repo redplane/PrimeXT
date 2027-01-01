@@ -33,6 +33,24 @@ tf_weapon_attach::Mounted MountedOn( CBasePlayerItem *item )
 	return gun ? gun->Attachments() : tf_weapon_attach::Mounted();
 }
 
+tf_weapon_attach::ItemId ScopeOf( CBasePlayerItem *item )
+{
+	CBasePlayerGun *gun = GunOf( item );
+	return gun ? gun->ScopeItem() : tf_weapon_attach::ItemId::None;
+}
+
+void PrecacheModels( void )
+{
+	for( int i = 0; i < tf_weapon_attach::ItemCount(); i++ )
+	{
+		const tf_weapon_attach::Item &it = tf_weapon_attach::ItemAt( i );
+		if( it.viewModel && it.viewModel[0] )
+			PRECACHE_MODEL( it.viewModel );
+		if( it.playerModel && it.playerModel[0] )
+			PRECACHE_MODEL( it.playerModel );
+	}
+}
+
 bool Mount( CBasePlayer *pl, CBasePlayerItem *item, const tf_weapon_attach::Mounted &m, const char *why )
 {
 	if( tf_weapon_attach::IsEmpty( m ))

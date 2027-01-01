@@ -19,7 +19,19 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_attach_ids.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_ammo_packs.h"
+#include "weapons/tf_attach_net.h"
+#include "weapons/tf_attach_fit.h"
+#include "weapons/tf_ground_weapon.h"
+#include "weapons/tf_net_models.h"
+#include "tf_weapon_data.h"
+#include "tf_weapon_data_parse.h"
+#include "tf_killcam.h"
+#include "tf_attach_draw.h"
+#include "filesystem_utils.h"
+#include "studio.h"
+#include <vector>
 #include <string.h>
+#include <math.h>
 #include <stdio.h>
 #include <string>
 
@@ -354,6 +366,190 @@ void TestNamesRequest( void )
 	Check( t.Count() == 0 && !t.Find( "6,wire15" ) && AnyName( a ) && !AnyName( Names()), "P15db.1 names: Clear" );
 }
 
+// P15db.4: the codes the server sends (hand, back, floor, kill cam, weapon data) round-trip for every gun and item without touching the value they share a field with
+void TestAttachNetCodes( void )
+{
+	using wa::ItemId;
+	bool pack = true;
+	for( int h = 0; h <= 3; h++ )
+		for( int b = 0; b <= 3; b++ )
+		{
+			const int p = tf_attach_net::PackPlayer( (ItemId)h, (ItemId)b );
+			pack = pack && p >= 0 && p < ( 1 << tf_attach_net::kPlayerBits ) && (int)tf_attach_net::HandOf( p ) == h && (int)tf_attach_net::BackOf( p ) == b;
+		}
+	Check( pack, "P15db.4 net: PackPlayer / HandOf / BackOf round-trip for every pair of codes 0..3 and fit the 4 bits" );
+	Check( tf_attach_net::PackPlayer( (ItemId)4, (ItemId)9 ) == 0 && tf_attach_net::HandOf( 99 ) == tf_attach_net::HandOf( 99 & 3 ), "P15db.4 net: a code above 3 counts as none" );
+	bool tags = true, shared = true;
+	for( int id = 1; id <= tf_ground_weapon::kMaxId; id++ )
+		for( int item = 0; item <= 3; item++ )
+		{
+			const int tag = tf_ground_weapon::MakeTag( id, (ItemId)item );
+			tags = tags && tf_ground_weapon::IsTag( tag ) && tf_ground_weapon::TagWeaponId( tag ) == id && ( tag & tf_ground_weapon::kTagBit ) && (int)tf_ground_weapon::TagScopeItem( tag ) == item
+				&& tag < ( 1 << tf_ground_weapon::kMinIuser2Bits );
+			shared = shared && tf_ground_weapon::MakeTag( id ) == ( tf_ground_weapon::kTagBit | id );	// the old one-argument call keeps its value
+		}
+	Check( tags, "P15db.4 net: the floor tag carries the item for every id 1..63 x every item, the id and the tag bit unchanged, below 2^14" );
+	Check( shared && tf_ground_weapon::MakeTag( 0, wa::ItemId::Acog ) == 0 && tf_ground_weapon::MakeTag( 64, wa::ItemId::Acog ) == 0 && tf_ground_weapon::TagScopeItem( 0 ) == wa::ItemId::None
+		&& tf_ground_weapon::TagScopeItem( 0x40 ) == wa::ItemId::None, "P15db.4 net: MakeTag( id ) keeps its value; an out of range id and a value with no tag have no item" );
+	bool kc = true;
+	for( int id = 0; id <= 63; id++ )
+		for( int item = 0; item <= 3; item++ )
+		{
+			int wid = -1;
+			ItemId hand = ItemId::None;
+			tf_attach_net::UnpackWeaponByte( tf_attach_net::PackWeaponByte( id, (ItemId)item ), wid, hand );
+			kc = kc && wid == id && (int)hand == item && tf_attach_net::PackWeaponByte( id, (ItemId)item ) <= 255;
+		}
+	Check( kc, "P15db.4 net: the kill cam weapon byte carries the id 0..63 and the item for every pair" );
+	Check( tf_attach_net::FromWeaponData( tf_attach_net::WeaponDataValue( ItemId::Acog )) == ItemId::Acog && tf_attach_net::FromWeaponData( 0.0f ) == ItemId::None
+		&& tf_attach_net::FromWeaponData( -1.0f ) == ItemId::None && tf_attach_net::FromWeaponData( 99.0f ) == ItemId::None && tf_attach_net::FromWeaponData( nanf( "" ) ) == ItemId::None
+		&& tf_attach_net::FromWeaponData( 0.99f ) == ItemId::Acog, "P15db.4 net: the weapon data value round-trips; NaN, negative and 99 are none" );
+	// the kill cam sample on the wire: the weapon id and the item of every sample survive, the other fields are untouched
+	std::vector<tf_killcam::Sample> in( 3 ), out;
+	for( int i = 0; i < 3; i++ )
+	{
+		memset( &in[i], 0, sizeof( in[i] ));
+		in[i].time = 0.1f * i;
+		in[i].weaponId = (unsigned char)( 30 + i );
+		in[i].attach = (unsigned char)( i );
+		in[i].fov = (unsigned char)( 40 + i );
+		in[i].alive = true;
+	}
+	unsigned char buf[1200];
+	int written = 0;
+	const int len = tf_killcam::EncodeTrackChunk( 5, in.data(), 3, 0.0f, buf, sizeof( buf ), written );
+	int slot = 0;
+	const bool dec = len > 0 && tf_killcam::DecodeTrackChunk( buf, len, 0.0f, slot, out );
+	bool same = dec && out.size() == 3;
+	for( int i = 0; same && i < 3; i++ )
+		same = out[i].weaponId == 30 + i && out[i].attach == i && out[i].fov == 40 + i && out[i].alive;
+	Check( same, "P15db.4 net: a kill cam sample keeps its weapon id and its item over the wire (the sample stays the same length)" );
+}
+
+bool FieldIs( const std::vector<uint8_t> &buf, const char *st, const char *field, int minBits, int maxBits, float multiplier, bool floatField )
+{
+	const tf_net_models::FieldInfo f = tf_net_models::FindField( (const char *)buf.data(), buf.size(), st, field );
+	const bool okStatus = f.status == tf_net_models::FieldStatus::Ok || ( floatField && f.status == tf_net_models::FieldStatus::NotInteger );
+	return okStatus && f.bits >= minBits && f.bits <= maxBits && !f.isSigned && ( multiplier == 0.0f || f.multiplier == multiplier );
+}
+
+void TestAttachDeltaFields( void )
+{
+	std::vector<uint8_t> buf;
+	if( !fs::LoadFileToBuffer( "delta.lst", buf ) || buf.empty())
+	{
+		gEngfuncs.Con_Printf( "SKIP P15db.4 delta: delta.lst is not readable\n" );
+		return;
+	}
+	Check( FieldIs( buf, "entity_state_player_t", "iuser4", tf_attach_net::kPlayerBits, tf_attach_net::kPlayerBits, 0.0f, false ), "P15db.4 delta: entity_state_player_t.iuser4 is an unsigned integer of 4 bits" );
+	Check( FieldIs( buf, "weapon_data_t", "m_fAimedDamage", 2, 32, 1.0f, true ), "P15db.4 delta: weapon_data_t.m_fAimedDamage is a float of at least 2 bits with multiplier 1.0" );
+	const tf_net_models::FieldInfo tag = tf_net_models::FindField( (const char *)buf.data(), buf.size(), "entity_state_t", "iuser2" );
+	Check( tag.bits >= tf_ground_weapon::kMinIuser2Bits, "P15db.4 delta: entity_state_t.iuser2 still holds the floor tag (14 bits or more)" );
+	const tf_net_models::FieldInfo pc = tf_net_models::FindField( (const char *)buf.data(), buf.size(), "entity_state_player_t", "playerclass" );
+	Check( pc.status == tf_net_models::FieldStatus::Ok && pc.bits == 8, "P15db.4 delta: playerclass is still 8 bits (the back weapon id and the pose bits are not touched)" );
+}
+
+bool HasBone( const std::vector<uint8_t> &buf, const char *name )
+{
+	if( buf.size() < sizeof( studiohdr_t )) return false;
+	const studiohdr_t *h = (const studiohdr_t *)buf.data();
+	if( h->ident != 0x54534449 /* IDST */ || h->boneindex <= 0 || h->numbones <= 0 || (size_t)h->boneindex + h->numbones * sizeof( mstudiobone_t ) > buf.size()) return false;
+	const mstudiobone_t *b = (const mstudiobone_t *)( buf.data() + h->boneindex );
+	for( int i = 0; i < h->numbones; i++ )
+		if( !Q_stricmp( b[i].name, name )) return true;
+	return false;
+}
+
+void TestAttachModelsInstalled( void )
+{
+	const wa::Item *it = wa::FindItem( wa::ItemId::Acog );
+	std::vector<uint8_t> buf;
+	if( !it || !fs::LoadFileToBuffer( it->playerModel, buf ) || buf.empty())
+	{
+		gEngfuncs.Con_Printf( "SKIP P15db.4 models: %s is not installed (scripts\\import-dev-assets.bat)\n", it ? it->playerModel : "?" );
+		return;
+	}
+	Check( HasBone( buf, it->mountBone ), "P15db.4 models: models/weapons/acog/p_acog.mdl has the scope_mount bone" );
+	std::vector<uint8_t> v;
+	Check( fs::LoadFileToBuffer( it->viewModel, v ) && HasBone( v, it->mountBone ), "P15db.4 models: models/weapons/acog/v_acog.mdl has the scope_mount bone" );
+	int ids[32];
+	const int n = wa::ScopeItemWeaponIds( ids, 32 );
+	bool all = n == 6;
+	for( int i = 0; i < n; i++ )
+	{
+		const tf_weapon_registry::WeaponEntry *w = tf_weapon_registry::FindById( ids[i] );
+		if( !w ) { all = false; continue; }
+		char pm[128], vm[128];
+		snprintf( pm, sizeof( pm ), "%s", w->playerModel );
+		snprintf( vm, sizeof( vm ), "%s", w->playerModel );
+		char *slash = strrchr( vm, '/' );
+		if( slash ) slash[1] = 'v';
+		std::vector<uint8_t> a, b;
+		const bool okP = fs::LoadFileToBuffer( pm, a ) && HasBone( a, it->mountBone );
+		const bool okV = fs::LoadFileToBuffer( vm, b ) && HasBone( b, it->mountBone );
+		if( !okP || !okV ) gEngfuncs.Con_Printf( "  P15db.4 models: %s p_=%d v_=%d\n", w->classname, okP ? 1 : 0, okV ? 1 : 0 );
+		all = all && okP && okV;
+	}
+	Check( all, "P15db.4 models: each of the six guns' installed v_ and p_ models has the scope_mount bone" );
+	std::vector<uint8_t> old;
+	Check( !fs::LoadFileToBuffer( "models/weapons/attachments/p_acog.mdl", old ) && !fs::LoadFileToBuffer( "models/weapons/attachments/acog.mdl", old ), "P15db.4 models: the hand-copied models/weapons/attachments/ folder is gone" );
+}
+
+void TestAttachMountRows( void )
+{
+	int n = 0, withRow = 0, strays = 0;
+	bool six = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &w = tf_weapon_registry::At( i );
+		std::vector<uint8_t> buf;
+		if( !fs::LoadFileToBuffer( ( std::string( "data/weapons/" ) + w.classname + ".json" ).c_str(), buf )) continue;
+		n++;
+		tf_weapon_data::MountsData m;
+		const tf_weapon_data::ParseResult r = tf_weapon_data::ParseMounts( (const char *)buf.data(), buf.size(), w.classname, m );
+		if( !r.ok ) { gEngfuncs.Con_Printf( "  P15db.4 mounts: %s: %s\n", w.classname, r.error ); six = false; continue; }
+		const bool takes = wa::Supports( w.classname, wa::ItemId::Acog ) && wa::TakesAny( w.classname );
+		if( m.hasScope ) withRow++;
+		if( takes && !( m.hasScope && m.hasView && m.hasPlayer )) six = false;
+		if( !takes && m.hasScope ) strays++;
+	}
+	if( n == 0 )
+	{
+		gEngfuncs.Con_Printf( "SKIP P15db.4 mounts: no data/weapons file is readable\n" );
+		return;
+	}
+	Check( six && withRow == 6, "P15db.4 mounts: the six guns that take the ACOG have a mounts.scope row with a view and a player row" );
+	Check( strays == 0, "P15db.4 mounts: no other weapon data file has a mounts row" );
+	tf_weapon_data::MountsData m;
+	const char *none = "{ \"version\": 1, \"class\": \"weapon_x\" }";
+	const tf_weapon_data::ParseResult r0 = tf_weapon_data::ParseMounts( none, strlen( none ), "weapon_x", m );
+	Check( r0.ok && !m.hasScope && !m.hasView && m.view.origin[0] == 0.0f, "P15db.4 mounts: a file without the row is zero (the ACOG exactly on the bone)" );
+	const char *good = "{ \"version\": 1, \"class\": \"weapon_x\", \"mounts\": { \"scope\": { \"view\": { \"origin\": [1, 2, 3], \"angles\": [4, 5, 6] }, \"player\": { \"origin\": [-1, -2, -3], \"angles\": [0, 90, 0] } } } }";
+	const tf_weapon_data::ParseResult r1 = tf_weapon_data::ParseMounts( good, strlen( good ), "weapon_x", m );
+	Check( r1.ok && m.hasScope && m.hasView && m.hasPlayer && m.view.origin[2] == 3.0f && m.player.angles[1] == 90.0f && m.player.origin[0] == -1.0f, "P15db.4 mounts: a good row parses" );
+	const char *bad = "{ \"version\": 1, \"class\": \"weapon_x\", \"mounts\": { \"scope\": { \"view\": { \"origin\": [1, 2], \"angles\": [4, 5, 6] } } } }";
+	Check( !tf_weapon_data::ParseMounts( bad, strlen( bad ), "weapon_x", m ).ok && !tf_weapon_data::ParseMounts( good, strlen( good ), "weapon_y", m ).ok, "P15db.4 mounts: a malformed row and a wrong class are refused" );
+	int ids[32];
+	const int ns = wa::ScopeItemWeaponIds( ids, 32 );
+	bool loaded = ns == 6;
+	for( int i = 0; i < ns; i++ ) loaded = loaded && tf_attach_fit::HasRow( ids[i] );
+	Check( loaded, "P15db.4 mounts: the client loaded a fit row for each of the six guns" );
+}
+
+void TestAttachViewItem( void )
+{
+	using wa::ItemId;
+	tf_attach_client::NoteServer( 1 );
+	tf_attach_client::NotePredicted( ItemId::None );
+	const ItemId predicted = tf_attach_client::ViewItem();
+	tf_attach_client::NotePredicted( ItemId::Acog );
+	const ItemId predictedAcog = tf_attach_client::ViewItem();
+	tf_attach_client::NoteServer( 0 );
+	tf_attach_client::NotePredicted( ItemId::None );
+	Check( predicted == ItemId::None && predictedAcog == ItemId::Acog, "P15db.4 view: the predicted weapon's item wins over the server's own view for a live player (a predicted switch shows or hides the ACOG at once)" );
+	Check( tf_attach_client::WeaponIdForModel( nullptr, false ) == 0, "P15db.4 view: no model, no gun id" );
+}
+
 void AttachSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -365,6 +561,11 @@ void AttachSelfTest_f( void )
 	TestWireV6Longest();
 	TestVariantNameRule();
 	TestNamesRequest();
+	TestAttachNetCodes();
+	TestAttachDeltaFields();
+	TestAttachModelsInstalled();
+	TestAttachMountRows();
+	TestAttachViewItem();
 	gEngfuncs.Con_Printf( "tf_attach_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

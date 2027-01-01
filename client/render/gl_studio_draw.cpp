@@ -37,6 +37,7 @@ GNU General Public License for more details.
 #include "visualizer/debug_visualizer.h"
 #include "hud_sniper_scope.h"
 #include "tf_back_weapon_draw.h"
+#include "tf_attach_draw.h"
 #include "tf_ground_weapon_draw.h"
 #include "weapons/tf_weapon_pose.h"
 #include "tf_back_fit.h"
@@ -2645,6 +2646,70 @@ void CStudioModelRenderer :: AddBodyPartToDrawList( studiohdr_t *phdr, mbodypart
 }
 
 /*
+====================
+StudioAttachRoot
+
+P15db.4: the root matrix of the ACOG (an attachment entity, tf_attach_draw.h): the mount bone of the parent gun times the gun's fit row. The parent's bones must be of this frame
+(a parent that was culled or not drawn this frame leaves its cache stale: the ACOG is skipped, never drawn at an old place). False = draw nothing.
+====================
+*/
+bool CStudioModelRenderer :: StudioAttachRoot( matrix3x4 &root )
+{
+	TfAttachInfo ai;
+	if( !TF_Attach_Info( RI->currententity, ai ))
+		return false;
+
+	const cl_entity_t *parent = ( ai.kind == TF_ATTACH_VIEW ) ? GET_VIEWMODEL() : ai.parent;
+	if( !parent || parent->modelhandle == INVALID_HANDLE || !parent->model || parent->model->type != mod_studio )
+	{
+		TF_ATTACH_SKIP( ai.kind, "parent-not-drawn" );
+		return false;
+	}
+
+	// the same rule as the body of the local player: no gun on him in the first person view, but in the other passes (shadows, mirrors)
+	if(( ai.kind == TF_ATTACH_HAND || ai.kind == TF_ATTACH_BACK ) && ai.player && RP_NORMALPASS() && RP_LOCALCLIENT( ai.player ) && !FBitSet( RI->params, RP_THIRDPERSON ))
+		return false;
+
+	if( !m_ModelInstances.IsValidIndex( parent->modelhandle ))
+		return false;
+	ModelInstance_t *inst = &m_ModelInstances[parent->modelhandle];
+	if( inst->m_pEntity != parent )
+	{
+		TF_ATTACH_SKIP( ai.kind, "parent-instance-owner" );
+		return false;
+	}
+	if( inst->cached_frame != tr.realframecount )
+	{
+		TF_ATTACH_SKIP( ai.kind, "parent-stale" );
+		return false;
+	}
+
+	model_t *mountModel = parent->model;
+	const matrix3x4 *bones = inst->m_pbones;
+	if( ai.kind == TF_ATTACH_HAND )
+	{
+		// the gun in the hand is merged into the holder's weapon bones (m_pwpnbones) when the holder is drawn
+		mountModel = parent->curstate.weaponmodel ? IEngineStudio.GetModelByIndex( parent->curstate.weaponmodel ) : NULL;
+		if( !mountModel || !TF_IsStudioModel( mountModel ))
+			return false;
+		bones = inst->m_pwpnbones;
+	}
+
+	const int bone = TF_Attach_MountBone( mountModel );
+	if( bone < 0 )
+	{
+		TF_ATTACH_SKIP( ai.kind, "no-bone" );
+		return false;
+	}
+
+	float ofs[3], ang[3];
+	TF_Attach_Fit( RI->currententity, ofs, ang );
+	root = bones[bone].ConcatTransforms( matrix3x4( Vector( ofs[0], ofs[1], ofs[2] ), Vector( ang[0], ang[1], ang[2] ), Vector( 1.0f, 1.0f, 1.0f )));
+	TF_ATTACH_SKIP( ai.kind, "drawn" );
+	return true;
+}
+
+/*
 =================
 AddStudioModelToDrawList
 
@@ -2878,7 +2943,7 @@ void CStudioModelRenderer :: AddStudioModelToDrawList( cl_entity_t *e, bool upda
 	}
 
 	// P13j: the back weapon is placed by the renderer on the Bomb bone, far from the box the model's own sequence gives around the player origin (a p_ mesh sits 50 to 70 u from its origin): it is not frustum culled by that box
-	if( !TF_BackWeapon_IsBackEntity( RI->currententity ) && R_CullModel( RI->currententity, m_pModelInstance->absmin, m_pModelInstance->absmax ))
+	if( !TF_BackWeapon_IsBackEntity( RI->currententity ) && !TF_Attach_IsAttachEntity( RI->currententity ) && R_CullModel( RI->currententity, m_pModelInstance->absmin, m_pModelInstance->absmax ))	// P15db.4: nor is the ACOG
 	{
 		r_stats.c_culled_entities++;
 		return; // culled
@@ -2895,7 +2960,16 @@ void CStudioModelRenderer :: AddStudioModelToDrawList( cl_entity_t *e, bool upda
 	{
 		StudioSetUpTransform( );
 
-		if( RI->currententity->curstate.movetype == MOVETYPE_FOLLOW && RI->currententity->curstate.aiment > 0 )
+		if( TF_Attach_IsAttachEntity( RI->currententity ))
+		{
+			// P15db.4: the ACOG: the root is the parent gun's scope_mount bone of this frame times the fit row, then the model's own bones (sequence 0) are set up from it
+			matrix3x4 root;
+			if( !StudioAttachRoot( root ))
+				return;
+			m_pModelInstance->m_protationmatrix = root;
+			StudioSetupBones();
+		}
+		else if( RI->currententity->curstate.movetype == MOVETYPE_FOLLOW && RI->currententity->curstate.aiment > 0 )
 		{
 			cl_entity_t *parent = gEngfuncs.GetEntityByIndex( RI->currententity->curstate.aiment );
 			if( parent != NULL && parent->modelhandle != INVALID_HANDLE )
@@ -3432,7 +3506,13 @@ void CStudioModelRenderer :: DrawViewModel( void )
 	// because water blur separates them
 	// P15cg.3: a view model at 0 % (a still ghost) is not drawn; its events and animation still run (RunViewModelEvents)
 	if( tf_viewmodel_opacity_client::DrawnThisFrame( ))
+	{
 		AddStudioModelToDrawList( view );
+		// P15db.4: the ACOG of the gun in the hand, in the same pass and projection as the view model (the CS:S fov and near plane of the Galil and the M4A1 included)
+		cl_entity_t *acog = TF_Attach_ViewEntity( view );
+		if( acog )
+			AddStudioModelToDrawList( acog );
+	}
 
 	RenderSolidStudioList();
 	R_RenderTransList();
