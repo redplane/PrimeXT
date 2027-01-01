@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "utils.h"
 #include "tf_deathmatch_type.h"
 #include "tf_gungame_rules.h"
+#include "tf_gungame_order.h"
 #include "tf_loadout_choice.h"
 #include "tf_tdm_rules.h"
 #include "tf_ffa_rules.h"
@@ -279,6 +280,130 @@ void TestGunGameTexts( void )	// P15cz.5
 	Check( small[7] == 0 && strlen( small ) == 7, "KnifeNote: a small buffer is cut" );
 }
 
+namespace go = tf_gungame_order;
+
+bool IsPermutation( const int *a, const int *pool, int n )	// a holds every pool id exactly once
+{
+	for( int i = 0; i < n; i++ )
+	{
+		int c = 0;
+		for( int k = 0; k < n; k++ )
+			if( a[k] == pool[i] )
+				c++;
+		if( c != 1 )
+			return false;
+	}
+	return true;
+}
+
+void TestGunGameOrderWords( void )	// P15dc.1
+{
+	go::Order o;
+	Check( !strcmp( go::Word( go::Order::Sequential ), "sequential" ) && !strcmp( go::Word( go::Order::Random ), "random" ) && !*go::Word( go::Order::Count ), "Order words" );
+	Check( !strcmp( go::Label( go::Order::Sequential ), "Sequential" ) && !strcmp( go::Label( go::Order::Random ), "Random" ) && !*go::Label( go::Order::Count ), "Order labels" );
+	Check( go::FromWord( "sequential", o ) && o == go::Order::Sequential && go::FromWord( "Sequential", o ) && o == go::Order::Sequential && go::FromWord( " RANDOM ", o ) && o == go::Order::Random
+		&& go::FromWord( "random", o ) && o == go::Order::Random, "FromWord: words and labels, letter case and spaces ignored" );
+	bool ok = true;
+	o = go::Order::Sequential;
+	ok = ok && !go::FromWord( "", o ) && o == go::Order::Random;
+	o = go::Order::Sequential;
+	ok = ok && !go::FromWord( nullptr, o ) && o == go::Order::Random;
+	o = go::Order::Sequential;
+	ok = ok && !go::FromWord( "x", o ) && o == go::Order::Random;
+	o = go::Order::Sequential;
+	ok = ok && !go::FromWord( "a-very-long-word-that-is-not-an-order", o ) && o == go::Order::Random;
+	Check( ok, "FromWord: empty, nullptr, an unknown and a too long text are false and leave Random" );
+	Check( go::kDefaultOrder == go::Order::Random && go::FromSaved( "" ) == go::Order::Random && go::FromSaved( nullptr ) == go::Order::Random && go::FromSaved( "sequential" ) == go::Order::Sequential
+		&& go::FromSaved( "bogus" ) == go::Order::Random, "FromSaved: the saved word, else Random (the default)" );
+}
+
+void TestGunGamePass( void )	// P15dc.1 (O5, D1.2)
+{
+	int pool[gg::kMaxPool];
+	const int n = gg::BuildPool( pool, gg::kMaxPool );
+	gg::Sequence a, b;
+	gg::ClearSequence( a );
+	gg::ClearSequence( b );
+	bool forced = true;
+	Check( n > 1 && gg::AppendPass( a, pool, n, 12345u, forced ) == n && a.n == n && a.passes == 1 && a.passLen == n && !forced && !a.full && IsPermutation( a.ids, pool, n ), "AppendPass: one pass holds every pool gun exactly once" );
+	gg::AppendPass( b, pool, n, 12345u, forced );
+	bool same = true;
+	for( int i = 0; i < n; i++ )
+		same = same && a.ids[i] == b.ids[i];
+	Check( same, "AppendPass: the same seed gives the same pass" );
+	int firsts[gg::kMaxPool] = {}, different = 0;
+	for( unsigned seed = 1; seed <= 200; seed++ )
+	{
+		gg::ClearSequence( b );
+		gg::AppendPass( b, pool, n, seed, forced );
+		if( b.ids[0] != a.ids[0] )
+			different++;
+		for( int i = 0; i < n; i++ )
+			if( b.ids[0] == pool[i] )
+				firsts[i]++;
+	}
+	int kinds = 0;
+	for( int i = 0; i < n; i++ )
+		if( firsts[i] )
+			kinds++;
+	Check( different > 0 && kinds >= 2, "AppendPass: 200 different seeds give at least 2 different first guns" );
+	gg::ClearSequence( b );
+	Check( gg::AppendPass( b, pool, n, 0u, forced ) == n && IsPermutation( b.ids, pool, n ), "AppendPass: seed 0 works" );
+	gg::ClearSequence( b );
+	Check( gg::AppendPass( b, pool, 0, 7u, forced ) == 0 && b.n == 0 && gg::AppendPass( b, nullptr, 3, 7u, forced ) == 0 && gg::IdAt( b, 0 ) == -1, "AppendPass: an empty pool appends nothing" );
+	gg::ClearSequence( b );
+	int one[1] = { pool[0] };
+	Check( gg::AppendPass( b, one, 1, 9u, forced ) == 1 && !forced, "AppendPass: a one-gun pool appends it" );
+	Check( gg::AppendPass( b, one, 1, 9u, forced ) == 1 && forced && b.n == 2 && b.ids[1] == one[0], "AppendPass: a one-gun pool repeats it on the second pass and reports repeatForced" );
+}
+
+void TestGunGameNewPass( void )	// P15dc.1 (O6, R1)
+{
+	int pool[gg::kMaxPool];
+	const int n = gg::BuildPool( pool, gg::kMaxPool );
+	bool ok = true, perm = true, need = true;
+	for( unsigned seed = 1; seed <= 500; seed++ )
+	{
+		gg::Sequence s;
+		gg::ClearSequence( s );
+		bool forced;
+		gg::AppendPass( s, pool, n, seed, forced );
+		need = need && !gg::NeedsPass( s, n - 1 ) && gg::NeedsPass( s, n ) && !gg::NeedsPass( s, 0 );
+		gg::AppendPass( s, pool, n, seed * 2654435761u + 17u, forced );
+		ok = ok && s.ids[n] != s.ids[n - 1] && !forced && s.passes == 2 && s.n == 2 * n;
+		perm = perm && IsPermutation( s.ids + n, pool, n ) && !gg::NeedsPass( s, n );
+	}
+	Check( ok, "a new pass: its first gun is never the last gun of the pass before (500 seeds)" );
+	Check( perm, "a new pass is again a permutation of the whole pool" );
+	Check( need, "NeedsPass: true exactly at step == n (an existing step never needs one)" );
+}
+
+void TestGunGameSequenceSteps( void )	// P15dc.1 (O15, O9, D1.3)
+{
+	int pool[gg::kMaxPool];
+	const int n = gg::BuildPool( pool, gg::kMaxPool );
+	gg::Sequence s;
+	gg::ClearSequence( s );
+	bool forced;
+	gg::AppendPass( s, pool, n, 4242u, forced );
+	gg::AppendPass( s, pool, n, 99u, forced );
+	Check( gg::IdAt( s, 0 ) == s.ids[0] && gg::IdAt( s, 0 ) > 0, "IdAt( 0 ) is the first gun of the list" );
+	bool rep = false;
+	for( int i = 1; i < 2 * n; i++ )
+		if( gg::IdAt( s, i ) == gg::IdAt( s, i - 1 ))
+			rep = true;
+	Check( !rep && gg::PassOf( s, 0 ) == 1 && gg::PassOf( s, n - 1 ) == 1 && gg::PassOf( s, n ) == 2 && gg::PassOf( s, 2 * n - 1 ) == 2, "steps 0 to 2n - 1 never give the same gun twice in a row; PassOf gives 1 and 2" );
+	Check( gg::IdAt( s, -1 ) == -1 && gg::IdAt( s, 2 * n ) == -1 && gg::PassOf( s, -1 ) == 0, "IdAt( -1 ) and a step past a list that is not full give -1" );
+	gg::Sequence f;
+	gg::ClearSequence( f );
+	int seed = 1;
+	while( !f.full && seed < 100 )
+		gg::AppendPass( f, pool, n, (unsigned)seed++, forced );
+	Check( f.full && !gg::NeedsPass( f, f.n ) && f.n <= gg::kMaxSequence && f.n + n > gg::kMaxSequence, "a list filled to kMaxSequence is full and needs no more pass" );
+	const int base = f.n - f.passLen;
+	Check( gg::IdAt( f, f.n ) == f.ids[base] && gg::IdAt( f, f.n + 3 ) == f.ids[base + 3] && gg::IdAt( f, f.n + f.passLen ) == f.ids[base], "past a full list IdAt wraps inside the last pass" );
+}
+
 void GunGameSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -291,6 +416,10 @@ void GunGameSelfTest_f( void )
 	TestGunGameTimeout();
 	TestGunGamePickupRefused();
 	TestGunGameTexts();	// P15cz.5
+	TestGunGameOrderWords();	// P15dc.1
+	TestGunGamePass();
+	TestGunGameNewPass();
+	TestGunGameSequenceSteps();
 	gEngfuncs.Con_Printf( "tf_gungame_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

@@ -83,6 +83,88 @@ int Draw( const int *poolIds, int n, int lastId, float roll, bool &repeatForced 
 	return poolIds[k >= lastAt ? k + 1 : k];
 }
 
+void ClearSequence( Sequence &s )
+{
+	s.n = 0;
+	s.passes = 0;
+	s.passLen = 0;
+	s.full = false;
+}
+
+namespace
+{
+unsigned Next( unsigned &x )	// xorshift32
+{
+	x ^= x << 13;
+	x ^= x >> 17;
+	x ^= x << 5;
+	return x;
+}
+}
+
+int AppendPass( Sequence &s, const int *poolIds, int poolN, unsigned seed, bool &repeatForced )
+{
+	repeatForced = false;
+	if( !poolIds || poolN <= 0 || poolN > kMaxPool )
+		return 0;
+	if( s.n + poolN > kMaxSequence )
+	{
+		s.full = true;
+		return 0;
+	}
+	unsigned x = seed ? seed : 0x9E3779B9u;
+	int *pass = s.ids + s.n;
+	for( int i = 0; i < poolN; i++ )
+		pass[i] = poolIds[i];
+	for( int i = poolN - 1; i > 0; i-- )
+	{
+		const int j = (int)( Next( x ) % (unsigned)( i + 1 ));
+		const int t = pass[i];
+		pass[i] = pass[j];
+		pass[j] = t;
+	}
+	if( s.n > 0 && pass[0] == s.ids[s.n - 1] )
+	{
+		if( poolN > 1 )
+		{
+			const int j = 1 + (int)( Next( x ) % (unsigned)( poolN - 1 ));
+			const int t = pass[0];
+			pass[0] = pass[j];
+			pass[j] = t;
+		}
+		else
+			repeatForced = true;
+	}
+	s.n += poolN;
+	s.passes++;
+	s.passLen = poolN;
+	return poolN;
+}
+
+bool NeedsPass( const Sequence &s, int step )
+{
+	return step >= 0 && step >= s.n && !s.full;
+}
+
+int IdAt( const Sequence &s, int step )
+{
+	if( step < 0 || s.n <= 0 )
+		return -1;
+	if( step < s.n )
+		return s.ids[step];
+	if( !s.full || s.passLen <= 0 )
+		return -1;
+	const int base = s.n - s.passLen;
+	return s.ids[base + ( step - base ) % s.passLen];
+}
+
+int PassOf( const Sequence &s, int step )
+{
+	if( step < 0 || s.n <= 0 || s.passLen <= 0 )
+		return 0;
+	return step / s.passLen + 1;
+}
+
 int KnifeStageScore( int limit )
 {
 	return ( limit < 2 ? 2 : limit ) - 1;
