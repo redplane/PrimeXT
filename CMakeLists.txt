@@ -161,6 +161,7 @@ if(BUILD_MENU)
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_create_server.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_zombie_type.cpp"	# P15cr.4: the Zombie type (P15cr.5 uses it in the menu)
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_deathmatch_type.cpp"	# P15cz.1: the Deathmatch type (task 79 uses it in the menu)
+		"${CMAKE_SOURCE_DIR}/game_shared/tf_gungame_order.cpp"	# P15dc.1: the Gun game weapon order (task 100 uses it in the menu)
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_map_capacity.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_spawn_file.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_map_vote.cpp"
