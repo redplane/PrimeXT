@@ -18,6 +18,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons.h"
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
+#include "weapons/tf_melee.h"
+#include "npc/tf_npc_melee.h"
 #include "npc/npc_hostage.h"
 #include "tf_hostage_server.h"
 #include "tf_hostage_rules.h"
@@ -1640,6 +1642,23 @@ bool CTfBot::HostageShootStep( CBasePlayer *pl, float dt )
 		axis = axis * ( 1.0f / dist );
 	const float ang = acosf( bound( -1.0f, DotProduct( view, axis ), 1.0f )) * kRad2Deg;
 	const bool on = ang <= fmaxf( 3.0f, atanf( 24.0f / fmaxf( dist, 50.0f )) * kRad2Deg );
+	if( melee )
+	{
+		// P15cz.8 (D8.6): a hunter with the knife in hand uses the same slash / stab rule as every melee attack of a bot
+		const tf_melee::Def *md = tf_melee::DefFor( pl->m_pActiveItem->iWeaponID());
+		MeleeFireInput mi = {};
+		mi.canAim = true;
+		mi.inCone = on;
+		mi.frozen = tf_mode::RoundFrozen();
+		mi.reach = md ? md->slashReach : 48.0f;
+		mi.reachDist = tf_npc_melee::ReachDistance( tf_nav::MakeVec3( eye.x, eye.y, eye.z ), tf_nav::MakeVec3( h->pev->absmin.x, h->pev->absmin.y, h->pev->absmin.z ), tf_nav::MakeVec3( h->pev->absmax.x, h->pev->absmax.y, h->pev->absmax.z ));
+		const MeleeFireOutput mo = DecideMeleeFire( mi );
+		const unsigned short mb = MeleeButtons( pl, h, mi, mo, gpGlobals->time );
+		m_huntTrigger = mb != 0;
+		m_triggerDown = m_huntTrigger;
+		Send( pl, 0.0f, 0.0f, 0.0f, ButtonsFor( 0, true, ( mb & kBtnAttack ) != 0, ( mb & kBtnAttack2 ) != 0, false, false ), dt );
+		return true;
+	}
 	m_huntTrigger = on && !m_huntTrigger;
 	m_triggerDown = m_huntTrigger;
 	if( m_huntTrigger && gpGlobals->time >= m_hostageLogAt )

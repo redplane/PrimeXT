@@ -841,6 +841,7 @@ void TF_Bot_RegisterBlindTest( void );
 void TF_Bot_RegisterGrenadeTest( void );
 void TF_Bot_RegisterShieldTest( void );
 void TF_Bot_RegisterReactTest( void );
+void TF_Bot_RegisterStabTest( void );
 void TF_Bot_RegisterAimTest( void );
 void TF_Bot_RegisterSplitTest( void );
 void TF_Bot_RegisterSpacingTest( void );
@@ -908,6 +909,7 @@ void tf_bot_manager::RegisterCvars( void )
 	TF_Bot_RegisterGrenadeTest();
 	TF_Bot_RegisterShieldTest();
 	TF_Bot_RegisterReactTest();
+	TF_Bot_RegisterStabTest();
 	TF_Bot_RegisterAimTest();
 	TF_Bot_RegisterSplitTest();
 	CVAR_REGISTER( &tf_dev_bot_spacing_cvar );

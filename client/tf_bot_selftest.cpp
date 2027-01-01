@@ -55,6 +55,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_hostage.h"
 #include "bot/tf_bot_flank.h"
 #include "bot/tf_bot_escort.h"
+#include "bot/tf_bot_melee.h"
+#include "weapons/tf_melee.h"
+#include "tf_armour.h"
 #include "bot/tf_bot_route_learn.h"
 #include "bot/tf_bot_route_ambush.h"
 #include "bot/tf_bot_shieldcarry.h"
@@ -911,8 +914,8 @@ SiteBox SB( float x, float y, float z, float half = 128.0f )
 
 void TestBotMelee( void )
 {
-	// P15as.4: the knife fight decision. There is no attack2 member: a bot never stabs (human 2026-12-09).
-	static_assert( sizeof( MeleeFireOutput ) == 2 * sizeof( bool ), "MeleeFireOutput holds attack and approach only: no secondary attack" );
+	// P15as.4: the knife fight decision. P15cz.8 (G20): DecideMeleeFire decides reach and approach; the slash or stab is tf_bot_melee::DecideMeleeButtons.
+	static_assert( sizeof( MeleeFireOutput ) == 2 * sizeof( bool ), "MeleeFireOutput holds attack and approach only: the buttons are DecideMeleeButtons'" );
 	MeleeFireInput in = {};
 	in.canAim = true; in.inCone = true; in.friendInLine = false; in.frozen = false; in.reach = 48.0f; in.reachDist = 40.0f;
 	MeleeFireOutput o = DecideMeleeFire( in );
@@ -953,6 +956,185 @@ void TestBotMelee( void )
 	Check( ShouldSwitchWeapon( kClassRifle, 50.0f, kClassSniper, 65.0f ) && !ShouldSwitchWeapon( kClassRifle, 50.0f, kClassSniper, 64.0f ), "switch: gun to gun keeps the +15 rule" );
 	Check( ShouldSwitchWeapon( kClassMelee, -1.0f, kClassPistol, 5.0f ) && ShouldSwitchWeapon( kClassMelee, 0.0f, kClassPistol, 0.0f ), "switch: the knife in hand gives way to any usable gun, rated 5 or 0" );
 	Check( !ShouldSwitchWeapon( kClassRifle, 10.0f, kClassMelee, 100.0f ) && !ShouldSwitchWeapon( kClassMelee, 0.0f, kClassMelee, 0.0f ) && !ShouldSwitchWeapon( kClassMelee, 0.0f, -1, 0.0f ), "switch: a gun in hand never goes to the knife by rating; no best -> stay" );
+}
+
+// ---- P15cz.8 (G20): a bot slashes and stabs ----
+void TestStabStrikeDistance( void )
+{
+	using namespace tf_bot_melee;
+	const tf_melee::Def *k = tf_melee::DefFor( 38 );
+	Check( k != nullptr, "stab: the knife row exists" );
+	if( !k )
+		return;
+	Check( Near( StrikeDistance( 5.0f, *k ), k->stabMinReach ) && Near( StrikeDistance( 30.0f, *k ), 30.0f ) && Near( StrikeDistance( 200.0f, *k ), k->stabReach ) && Near( StrikeDistance( NAN, *k ), k->stabReach ),
+		"stab: the strike distance is clamped to the blade's reach (NaN -> the full reach)" );
+	const float fps = k->stabFps;
+	Check( PredictStabDamage( *k, 16.0f, fps ) == 40 && PredictStabDamage( *k, 24.0f, fps ) == 50 && PredictStabDamage( *k, 32.0f, fps ) == 60 && PredictStabDamage( *k, 40.0f, fps ) == 70 && PredictStabDamage( *k, 48.0f, fps ) == 80,
+		"stab: the knife's predicted damage at 16 / 24 / 32 / 40 / 48 u is 40 / 50 / 60 / 70 / 80" );
+	tf_melee::Def nem = *k;
+	nem.stabMaxDamage *= 2.0f;
+	Check( PredictStabDamage( nem, 48.0f, fps ) == 160, "stab: the nemesis hand (x 2) predicts 160 at full reach" );
+	Check( !strcmp( StabWhyName( StabWhy::Kills ), "kills" ) && !strcmp( StabWhyName( StabWhy::TooHealthy ), "too-healthy" ) && !strcmp( StabWhyName( StabWhy::Infects ), "infects" )
+		&& !strcmp( StabWhyName( StabWhy::Shield ), "shield" ) && !strcmp( StabWhyName( StabWhy::NoDamage ), "no-damage" ) && !strcmp( StabWhyName( (StabWhy)99 ), "" ), "stab: the why names" );
+}
+
+void TestJudgeStab( void )
+{
+	using namespace tf_bot_melee;
+	using tf_loadout_choice::ArmorKind;
+	OneHitIn in = {};
+	in.stabDamage = 80; in.botVsHuman = true; in.rearMult = 1.0f; in.health = 96.0f; in.armour = 0.0f; in.armourKind = ArmorKind::None; in.takesDamage = true;
+	OneHitOut o = JudgeStab( in );
+	Check( o.stab && o.why == StabWhy::Kills && Near( o.healthDamage, 96.0f ), "judge: a bot's 80 x 1.2 = 96 kills a 96 HP human" );
+	in.health = 97.0f;
+	o = JudgeStab( in );
+	Check( !o.stab && o.why == StabWhy::TooHealthy, "judge: one point too healthy (97 HP) -> slash" );
+	in.botVsHuman = false; in.health = 80.0f;
+	Check( JudgeStab( in ).stab, "judge: a bot against a bot: 80 kills 80" );
+	in.health = 81.0f;
+	Check( !JudgeStab( in ).stab, "judge: a bot against a bot: 80 does not kill 81" );
+	in.botVsHuman = true; in.armour = 100.0f; in.armourKind = ArmorKind::Kevlar; in.health = 86.0f;
+	o = JudgeStab( in );
+	Check( o.stab && Near( floorf( o.healthDamage ), 86.0f ), "judge: Kevlar: 96 x 0.9 = 86.4 kills 86" );
+	in.health = 87.0f;
+	Check( !JudgeStab( in ).stab, "judge: Kevlar: 86.4 does not kill 87" );
+	in.armourKind = ArmorKind::KevlarHelmet; in.health = 86.0f;
+	Check( JudgeStab( in ).stab, "judge: Kevlar + Helmet the same (generic group)" );
+	in.armourKind = ArmorKind::Kevlar; in.armour = 2.0f; in.health = 90.0f;
+	o = JudgeStab( in );
+	Check( o.healthDamage > 90.0f && o.stab, "judge: 2 points of armour run out: the health share rises (96 - 2 x 0.45.. > 90)" );
+	in.botVsHuman = true; in.rearMult = 1.5f; in.armour = 100.0f; in.health = 100.0f;
+	Check( JudgeStab( in ).stab, "judge: a ghost from behind: 144 x 0.9 = 129.6 kills 100 HP + Kevlar" );
+	in.rearMult = 1.0f;
+	Check( !JudgeStab( in ).stab, "judge: the same from the front (96 x 0.9) does not" );
+	in.stabDamage = 160; in.rearMult = 1.0f;
+	o = JudgeStab( in );
+	Check( o.stab && o.healthDamage > 172.0f && o.healthDamage < 173.0f, "judge: the nemesis: 160 x 1.2 x 0.9 = 172.8 kills 100 HP + Kevlar" );
+	in.stabDamage = 80; in.health = 1.0f; in.infects = true;
+	o = JudgeStab( in );
+	Check( !o.stab && o.why == StabWhy::Infects, "judge: an infecting hit keeps the slash, even on 1 HP" );
+	in.infects = false; in.armour = 0.0f; in.shieldCrossed = true; in.shieldReduction = 200.0f; in.health = 1.0f;
+	o = JudgeStab( in );
+	Check( !o.stab && o.why == StabWhy::Shield, "judge: a shield that stops it all -> shield, no stab" );
+	in.shieldReduction = 30.0f; in.health = 66.0f;
+	Check( JudgeStab( in ).stab, "judge: a partial shield counts: 96 - 30 = 66 kills 66" );
+	in.health = 67.0f;
+	o = JudgeStab( in );
+	Check( !o.stab && o.why == StabWhy::Shield, "judge: a partial shield that leaves too much -> slash (why shield)" );
+	in.shieldCrossed = false; in.takesDamage = false; in.health = 1.0f;
+	o = JudgeStab( in );
+	Check( !o.stab && o.why == StabWhy::NoDamage, "judge: a target that takes no damage -> no-damage" );
+	in.takesDamage = true; in.botVsHuman = false; in.health = 100.0f;
+	Check( !JudgeStab( in ).stab, "judge: a hostage (100 HP, no armour, no bonus) is too healthy" );
+	in.health = 80.0f;
+	Check( JudgeStab( in ).stab, "judge: a hostage at 80 HP dies to the stab" );
+	in.health = NAN;
+	o = JudgeStab( in );
+	Check( !o.stab && o.why == StabWhy::TooHealthy, "judge: NaN health -> no stab" );
+	in.health = 50.0f; in.rearMult = NAN;
+	Check( !JudgeStab( in ).stab, "judge: NaN multiplier -> no stab" );
+	in.rearMult = 1.0f; in.health = 0.0f;
+	Check( !JudgeStab( in ).stab && JudgeStab( in ).why == StabWhy::NoDamage, "judge: a dead target (0 HP) -> no-damage" );
+	in.health = 50.0f; in.armour = 10.0f; in.armourKind = ArmorKind::None;
+	Check( JudgeStab( in ).stab, "judge: armour with kind None counts as Kevlar" );
+}
+
+void TestDecideMeleeButtons( void )
+{
+	using namespace tf_bot_melee;
+	using tf_melee::State;
+	ButtonsIn in = {};
+	in.fire.attack = true; in.fire.approach = false;
+	in.canAim = true; in.inCone = true; in.friendInLine = false; in.frozen = false;
+	in.state = State::Idle; in.attack2Latched = false; in.stabKills = true; in.stabAllowed = true;
+	in.reachDist = 40.0f; in.stabReach = 48.0f; in.holdFor = 0.0f; in.targetGone = false;
+	ButtonsOut o = DecideMeleeButtons( in );
+	Check( o.attack2 && !o.attack && o.step == Step::Windup, "buttons: Idle + stab kills in reach -> attack2 (the wind-up), never attack" );
+	in.reachDist = 68.0f; in.fire.attack = false; in.fire.approach = true;
+	o = DecideMeleeButtons( in );
+	Check( o.attack2 && !o.attack, "buttons: 20 u beyond the reach, in the cone -> the wind-up starts while it closes" );
+	in.reachDist = 78.0f;
+	o = DecideMeleeButtons( in );
+	Check( !o.attack2 && !o.attack && o.step == Step::None, "buttons: 30 u beyond -> the slash rule (approach, no button)" );
+	in.reachDist = 40.0f; in.fire.attack = true; in.fire.approach = false; in.stabKills = false;
+	o = DecideMeleeButtons( in );
+	Check( o.attack && !o.attack2 && o.step == Step::Slash, "buttons: no stab kills -> the slash (AC3)" );
+	in.stabKills = true; in.attack2Latched = true;
+	o = DecideMeleeButtons( in );
+	Check( o.attack && !o.attack2, "buttons: latched -> the slash rule" );
+	in.attack2Latched = false; in.stabAllowed = false;
+	o = DecideMeleeButtons( in );
+	Check( o.attack && !o.attack2, "buttons: stab not allowed (tf_dev_bot_stab 0) -> the slash whatever the judgement" );
+	in.stabAllowed = true; in.friendInLine = true; in.fire.attack = false;
+	o = DecideMeleeButtons( in );
+	Check( !o.attack && !o.attack2, "buttons: a friend in line -> no stab start" );
+	in.friendInLine = false; in.inCone = false;
+	o = DecideMeleeButtons( in );
+	Check( !o.attack && !o.attack2, "buttons: out of the cone -> no stab start" );
+	in.inCone = true; in.canAim = false;
+	o = DecideMeleeButtons( in );
+	Check( !o.attack2, "buttons: cannot aim yet -> no stab start" );
+	in.canAim = true; in.frozen = true; in.fire.attack = true;
+	o = DecideMeleeButtons( in );
+	Check( !o.attack && !o.attack2, "buttons: frozen -> nothing" );
+	in.frozen = false;
+	in.state = State::Windup; in.reachDist = 200.0f; in.stabKills = false;
+	o = DecideMeleeButtons( in );
+	Check( o.attack2 && !o.attack && o.step == Step::Windup, "buttons: the wind-up keeps attack2 held even when the target left reach (no cancel)" );
+	in.state = State::Hold; in.reachDist = 30.0f; in.holdFor = 0.1f;
+	o = DecideMeleeButtons( in );
+	Check( !o.attack && !o.attack2 && o.step == Step::Release, "buttons: Hold + in reach -> release" );
+	in.reachDist = 90.0f; in.holdFor = 0.2f;
+	o = DecideMeleeButtons( in );
+	Check( o.attack2 && o.step == Step::Hold, "buttons: Hold out of reach 0.2 s -> keep holding" );
+	in.holdFor = 0.5f;
+	o = DecideMeleeButtons( in );
+	Check( !o.attack2 && o.step == Step::HoldTimeout, "buttons: Hold 0.5 s -> the timeout releases" );
+	in.holdFor = 0.1f; in.targetGone = true;
+	o = DecideMeleeButtons( in );
+	Check( !o.attack2 && o.step == Step::GiveUp, "buttons: target gone -> release" );
+	in.targetGone = false; in.reachDist = 161.0f;
+	o = DecideMeleeButtons( in );
+	Check( !o.attack2 && o.step == Step::GiveUp, "buttons: beyond 160 u -> give up" );
+	in.reachDist = 30.0f; in.friendInLine = true; in.holdFor = 1.0f;
+	o = DecideMeleeButtons( in );
+	Check( o.attack2 && o.step == Step::FriendWait, "buttons: Hold + a friend in line -> keep the hold (friend-wait)" );
+	in.holdFor = 1.5f;
+	o = DecideMeleeButtons( in );
+	Check( !o.attack2 && o.step == Step::HoldTimeout, "buttons: the friend wait ends at 1.5 s" );
+	in.state = State::Reverse;
+	o = DecideMeleeButtons( in );
+	Check( !o.attack && !o.attack2 && o.step == Step::Busy, "buttons: Reverse -> no button" );
+	in.state = State::Thrust;
+	o = DecideMeleeButtons( in );
+	Check( !o.attack && !o.attack2 && o.step == Step::Busy, "buttons: Thrust -> no button" );
+	in.state = State::Hold; in.friendInLine = false; in.reachDist = 30.0f; in.holdFor = 0.1f; in.releaseKills = false;
+	o = DecideMeleeButtons( in );
+	Check( o.attack2 && o.step == Step::Hold, "buttons: Hold in reach but a release now would not kill -> keep the hold" );
+	in.holdFor = 0.5f;
+	o = DecideMeleeButtons( in );
+	Check( !o.attack2 && o.step == Step::HoldTimeout, "buttons: ... until the hold timeout, then the release" );
+	in.releaseKills = true;
+	Check( Near( StabSpacing( true, 30.0f, 48.0f, 150.0f, 100.0f ), -90.0f ) && Near( StabSpacing( true, 44.0f, 48.0f, 150.0f, 100.0f ), 0.0f ) && Near( StabSpacing( true, 70.0f, 48.0f, 150.0f, 100.0f ), 100.0f )
+		&& Near( StabSpacing( false, 30.0f, 48.0f, 150.0f, 100.0f ), 100.0f ) && Near( StabSpacing( true, NAN, 48.0f, 150.0f, 100.0f ), 100.0f ), "spacing: a running stab backs off inside 40 u, holds 40-48 u, leaves the approach beyond; no stab / NaN -> unchanged" );
+	// never both together, over a grid
+	bool both = false;
+	const State states[5] = { State::Idle, State::Windup, State::Hold, State::Reverse, State::Thrust };
+	for( int st = 0; st < 5; st++ )
+		for( int bits = 0; bits < 256; bits++ )
+			for( int d = 0; d < 4; d++ )
+			{
+				ButtonsIn g = {};
+				g.state = states[st];
+				g.fire.attack = ( bits & 1 ) != 0; g.canAim = ( bits & 2 ) != 0; g.inCone = ( bits & 4 ) != 0; g.friendInLine = ( bits & 8 ) != 0;
+				g.frozen = ( bits & 16 ) != 0; g.attack2Latched = ( bits & 32 ) != 0; g.stabKills = ( bits & 64 ) != 0; g.targetGone = ( bits & 128 ) != 0;
+				g.stabAllowed = true; g.stabReach = 48.0f; g.reachDist = d == 0 ? 20.0f : d == 1 ? 60.0f : d == 2 ? 100.0f : 300.0f; g.holdFor = d * 0.4f;
+				const ButtonsOut r = DecideMeleeButtons( g );
+				if( r.attack && r.attack2 )
+					both = true;
+			}
+	Check( !both, "buttons: never attack and attack2 together (grid of 5 x 256 x 4 inputs)" );
+	Check( !strcmp( StepName( Step::Windup ), "windup" ) && !strcmp( StepName( Step::GiveUp ), "give-up" ) && !strcmp( StepName( (Step)99 ), "" ), "buttons: the step names" );
 }
 
 void TestBotSites( void )
@@ -7676,6 +7858,9 @@ void BotSelfTest_f( void )
 	TestBotTasks();
 	TestBotCombat();
 	TestBotMelee();
+	TestStabStrikeDistance();
+	TestJudgeStab();
+	TestDecideMeleeButtons();
 	TestBotSites();
 	TestBotGoalsMission();
 	TestBotMissionRebel();

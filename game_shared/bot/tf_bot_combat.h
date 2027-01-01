@@ -46,7 +46,7 @@ struct FireOutput { bool attack, attack2; bool wait = false, startWait = false; 
 // weaponAccuracy and tapAccuracy are percent. attack2 toggles the zoom of a scoped weapon (above kZoomDist it wants to be zoomed, below not).
 FireOutput DecideFire( const FireInput &in );
 
-// ---- P15as.4: the knife. A bot only slashes: MeleeFireOutput has no attack2, so no code path can make a bot stab (human 2026-12-09) ----
+// ---- P15as.4: the knife. P15cz.8 (G20, human 2027-01-01) REPLACES "a bot never stabs" (2026-12-09): DecideMeleeFire decides reach, cone and approach; the slash or the stab is tf_bot_melee::DecideMeleeButtons ----
 constexpr float kMeleeChaseDirect = 300.0f;	// u: inside this, with a clear line, the bot runs straight at the target
 struct MeleeFireInput { bool canAim, inCone, friendInLine, frozen; float reachDist, reach; bool approachUnaimed = false; };	// reachDist: the eye to the target's box (tf_npc_melee::ReachDistance)
 struct MeleeFireOutput { bool attack; bool approach; };

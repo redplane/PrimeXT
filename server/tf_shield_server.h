@@ -41,6 +41,8 @@ float FilterDamage( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attack
 // no shield box or a segment that misses it.
 struct MeleeStop { bool crossed; Vector point; tf_shield::Carry carry; int reduction; float before, after; };
 bool MeleeOnShield( CBaseEntity *victim, CBasePlayer *attacker, float damage, MeleeStop &out );
+// P15cz.8 (D8.8): MeleeOnShield without the effects and the log (a read-only query: a bot judging a stab)
+bool MeleeShieldQuery( CBaseEntity *victim, CBasePlayer *attacker, float damage, MeleeStop &out );
 // while one is open, FilterDamage leaves slash and club damage alone (the melee code has applied the shield already: never twice)
 struct MeleeFiltered { MeleeFiltered(); ~MeleeFiltered(); };
 

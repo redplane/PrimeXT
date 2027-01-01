@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_tasks.h"
 #include "bot/tf_bot_loadout.h"
 #include "bot/tf_bot_combat.h"
+#include "bot/tf_bot_melee.h"
 #include "bot/tf_bot_vip.h"
 #include "bot/tf_bot_blind.h"
 #include "bot/tf_bot_grenade.h"
@@ -576,7 +577,22 @@ private:
 	bool GhostAttackFire( CBasePlayer *pl, float dt, float now );	// D9.8: the fight at the attack point
 	// P15bb.3: the aimed shot's direction: the accuracy of the difficulty and the weapon in hand as a hit share at 20 m (tf_bot_aim.h); acc and cone are returned for the log
 	tf_bot::Vec3 AimShot( CBasePlayer *pl, int targetEnt, const tf_bot::Vec3 &axis, float distU, float timeOnTarget, float rollA, float rollB, float &acc, float &cone );
-	void MeleeFightStep( CBasePlayer *pl, const tf_bot::Entry &te, float dt );		// P15as.4: the knife in hand: approach into reach, then slash (never stab)
+	void MeleeFightStep( CBasePlayer *pl, const tf_bot::Entry &te, float dt );		// P15as.4: the knife in hand: approach into reach, then slash; P15cz.8 (G20): or stab when one stab kills (tf_bot_melee.h)
+	// P15cz.8 (tf_bot_stab_run.cpp): the stab state, the one-hit judgement of a target and the buttons of a melee weapon in hand (attack and / or attack2)
+	struct StabState
+	{
+		bool on = false, running = false;		// running: attack2 is held this frame (the wind-up, the hold, or a stab about to start)
+		int target = -1;
+		float startedAt = 0.0f, holdSince = -1.0f, predicted = 0.0f, strike = 0.0f, callAt = -10.0f;
+		int logTarget = -1, logDecision = -1;
+		tf_bot_melee::Step lastStep = tf_bot_melee::Step::None;
+		tf_bot_melee::OneHitIn lastIn = {};
+		tf_bot_melee::OneHitOut lastOut = { false, 0.0f, tf_bot_melee::StabWhy::TooHealthy };
+	};
+	StabState m_stab;
+	tf_bot_melee::OneHitOut JudgeStabFor( CBasePlayer *pl, CBaseEntity *target, float reachDist );
+	unsigned short MeleeButtons( CBasePlayer *pl, CBaseEntity *target, const tf_bot::MeleeFireInput &in, const tf_bot::MeleeFireOutput &fire, float now );
+	void LogStabDecision( CBasePlayer *pl, int targetIdx, bool stab, float dist );
 	// P15cj (tf_bot_climb.h): a zombie chases a target on higher ground: the goal node it can walk to, the last leg (a jump or a crouch-jump up a ledge) and the hop under a target out of reach
 	int ApproachNode( const Vector &point, bool loose );
 	bool ClimbStep( CBasePlayer *pl, const Vector &targetFeet, bool crouchJump, float dt );
@@ -1106,9 +1122,18 @@ private:
 
 // P15ct.1: the pre-change fire rules for the before / after evidence, and the perception timing (test build only; both are 0 / false in the real game)
 #ifdef TF_DEV_TESTS
+struct TfStabEvent { float time; int slot, target, kind; bool stab; int why, step; float pred, mult, hp, armour, dist; bool shield; };	// P15cz.8: kind 0 = decision, 1 = step (the tf_test_botstab checks)
+int TF_BotStabEventTotal( void );
+const TfStabEvent *TF_BotStabEventAt( int n );
+void TF_BotStabEventReset( void );
+void TF_BotStabEventAdd( const TfStabEvent &e );
+bool TF_BotStabAllowed( void );		// P15cz.8: tf_dev_bot_stab (1 default; 0 = the old slash-only bot)
+bool TF_BotStabForce( void );		// P15cz.8: tf_dev_bot_stab_force 1: stab whenever a stab is allowed
 bool TF_BotFireOld( void );			// tf_dev_botfire_old 1
 bool TF_BotPerceptionTime( void );	// tf_dev_bot_perception_time 1
 #else
+inline bool TF_BotStabAllowed( void ) { return true; }
+inline bool TF_BotStabForce( void ) { return false; }
 inline bool TF_BotFireOld( void ) { return false; }
 inline bool TF_BotPerceptionTime( void ) { return false; }
 #endif

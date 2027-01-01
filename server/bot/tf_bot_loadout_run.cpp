@@ -326,6 +326,7 @@ void CTfBot::RefillReserve( bool enabled )
 
 void CTfBot::ResetLife( void )
 {
+	m_stab = StabState();		// P15cz.8
 	m_ammoLoggedN = 0;
 	m_reserveInit = 0;
 	m_lowOccur = m_lowRolled = m_lowWon = m_coverReload = false;

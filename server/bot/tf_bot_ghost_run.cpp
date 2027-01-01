@@ -2533,20 +2533,22 @@ bool CTfBot::GhostHostageMove( CBasePlayer *pl, float dt )
 	const float a[3] = { eye.x, eye.y, eye.z }, b[3] = { hc.x, hc.y, hc.z };
 	in.friendInLine = tf_bot::HostageInLineOfFire( a, b, pfeet, pheight, np, nullptr, 0.0f );		// np = 0: nothing is spared (H127)
 	const MeleeFireOutput out = DecideMeleeFire( in );
-	m_triggerDown = out.attack;
+	const unsigned short mb = MeleeButtons( pl, h, in, out, now );		// P15cz.8 (G20): the slash, or a stab when it kills the hostage
+	m_triggerDown = mb != 0;
 	float fwd = 0.0f;
 	if( !in.friendInLine && ( out.approach || ( out.attack && in.reachDist > def->slashReach * 0.8f )))
 		fwd = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed;
-	if( out.attack )
+	if( mb != 0 )
 		g.hostHits++;
-	if( out.attack && now >= g.hostLogAt )
+	if( mb != 0 && now >= g.hostLogAt )
 	{
 		g.hostLogAt = now + 0.5f;
 		tf_bot_team::GhostNote( 2 );
 		const float rear = tf_ghost_rules::RearOffDeg( g.hostYaw, h->pev->origin.x, h->pev->origin.y, feet.x, feet.y );
 		ALERT( at_console, "TFBOT ghost-hostage slot=%d hostage=%d action=swing dist=%.1f rear=%.0f behind=%d control=%d\n", m_index, g.hostEnt, dist / kUnitsPerMeter, rear, tf_ghost_rules::FromBehind( rear ) ? 1 : 0, (int)tf_hostage_server::ControlOf( h ));
 	}
-	Send( pl, fwd, 0.0f, 0.0f, ButtonsFor( 0, true, out.attack, false, false, false ), dt );
+	fwd = tf_bot_melee::StabSpacing( m_stab.running, in.reachDist, def->stabReach, pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed, fwd );		// P15cz.8
+	Send( pl, fwd, 0.0f, 0.0f, ButtonsFor( 0, true, ( mb & tf_bot::kBtnAttack ) != 0, ( mb & tf_bot::kBtnAttack2 ) != 0, false, false ), dt );
 	return true;
 }
 

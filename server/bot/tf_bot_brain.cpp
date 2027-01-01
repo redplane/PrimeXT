@@ -1256,7 +1256,8 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 }
 
 // P15as.4: the knife in hand. Out of reach the bot goes to the target (straight at it inside kMeleeChaseDirect with a clear line, else along the waypoints); in reach it faces the target
-// and holds the primary attack, so the weapon's own rhythm applies. There is no secondary attack here: a bot never stabs (human 2026-12-09).
+// and holds the primary attack, so the weapon's own rhythm applies. P15cz.8 (G20, human 2027-01-01; REPLACES the 2026-12-09 "a bot never stabs"): tf_bot_melee decides the buttons:
+// the slash as before, or the stab (attack2) when one stab would kill the target; the approach, look and steering run every frame whatever the stab state.
 void CTfBot::MeleeFightStep( CBasePlayer *pl, const Entry &te, float dt )
 {
 	const float now = gpGlobals->time;
@@ -1295,14 +1296,17 @@ void CTfBot::MeleeFightStep( CBasePlayer *pl, const Entry &te, float dt )
 	in.reachDist = tf_npc_melee::ReachDistance( tf_nav::MakeVec3( eye.x, eye.y, eye.z ), tf_nav::MakeVec3( bmin.x, bmin.y, bmin.z ), tf_nav::MakeVec3( bmax.x, bmax.y, bmax.z ));
 	in.reach = reach;
 	const MeleeFireOutput out = DecideMeleeFire( in );
-	m_triggerDown = out.attack;
-	if( out.attack )
+	const unsigned short mb = MeleeButtons( pl, ( tgt && !FNullEnt( tgt )) ? CBaseEntity::Instance( tgt ) : nullptr, in, out, now );		// P15cz.8 (G20)
+	m_triggerDown = mb != 0;
+	if( mb != 0 )
 		ReactAnswerLog( now, m_targetEnt );		// P15bb.2
 	if( now >= m_meleeLogAt )
 	{
 		m_meleeLogAt = now + 0.5f;
-		ALERT( at_console, "TFBOT melee slot=%d target=%d reach=%.0f action=%s\n", m_index, m_targetEnt, in.reachDist, out.attack ? "attack" : ( out.approach ? "approach" : "hold" ));
+		ALERT( at_console, "TFBOT melee slot=%d target=%d reach=%.0f action=%s\n", m_index, m_targetEnt, in.reachDist, ( mb & kBtnAttack2 ) ? "stab" : ( out.attack ? "attack" : ( out.approach ? "approach" : "hold" )));
 	}
+	if( out.approach && !m_stand )
+		m_extraButtons |= ( mb & kBtnAttack2 );		// P15cz.8: a stab starts up to 24 u beyond its reach: the wind-up runs while the last step closes
 	if( out.approach && !m_stand )
 	{
 		// P15cj: a target on higher ground is not chased straight (the zombie stood at the foot of the crate or the balcony): the last leg is a climb, else the waypoint path
@@ -1385,7 +1389,9 @@ void CTfBot::MeleeFightStep( CBasePlayer *pl, const Entry &te, float dt )
 				side = ( off > 0.0f ? 1.0f : -1.0f ) * ( pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed );
 		}
 	}
-	Send( pl, fwd, side, 0.0f, ButtonsFor( 0, true, out.attack, false, false, false ), dt );
+	if( !m_stand )
+		fwd = tf_bot_melee::StabSpacing( m_stab.running, in.reachDist, def ? def->stabReach : 48.0f, pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed, fwd );		// P15cz.8: no walking into the target while the blade is out
+	Send( pl, fwd, side, 0.0f, ButtonsFor( 0, true, ( mb & kBtnAttack ) != 0, ( mb & kBtnAttack2 ) != 0, false, false ), dt );
 }
 
 void CTfBot::HuntStep( CBasePlayer *pl, float dt )
