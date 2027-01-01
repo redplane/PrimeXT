@@ -5947,26 +5947,28 @@ void TestFileThroughZone( void )
 void TestGuardRoles( void )
 {
 	namespace es = tf_bot_escort;
-	Check( es::GuardsWanted( 1, 1 ) == 0 && es::GuardsWanted( 2, 1 ) == 1 && es::GuardsWanted( 3, 1 ) == 1 && es::GuardsWanted( 4, 1 ) == 1 && es::GuardsWanted( 5, 2 ) == 2 && es::GuardsWanted( 6, 2 ) == 2 && es::GuardsWanted( 10, 2 ) == 2, "guards: one per rescuer, never more than the players that are not rescuers (1 -> 0, 2 to 4 -> 1, 5 or more -> 2)" );
-	Check( es::GuardsWanted( 0, 1 ) == 0 && es::GuardsWanted( 5, 0 ) == 0 && es::GuardsWanted( 2, 2 ) == 0 && es::GuardsWanted( 3, 5 ) == 0, "guards: no players, no rescuers or all rescuers -> 0" );
-	es::RoleSplit3 r = es::RescueGuardRoles( 5, 0, 5 );
-	Check( r.botRescuers == 2 && r.guards == 2 && r.attackers == 1 && r.dropped == 0, "guard roles: a 5 v 5 of bots: 2 rescuers, 2 guards, 1 attacker" );
+	Check( es::GuardsWanted76( 1, 1 ) == 0 && es::GuardsWanted76( 2, 1 ) == 1 && es::GuardsWanted76( 3, 1 ) == 1 && es::GuardsWanted76( 4, 1 ) == 1 && es::GuardsWanted76( 5, 2 ) == 2 && es::GuardsWanted76( 6, 2 ) == 2 && es::GuardsWanted76( 10, 2 ) == 2, "guards (task 76, tf_dev_rescue_76; CHANGED by H177 P15cx.7: the default rule is GuardsWanted, this is the kept 76 rule under its new name): one per rescuer, never more than the players that are not rescuers (1 -> 0, 2 to 4 -> 1, 5 or more -> 2)" );
+	Check( es::GuardsWanted76( 0, 1 ) == 0 && es::GuardsWanted76( 5, 0 ) == 0 && es::GuardsWanted76( 2, 2 ) == 0 && es::GuardsWanted76( 3, 5 ) == 0, "guards: no players, no rescuers or all rescuers -> 0" );
+	es::RoleSplit3 r = es::RescueGuardRoles( 5, 0, 5, true );
+	Check( r.botRescuers == 2 && r.guards == 2 && r.attackers == 1 && r.dropped == 0, "guard roles (task 76 rule, rescue76 true): a 5 v 5 of bots: 2 rescuers, 2 guards, 1 attacker" );
+	r = es::RescueGuardRoles( 5, 0, 5 );
+	Check( r.botRescuers == 2 && r.guards == 1 && r.attackers == 2 && r.dropped == 0, "guard roles (H177, CHANGED row: was 2 / 2 / 1): a 5 v 5 of bots: 2 rescuers, 1 guard, 2 attackers" );
 	r = es::RescueGuardRoles( 1, 0, 1 );
 	Check( r.botRescuers == 1 && r.guards == 0 && r.attackers == 0 && r.dropped == 0, "guard roles: a lone bot rescues (no guard, no attacker)" );
 	r = es::RescueGuardRoles( 2, 0, 2 );
-	Check( r.botRescuers == 1 && r.guards == 1 && r.attackers == 0 && r.dropped == 1, "guard roles: two bots: a rescuer and a guard, the attackers dropped first" );
+	Check( r.botRescuers == 1 && r.guards == 0 && r.attackers == 1 && r.dropped == 0, "guard roles (H177, CHANGED row: was 1 / 1 / 0): two bots: a rescuer and an attacker, no guard" );
 	r = es::RescueGuardRoles( 2, 0, 1 );
-	Check( r.botRescuers == 1 && r.guards == 0 && r.attackers == 0 && r.dropped == 2, "guard roles: one bot and a human who does not lead: the bot rescues, no guard (dropped)" );
+	Check( r.botRescuers == 1 && r.guards == 0 && r.attackers == 0 && r.dropped == 0, "guard roles (H177, CHANGED: dropped was 2): one bot and a human who does not lead: the bot rescues, no guard wanted" );
 	r = es::RescueGuardRoles( 5, 1, 4 );
-	Check( r.botRescuers == 1 && r.guards == 2 && r.attackers == 1, "guard roles: a human leads: one bot rescuer and two guards (one covers the human), one attacker" );
+	Check( r.botRescuers == 1 && r.guards == 1 && r.attackers == 2, "guard roles (H177, CHANGED row: was 1 / 2 / 1): a human leads: one bot rescuer and one guard, two attackers" );
 	r = es::RescueGuardRoles( 5, 0, 3 );
-	Check( r.botRescuers == 2 && r.guards == 1 && r.attackers == 0 && r.dropped == 2, "guard roles: 5 players with 3 bots: 2 rescuers, 1 guard (one dropped), no attacker" );
+	Check( r.botRescuers == 2 && r.guards == 1 && r.attackers == 0 && r.dropped == 1, "guard roles (H177, CHANGED: dropped was 2): 5 players with 3 bots: 2 rescuers, 1 guard, no attacker" );
 	r = es::RescueGuardRoles( 5, 0, 4 );
-	Check( r.botRescuers == 2 && r.guards == 2 && r.attackers == 0 && r.dropped == 1, "guard roles: 4 bots: 2 rescuers, 2 guards, the attackers dropped" );
+	Check( r.botRescuers == 2 && r.guards == 1 && r.attackers == 1 && r.dropped == 0, "guard roles (H177, CHANGED row: was 2 / 2 / 0): 4 bots: 2 rescuers, 1 guard, 1 attacker" );
 	r = es::RescueGuardRoles( 10, 0, 0 );
 	Check( r.botRescuers == 0 && r.guards == 0 && r.attackers == 0, "guard roles: no bots, no roles" );
 	r = es::RescueGuardRoles( 10, 0, 9 );
-	Check( r.botRescuers == 2 && r.guards == 2 && r.attackers == 5, "guard roles: a big team: 2 rescuers, 2 guards, the rest attack (H137)" );
+	Check( r.botRescuers == 2 && r.guards == 1 && r.attackers == 6, "guard roles (H177, CHANGED row: was 2 / 2 / 5): a big team: 2 rescuers, 1 guard, the rest attack (H137)" );
 	Check( es::GuardAction( false, 0.0f ) == es::GuardMove::Cover && es::GuardAction( false, 16.0f * es::kUnitsPerMeter ) == es::GuardMove::Cover && es::GuardAction( false, 16.1f * es::kUnitsPerMeter ) == es::GuardMove::Return, "guard action: collecting: cover the group, beyond 8 m + 8 m walk back" );
 	Check( es::GuardAction( true, 5.0f * es::kUnitsPerMeter ) == es::GuardMove::Ahead && es::GuardAction( true, 17.0f * es::kUnitsPerMeter ) == es::GuardMove::Return, "guard action: on the lead: ahead of the leader, beyond the leash walk back" );
 	Check( !strcmp( es::GuardMoveName( es::GuardMove::Cover ), "cover" ) && !strcmp( es::GuardMoveName( es::GuardMove::Ahead ), "ahead" ) && !strcmp( es::GuardMoveName( es::GuardMove::Return ), "return" ), "guard action: the names" );
@@ -6022,6 +6024,81 @@ void TestPickRescueRouteNow( void )
 	Check( es::PickRescueRouteNow( none ) == -1, "route now (H174): no states -> -1" );
 	Check( es::RescuerSwitchesNow( S::Unsafe, S::Unknown, 0.5f, 0.5f, true ) && es::RescuerSwitchesNow( S::Unsafe, S::Clear, 0.5f, 0.9f, true ), "switch now (H174): at a junction from an unsafe route to a route that is not unsafe and not worse" );
 	Check( !es::RescuerSwitchesNow( S::Unsafe, S::Clear, 0.5f, 0.4f, true ) && !es::RescuerSwitchesNow( S::Unsafe, S::Clear, 0.5f, 0.9f, false ) && !es::RescuerSwitchesNow( S::Clear, S::Clear, 0.5f, 0.9f, true ) && !es::RescuerSwitchesNow( S::Unsafe, S::Unsafe, 0.5f, 0.9f, true ), "switch now (H174): not to a worse route, not away from a junction, not from a safe route, not to an unsafe one" );
+}
+
+// ---- P15cx.7 (H177 to H181) ----
+void TestGuardsWantedH177( void )
+{
+	namespace es = tf_bot_escort;
+	Check( es::GuardsWanted( 5, 2 ) == 1 && es::GuardsWanted( 10, 2 ) == 1 && es::GuardsWanted( 3, 2 ) == 1 && es::GuardsWanted( 2, 2 ) == 0, "guards H177: 2 rescuers -> 1 guard (none when nobody else is left)" );
+	Check( es::GuardsWanted( 1, 1 ) == 0 && es::GuardsWanted( 2, 1 ) == 0 && es::GuardsWanted( 3, 1 ) == 1 && es::GuardsWanted( 8, 1 ) == 1, "guards H177: 1 rescuer -> a guard only with at least 2 other players (2 players: none, 3: one)" );
+	Check( es::GuardsWanted( 0, 1 ) == 0 && es::GuardsWanted( 5, 0 ) == 0, "guards H177: no players or no rescuer -> 0" );
+	bool ok = true;
+	for( int players = 1; players <= 8; players++ )
+		for( int humans = 0; humans <= 2 && humans < players; humans++ )
+			for( int lead = 0; lead <= 2 && lead <= humans; lead++ )
+			{
+				const int bots = players - humans;
+				const es::RoleSplit3 r = es::RescueGuardRoles( players, lead, bots );
+				if( r.botRescuers + r.guards + r.attackers != bots || r.guards > 1 || r.guards < 0 || r.attackers < 0 )
+					ok = false;
+			}
+	Check( ok, "guard roles H177: players 1 to 8 x humans 0-2 x human leaders 0-2: the roles add up to the bots, at most one guard" );
+	const es::RoleSplit3 r3 = es::RescueGuardRoles( 3, 0, 3 ), r2 = es::RescueGuardRoles( 2, 0, 2 );
+	Check( r3.botRescuers == 1 && r3.guards == 1 && r3.attackers == 1 && r2.botRescuers == 1 && r2.guards == 0 && r2.attackers == 1, "guard roles H177: 3 bots: rescuer, guard, attacker; 2 bots: rescuer, attacker" );
+}
+
+void TestPickCoveredRescuer( void )
+{
+	namespace es = tf_bot_escort;
+	const float m = es::kUnitsPerMeter;
+	es::CoverCand c[2] = { { 0, 100.0f * m, true }, { 0, 80.0f * m, false } };
+	Check( es::PickCoveredRescuer( c, 2, -1, 99.0f ) == 0, "cover H177: nobody leads: the rescuer assigned at Live" );
+	c[1].followers = 1;
+	Check( es::PickCoveredRescuer( c, 2, -1, 99.0f ) == 1, "cover H177: the one who leads followers" );
+	c[0].followers = 2;
+	Check( es::PickCoveredRescuer( c, 2, -1, 99.0f ) == 0, "cover H177: both lead: more followers" );
+	c[1].followers = 2;
+	Check( es::PickCoveredRescuer( c, 2, -1, 99.0f ) == 0, "cover H177: a tie of followers: the one farther from his zone" );
+	c[1].routeToZoneU = 120.0f * m;
+	Check( es::PickCoveredRescuer( c, 2, -1, 99.0f ) == 1, "cover H177: ... the farther one is the other" );
+	Check( es::PickCoveredRescuer( c, 2, 0, 4.9f ) == 0 && es::PickCoveredRescuer( c, 2, 0, 5.0f ) == 1, "cover H177: a switch only after 5 s" );
+	Check( es::PickCoveredRescuer( c, 0, -1, 9.0f ) == -1 && es::PickCoveredRescuer( nullptr, 2, -1, 9.0f ) == -1, "cover H177: nobody -> -1" );
+}
+
+void TestLeaderNoStop( void )
+{
+	namespace es = tf_bot_escort;
+	bool any = false;
+	for( float d = 0.0f; d < 3000.0f; d += 37.0f )
+		for( float t = 0.0f; t < 10.0f; t += 0.3f )
+			any = any || es::LeaderStopsForFight( false, d, t );
+	Check( !any, "leader H178: a leader never stops for a fight (any distance, any time)" );
+	Check( es::LeaderStopsForFight( true, 15.0f * es::kUnitsPerMeter, 1.9f ) && !es::LeaderStopsForFight( true, 15.1f * es::kUnitsPerMeter, 1.0f ) && !es::LeaderStopsForFight( true, 5.0f * es::kUnitsPerMeter, 2.0f ), "leader H178: tf_dev_rescue_76 keeps the 2 s stop within 15 m" );
+}
+
+void TestNextGroup( void )
+{
+	namespace es = tf_bot_escort;
+	Check( es::GroupDone( 0 ) && !es::GroupDone( 1 ), "second trip H180: a group is done when no living hostage of it is free" );
+	es::GroupCand g[4] = { { 0, false, 10.0f }, { 2, true, 20.0f }, { 1, false, 90.0f }, { 3, false, 50.0f } };
+	Check( es::PickNextGroup( g, 4 ) == 3, "second trip H180: the nearest group with something to fetch that nobody else has" );
+	g[3].claimedByOther = true;
+	Check( es::PickNextGroup( g, 4 ) == 2, "second trip H180: a claimed group is skipped" );
+	g[2].fetchable = 0;
+	Check( es::PickNextGroup( g, 4 ) == -1 && es::PickNextGroup( nullptr, 3 ) == -1 && es::PickNextGroup( g, 0 ) == -1, "second trip H180: none left -> -1 (he hunts)" );
+	es::GroupCand u[2] = { { 1, false, -1.0f }, { 1, false, 30.0f } };
+	Check( es::PickNextGroup( u, 2 ) == 1, "second trip H180: a known path beats an unknown one" );
+}
+
+void TestRescuerAt30( void )
+{
+	namespace es = tf_bot_escort;
+	const float m = es::kUnitsPerMeter;
+	Check( es::RescuerAt30( 15.0f * m, 0.0f, true ) == es::At30State::AtGroup && es::RescuerAt30( 15.01f * m, 0.0f, false ) == es::At30State::Strayed, "at30 H181: at the group within 15 m (15.0 in, 15.01 out with no gain)" );
+	Check( es::RescuerAt30( 40.0f * m, 5.0f * m, false ) == es::At30State::Walking && es::RescuerAt30( 40.0f * m, 4.9f * m, false ) == es::At30State::Strayed, "at30 H181: walking when the way to the group shrank by 5 m in 5 s (5.0 yes, 4.9 no)" );
+	Check( es::RescuerAt30( 40.0f * m, 9.0f * m, true ) == es::At30State::Strayed && es::RescuerAt30( -1.0f, 9.0f * m, false ) == es::At30State::Walking, "at30 H181: a hunt since Live is strayed whatever the gain" );
+	Check( !strcmp( es::At30StateName( es::At30State::AtGroup ), "at-group" ) && !strcmp( es::At30StateName( es::At30State::Walking ), "walking" ) && !strcmp( es::At30StateName( es::At30State::Strayed ), "strayed" ), "at30 H181: the names" );
 }
 
 void TestHostageLineOfFire( void )
@@ -7742,6 +7819,11 @@ void BotSelfTest_f( void )
 	TestGuardRoles();
 	TestRescuerLeash();
 	TestPickRescueRouteNow();
+	TestGuardsWantedH177();		// P15cx.7
+	TestPickCoveredRescuer();
+	TestLeaderNoStop();
+	TestNextGroup();
+	TestRescuerAt30();
 	TestLongHall();
 	TestRouteSide();
 	TestHostageDetour();

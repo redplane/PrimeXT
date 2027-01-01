@@ -130,18 +130,19 @@ void CTfBot::LeadFightMove( CBasePlayer *pl, const tf_bot::Entry &te, unsigned s
 	if( now - m_leadFightSeenAt > 1.0f )
 	{
 		m_leadFightSince = now;
+		m_leadFightFrom = FeetOf( pl );
 		m_leadFightPathN = LeadPathPoints( m_leadFightPath, 24 );
 		ALERT( at_console, "TFBOTH lead-fight slot=%d start dist=%.1f followers=%d\n", m_index, dist / tf_bot_escort::kUnitsPerMeter, m_followers );
 	}
 	m_leadFightSeenAt = now;
-	const bool stop = dist <= tf_bot_escort::kLeadFightStopDist && now - m_leadFightSince < tf_bot_escort::kLeadFightMaxStopS;
+	const bool stop = tf_bot_escort::LeaderStopsForFight( tf_hostage_server::Rescue76(), dist, now - m_leadFightSince );		// P15cx.7 (H178): never, except with tf_dev_rescue_76 1
 	if( now >= m_leadLogAt )
 	{
 		m_leadLogAt = now + 0.5f;
 		float feet[3];
 		ToArr( FeetOf( pl ), feet );
 		const float off = m_leadFightPathN > 0 ? DistToPolyline( m_leadFightPath, m_leadFightPathN, feet ) : 0.0f;
-		ALERT( at_console, "TFBOTH lead-fight slot=%d dist=%.1f stop=%d fire=%d off-route=%.1f pos=(%.0f %.0f %.0f)\n", m_index, dist / tf_bot_escort::kUnitsPerMeter, stop ? 1 : 0, fire ? 1 : 0, off / tf_bot_escort::kUnitsPerMeter, feet[0], feet[1], feet[2] );
+		ALERT( at_console, "TFBOTH lead-fight slot=%d dist=%.1f stop=%d fire=%d off-route=%.1f pos=(%.0f %.0f %.0f) moved=%.1f\n", m_index, dist / tf_bot_escort::kUnitsPerMeter, stop ? 1 : 0, fire ? 1 : 0, off / tf_bot_escort::kUnitsPerMeter, feet[0], feet[1], feet[2], ( Vector( feet[0], feet[1], feet[2] ) - m_leadFightFrom ).Length() / tf_bot_escort::kUnitsPerMeter );
 	}
 #ifdef TF_DEV_TESTS
 	{

@@ -64,6 +64,10 @@ int RadarList( RadarHostage *out, int cap );			// P15cq.7, P15cv.4: every living
 int HostageEntities( CBaseEntity **out, int max );	// the living hostage_entity entities (not dead, not rescued)
 // P15ct.7 (H96 to H104): the strict follow. StrictFollowOn: always true in the real game; the test-build cvar tf_dev_hostage_strict (default 1, 0 = the follow of before this task) for the before / after evidence
 bool StrictFollowOn( void );
+bool Rescue76( void );		// P15cx.7: the test-build cvar tf_dev_rescue_76 1 = task 76 as merged (the 10 m hand-over, the 2 s leader stop, two guards, no second trip); always false in the real game
+#ifdef TF_DEV_TESTS
+extern cvar_t tf_dev_rescue_76;
+#endif
 #ifdef TF_DEV_TESTS
 extern cvar_t tf_dev_hostage_strict;
 extern cvar_t tf_dev_hostage_zonerun;

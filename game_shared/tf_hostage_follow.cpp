@@ -282,13 +282,13 @@ const char *RecoverName( Recover r )
 	}
 }
 
-int PickHandover( const HandoverCand *c, int n )
+int PickHandover( const HandoverCand *c, int n, float reach )
 {
 	int best = -1;
 	float bestD = 0.0f;
 	for( int i = 0; c && i < n; i++ )
 	{
-		if( !c[i].alive || !c[i].specialForce || c[i].isOldLeader || c[i].refusedByHostage || !c[i].lineOfSight || c[i].dist > kHandoverReach )
+		if( !c[i].alive || !c[i].specialForce || c[i].isOldLeader || c[i].refusedByHostage || !c[i].lineOfSight || c[i].dist > reach )
 			continue;
 		if( best < 0 || c[i].dist < bestD )
 		{

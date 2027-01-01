@@ -2338,6 +2338,164 @@ void GuardsStage( void )
 	Line( "guards", resc == want.botRescuers && guards == want.guards && att == want.attackers, "rescuers=%d guards=%d attackers=%d (wanted %d / %d / %d) bots=%d humans=%d guards-beyond-16-m=%d farthest-guard=%.1f m", resc, guards, att, want.botRescuers, want.guards, want.attackers, bots, humans, beyond, maxD / 39.37f );
 }
 
+// P15cx.7: lead-under-fire: a leader with 2 followers meets a Rebel bot 12 m off (unhurt, frozen); lead-under-fire-check: he fought while leading and never stood for it (LeadStopMaxS 0)
+int g_lfSf = 0, g_lfTicks = 0;
+void LeadUnderFire( void )
+{
+	CBasePlayer *sf = RescuerBot( false );
+	CBasePlayer *rb = FirstBot( tf_teams::Team::Rebel );
+	CBaseEntity *ents[tf_hostage_server::kMaxRecords];
+	const int nh = tf_hostage_server::HostageEntities( ents, tf_hostage_server::kMaxRecords );
+	if( !sf || !rb || nh < 2 )
+	{
+		Line( "lead-under-fire", false, "needs a rescuer, a Rebel bot and 2 hostages" );
+		return;
+	}
+	const float M = 39.37f;
+	float hp[8][3];
+	Vector feet = sf->pev->origin + Vector( 0, 0, sf->pev->mins.z );
+	if( tf_hostage_server::RecordOrigins( hp, 8 ) > 0 )
+		FloorAt( Vector( hp[0][0], hp[0][1], hp[0][2] ), feet );		// the leader starts where the first hostage starts (open rooms)
+	for( int k = 0; k < 72; k++ )
+	{
+		const float a = (float)k * 5.0f * 3.14159265f / 180.0f;
+		const Vector dir( cosf( a ), sinf( a ), 0 );
+		Vector at;
+		TraceResult ltr;
+		if( !FloorAt( feet + dir * ( 12.0f * M ), at ) || fabsf( at.z - feet.z ) > 40.0f )
+			continue;
+		UTIL_TraceLine( feet + Vector( 0, 0, 60 ), at + Vector( 0, 0, 60 ), ignore_monsters, ignore_glass, nullptr, &ltr );
+		if( ltr.flFraction < 0.99f )
+			continue;
+		Isolate( sf->entindex(), rb->entindex(), true );
+		sf->pev->flags |= FL_GODMODE;
+		rb->pev->flags |= FL_GODMODE | FL_FROZEN;
+		Place( sf, feet, dir );
+		if( CTfBot *sb = tf_bot_manager::Find( sf->entindex()))
+			sb->DevSetView( a * 57.2958f );
+		Place( rb, at, dir * -1.0f );
+		int placed = 0;
+		for( int i = 0; i < nh && placed < 2; i++ )
+			if( CNpcHostage *h = Hostage( ents[i] ))
+			{
+				h->StopFollowing( "test" );
+				UTIL_SetOrigin( h, feet - dir * ( 1.5f * M * (float)( placed + 1 )) + Vector( 0, 0, -h->pev->mins.z + 1.0f ));
+				h->SetLeader( sf );
+				placed++;
+			}
+		g_lfSf = sf->entindex();
+		CTfBot *b = tf_bot_manager::Find( g_lfSf );
+		g_lfTicks = b ? b->LeadFightTicks() : 0;
+		Line( "lead-under-fire", true, "leader=%d rebel=%d dist=12.0 m followers=%d", g_lfSf, rb->entindex(), placed );
+		return;
+	}
+	Line( "lead-under-fire", false, "no clear 12 m line from the leader" );
+}
+
+void LeadUnderFireCheck( void )
+{
+	CTfBot *b = g_lfSf > 0 ? tf_bot_manager::Find( g_lfSf ) : nullptr;
+	Isolate( 0, 0, false );
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		if( CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i ))
+			if( tf_bot_manager::Find( i ))
+				p->pev->flags &= ~( FL_GODMODE | FL_FROZEN );
+	Line( "lead-under-fire-check", b && b->LeadFightTicks() > g_lfTicks && b->LeadStopMaxS() == 0.0f, "fight frames while leading=%d longest stand=%.2f s (H178: 0)", b ? b->LeadFightTicks() - g_lfTicks : -1, b ? b->LeadStopMaxS() : -1.0f );
+}
+
+// P15cx.7 handover-20 [wall]: a bot leader with 2 followers is killed while another Special Force bot stands 15 m from the hostages (in sight; wall: behind a wall); handover-20-check: they follow him (wall: they are Lost)
+int g_hoLeader = 0, g_hoGetter = 0, g_hoHostages[2] = {}, g_hoWall = 0;
+void HandoverStage( bool wall )
+{
+	CBasePlayer *sf = RescuerBot( false );
+	CBasePlayer *other = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients && !other; i++ )
+		if( CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i ))
+			if( i != ( sf ? sf->entindex() : 0 ) && tf_bot_manager::Find( i ) && p->IsAlive() && p->m_tfTeam == tf_teams::Team::SpecialForce )
+				other = p;
+	CBaseEntity *ents[tf_hostage_server::kMaxRecords];
+	const int nh = tf_hostage_server::HostageEntities( ents, tf_hostage_server::kMaxRecords );
+	if( !sf || !other || nh < 2 )
+	{
+		Line( "handover-20", false, "needs a rescuer, another Special Force bot and 2 hostages" );
+		return;
+	}
+	const float M = 39.37f;
+	float hp[8][3];
+	Vector feet = sf->pev->origin + Vector( 0, 0, sf->pev->mins.z );
+	if( tf_hostage_server::RecordOrigins( hp, 8 ) > 0 )
+		FloorAt( Vector( hp[0][0], hp[0][1], hp[0][2] ), feet );
+	for( int k = 0; k < 72; k++ )
+	{
+		const float a = (float)k * 5.0f * 3.14159265f / 180.0f;
+		const Vector dir( cosf( a ), sinf( a ), 0 );
+		Vector at;
+		if( !FloorAt( feet + dir * ( 15.0f * M ), at ) || fabsf( at.z - feet.z ) > 40.0f )
+			continue;
+		TraceResult tr;
+		UTIL_TraceLine( feet + Vector( 0, 0, 60 ), at + Vector( 0, 0, 60 ), ignore_monsters, ignore_glass, nullptr, &tr );
+		const bool open = tr.flFraction >= 0.99f;
+		if( open == wall )
+			continue;
+		Isolate( sf->entindex(), other->entindex(), true );
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+			if( CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i ))
+				if( tf_bot_manager::Find( i ) && p->m_tfTeam == tf_teams::Team::Rebel )
+					p->pev->flags |= FL_FROZEN | FL_GODMODE;
+		other->pev->flags |= FL_FROZEN | FL_GODMODE;
+		Place( sf, feet, dir );
+		Place( other, at, dir * -1.0f );
+		int placed = 0;
+		for( int i = 0; i < nh && placed < 2; i++ )
+			if( CNpcHostage *h = Hostage( ents[i] ))
+			{
+				h->StopFollowing( "test" );
+				UTIL_SetOrigin( h, feet + Vector( 0, 0, -h->pev->mins.z + 1.0f ) + dir * ( 0.5f * M * (float)placed ));
+				h->SetLeader( sf );
+				g_hoHostages[placed++] = ents[i]->entindex();
+			}
+		g_hoLeader = sf->entindex();
+		g_hoGetter = other->entindex();
+		g_hoWall = wall ? 1 : 0;
+		Line( "handover-20", true, "leader=%d getter=%d dist=15.0 m %s followers=%d (handover-20-kill kills the leader a second later)", g_hoLeader, g_hoGetter, wall ? "behind a wall" : "in sight", placed );
+		return;
+	}
+	Line( "handover-20", false, "no 15 m spot %s", wall ? "behind a wall" : "in sight" );
+}
+
+void HandoverKill( void )
+{
+	CBasePlayer *sf = g_hoLeader > 0 ? (CBasePlayer *)UTIL_PlayerByIndex( g_hoLeader ) : nullptr;
+	if( !sf || !sf->IsAlive())
+	{
+		Line( "handover-20-kill", false, "no leader" );
+		return;
+	}
+	sf->pev->flags &= ~FL_GODMODE;
+	sf->pev->health = 1.0f;
+	sf->Killed( sf->pev, GIB_NEVER );
+	Line( "handover-20-kill", true, "leader %d killed", g_hoLeader );
+}
+
+void HandoverCheck( void )
+{
+	int follow = 0, lost = 0;
+	for( int i = 0; i < 2; i++ )
+		if( CNpcHostage *h = HostageByEnt( g_hoHostages[i] ))
+		{
+			if( h->Following() && h->Leader() && h->Leader()->entindex() == g_hoGetter )
+				follow++;
+			if( tf_hostage_server::ControlOfIndex( g_hoHostages[i] ) == tf_hostage_control::Control::Lost )
+				lost++;
+		}
+	Isolate( 0, 0, false );
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		if( CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i ))
+			if( tf_bot_manager::Find( i ))
+				p->pev->flags &= ~( FL_GODMODE | FL_FROZEN );
+	Line( "handover-20-check", g_hoWall ? ( follow == 0 ) : ( follow == 2 ), "%s: %d of 2 follow the getter, %d Lost (H179: in sight within 20 m they follow at once, behind a wall none does)", g_hoWall ? "wall" : "in sight", follow, lost );
+}
+
 int g_gkR = 0, g_gkG = 0;
 void GuardsKill( void )
 {
@@ -2414,6 +2572,11 @@ void Cmd_f( void )
 	else if( !strcmp( stage, "stall-call-check" )) StallCallCheck();
 	else if( !strcmp( stage, "guards" )) GuardsStage();
 	else if( !strcmp( stage, "guards-kill" )) GuardsKill();
+	else if( !strcmp( stage, "lead-under-fire" )) LeadUnderFire();
+	else if( !strcmp( stage, "lead-under-fire-check" )) LeadUnderFireCheck();
+	else if( !strcmp( stage, "handover-20" )) HandoverStage( CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "wall" ));
+	else if( !strcmp( stage, "handover-20-kill" )) HandoverKill();
+	else if( !strcmp( stage, "handover-20-check" )) HandoverCheck();
 	else if( !strcmp( stage, "guards-kill-check" )) GuardsKillCheck();
 	else if( !strcmp( stage, "route-force" ))
 	{
@@ -2547,6 +2710,7 @@ void TF_Bot_RegisterHostageTest( void )
 	CVAR_REGISTER( &tf_dev_hunt_blind_cvar );
 	CVAR_REGISTER( &tf_dev_sf_old_cvar );
 	CVAR_REGISTER( &tf_dev_rescue_old_cvar );
+	CVAR_REGISTER( &tf_hostage_server::tf_dev_rescue_76 );
 	g_engfuncs.pfnAddServerCommand( "tf_test_bot_hostage", Cmd_f );
 }
 #endif // TF_DEV_TESTS

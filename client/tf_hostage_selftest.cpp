@@ -1608,9 +1608,13 @@ void TestHandover( void )
 	Check( PickHandover( c, 2 ) == 1, "P15ct.7 PickHandover: the nearest qualifying member wins" );
 	c[0] = good;
 	c[0].dist = kHandoverReach;
-	Check( PickHandover( c, 1 ) == 0, "P15ct.7 PickHandover: 10.0 m qualifies (edge inside)" );
+	Check( PickHandover( c, 1 ) == 0, "P15ct.7 PickHandover: the reach (20 m since H179, P15cx.7: message was 10.0 m) qualifies (edge inside)" );
 	c[0].dist = kHandoverReach + 0.01f;
-	Check( PickHandover( c, 1 ) == -1, "P15ct.7 PickHandover: 10.01 m does not" );
+	Check( PickHandover( c, 1 ) == -1, "P15ct.7 PickHandover: reach + 0.01 m does not (message was 10.01 m)" );
+	c[0].dist = 15.0f * kUnitsPerMeter;
+	Check( PickHandover( c, 1 ) == 0 && PickHandover( c, 1, kHandoverReach76 ) == -1, "P15cx.7 (H179): a member 15 m away gets the hostages (20 m), not with the task 76 reach of 10 m" );
+	c[0].dist = 20.01f * kUnitsPerMeter;
+	Check( PickHandover( c, 1 ) == -1, "P15cx.7 (H179): 20.01 m does not" );
 	const char *names[5] = { "no line of sight", "dead", "a Rebel", "refused by the hostage", "the old leader" };
 	for( int k = 0; k < 5; k++ )
 	{
@@ -1633,7 +1637,7 @@ void TestHandover( void )
 	c[1] = good;
 	c[2] = good;
 	Check( PickHandover( c, 3 ) == 0, "P15ct.7 PickHandover: a tie goes to the first" );
-	Check( kHandoverReach > 393.6f && kHandoverReach < 393.8f && kHandoverWindow == 2.0f, "P15ct.7: the hand-over reach is 10 m and the window 2 s" );
+	Check( kHandoverReach > 787.3f && kHandoverReach < 787.5f && kHandoverReach76 > 393.6f && kHandoverReach76 < 393.8f && kHandoverWindow == 2.0f, "P15ct.7 (CHANGED by H179, P15cx.7: the reach was 10 m): the hand-over reach is 20 m (10 m kept as kHandoverReach76) and the window 2 s" );
 }
 
 void TestLagStats( void )

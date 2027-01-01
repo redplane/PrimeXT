@@ -162,6 +162,7 @@ public:
 	bool FlankControlled( void ) const { return m_flankCtl; }
 	int HostageFollowers( void ) const { return m_followers; }
 	bool RescueNoHunt( void ) const { return m_rescueLeash || m_role == tf_bot::Role::GuardRescue; }		// a leashed rescuer or a guard never hunts
+	bool RescuerStrayed( void ) const { return m_rescuerStrayed; }		// P15cx.7 (H181)
 	int StallCalls( void ) const { return m_stallCalls; }		// P15cx.6 (fix 2): the calls made from where a stalled walk stood
 	int ThroughCount( void ) const { return m_throughCount; }		// P15cx.6 (fix 3): the walks through a small zone
 	bool LeadWalking( void ) const { return m_leadWalking; }
@@ -873,6 +874,9 @@ private:
 	float m_callAimSince = -1.0f, m_lastUse = -100.0f, m_callJudgeAt = 0.0f, m_hostageLogAt = 0.0f, m_leadLag = 0.0f, m_zoneChosenAt = -100.0f, m_hostagePathAt = -100.0f, m_leadWaitAt = -100.0f;
 	int m_callEnt = 0, m_callFails = 0, m_leadZone = -1, m_followerEnt[8] = {}, m_gotoEnt = 0;
 	// P15ct.5: the escort plan of a hostage round
+	Vector m_leadFightFrom = Vector( 0, 0, 0 );		// P15cx.7: where the leader's fight began (the metres walked during it are logged)
+	bool m_rescuerStrayed = false;			// P15cx.7 (H181): since Live this rescuer hunted, chased or fought beyond the leash
+	float m_at30Gain[2] = {};				// P15cx.7: his group distance 5 s before the at30 check
 	float m_leadStoppedAt = -100.0f, m_leadFightSince = -1.0f, m_leadFightSeenAt = -100.0f, m_leadLogAt = 0.0f, m_escortLogAt = 0.0f, m_flankWaitSince = -1.0f, m_flankPaceLogAt = 0.0f, m_escortStandAt = -100.0f;
 	bool m_flankerPush = false;
 	float m_flankWaited = 0.0f, m_leadFightPath[24][3] = {}, m_escortAhead = 0.0f, m_leadStopRun = 0.0f, m_leadStopMax = 0.0f, m_leadOffMax = 0.0f;

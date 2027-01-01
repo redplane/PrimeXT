@@ -408,7 +408,7 @@ bool RescuerSwitches( RouteState mine, RouteState other, bool atJunction )
 	return atJunction && mine == RouteState::Unsafe && ( other == RouteState::Clear || other == RouteState::HalfClear );
 }
 
-int GuardsWanted( int players, int rescuers )
+int GuardsWanted76( int players, int rescuers )
 {
 	if( players <= 0 || rescuers <= 0 )
 		return 0;
@@ -417,7 +417,17 @@ int GuardsWanted( int players, int rescuers )
 	return g > 0 ? g : 0;
 }
 
-RoleSplit3 RescueGuardRoles( int players, int humanLeaders, int bots )
+int GuardsWanted( int players, int rescuers )
+{
+	// H177: one guard for two rescuers; with one rescuer a guard only when at least 2 other players are left (an attacker remains)
+	if( players <= 0 || rescuers <= 0 )
+		return 0;
+	if( rescuers >= 2 )
+		return players - rescuers >= 1 ? 1 : 0;
+	return players - 1 >= 2 ? 1 : 0;
+}
+
+RoleSplit3 RescueGuardRoles( int players, int humanLeaders, int bots, bool rescue76 )
 {
 	RoleSplit3 r = { 0, 0, 0, 0 };
 	const RescueSplit rs = RescueRoles( players, humanLeaders, bots );
@@ -425,7 +435,7 @@ RoleSplit3 RescueGuardRoles( int players, int humanLeaders, int bots )
 	if( bots <= 0 )
 		return r;
 	const int leading = r.botRescuers + ( humanLeaders > 0 ? humanLeaders : 0 );
-	int want = GuardsWanted( players, leading );
+	int want = rescue76 ? GuardsWanted76( players, leading ) : GuardsWanted( players, leading );
 	const int room = bots - r.botRescuers;
 	if( want > room )
 		want = room;
@@ -434,12 +444,86 @@ RoleSplit3 RescueGuardRoles( int players, int humanLeaders, int bots )
 	r.guards = want;
 	r.attackers = room - want;
 	// the plan wanted this many guards; when the bots are too few the attackers went first (none left), then the guards
-	const int wantedGuards = GuardsWanted( players, leading );
+	const int wantedGuards = rescue76 ? GuardsWanted76( players, leading ) : GuardsWanted( players, leading );
 	if( wantedGuards > r.guards )
 		r.dropped = 2;
 	else if( r.attackers == 0 && room > 0 )
 		r.dropped = 1;
 	return r;
+}
+
+// ---- P15cx.7 ----
+int PickCoveredRescuer( const CoverCand *c, int n, int current, float sinceLastSwitchS )
+{
+	if( !c || n <= 0 )
+		return -1;
+	int best = -1;
+	for( int i = 0; i < n; i++ )
+	{
+		if( best < 0 )
+		{
+			best = i;
+			continue;
+		}
+		const bool li = c[i].followers > 0, lb = c[best].followers > 0;
+		bool better = false;
+		if( li != lb )
+			better = li;
+		else if( li && c[i].followers != c[best].followers )
+			better = c[i].followers > c[best].followers;
+		else if( li )
+			better = c[i].routeToZoneU > c[best].routeToZoneU;
+		else if( c[i].assignedAtLive != c[best].assignedAtLive )
+			better = c[i].assignedAtLive;
+		if( better )
+			best = i;
+	}
+	if( current >= 0 && current < n && best != current && sinceLastSwitchS < kCoverHoldS )
+		return current;
+	return best;
+}
+
+bool LeaderStopsForFight( bool rescue76, float enemyDistU, float sinceFightStartS )
+{
+	return rescue76 && enemyDistU <= kLeadFightStopDist && sinceFightStartS < kLeadFightMaxStopS;
+}
+
+bool GroupDone( int livingNotFollowingAnybody )
+{
+	return livingNotFollowingAnybody <= 0;
+}
+
+int PickNextGroup( const GroupCand *c, int n )
+{
+	int best = -1;
+	for( int i = 0; c && i < n; i++ )
+	{
+		if( c[i].fetchable <= 0 || c[i].claimedByOther )
+			continue;
+		if( best < 0 || ( c[i].pathU >= 0.0f && ( c[best].pathU < 0.0f || c[i].pathU < c[best].pathU )))
+			best = i;
+	}
+	return best;
+}
+
+At30State RescuerAt30( float groupDistU, float gainedLast5sU, bool strayedSinceLive )
+{
+	if( groupDistU >= 0.0f && groupDistU <= kAt30NearU )
+		return At30State::AtGroup;
+	if( !strayedSinceLive && gainedLast5sU >= kAt30GainU )
+		return At30State::Walking;
+	return At30State::Strayed;
+}
+
+const char *At30StateName( At30State s )
+{
+	switch( s )
+	{
+	case At30State::AtGroup: return "at-group";
+	case At30State::Walking: return "walking";
+	case At30State::Strayed: return "strayed";
+	}
+	return "?";
 }
 
 GuardMove GuardAction( bool leaderLeading, float distToGroupU )
