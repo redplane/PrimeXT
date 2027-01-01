@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons.h"
 #include "tf_attach_server.h"
 #include "tf_spectate.h"
+#include "entity_state.h"
 #include "weapons/tf_attach_net.h"
 #include "weapons/tf_ground_weapon.h"
 #include <string.h>
@@ -124,7 +125,7 @@ void Run( CBasePlayer *pl, const char *stage )
 	else if( !strcmp( stage, "spectate" ))
 	{
 		// tf_test_attach <spectator#> spectate: the clientdata of a spectator in the in-eye view carries the watched player's hand item (vuser2.z); of anybody else 0
-		clientdata_t cd;
+		struct clientdata_s cd;
 		memset( &cd, 0, sizeof( cd ));
 		tf_spectate::FillClientData( pl, &cd );
 		const int watched = pl->pev->iuser1 ? pl->pev->iuser2 : 0;
