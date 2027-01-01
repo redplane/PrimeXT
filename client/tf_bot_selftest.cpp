@@ -6346,6 +6346,14 @@ void TestDealClearers( void )
 	Check( es::DealClearers( f2, l2, 2, 0, per ) == 0 && per[0] == 0 && per[1] == 0 && es::DealClearers( f2, l2, 0, 3, per ) == 0, "clearers C3: no attacker, or no leader: none dealt" );
 }
 
+void TestKeeperCount( void )
+{
+	using tf_bot_route_ambush::KeeperCount;
+	Check( KeeperCount( 0, 1 ) == 0 && KeeperCount( 1, 1 ) == 0 && KeeperCount( 5, 0 ) == 0, "P15cx.10 H189 KeeperCount: no bot, one bot or no cluster -> no keeper" );
+	Check( KeeperCount( 2, 1 ) == 1 && KeeperCount( 3, 1 ) == 1 && KeeperCount( 3, 2 ) == 1, "P15cx.10 H189 KeeperCount: 2-3 bots -> 1 keeper, never over half" );
+	Check( KeeperCount( 5, 1 ) == 1 && KeeperCount( 5, 2 ) == 2 && KeeperCount( 9, 5 ) == 2 && KeeperCount( 4, 3 ) == 2, "P15cx.10 H189 KeeperCount: 5 bots: 1 on one cluster, 2 on two; never over 2 or over half" );
+}
+
 void TestFrontStalledAt30( void )
 {
 	namespace es = tf_bot_escort;
@@ -8086,6 +8094,7 @@ void BotSelfTest_f( void )
 	TestClearerHolds();
 	TestDealClearers();
 	TestFrontStalledAt30();
+	TestKeeperCount();
 	TestLongHall();
 	TestRouteSide();
 	TestHostageDetour();

@@ -942,8 +942,8 @@ const char *RoundEndText( tf_round_rules::Why w )
 {
 	switch( w )
 	{
-	case tf_round_rules::Why::HostagesRescued: return "Special Force rescued enough hostages";
-	case tf_round_rules::Why::HostagesKilled: return "The Rebels killed enough hostages";
+	case tf_round_rules::Why::HostagesRescued: return "Special Force rescued a hostage";
+	case tf_round_rules::Why::HostagesKilled: return "The Rebels killed every hostage";
 	case tf_round_rules::Why::HostagesNotRescued: return "Special Force failed to rescue the hostages";
 	default: return nullptr;
 	}

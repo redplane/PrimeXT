@@ -45,7 +45,8 @@ bool InRescueZone( const Vector &p );
 void SendCounts( CBasePlayer *to );
 void CountsFrame( void );
 void SendKilled( int killerIndex );		// P15cm.5: TFHostage kind 1: the kill-feed row "<killer> killed a hostage" (a player killer only) to each human client that KnowsHostages (H132: never a Rebel)
-int TargetOf( void );				// ceil( N / 2 ) of this round (0 with no hostage)
+int TargetOf( void );				// the rescue target of this round: 1 (P15cx.10, H184; 0 with no hostage)
+int KillTargetOf( void );			// every hostage of the round start (0 with no hostage)
 int FirstReached( void );			// tf_round_rules::HostageFirst as an int
 int ZoneCount( void );
 int Zones( tf_hostage_rules::Zone *out, int cap );		// P15ct.3: the rescue zones of the map (boxes), at most cap; returns the count

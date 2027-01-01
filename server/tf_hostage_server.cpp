@@ -87,7 +87,8 @@ int g_recordCount = 0;
 tf_hostage_rules::Zone g_zones[kMaxZones];
 int g_zoneCount = 0, g_funcZones = 0, g_infoZones = 0, g_fallbackZones = 0;
 int g_rescued = 0;
-int g_target = 0;		// P15cv.3 (C2): ceil( N / 2 ) of the round start, kept when a hostage is removed mid-round
+int g_target = 0;		// P15cx.10 (H184): the rescue target (1) of the round start
+int g_killTarget = 0;		// P15cx.10 (H184): every hostage of the round start
 tf_round_rules::HostageFirst g_first = tf_round_rules::HostageFirst::None;	// the first target reached this round (latched)
 bool g_lateLogged = false;
 // P15cv.3 (H129): what each human client was last sent (by slot, keyed by the edict serial so a new player in a slot is a new audience)
@@ -160,6 +161,7 @@ void Clear( void )
 	g_zoneCount = g_funcZones = g_infoZones = g_fallbackZones = 0;
 	g_rescued = 0;
 	g_target = 0;
+	g_killTarget = 0;
 	g_first = tf_round_rules::HostageFirst::None;
 	g_lateLogged = false;
 	g_round = 0;
@@ -302,8 +304,9 @@ int ResetRound( void )
 #endif
 	g_runsStarted = g_runsRescued = g_runsUnsafe = g_runsHid = g_runsAhead = 0;
 	g_holdKinds = 0;
-	g_target = tf_round_rules::HostageTarget( created );	// P15cv.3 (C2): the target of the round, taken at its start
-	ALERT( at_console, "TFHOSTAGE target round=%d hostages=%d target=%d\n", g_round, created, g_target );
+	g_target = tf_round_rules::HostageRescueTarget( created );	// P15cx.10 (H184): one rescue wins, every hostage dead loses
+	g_killTarget = tf_round_rules::HostageKillTarget( created );
+	ALERT( at_console, "TFHOSTAGE target round=%d hostages=%d target=%d rescue=%d kill=%d\n", g_round, created, g_target, g_target, g_killTarget );
 	for( SentState &s : g_sent )
 		s.valid = false;	// every client is sent the new round's counts
 	g_liveAt = -1.0f;
@@ -315,7 +318,7 @@ int ResetRound( void )
 
 tf_round_rules::HostageCounts Counts( void )
 {
-	tf_round_rules::HostageCounts c = { g_recordCount, 0, g_rescued, 0, g_target > 0 ? g_target : tf_round_rules::HostageTarget( g_recordCount ), g_first };
+	tf_round_rules::HostageCounts c = { g_recordCount, 0, g_rescued, 0, g_target > 0 ? g_target : tf_round_rules::HostageRescueTarget( g_recordCount ), g_first, g_killTarget > 0 ? g_killTarget : tf_round_rules::HostageKillTarget( g_recordCount ) };
 	CBaseEntity *e = nullptr;
 	while(( e = UTIL_FindEntityByClassname( e, tf_hostage_rules::kClassname )) != nullptr )
 		if( LiveHostage( e ))
@@ -427,7 +430,8 @@ void SendKilled( int killerIndex )
 #endif
 }
 
-int TargetOf( void ) { return g_target > 0 ? g_target : tf_round_rules::HostageTarget( g_recordCount ); }
+int TargetOf( void ) { return g_target > 0 ? g_target : tf_round_rules::HostageRescueTarget( g_recordCount ); }
+int KillTargetOf( void ) { return g_killTarget > 0 ? g_killTarget : tf_round_rules::HostageKillTarget( g_recordCount ); }
 int FirstReached( void ) { return (int)g_first; }
 
 const tf_nav::ILinkCost *HostageLinkCost( void ) { return &g_linkCost; }
@@ -1031,7 +1035,7 @@ int HostageEntities( CBaseEntity **out, int max )
 // P15cv.3 (C2): the target event is latched here, in the hostage's own think, so two events of one frame keep their order; the later one is logged
 static void LatchTarget( tf_round_rules::HostageFirst kind, int count )
 {
-	const int target = TargetOf();
+	const int target = kind == tf_round_rules::HostageFirst::Killed ? KillTargetOf() : TargetOf();
 	if( target <= 0 || count < target )
 		return;
 	if( g_first == tf_round_rules::HostageFirst::None )

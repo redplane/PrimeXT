@@ -56,4 +56,6 @@ struct AnswerCand { float routeToZoneU; bool inFight; bool answering; bool alive
 // the nearest by route among the living candidates that are not in a fight and not answering; up to `want`; the indices in out, the count returned (a negative or NaN distance counts as very far)
 int PickAnswerers( const AnswerCand *c, int n, int want, int *out );
 bool AlarmStillOn( float sinceEscortNearS );		// < kAlarmLingerS
+// P15cx.10 (H189): the Rebel zone keepers: one per rescue-zone cluster, at most 2, at most half of the living Rebel bots (rounded down), at least 1 with 2 or more Rebel bots; 0 for fewer than 2 bots or no cluster
+int KeeperCount( int rebelBots, int zoneClusters );
 }

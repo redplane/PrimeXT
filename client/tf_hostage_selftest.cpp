@@ -279,13 +279,16 @@ void TestKnowsHostages( void )
 	Check( !KnowsHostages( 1 ) && !KnowsHostages( 3 ) && !KnowsHostages( -1 ) && !KnowsHostages( 99 ), "P15cv.3 KnowsHostages: a Rebel (a ghost too) and anything else never" );
 }
 
-// P15cv.3 (C2): the target is half the hostages at round start, rounded up
+// P15cx.10 (H184, replaces the P15cv.3 ceil( N / 2 ) checks): one rescue wins, every hostage dead loses
 void TestHostageTarget( void )
 {
-	using tf_round_rules::HostageTarget;
-	Check( HostageTarget( 0 ) == 0 && HostageTarget( -3 ) == 0 && HostageTarget( 1 ) == 1 && HostageTarget( 2 ) == 1 && HostageTarget( 3 ) == 2 && HostageTarget( 4 ) == 2 && HostageTarget( 5 ) == 3 && HostageTarget( 6 ) == 3,
-		"P15cv.3 HostageTarget: 0 0, 1 1, 2 1, 3 2, 4 2, 5 3, 6 3" );
-	Check( HostageTarget( 12 ) == 6 && HostageTarget( 13 ) == 7, "P15cv.3 HostageTarget: 12 -> 6, 13 -> 7" );
+	using tf_round_rules::HostageRescueTarget;
+	using tf_round_rules::HostageKillTarget;
+	Check( HostageRescueTarget( 0 ) == 0 && HostageRescueTarget( -3 ) == 0 && HostageRescueTarget( 1 ) == 1 && HostageRescueTarget( 4 ) == 1 && HostageRescueTarget( 16 ) == 1,
+		"P15cx.10 HostageRescueTarget: 0 -> 0, 1..16 -> 1 (one rescue wins, H184)" );
+	Check( HostageKillTarget( 0 ) == 0 && HostageKillTarget( -2 ) == 0 && HostageKillTarget( 1 ) == 1 && HostageKillTarget( 4 ) == 4 && HostageKillTarget( 13 ) == 13,
+		"P15cx.10 HostageKillTarget: 0 -> 0, n -> n (every hostage, H184)" );
+	Check( tf_hostage_rules::DeadTarget( 3, 0, 1 ) == 4 && tf_hostage_rules::DeadTarget( 0, 1, 3 ) == 4 && tf_hostage_rules::DeadTarget( 0, 0, 0 ) == 0, "P15cx.10 DeadTarget: alive + rescued + dead (the HUD's DEAD x / N)" );
 }
 
 void TestHostageTrait( void )
@@ -327,7 +330,7 @@ void TestDecideHostage( void )
 	const Counts none = {};
 	const Counts rebelsDead = { 3, 0, 3, 3, 3, 0 }, sfDead = { 3, 3, 0, 3, 0, 3 }, allDead = { 3, 0, 3, 3, 0, 3 };
 	const Counts onlySf = { 0, 0, 0, 3, 3, 0 };
-	const auto H = []( int total, int alive, int rescued, int dead, HostageFirst first ) { return HostageCounts{ total, alive, rescued, dead, HostageTarget( total ), first }; };
+	const auto H = []( int total, int alive, int rescued, int dead, HostageFirst first ) { return HostageCounts{ total, alive, rescued, dead, HostageRescueTarget( total ), first, HostageKillTarget( total ) }; };
 	const HostageCounts four = H( 4, 4, 0, 0, HostageFirst::None );
 	const HostageCounts noHostage = {};
 
@@ -339,17 +342,16 @@ void TestDecideHostage( void )
 		&& is( DecideHostage( alive, noHostage, true, true ), Winner::Draw, Why::TimeUp ) && is( DecideHostage( alive, noHostage, false, true ), Winner::None, Why::None ), "P15cm.1 DecideHostage: no hostage on the map -> the elimination answers (H1)" );
 	Check( is( DecideHostage( alive, { 4, 4, 0, 0, 0, HostageFirst::None }, true, true ), Winner::Draw, Why::TimeUp ), "P15cv.3 DecideHostage: hostages but no target -> elimination" );
 
-	// C2: N = 1 to 6 and 12: the latch decides at the target; below it the round goes on
-	for( int n : { 1, 2, 3, 4, 5, 6, 12 } )
+	// H184: N = 1 to 6, 7 and 12: the first rescue wins, every hostage dead loses; below that the round goes on
+	for( int n : { 1, 2, 3, 4, 5, 6, 7, 12 } )
 	{
-		const int t = HostageTarget( n );
-		char name[120];
-		snprintf( name, sizeof( name ), "P15cv.3 DecideHostage N=%d target=%d: killed target -> Rebel / hostages-killed, rescued target -> Special Force / hostages-rescued", n, t );
-		Check( t == ( n + 1 ) / 2
-			&& is( DecideHostage( alive, H( n, n - t, 0, t, HostageFirst::Killed ), false, true ), Winner::Rebel, Why::HostagesKilled )
-			&& is( DecideHostage( alive, H( n, n - t, t, 0, HostageFirst::Rescued ), false, true ), Winner::SpecialForce, Why::HostagesRescued ), name );
-		snprintf( name, sizeof( name ), "P15cv.3 DecideHostage N=%d: below both targets the round goes on, the clock out -> Rebel / hostages-not-rescued", n );
-		Check( is( DecideHostage( alive, H( n, n, 0, 0, HostageFirst::None ), false, true ), Winner::None, Why::None )
+		char name[140];
+		snprintf( name, sizeof( name ), "P15cx.10 DecideHostage N=%d: every hostage dead -> Rebel / hostages-killed, the first rescue -> Special Force / hostages-rescued", n );
+		Check( HostageRescueTarget( n ) == 1 && HostageKillTarget( n ) == n
+			&& is( DecideHostage( alive, H( n, 0, 0, n, HostageFirst::Killed ), false, true ), Winner::Rebel, Why::HostagesKilled )
+			&& is( DecideHostage( alive, H( n, n - 1, 1, 0, HostageFirst::Rescued ), false, true ), Winner::SpecialForce, Why::HostagesRescued ), name );
+		snprintf( name, sizeof( name ), "P15cx.10 DecideHostage N=%d: n - 1 dead with one alive and no latch: no decision, the clock out -> Rebel / hostages-not-rescued", n );
+		Check( is( DecideHostage( alive, H( n, 1, 0, n - 1, HostageFirst::None ), false, true ), Winner::None, Why::None )
 			&& is( DecideHostage( alive, H( n, n, 0, 0, HostageFirst::None ), true, true ), Winner::Rebel, Why::HostagesNotRescued ), name );
 	}
 	// the latch wins over the elimination rows: the target event happened first
@@ -1283,8 +1285,8 @@ void TestHostageMsg( void )
 void TestHostageEndText( void )
 {
 	using tf_round_rules::Why;
-	Check( !strcmp( RoundEndText( Why::HostagesRescued ), "Special Force rescued enough hostages" ), "P15cv.3 RoundEndText HostagesRescued" );
-	Check( !strcmp( RoundEndText( Why::HostagesKilled ), "The Rebels killed enough hostages" ), "P15cv.3 RoundEndText HostagesKilled" );
+	Check( !strcmp( RoundEndText( Why::HostagesRescued ), "Special Force rescued a hostage" ), "P15cv.3 RoundEndText HostagesRescued" );
+	Check( !strcmp( RoundEndText( Why::HostagesKilled ), "The Rebels killed every hostage" ), "P15cv.3 RoundEndText HostagesKilled" );
 	Check( !strcmp( RoundEndText( Why::HostagesNotRescued ), "Special Force failed to rescue the hostages" ), "P15cv.3 RoundEndText HostagesNotRescued" );
 	Check( RoundEndText( Why::LastHostageKilled ) == nullptr && RoundEndText( Why::HostagesDead ) == nullptr, "P15cv.3 RoundEndText: the retired reasons LastHostageKilled and HostagesDead have no text" );
 	bool others = true;

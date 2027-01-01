@@ -240,7 +240,8 @@ constexpr int kMsgCounts = 0, kMsgKilled = 1, kMsgMaxSize = 5;
 int EncodeCounts( const HudCounts &c, unsigned char out[5] );		// kind 0 + four clamped bytes; returns 5
 int EncodeKilled( int killerIndex, unsigned char out[5] );		// kind 1 + the index (clamped to 1..32); returns 2
 bool DecodeHostageMsg( const unsigned char *in, int size, int &kind, HudCounts &counts, int &killer );	// false on nullptr, a short or unknown message, a counts message over 5 bytes; kind 0 fills counts (target 0 when 4 bytes), kind 1 fills killer
-const char *RoundEndText( tf_round_rules::Why w );	// HostagesRescued "Special Force rescued enough hostages"; HostagesKilled "The Rebels killed enough hostages"; HostagesNotRescued "Special Force failed to rescue the hostages";
+inline int DeadTarget( int alive, int rescued, int dead ) { return alive + rescued + dead; }	// P15cx.10 (H188): the HUD's DEAD x / N: every hostage of the round start
+const char *RoundEndText( tf_round_rules::Why w );	// HostagesRescued "Special Force rescued a hostage"; HostagesKilled "The Rebels killed every hostage" (P15cx.10, H188); HostagesNotRescued "Special Force failed to rescue the hostages";
 							// every other reason nullptr (LastHostageKilled and HostagesDead are retired, P15cv.3)
 // mode 7 (hostage rescue), phase Freeze / Live / Ended (tf_round_rules::Phase) and the local player's team is not Rebel (P15cv.3, H129: a Rebel, a ghost too, sees no counters)
 bool ShowsHostageCounts( int tfMode, int phase, int localTeam );

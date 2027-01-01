@@ -88,9 +88,14 @@ Decision DecideVip( const Counts &c, VipState v, bool clockExpired )
 	return { Winner::None, Why::None };
 }
 
-int HostageTarget( int startCount )
+int HostageRescueTarget( int startCount )
 {
-	return startCount > 0 ? ( startCount + 1 ) / 2 : 0;
+	return startCount > 0 ? 1 : 0;
+}
+
+int HostageKillTarget( int startCount )
+{
+	return startCount > 0 ? startCount : 0;
 }
 
 Decision DecideHostage( const Counts &c, const HostageCounts &h, bool clockExpired, bool roundsWithOneTeam )

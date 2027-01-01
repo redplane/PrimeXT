@@ -167,4 +167,14 @@ bool AlarmStillOn( float sinceEscortNearS )
 {
 	return sinceEscortNearS == sinceEscortNearS && sinceEscortNearS < kAlarmLingerS;
 }
+
+int KeeperCount( int rebelBots, int zoneClusters )
+{
+	if( rebelBots < 2 || zoneClusters < 1 )
+		return 0;
+	int k = rebelBots / 2;
+	if( k > zoneClusters )
+		k = zoneClusters;
+	return k > 2 ? 2 : k;
+}
 }
