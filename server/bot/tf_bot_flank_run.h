@@ -52,6 +52,13 @@ int CoverFor( int slot );		// the hostage entity that runs alone to a zone and t
 // ---- P15cx.2 (H135 to H138, H149 to H154, H158): the rescue plan (rescuers and attackers) of a hostage round ----
 bool RescueOn( void );			// the rescue plan is the Special Force plan of a hostage round (the real game always; the test build unless tf_dev_sf_old 1 or tf_dev_sf_escort 1)
 bool Rescuing( void );			// a rescue plan is held and has not ended
+bool GroupOn( void );			// P15cx.11: the rescue plan walks out as one group (false with tf_dev_rescue_86 1)
+struct GroupInfo { int rescuer; int state; int guide; bool isGuide; bool lagHold; float guideAlong, firstAlong, lastAlong, rescuerAlong; int route, group; int members, memberIdx; };
+bool GroupInfoOf( int slot, GroupInfo &out );	// an attacker (his rescuer's group) or a rescuer; false: none
+void NoteCollectEnded( int rescuerSlot );	// the rescuer's collect ended: he walks out with his followers
+bool EscapeStuck( int slot );		// P15cx.11 (H193): a guide or rescuer that stood still for 9 s gives up the lead or takes another route
+bool GhostCentre( Vector &out );	// H196 G4: the centre of the living Special Force bots of a Ghost match group
+int GhostPaceNow( void );		// H196 G5: 0 walk, 1 slow, 2 hold (a Ghost match group)
 bool IsRescuer( int slot );
 int AttackGroupOf( int slot );		// the hostage group of the route an attacker sweeps, -1 none (Hunt from the start)
 int AttackRouteOf( int slot );		// the candidate route (0 based, tf_bot_escort_routes) an attacker sweeps, -1 none

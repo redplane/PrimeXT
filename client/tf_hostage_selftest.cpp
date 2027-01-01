@@ -280,6 +280,15 @@ void TestKnowsHostages( void )
 }
 
 // P15cx.10 (H184, replaces the P15cv.3 ceil( N / 2 ) checks): one rescue wins, every hostage dead loses
+// P15cx.11 (H198): a hostage that sees a Special Force member walks within 8 m, runs beyond, stops 2 m from him
+void TestHostageApproach( void )
+{
+	using namespace tf_hostage_rules;
+	Check( ApproachMove( 1.9f ) == FollowMove::Stand && ApproachMove( 2.0f ) == FollowMove::Stand && ApproachMove( 2.1f ) == FollowMove::Walk, "P15cx.11 H198 ApproachMove: stops within 2 m (a Use always works there), walks beyond" );
+	Check( ApproachMove( 8.0f ) == FollowMove::Walk && ApproachMove( 8.1f ) == FollowMove::Run && ApproachMove( 24.0f ) == FollowMove::Run, "P15cx.11 H198 ApproachMove: a walk within 8 m, a run beyond" );
+	Check( kApproachStopM == 2.0f && kApproachRunBeyondM == 8.0f && kApproachLoseS == 3.0f && kSeeRange == 25.0f * kInchesPerMeter, "P15cx.11 H198: 2 m stop, 8 m run edge, 3 s to lose sight, the 25 m sight range" );
+}
+
 void TestHostageTarget( void )
 {
 	using tf_round_rules::HostageRescueTarget;
@@ -1835,6 +1844,7 @@ static void HostageSelfTest_f( void )
 	TestHostageFrag();
 	TestKnowsHostages();
 	TestHostageTarget();
+	TestHostageApproach();
 	TestHostageTrait();
 	TestDecideHostage();
 	TestHostageMode();

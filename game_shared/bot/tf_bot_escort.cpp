@@ -821,4 +821,167 @@ const char *RouteSide( const float g[3], const float z[3], const float m[3], int
 		return "middle";
 	return side > 0.0f ? "left" : "right";
 }
+
+// ================= P15cx.11 =================
+int DealGroupAttackers( const int *hostagesPerRescuer, int rescuers, int attackers, int *outPerRescuer )
+{
+	for( int i = 0; i < rescuers && i < 8; i++ )
+		outPerRescuer[i] = 0;
+	if( rescuers <= 0 || attackers <= 0 )
+		return 0;
+	int dealt = 0;
+	while( dealt < attackers )
+	{
+		int best = 0;
+		float bk = -1.0f;
+		for( int i = 0; i < rescuers && i < 8; i++ )
+		{
+			// the first attacker of each rescuer goes to the one with the most hostages; later ones by hostages per attacker
+			const float key = ( outPerRescuer[i] == 0 ? 1000.0f : 0.0f ) + (float)( hostagesPerRescuer[i] > 0 ? hostagesPerRescuer[i] : 0 ) / (float)( outPerRescuer[i] + 1 );
+			if( key > bk )
+			{
+				bk = key;
+				best = i;
+			}
+		}
+		outPerRescuer[best]++;
+		dealt++;
+	}
+	return dealt;
+}
+
+GroupState GroupStateFor( bool collectEnded, int attackersNear, int attackersAlive, float sinceCollectEndS )
+{
+	if( !collectEnded )
+		return GroupState::Gathering;
+	if( attackersAlive <= 0 )
+		return GroupState::Moving;
+	const int need = attackersAlive < 2 ? attackersAlive : 2;
+	if( attackersNear >= need || sinceCollectEndS >= kFormMaxS )
+		return GroupState::Moving;
+	return GroupState::Forming;
+}
+
+const char *GroupStateName( GroupState s )
+{
+	return s == GroupState::Gathering ? "gathering" : ( s == GroupState::Forming ? "forming" : "moving" );
+}
+
+int PickGuide( const float *alongOfAttacker, const bool *alive, int n, float firstHostageAlong )
+{
+	int best = -1, behind = -1;
+	float bd = 1e30f, bb = 1e30f;
+	for( int i = 0; i < n; i++ )
+	{
+		if( !alive[i] )
+			continue;
+		const float d = alongOfAttacker[i] - firstHostageAlong;
+		if( d >= 0.0f )
+		{
+			if( d < bd )
+			{
+				bd = d;
+				best = i;
+			}
+		}
+		else if( -d < bb )
+		{
+			bb = -d;
+			behind = i;
+		}
+	}
+	return best >= 0 ? best : behind;
+}
+
+float PointTargetAlong( float guideAlong )
+{
+	return guideAlong + 0.5f * ( kPointMinU + kPointMaxU );
+}
+
+float RearTargetAlong( float lastHostageAlong )
+{
+	const float t = lastHostageAlong - 0.5f * ( kRearMinU + kRearMaxU );
+	return t < 0.0f ? 0.0f : t;
+}
+
+bool RearFacesBack( bool enemySeenAhead )
+{
+	return !enemySeenAhead;
+}
+
+bool GroupStopAllowed( GroupStopWhy why, float stoppedS )
+{
+	if( why == GroupStopWhy::Stuck )
+		return false;
+	if( why == GroupStopWhy::None )
+		return stoppedS <= kGroupStopMaxS;
+	return true;
+}
+
+const char *GroupStopName( GroupStopWhy w )
+{
+	switch( w )
+	{
+	case GroupStopWhy::Call: return "call";
+	case GroupStopWhy::HostageLag: return "lag";
+	case GroupStopWhy::InZone: return "in-zone";
+	case GroupStopWhy::Forming: return "forming";
+	case GroupStopWhy::Stuck: return "stuck";
+	default: return "none";
+	}
+}
+
+StuckAct LeaderStuck( float movedU, float windowS )
+{
+	if( movedU >= 0.5f * kUnitsPerMeter )
+		return StuckAct::None;
+	if( windowS >= 9.0f )
+		return StuckAct::SkipNode;
+	if( windowS >= 6.0f )
+		return StuckAct::Unstuck;
+	return windowS >= 3.0f ? StuckAct::Replan : StuckAct::None;
+}
+
+bool At30AtSpawn( float distToStartU, bool forming )
+{
+	return !forming && distToStartU >= 0.0f && distToStartU <= kAtSpawnU;
+}
+
+bool GhostGroupMode( bool ghostMatch, bool hostageRound )
+{
+	return ghostMatch && hostageRound;
+}
+
+float GhostSectorFor( int memberIdx, int members, bool isRescuerLeading )
+{
+	if( isRescuerLeading )
+		return 180.0f;
+	if( members <= 1 )
+		return 0.0f;
+	if( members == 2 )
+		return memberIdx <= 0 ? 0.0f : 180.0f;
+	if( members == 3 )
+		return memberIdx <= 0 ? 0.0f : ( memberIdx == 1 ? 135.0f : -135.0f );
+	static const float four[4] = { 0.0f, 90.0f, -90.0f, 180.0f };
+	return memberIdx >= 0 && memberIdx < 4 ? four[memberIdx] : 0.0f;
+}
+
+GhostPace GhostGroupPace( float farthestMemberU, float farthestSinceS, float heldS )
+{
+	if( farthestMemberU > kGhostStopU && farthestSinceS >= kGhostStopAfterS && heldS < kGhostHoldMaxS )
+		return GhostPace::Hold;
+	if( farthestMemberU > kGhostSlowU )
+		return GhostPace::Slow;
+	return GhostPace::Walk;
+}
+
+bool GhostMayChase( float distFromCentreU )
+{
+	return distFromCentreU <= kGhostRingU;
+}
+
+bool GhostMayHunt( bool hostageNeedsRescue )
+{
+	return !hostageNeedsRescue;
+}
 }

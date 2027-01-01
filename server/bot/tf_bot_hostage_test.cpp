@@ -2756,6 +2756,7 @@ void TF_Bot_RegisterHostageTest( void )
 	CVAR_REGISTER( &tf_dev_rescue_old_cvar );
 	CVAR_REGISTER( &tf_hostage_server::tf_dev_rescue_76 );
 	CVAR_REGISTER( &tf_hostage_server::tf_dev_rescue_83 );
+	CVAR_REGISTER( &tf_hostage_server::tf_dev_rescue_86 );
 	g_engfuncs.pfnAddServerCommand( "tf_test_bot_hostage", Cmd_f );
 }
 #endif // TF_DEV_TESTS

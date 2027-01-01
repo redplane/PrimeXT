@@ -439,6 +439,19 @@ void CNpcHostage::Killed( entvars_t *pevAttacker, int iGib )
 		g_pGameRules->Mode()->OnHostageKilled( this, attacker );
 }
 
+// P15cx.11 (H190): the hostage walks behind `guide` (a Special Force bot of the rescuer's group); who owns it (m_hCtlLeader, the control state) does not change
+void CNpcHostage::SetGuide( CBasePlayer *guide, const char *why )
+{
+	if( !m_bFollowing || pev->deadflag != DEAD_NO )
+		return;
+	CBaseEntity *want = guide ? (CBaseEntity *)guide : (CBaseEntity *)m_hCtlLeader;
+	if( !want || (CBaseEntity *)m_hLeader == want )
+		return;
+	m_hLeader = want;
+	ResetFollowState( want, gpGlobals->time );
+	ALERT( at_console, "TFHOSTAGE guide ent=%d guide=%d ctl=%d why=%s\n", entindex(), want->entindex(), m_hCtlLeader ? ( (CBaseEntity *)m_hCtlLeader )->entindex() : 0, why );
+}
+
 void CNpcHostage::Rescue( void )
 {
 	if( m_bRescued || pev->deadflag != DEAD_NO )
@@ -447,7 +460,7 @@ void CNpcHostage::Rescue( void )
 	const bool alone = m_control.now == tf_hostage_control::Control::EscapingAlone;	// P15cq.6: it ran to the zone by itself
 	EndFollowStats( "rescued" );
 	RaiseControl( tf_hostage_control::Event::Rescued );
-	CBaseEntity *leader = m_hLeader;
+	CBaseEntity *leader = m_hCtlLeader ? (CBaseEntity *)m_hCtlLeader : (CBaseEntity *)m_hLeader;		// P15cx.11: the frag goes to the control leader, not the guide
 	CBasePlayer *player = leader && leader->IsPlayer() ? (CBasePlayer *)leader : nullptr;
 	bool runAhead = false;
 	if( !player && alone )
@@ -1401,7 +1414,8 @@ void CNpcHostage::Call( CBasePlayer *pl, bool fromCrosshair )
 	f.callerIsLeader = m_bFollowing && curLeader && curLeader == pl;
 	{
 		// P15ct.7 (H97): while it follows its living Special Force rescuer, another member's call is Taken (no take-over)
-		CBasePlayer *cl = curLeader && curLeader->IsPlayer() ? (CBasePlayer *)curLeader : nullptr;
+		CBaseEntity *ctlL = m_hCtlLeader;
+		CBasePlayer *cl = ctlL && ctlL->IsPlayer() ? (CBasePlayer *)ctlL : ( curLeader && curLeader->IsPlayer() ? (CBasePlayer *)curLeader : nullptr );		// P15cx.11: the owner, not the guide
 		f.followsOtherSf = StrictRescuer() && cl && cl != pl && cl->IsAlive() && cl->m_tfTeam == tf_teams::Team::SpecialForce;
 	}
 	f.dist = ( centre - eye ).Length();
@@ -1993,7 +2007,7 @@ bool CNpcHostage::TryStartZoneRun( float now )
 	if( fromLed )
 	{
 		// H146: it leaves the Special Force player it follows: no stop voice, no lock for him; the rescue frag goes to him
-		CBaseEntity *l = m_hLeader;
+		CBaseEntity *l = m_hCtlLeader ? (CBaseEntity *)m_hCtlLeader : (CBaseEntity *)m_hLeader;
 		leaderIdx = l ? l->entindex() : 0;
 		StopFollowing( "run-ahead" );
 		m_hRunAheadLeader = l;
@@ -2840,9 +2854,101 @@ bool CNpcHostage::DoorwayStep( float now, CBaseEntity *l, const Vector &lf, cons
 	return now < m_sideUntil;
 }
 
+
+// P15cx.11 (H198, human 2027-01-01: "I allow hostage to walk or run to the special force member when they see him"): a Held or Lost hostage that sees a living Special Force member (line of sight,
+// within its sight range, never a ghost) comes to him along its hostage route: a walk within 8 m, a run beyond, it stops 2 m from him and waits for his Use; out of sight for 3 s it stops where it is.
+// Not a follow and not a control change; a coward comes too; a gunfight near, a blind, a cower, a follow and a zone run are not eligible.
+bool CNpcHostage::ServiceApproach( float now )
+{
+	using namespace tf_hostage_rules;
+	using tf_hostage_control::Control;
+	const Control c = m_control.now;
+	Vector fightPos;
+	const bool eligible = !m_bFollowing && !m_bCowering && !Blinded() && !m_bRescued && !m_bDying && pev->deadflag == DEAD_NO && ( c == Control::Held || c == Control::Lost ) && m_zrPhase == ZrPhase::Off
+		&& !FightNearNow( fightPos );
+	if( !eligible )
+	{
+		if( m_apprOn )
+			StopApproach( "not-eligible" );
+		return false;
+	}
+	const Vector eye = pev->origin + pev->view_ofs;
+	CBasePlayer *best = nullptr;
+	float bd = 1e30f;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !pl || !pl->IsPlayer() || !pl->IsAlive() || ( pl->m_afPhysicsFlags & PFLAG_OBSERVER ) || pl->m_tfTeam != tf_teams::Team::SpecialForce || tf_ghost_server::IsGhost( pl ))
+			continue;
+		const Vector plEye = pl->pev->origin + pl->pev->view_ofs;
+		const float d = ( plEye - eye ).Length();
+		if( d > kSeeRange || d >= bd )
+			continue;
+		TraceResult tr;
+		UTIL_TraceLine( eye, plEye, ignore_monsters, ignore_glass, edict(), &tr );
+		if( tr.flFraction >= 1.0f || tr.pHit == pl->edict())
+		{
+			bd = d;
+			best = pl;
+		}
+	}
+	if( best )
+	{
+		m_apprSeenAt = now;
+		m_hApprTo = best;
+	}
+	CBaseEntity *toE = m_hApprTo;
+	CBasePlayer *to = toE && toE->IsPlayer() ? (CBasePlayer *)toE : nullptr;
+	if( !to || !to->IsAlive() || to->m_tfTeam != tf_teams::Team::SpecialForce )
+	{
+		if( m_apprOn )
+			StopApproach( "target-gone" );
+		return false;
+	}
+	if( !best && now - m_apprSeenAt > kApproachLoseS )
+	{
+		if( m_apprOn )
+			StopApproach( "lost-sight" );
+		return false;
+	}
+	const Vector toFeet( to->pev->origin.x, to->pev->origin.y, to->pev->absmin.z );
+	const float dist = ( toFeet - FeetPos()).Length();
+	const FollowMove mv = ApproachMove( dist / kInchesPerMeter );
+	if( mv == FollowMove::Stand )
+	{
+		if( !m_apprArrived )
+		{
+			m_apprArrived = 1;
+			ALERT( at_console, "TFHOSTAGE approach-stop ent=%d sf=%d dist=%.1f why=arrived\n", entindex(), to->entindex(), dist / kInchesPerMeter );
+		}
+		m_apprOn = 1;
+		MoveTo( FollowMove::Stand, GetAbsOrigin());
+		return true;
+	}
+	m_apprArrived = 0;
+	if( !m_apprOn || mv != m_apprMove )
+	{
+		ALERT( at_console, "TFHOSTAGE approach hostage=%d sf=%d dist=%.1f pace=%s trait=%s\n", entindex(), to->entindex(), dist / kInchesPerMeter, mv == FollowMove::Run ? "run" : "walk", TraitName( m_trait ));
+		m_apprMove = mv;
+	}
+	m_apprOn = 1;
+	MoveTo( mv, toFeet, true );
+	return true;
+}
+
+void CNpcHostage::StopApproach( const char *why )
+{
+	ALERT( at_console, "TFHOSTAGE approach-stop ent=%d why=%s\n", entindex(), why );
+	m_apprOn = 0;
+	m_apprArrived = 0;
+	MoveTo( tf_hostage_rules::FollowMove::Stand, GetAbsOrigin());
+}
+
 void CNpcHostage::ServiceMove( float now )
 {
 	using namespace tf_hostage_rules;
+	if( ServiceApproach( now ))
+		return;		// P15cx.11 (H198): it walks or runs to a Special Force member it sees
 	if( m_bFollowing && m_hLeader )
 	{
 		// P15ct.7: his trail is recorded at every think of a follower, whatever else it does (blinded, cowering, stepping aside)

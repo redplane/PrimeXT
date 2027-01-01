@@ -186,6 +186,42 @@ HallMove LongRifleHallMove( bool atNearEnd, float heldS, bool otherAtFarEnd );
 const char *HallMoveName( HallMove m );			// "walk" "hold" "leave"
 // may this hostage round give role weapons: Default game play (not a Ghost match), a long hall on a route of the plan, not the old mode
 bool RoleWeaponsApply( bool ghostMatch, bool anyLongHall, bool oldMode );
+// ================= P15cx.11 (H185-H196): the escort walks out as one group =================
+constexpr float kGroupNearU = 10.0f * kUnitsPerMeter, kFormMaxS = 15.0f;	// H191
+// H191: the attackers dealt over the rescuers: the rescuer with the most hostages first, at least one each while attackers last, then one more in turn; returns the attackers dealt
+int DealGroupAttackers( const int *hostagesPerRescuer, int rescuers, int attackers, int *outPerRescuer );
+enum class GroupState : unsigned char { Gathering = 0, Forming, Moving };
+// collect not ended: Gathering; ended: Moving when min( 2, alive ) attackers are within kGroupNearU or kFormMaxS passed since, else Forming; no attacker alive: Moving at once (the rescuer leads)
+GroupState GroupStateFor( bool collectEnded, int attackersNear, int attackersAlive, float sinceCollectEndS );
+const char *GroupStateName( GroupState s );		// "gathering" "forming" "moving"
+// H190: the group's guide among its living attackers: the one nearest ahead of the first hostage along the route (none ahead: the nearest behind); -1 none
+int PickGuide( const float *alongOfAttacker, const bool *alive, int n, float firstHostageAlong );
+// H192
+constexpr float kPointMinU = 6.0f * kUnitsPerMeter, kPointMaxU = 10.0f * kUnitsPerMeter, kPointCapU = 15.0f * kUnitsPerMeter;
+constexpr float kRearMinU = 3.0f * kUnitsPerMeter, kRearMaxU = 5.0f * kUnitsPerMeter;
+float PointTargetAlong( float guideAlong );		// guideAlong + 8 m
+float RearTargetAlong( float lastHostageAlong );		// lastHostageAlong - 4 m (never < 0)
+bool RearFacesBack( bool enemySeenAhead );		// true unless an enemy is seen ahead
+// H193
+constexpr float kGroupStopMaxS = 5.0f;
+enum class GroupStopWhy : unsigned char { None = 0, Call, HostageLag, InZone, Forming, Stuck };
+bool GroupStopAllowed( GroupStopWhy why, float stoppedS );	// a named reason: allowed (Stuck: never); none: at most kGroupStopMaxS
+const char *GroupStopName( GroupStopWhy w );
+enum class StuckAct : unsigned char { None = 0, Replan, Unstuck, SkipNode };
+StuckAct LeaderStuck( float movedU, float windowS );		// < 0.5 m: 3 s Replan, 6 s Unstuck, 9 s and on SkipNode
+// H194
+constexpr float kAtSpawnU = 8.0f * kUnitsPerMeter;
+bool At30AtSpawn( float distToStartU, bool forming );		// true = a failure: within 8 m of its start and not forming
+// H196 (Ghost match, section 4b)
+constexpr float kGhostRingU = 7.0f * kUnitsPerMeter, kGhostMinGapU = 1.5f * kUnitsPerMeter;
+constexpr float kGhostSlowU = 9.0f * kUnitsPerMeter, kGhostStopU = 14.0f * kUnitsPerMeter, kGhostStopAfterS = 4.5f, kGhostHoldMaxS = 10.0f, kGhostFormS = 5.0f;		// H197 tuning: step 2 used 12 / 18 m, 4 s, 6 s (Special Force won 70 % after H198 / H199); step 4 (8 / 12 m, 4 s) gave 36 %, step 5: slow beyond 9 m, hold beyond 14 m for 4.5 s (the design values gave 64 % with two keepers)
+bool GhostGroupMode( bool ghostMatch, bool hostageRound );
+float GhostSectorFor( int memberIdx, int members, bool isRescuerLeading );	// offset in degrees from the travel direction (0 front, 180 rear)
+enum class GhostPace : unsigned char { Walk = 0, Slow, Hold };
+GhostPace GhostGroupPace( float farthestMemberU, float farthestSinceS, float heldS );	// beyond kGhostStopU for kGhostStopAfterS: Hold (at most kGhostHoldMaxS, then Walk); beyond kGhostSlowU: Slow
+bool GhostMayChase( float distFromCentreU );
+bool GhostMayHunt( bool hostageNeedsRescue );	// H199: a Special Force bot of a Ghost match never hunts a ghost while a hostage needs rescue
+
 // the name of a route for the hint to human teammates: one route -> "main"; else the side of the route's middle seen from the group toward the zone: "left", "middle" (within 4 m of the line) or "right"
 const char *RouteSide( const float groupCentre[3], const float zonePoint[3], const float routeMid[3], int routes );
 }

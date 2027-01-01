@@ -245,5 +245,8 @@ const char *RoundEndText( tf_round_rules::Why w );	// HostagesRescued "Special F
 							// every other reason nullptr (LastHostageKilled and HostagesDead are retired, P15cv.3)
 // mode 7 (hostage rescue), phase Freeze / Live / Ended (tf_round_rules::Phase) and the local player's team is not Rebel (P15cv.3, H129: a Rebel, a ghost too, sees no counters)
 bool ShowsHostageCounts( int tfMode, int phase, int localTeam );
+// P15cx.11 (H198): a Held or Lost hostage that sees a Special Force member walks to him within 8 m, runs beyond, stops 2 m from him (where a Use always works); out of sight for 3 s it stops
+constexpr float kApproachStopM = 2.0f, kApproachRunBeyondM = 8.0f, kApproachLoseS = 3.0f;
+inline FollowMove ApproachMove( float distM ) { return distM <= kApproachStopM ? FollowMove::Stand : ( distM <= kApproachRunBeyondM ? FollowMove::Walk : FollowMove::Run ); }
 constexpr const char *kKillFeedVictim = "a hostage";	// the kill-feed row: "<killer> -> a hostage"
 }

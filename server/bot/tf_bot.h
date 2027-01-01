@@ -643,6 +643,11 @@ private:
 	void AttackDecide( CBasePlayer *pl, float now );					// the 10 Hz phase of an attacker (sweep, sweep back, hold the zone, hunt) and its role
 	void AttackStep( CBasePlayer *pl, float dt );						// the walk of the Attack role: its route, the zone entrances, the long hall holds of a long-rifle attacker
 	bool AttackChaseBlocked( const Vector &target ) const;				// the attacker may not chase a target that far off its route (H137)
+	bool GroupAttackerStep( CBasePlayer *pl, float dt );				// P15cx.11: a member of a rescuer's group (gathers, guides, walks point, or holds its ring sector)
+	bool GroupRescuerStep( CBasePlayer *pl, const float ( *pts )[3], int n, float myAlong, float dt );	// P15cx.11: the rescuer of a group walks last
+	void GroupWalkAlong( CBasePlayer *pl, const float ( *pts )[3], int n, float myAlong, float targetAlong, float dt );	// P15cx.11 (H193): the route walk with the stuck fix
+	void GroupStuckTick( CBasePlayer *pl, const Vector &feet, float myAlong );	// P15cx.11 (H193): the stuck watchdog of a group walk
+	bool GhostPaceGate( CBasePlayer *pl, float dt );				// P15cx.11 (H196 G5): true = hold this tick
 	bool RescueRouteStep( CBasePlayer *pl, float dt );					// a rescuer leading along the route the plan chose; false = no route walk (the zone logic goes on)
 	// P15cx.6 (H173 to H175, fixes 1 to 3): the guard, the rescuer's leash, the call from a stall, the walk through a small zone (tf_bot_attack_run.cpp, tf_bot_hostage_run.cpp)
 	void GuardDecide( CBasePlayer *pl, float now );						// the 10 Hz role of a guard (tf_bot_flank_run: Role::Guard)
@@ -900,6 +905,9 @@ private:
 	// P15ct.5: the escort plan of a hostage round
 	Vector m_leadFightFrom = Vector( 0, 0, 0 );		// P15cx.7: where the leader's fight began (the metres walked during it are logged)
 	bool m_rescuerStrayed = false;
+	float m_stkRefX = 0.0f, m_stkRefY = 0.0f, m_stkRefAt = -1.0f, m_stkLastAt = -100.0f, m_grpDirectUntil = 0.0f, m_stopSince = -1.0f, m_skipU = 0.0f, m_skipFrom = 0.0f;	// P15cx.11: the stuck watchdog of a group walk
+	int m_stkAct = 0;
+	float m_ghostEscortAt = -100.0f;
 	bool m_clearHolding = false;				// P15cx.8: a clearer holds (more than 30 m ahead of the rescuer)
 	float m_followHoldSince = -1.0f, m_followLogAt = 0.0f, m_clearLogAt = 0.0f, m_gateCoverSince = -1.0f, m_gateLogAt = 0.0f;
 	int m_followMove = -1;

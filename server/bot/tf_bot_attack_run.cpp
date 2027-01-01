@@ -16,6 +16,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "player.h"
 #include "weapons.h"
 #include "tf_hostage_server.h"
+#include "tf_ghost_server.h"
+#include "weapons/tf_speed.h"
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_steer.h"
@@ -155,6 +157,8 @@ void CTfBot::AttackStep( CBasePlayer *pl, float dt )
 	namespace fs = tf_bot_flank_server;
 	using namespace tf_bot_escort;
 	const float now = gpGlobals->time;
+	if( fs::GroupOn() && GroupAttackerStep( pl, dt ))
+		return;		// P15cx.11 (H185, H186): a member of a rescuer's group walks with it
 	const int group = fs::AttackGroupOf( m_index ), route = fs::AttackRouteOf( m_index );
 	static float pts[tf_bot_escort_routes::kMaxRoutePoints][3];
 	const int n = group >= 0 && route >= 0 ? RoutePtsOf( group, route, pts ) : 0;
@@ -391,6 +395,312 @@ bool AheadOf( int rescuerSlot, const Vector &from, float ahead, Vector &out )
 }
 }
 
+
+// ---- P15cx.11: the escort walks out as one group (H185 to H196) ----
+// H193: the stuck watchdog of a group walk: no 2 m of progress in 3 s re-plans, in 6 s jumps and strafes, every 3 s after that the target skips 6 m further on (m_skipU)
+void CTfBot::GroupStuckTick( CBasePlayer *pl, const Vector &feet, float myAlong )
+{
+	using namespace tf_bot_escort;
+	const float now = gpGlobals->time;
+	if( now - m_stkLastAt > 1.0f )
+		m_stkRefAt = -1.0f;		// not walking a moment ago (a hold, a wait): a new window
+	m_stkLastAt = now;
+	const float mx = feet.x - m_stkRefX, my = feet.y - m_stkRefY;
+	if( m_stkRefAt < 0.0f || sqrtf( mx * mx + my * my ) >= 2.0f * tf_bot_escort::kUnitsPerMeter )
+	{		// the jump and strafe of an unstuck step moves less than 2 m, so it does not restart the window
+		m_stkRefX = feet.x;
+		m_stkRefY = feet.y;
+		m_stkRefAt = now;
+		m_stkAct = 0;
+	}
+	else
+	{
+		const int stage = (int)( ( now - m_stkRefAt ) / 3.0f );
+		if( stage > m_stkAct )
+		{
+			m_stkAct = stage;
+			const StuckAct sa = LeaderStuck( 0.0f, (float)stage * 3.0f );
+			const char *act = sa == StuckAct::Replan ? "replan" : ( sa == StuckAct::Unstuck ? "unstuck" : "skip-node" );
+			if( sa == StuckAct::SkipNode && m_skipU < 60.0f * tf_bot_escort::kUnitsPerMeter )
+			{
+				m_skipU += 6.0f * tf_bot_escort::kUnitsPerMeter;
+				m_skipFrom = myAlong;
+			}
+			ALERT( at_console, "TFBOTH lead-stuck slot=%d along=%.1f pos=(%.0f %.0f %.0f) action=%s skip=%.0f\n", m_index, myAlong / tf_bot_escort::kUnitsPerMeter, feet.x, feet.y, feet.z, act, m_skipU / tf_bot_escort::kUnitsPerMeter );
+			if( stage == 1 )
+			{
+				// what stands within 80 u of a bot that does not move (H193 diagnosis)
+				char nb[200] = "";
+				int nl = 0;
+				CBaseEntity *e = nullptr;
+				while(( e = UTIL_FindEntityInSphere( e, pl->pev->origin, 80.0f )) != nullptr && nl < 160 )
+					if( e != pl && ( e->pev->solid != SOLID_NOT || FClassnameIs( e->pev, "func_door" )))
+						nl += snprintf( nb + nl, sizeof( nb ) - nl, "%s:%d:%s ", STRING( e->pev->classname ), e->entindex(), e->pev->solid == SOLID_BSP ? "bsp" : "s" );
+				ALERT( at_console, "TFBOTH lead-stuck-near slot=%d pos=(%.0f %.0f %.0f) vel=%.0f near=%s\n", m_index, feet.x, feet.y, feet.z, pl->pev->velocity.Length2D(), nb );
+			}
+			if( stage == 1 && tf_bot_nav::Available())
+			{
+				const int own = tf_nav_world::NearestReachableNode( feet, m_planMask, m_edict ), goal = m_lastWalkGoal;
+				ALERT( at_console, "TFBOTH lead-stuck-diag slot=%d own-node=%d comp=%d goal-node=%d goal-comp=%d replan-at=%.1f follower=%d plan=%d\n", m_index, own, own >= 0 ? tf_bot_nav::Component( own ) : -1, goal, goal >= 0 ? tf_bot_nav::Component( goal ) : -1, m_replanAt, m_follower.Active() ? 1 : 0, ( goal >= 0 && PlanTo( pl, goal )) ? 1 : 0 );
+			}
+			if( stage == 3 )
+				tf_bot_flank_server::EscapeStuck( m_index );
+			m_follower.Clear();
+			m_lastWalkGoal = -1;
+			m_replanAt = 0.0f;
+			m_grpDirectUntil = now + 4.0f;		// the graph gives no way out of this spot (a pocket of the spawn): a straight walk for 4 s
+			if( sa != StuckAct::Replan )
+			{
+				m_grpDirectUntil = now + 4.0f;		// the graph gives no way out of this spot: a straight walk for 4 s
+				m_strafeUntil = now + 0.8f;
+				m_strafeDir = RANDOM_LONG( 0, 1 ) ? 1.0f : -1.0f;
+				m_jumpAt = now;
+				m_nudgeUntil = now + 0.8f;
+			}
+		}
+	}
+}
+
+// a walk along the route with the stuck fix (design 87 D8, H193): the target is moved on until its node is not the bot's own node (WalkTo then plans a path and never takes the straight shortcut),
+// a replan after 3 s without 0.5 m of progress, a jump and strafe after 6 s, every 3 s after that the target skips 6 m further on
+void CTfBot::GroupWalkAlong( CBasePlayer *pl, const float ( *pts )[3], int n, float myAlong, float targetAlong, float dt )
+{
+	using namespace tf_bot_escort;
+	const float now = gpGlobals->time;
+	const Vector feet = FeetOf( pl );
+	const float len = PolylineLength( pts, n );
+	if( m_skipU > 0.0f && myAlong > m_skipFrom + 8.0f * tf_bot_escort::kUnitsPerMeter )
+		m_skipU = 0.0f;
+	float aim = targetAlong + m_skipU;
+	if( aim > len )
+		aim = len;
+	float target[3];
+	PointAlongPolyline( pts, n, aim, target );
+	if( m_skipU > 0.0f )
+	{
+		// a skip: the first route point at least that far on that lies on the bot's own floor (the route may pass above or below him)
+		for( float d = aim; d <= aim + 60.0f * tf_bot_escort::kUnitsPerMeter && d <= len; d += 2.0f * tf_bot_escort::kUnitsPerMeter )
+		{
+			float q[3];
+			PointAlongPolyline( pts, n, d, q );
+			if( fabsf( q[2] - feet.z ) <= 72.0f )
+			{
+				aim = d;
+				target[0] = q[0];
+				target[1] = q[1];
+				target[2] = q[2];
+				break;
+			}
+		}
+	}
+	if( tf_bot_nav::Available())
+	{
+		const int ownN = tf_nav_world::NearestReachableNode( feet, m_planMask, m_edict );
+		for( int k = 0; k < 5 && ApproachNode( Vector( target[0], target[1], target[2] ), true ) == ownN; k++ )
+		{
+			aim = aim + 3.0f * tf_bot_escort::kUnitsPerMeter;
+			if( aim > len )
+				break;
+			PointAlongPolyline( pts, n, aim, target );
+		}
+	}
+	GroupStuckTick( pl, feet, myAlong );
+	WalkTo( pl, Vector( target[0], target[1], target[2] ), dt, gpGlobals->time < m_grpDirectUntil || gpGlobals->time < m_replanAt, true );
+}
+
+// H196 G5: a Ghost match group: the guide or rescuer holds while a member is beyond 15 m for 5 s (at most 10 s), walks at half pace while one is beyond 10 m; true = hold this tick
+bool CTfBot::GhostPaceGate( CBasePlayer *pl, float dt )
+{
+	if( !tf_ghost_server::MatchOn() || !tf_bot_flank_server::GroupOn())
+	{
+		m_moveCap = 0.0f;
+		return false;
+	}
+	const int pace = tf_bot_flank_server::GhostPaceNow();
+	m_moveCap = pace == 1 ? 0.5f * ( pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed ) : 0.0f;
+	if( pace == 2 )
+	{
+		m_leadStoppedAt = gpGlobals->time;
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return true;
+	}
+	return false;
+}
+
+// a group member that is not the rescuer: gathers around the rescuer, then guides or walks point (Default), or keeps its sector of the ring round him (Ghost match, G4)
+bool CTfBot::GroupAttackerStep( CBasePlayer *pl, float dt )
+{
+	namespace fs = tf_bot_flank_server;
+	using namespace tf_bot_escort;
+	fs::GroupInfo gi;
+	if( !fs::GroupInfoOf( m_index, gi ) || gi.rescuer == m_index )
+		return false;
+	CBasePlayer *rp = (CBasePlayer *)UTIL_PlayerByIndex( gi.rescuer );
+	if( !rp )
+		return false;
+	const float now = gpGlobals->time;
+	const Vector feet = FeetOf( pl ), rf = FeetOf( rp );
+	if( tf_ghost_server::MatchOn())
+	{
+		m_moveCap = 0.0f;		// the pace (slow, hold) is the rescuer's: an escort always catches up
+		m_ghostEscortAt = now;
+		m_hostageCentre = rf;
+		// H196 G4: the ring round the rescuer: this member's sector of the view; the rescuer's own sector is the rear
+		const float yaw = rp->pev->v_angle.y * 3.14159265f / 180.0f;
+		const float off = GhostSectorFor( gi.memberIdx, gi.members, false ) * 3.14159265f / 180.0f;
+		const float dx = cosf( yaw + off ), dy = sinf( yaw + off );
+		const Vector spot( rf.x + dx * 3.5f * tf_bot_escort::kUnitsPerMeter, rf.y + dy * 3.5f * tf_bot_escort::kUnitsPerMeter, rf.z );
+		if(( spot - feet ).Length2D() > 1.5f * tf_bot_escort::kUnitsPerMeter )
+		{
+			GroupStuckTick( pl, feet, 0.0f );
+			WalkTo( pl, spot, dt, now < m_grpDirectUntil || now < m_replanAt, true );
+			return true;
+		}
+		Look( pl, Vector( feet.x + dx * 20.0f * tf_bot_escort::kUnitsPerMeter, feet.y + dy * 20.0f * tf_bot_escort::kUnitsPerMeter, feet.z + 40.0f ), dt, 1.0f );
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return true;
+	}
+	static float pts[tf_bot_escort_routes::kMaxRoutePoints][3];
+	const int n = gi.route >= 0 && gi.group >= 0 ? RoutePtsOf( gi.group, gi.route, pts ) : 0;
+	if( gi.state == (int)GroupState::Moving && !gi.isGuide && n >= 2 && ( feet - rf ).Length2D() > 25.0f * tf_bot_escort::kUnitsPerMeter )
+	{
+		GroupStuckTick( pl, feet, 0.0f );
+		WalkTo( pl, rf, dt, false, true );		// still on its way to the group: it joins before it walks point
+		return true;
+	}
+	if( gi.state != (int)GroupState::Moving || n < 2 )
+	{
+		// gathering and forming: round the rescuer within 6 m, facing the way out
+		if( now >= m_escortLogAt )
+		{
+			m_escortLogAt = now + 5.0f;
+			ALERT( at_console, "TFBOTH group-gather slot=%d rescuer=%d dist=%.1f pos=(%.0f %.0f %.0f) state=%d\n", m_index, gi.rescuer, ( feet - rf ).Length() / tf_bot_escort::kUnitsPerMeter, feet.x, feet.y, feet.z, gi.state );
+		}
+		if(( feet - rf ).Length2D() > 6.0f * tf_bot_escort::kUnitsPerMeter )
+		{
+			// stuck on the way (the watchdog, H193): after 9 s the walk aims at the hostages' start, then at points of the route
+			GroupStuckTick( pl, feet, 0.0f );
+			Vector tgt = rf;
+			const int sk = (int)( m_skipU / ( 6.0f * tf_bot_escort::kUnitsPerMeter ) + 0.5f );
+			if( sk >= 1 )
+			{
+				float c3[3];
+				tf_bot_escort_routes::GroupCentre( gi.group, c3 );
+				tgt = Vector( c3[0], c3[1], c3[2] );
+				if( sk >= 2 && n >= 2 )
+				{
+					float q[3];
+					PointAlongPolyline( pts, n, (float)( sk - 1 ) * 12.0f * tf_bot_escort::kUnitsPerMeter, q );
+					tgt = Vector( q[0], q[1], q[2] );
+				}
+			}
+			WalkTo( pl, tgt, dt, now < m_grpDirectUntil || now < m_replanAt, true );
+			return true;
+		}
+		m_skipU = 0.0f;
+		Look( pl, rf + Vector( rp->pev->v_angle.y > 0.0f ? 400.0f : -400.0f, 0.0f, 40.0f ), dt, 1.0f );
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return true;
+	}
+	float f3[3];
+	ToArr( feet, f3 );
+	const float len = PolylineLength( pts, n ), myAlong = AlongPolyline( pts, n, f3 );
+	Vector zone( 0, 0, 0 );
+	const int zn = tf_bot_escort_routes::ZoneOf( gi.group );
+	const bool haveZone = zn >= 0 && tf_hostage_server::ZonePoint( zn, zone );
+	if( myAlong >= len - 12.0f * tf_bot_escort::kUnitsPerMeter && haveZone )
+	{
+		// the last stretch: the guide walks into the zone and the hostages behind him follow (the rescue), the others hold outside it
+		if( gi.isGuide )
+		{
+			if(( zone - feet ).Length2D() > 1.0f * tf_bot_escort::kUnitsPerMeter )
+				WalkTo( pl, zone, dt, false, true );
+			else
+				Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+			return true;
+		}
+		float post[3];
+		PointOutside( pts, n, len, post );
+		if(( Vector( post[0], post[1], post[2] ) - feet ).Length2D() > 2.0f * tf_bot_escort::kUnitsPerMeter )
+			WalkTo( pl, Vector( post[0], post[1], post[2] ), dt, false, true );
+		else
+			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return true;
+	}
+	if( gi.isGuide )
+	{
+		if( gi.lagHold )
+		{
+			m_leadStoppedAt = now;
+			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );		// the lag wait (at most 6 s): the last hostage is far behind
+			return true;
+		}
+		if( now >= m_rescueLogAt )
+		{
+			m_rescueLogAt = now + 4.0f;
+			ALERT( at_console, "TFBOTH group-guide slot=%d rescuer=%d along=%.1f len=%.1f pos=(%.0f %.0f %.0f)\n", m_index, gi.rescuer, myAlong / tf_bot_escort::kUnitsPerMeter, len / tf_bot_escort::kUnitsPerMeter, feet.x, feet.y, feet.z );
+		}
+		GroupWalkAlong( pl, pts, n, myAlong, myAlong + 10.0f * tf_bot_escort::kUnitsPerMeter, dt );
+		return true;
+	}
+	// a point man: 8 m ahead of the guide, never over 15 m
+	float want = PointTargetAlong( gi.guideAlong );
+	if( want > gi.guideAlong + kPointCapU )
+		want = gi.guideAlong + kPointCapU;
+	if( myAlong < want - 1.5f * tf_bot_escort::kUnitsPerMeter )
+	{
+		GroupWalkAlong( pl, pts, n, myAlong, want, dt );
+		return true;
+	}
+	float ahead[3];
+	PointAlongPolyline( pts, n, myAlong + 10.0f * tf_bot_escort::kUnitsPerMeter, ahead );
+	Look( pl, Vector( ahead[0], ahead[1], ahead[2] + 40.0f ), dt, 1.0f );
+	Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+	return true;
+}
+
+// the rescuer of a group: collect, then hold until the group moves, then walk last behind the last hostage facing back (H185); true = this tick was decided here
+bool CTfBot::GroupRescuerStep( CBasePlayer *pl, const float ( *pts )[3], int n, float myAlong, float dt )
+{
+	namespace fs = tf_bot_flank_server;
+	using namespace tf_bot_escort;
+	const float now = gpGlobals->time;
+	fs::NoteCollectEnded( m_index );
+	fs::GroupInfo gi;
+	if( !fs::GroupInfoOf( m_index, gi ))
+		return false;
+	if( gi.state != (int)GroupState::Moving )
+	{
+		m_leadStoppedAt = now;
+		if( m_stopSince < 0.0f )
+			m_stopSince = now;
+		float ahead[3];
+		PointAlongPolyline( pts, n, myAlong + 10.0f * tf_bot_escort::kUnitsPerMeter, ahead );
+		Look( pl, Vector( ahead[0], ahead[1], ahead[2] + 40.0f ), dt, 1.0f );
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return true;
+	}
+	m_stopSince = -1.0f;
+	if( gi.guide <= 0 )
+		return false;		// no attacker left: he guides (task 83's walking lead)
+	const float want = RearTargetAlong( gi.lastAlong );
+	if( now >= m_rescueLogAt )
+	{
+		m_rescueLogAt = now + 4.0f;
+		ALERT( at_console, "TFBOTH group-rescuer slot=%d guide=%d along=%.1f want=%.1f last-hostage=%.1f\n", m_index, gi.guide, myAlong / tf_bot_escort::kUnitsPerMeter, want / tf_bot_escort::kUnitsPerMeter, gi.lastAlong / tf_bot_escort::kUnitsPerMeter );
+	}
+	if( myAlong < want - 1.0f * tf_bot_escort::kUnitsPerMeter )
+	{
+		GroupWalkAlong( pl, pts, n, myAlong, want, dt );
+		return true;
+	}
+	float back[3];
+	PointAlongPolyline( pts, n, myAlong > 10.0f * tf_bot_escort::kUnitsPerMeter ? myAlong - 10.0f * tf_bot_escort::kUnitsPerMeter : 0.0f, back );
+	Look( pl, Vector( back[0], back[1], back[2] + 40.0f ), dt, 1.0f );		// H185: covering the rear
+	Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+	return true;
+}
+
 void CTfBot::GuardStep( CBasePlayer *pl, float dt )
 {
 	namespace fs = tf_bot_flank_server;
@@ -470,13 +780,22 @@ void CTfBot::GuardStep( CBasePlayer *pl, float dt )
 // H173 / H175: may this leashed rescuer or guard engage an enemy at that place (false: he is watched, not engaged)
 bool CTfBot::RoleAllowsTarget( const Vector &enemyPos, float distToMe )
 {
-	if( !m_rescueLeash && m_role != Role::GuardRescue )
+	const bool ghostEscort = gpGlobals->time - m_ghostEscortAt < 0.6f && tf_bot_flank_server::HostagesNeedRescue();		// P15cx.11 (H196 G4): a Ghost match escort never leaves the group to chase: the guard's leash (20 m of the group, or one that hit him)
+	if( !m_rescueLeash && m_role != Role::GuardRescue && !ghostEscort )
 		return true;
 	const float now = gpGlobals->time;
 	const float toGroup = ( enemyPos - m_hostageCentre ).Length();
 	const float sinceHit = now - m_hitAt;
-	const bool guard = m_role == Role::GuardRescue;
-	const bool ok = guard ? tf_bot_escort::GuardMayFight( toGroup, sinceHit >= 0.0f && sinceHit <= tf_bot_escort::kGuardHitS ) : tf_bot_escort::RescuerMayFight( distToMe, toGroup, sinceHit, false );
+	const bool guard = m_role == Role::GuardRescue || ghostEscort;
+	bool ok = guard ? tf_bot_escort::GuardMayFight( toGroup, sinceHit >= 0.0f && sinceHit <= tf_bot_escort::kGuardHitS ) : tf_bot_escort::RescuerMayFight( distToMe, toGroup, sinceHit, false );
+	if( ghostEscort )
+	{
+		// H196 G4 (coordinator): a Ghost escort never goes more than 7 m from the centre of the group to fight, except when hit
+		Vector centre;
+		CBasePlayer *me = Player();
+		if( me && tf_bot_flank_server::GhostCentre( centre ))
+			ok = tf_bot_escort::GhostMayChase(( FeetOf( me ) - centre ).Length2D()) || ( sinceHit >= 0.0f && sinceHit <= tf_bot_escort::kGuardHitS );
+	}
 	if( now >= m_guardFightLogAt )
 	{
 		m_guardFightLogAt = now + 2.0f;
@@ -528,6 +847,14 @@ bool CTfBot::RescueRouteStep( CBasePlayer *pl, float dt )
 	const float len = PolylineLength( pts, n ), myAlong = AlongPolyline( pts, n, f3 );
 	if( myAlong >= len - 12.0f * tf_bot_escort::kUnitsPerMeter )
 		return false;		// the last stretch into the zone: the lead's own zone logic
+	if( leaveAtOnce && fs::GroupOn() && m_followers > 0 )
+	{
+		// P15cx.11 (H185, H190): the group walks out with the guide in front, the hostages behind him and this rescuer last; a Ghost match group keeps its pace (G5)
+		if( GhostPaceGate( pl, dt ))
+			return true;
+		if( GroupRescuerStep( pl, pts, n, myAlong, dt ))
+			return true;
+	}
 	// P15cx.8 (H182): the attackers clear the route, he follows behind them and never walks a stretch no teammate went through first
 	float followCap = -1.0f;
 	if( leaveAtOnce && fs::FollowOn() && m_followers > 0 )

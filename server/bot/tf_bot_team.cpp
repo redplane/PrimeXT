@@ -830,11 +830,11 @@ void AmbushSplit( CBasePlayer **rebels, int nr, const tf_bot::HostageView *views
 		for( int z = 0; z < nzAll; z++ )
 			if( tf_bot_escort_routes::ZoneRep( z ) == z )
 				repOf[clusters++] = z;
-		const int want = tf_bot_route_ambush::KeeperCount( nr, clusters );
+		const int want = tf_bot_route_ambush::KeeperCount( nr, g.ghostMatch ? clusters * 2 : clusters );		// H197 tuning: a Ghost match keeps two keepers per cluster (the Special Force group won 70 % with one)
 		for( int k = 0; k < want; k++ )
 		{
 			Vector zp;
-			if( !tf_hostage_server::ZonePoint( repOf[k], zp ))
+			if( !tf_hostage_server::ZonePoint( repOf[k % clusters], zp ))
 				continue;
 			int bi = -1;
 			float bd = 1e30f;
@@ -851,8 +851,8 @@ void AmbushSplit( CBasePlayer **rebels, int nr, const tf_bot::HostageView *views
 				break;
 			keeper[bi] = true;
 			keepers++;
-			g.holdZone[rebels[bi]->entindex()] = repOf[k];
-			ALERT( at_console, "TFBOTH keeper slot=%d zone=%d dist=%.1f ghost=%d\n", rebels[bi]->entindex(), repOf[k], bd / 39.37f, tf_ghost_server::IsGhost( rebels[bi] ) ? 1 : 0 );
+			g.holdZone[rebels[bi]->entindex()] = repOf[k % clusters];
+			ALERT( at_console, "TFBOTH keeper slot=%d zone=%d dist=%.1f ghost=%d\n", rebels[bi]->entindex(), repOf[k % clusters], bd / 39.37f, tf_ghost_server::IsGhost( rebels[bi] ) ? 1 : 0 );
 		}
 	}
 	const int routes = tf_bot_route_ambush_server::RouteCount();

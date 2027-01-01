@@ -65,17 +65,20 @@ int RadarList( RadarHostage *out, int cap );			// P15cq.7, P15cv.4: every living
 int HostageEntities( CBaseEntity **out, int max );	// the living hostage_entity entities (not dead, not rescued)
 // P15ct.7 (H96 to H104): the strict follow. StrictFollowOn: always true in the real game; the test-build cvar tf_dev_hostage_strict (default 1, 0 = the follow of before this task) for the before / after evidence
 bool StrictFollowOn( void );
+bool Rescue86( void );		// P15cx.11: the test-build cvar tf_dev_rescue_86 1 = task 86 as merged (the before of the group escort); always false in the real game
 bool Rescue83( void );		// P15cx.8: the test-build cvar tf_dev_rescue_83 1 = task 83 as merged (no follow behind the attackers, the old task gate); always false in the real game
 bool Rescue76( void );		// P15cx.7: the test-build cvar tf_dev_rescue_76 1 = task 76 as merged (the 10 m hand-over, the 2 s leader stop, two guards, no second trip); always false in the real game
 #ifdef TF_DEV_TESTS
 extern cvar_t tf_dev_rescue_76;
 extern cvar_t tf_dev_rescue_83;
+extern cvar_t tf_dev_rescue_86;
 #endif
 #ifdef TF_DEV_TESTS
 extern cvar_t tf_dev_hostage_strict;
 extern cvar_t tf_dev_hostage_zonerun;
 extern cvar_t tf_dev_hostage_walkblock;
 #endif
+void SetGuideOf( int leaderIndex, int guideSlot, const char *why );	// P15cx.11 (H190): every follower of that control leader walks behind the guide (0: back to him), in the order of his file
 int FollowersOf( int leaderIndex, CNpcHostage **out, int cap );	// the living hostages that follow that player, by their place in his file (the order they started following)
 void NoteHandover( void );					// H104: one hostage was handed over to another Special Force member (counted per round, logged with the next round start)
 int Handovers( void );
