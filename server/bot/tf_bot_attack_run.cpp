@@ -168,6 +168,31 @@ void CTfBot::AttackStep( CBasePlayer *pl, float dt )
 	ToArr( feet, f3 );
 	const float len = PolylineLength( pts, n ), myAlong = AlongPolyline( pts, n, f3 );
 	const AttackPhase ph = (AttackPhase)m_attackPhase;
+	// P15cx.8 (H182, C2): a clearer for a leading rescuer holds when he is more than 30 m ahead of the rescuer and goes on within 20 m
+	if( fs::ClearForOf( m_index ) > 0 && ph != AttackPhase::HoldZone && m_attackHeadZone )
+	{
+		float ra = 0.0f;
+		if( fs::RescuerAlong( group, route, ra ))
+		{
+			const bool was = m_clearHolding;
+			m_clearHolding = ClearerHolds( myAlong - ra, m_clearHolding );
+			if( m_clearHolding != was && now >= m_clearLogAt - 1.0f )
+			{
+				m_clearLogAt = now + 1.0f;
+				ALERT( at_console, "TFBOTH clearer slot=%d for=%d ahead=%.1f move=%s\n", m_index, fs::ClearForOf( m_index ), ( myAlong - ra ) / tf_bot_escort::kUnitsPerMeter, m_clearHolding ? "hold" : "go" );
+			}
+			if( m_clearHolding )
+			{
+				float ahead[3];
+				PointAlongPolyline( pts, n, myAlong + 10.0f * tf_bot_escort::kUnitsPerMeter, ahead );
+				Look( pl, Vector( ahead[0], ahead[1], ahead[2] + 40.0f ), dt, 1.0f );
+				Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+				return;
+			}
+		}
+		else
+			m_clearHolding = false;
+	}
 	Vector zone( 0, 0, 0 );
 	const int zn = tf_bot_escort_routes::ZoneOf( group );
 	const bool haveZone = zn >= 0 && tf_hostage_server::ZonePoint( zn, zone );
@@ -399,7 +424,8 @@ void CTfBot::GuardStep( CBasePlayer *pl, float dt )
 	if( mv == GuardMove::Ahead && rp )
 	{
 		Vector target;
-		if( AheadOf( rescuer, FeetOf( rp ), kGuardAheadU, target ) && ( target - feet ).Length2D() > 90.0f )
+		const float aheadU = fs::ClearForOf( m_index ) == rescuer ? kGuardClearAheadU : kGuardAheadU;		// P15cx.8 (C4): a guard that clears walks 15 m ahead
+		if( AheadOf( rescuer, FeetOf( rp ), aheadU, target ) && ( target - feet ).Length2D() > 90.0f )
 		{
 			WalkTo( pl, target, dt, false, true );
 			return;
@@ -502,6 +528,49 @@ bool CTfBot::RescueRouteStep( CBasePlayer *pl, float dt )
 	const float len = PolylineLength( pts, n ), myAlong = AlongPolyline( pts, n, f3 );
 	if( myAlong >= len - 12.0f * tf_bot_escort::kUnitsPerMeter )
 		return false;		// the last stretch into the zone: the lead's own zone logic
+	// P15cx.8 (H182): the attackers clear the route, he follows behind them and never walks a stretch no teammate went through first
+	float followCap = -1.0f;
+	if( leaveAtOnce && fs::FollowOn() && m_followers > 0 )
+	{
+		const float front = fs::FrontOf( m_index );
+		int otherBots = 0, humans = 0;
+		fs::SfCounts( m_index, otherBots, humans );
+		const bool onlyHumans = fs::ClearerCount( m_index ) == 0 && ( otherBots > 0 || humans > 0 );		// nobody is left who can clear (no attacker, guard or human): after 20 s of waiting the rescuers must go (logged no-clearer-left)
+		if( onlyHumans )
+		{
+			if( m_followHoldSince < 0.0f )
+				m_followHoldSince = now;
+		}
+		else
+			m_followHoldSince = -1.0f;
+		FollowIn fin = { myAlong, front, otherBots == 0 && humans == 0, onlyHumans, m_followHoldSince >= 0.0f ? now - m_followHoldSince : 0.0f };
+		GoAloneWhy why = GoAloneWhy::None;
+		const FollowMove mv = RescuerFollow( fin, &why );
+		fs::NoteHeld( m_index, mv == FollowMove::Hold, now );
+		if( (int)mv != m_followMove || now >= m_followLogAt )
+		{
+			if( mv == FollowMove::GoAlone && (int)mv != m_followMove )
+				ALERT( at_console, "TFBOTH follow slot=%d route=%d my=%.1f front=%.1f gap=%.1f move=alone why=%s\n", m_index, choice, myAlong / tf_bot_escort::kUnitsPerMeter, front / tf_bot_escort::kUnitsPerMeter, ( front - myAlong ) / tf_bot_escort::kUnitsPerMeter, why == GoAloneWhy::NoBotTeammate && humans == 0 ? "no-clearer-left" : GoAloneWhyName( why ));
+			else if( now >= m_followLogAt )
+				ALERT( at_console, "TFBOTH follow slot=%d route=%d my=%.1f front=%.1f gap=%.1f move=%s why=%s\n", m_index, choice, myAlong / tf_bot_escort::kUnitsPerMeter, front / tf_bot_escort::kUnitsPerMeter, ( front - myAlong ) / tf_bot_escort::kUnitsPerMeter, mv == FollowMove::Walk ? "walk" : ( mv == FollowMove::Hold ? "hold" : "alone" ), mv == FollowMove::Hold ? ( front < 0.0f ? "no-clearer" : "behind-front" ) : GoAloneWhyName( why ));
+			m_followMove = (int)mv;
+			m_followLogAt = now + 2.0f;
+		}
+		if( mv == FollowMove::Hold )
+		{
+			// he waits behind the cleared front with his followers and looks along the route
+			m_leadStoppedAt = now;
+			float ahead[3];
+			PointAlongPolyline( pts, n, myAlong + 10.0f * tf_bot_escort::kUnitsPerMeter, ahead );
+			Look( pl, Vector( ahead[0], ahead[1], ahead[2] + 40.0f ), dt, 1.0f );
+			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+			return true;
+		}
+		if( mv == FollowMove::Walk )
+			followCap = FollowTargetAlong( front );
+	}
+	else if( m_followers <= 0 )
+		fs::NoteHeld( m_index, false, now );
 	// on a route that is not clear he does not pass its middle (until it is, or the wait of 20 s is spent)
 	const RouteState st = fs::RouteStateOf( group, choice );
 	float mid[3];
@@ -540,6 +609,8 @@ bool CTfBot::RescueRouteStep( CBasePlayer *pl, float dt )
 		else if( stalled > 8.0f )
 			aheadU = 20.0f * tf_bot_escort::kUnitsPerMeter;
 	}
+	if( followCap >= 0.0f && followCap - myAlong < aheadU )
+		aheadU = followCap - myAlong > 2.0f * tf_bot_escort::kUnitsPerMeter ? followCap - myAlong : 2.0f * tf_bot_escort::kUnitsPerMeter;
 	PointAlongPolyline( pts, n, myAlong + aheadU, target );
 	if( tf_hostage_server::ZoneDistance( Vector( target[0], target[1], target[2] )) < kZoneKeepOutU )
 		PointOutside( pts, n, len, target );

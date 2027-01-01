@@ -875,7 +875,11 @@ private:
 	int m_callEnt = 0, m_callFails = 0, m_leadZone = -1, m_followerEnt[8] = {}, m_gotoEnt = 0;
 	// P15ct.5: the escort plan of a hostage round
 	Vector m_leadFightFrom = Vector( 0, 0, 0 );		// P15cx.7: where the leader's fight began (the metres walked during it are logged)
-	bool m_rescuerStrayed = false;			// P15cx.7 (H181): since Live this rescuer hunted, chased or fought beyond the leash
+	bool m_rescuerStrayed = false;
+	bool m_clearHolding = false;				// P15cx.8: a clearer holds (more than 30 m ahead of the rescuer)
+	float m_followHoldSince = -1.0f, m_followLogAt = 0.0f, m_clearLogAt = 0.0f, m_gateCoverSince = -1.0f, m_gateLogAt = 0.0f;
+	int m_followMove = -1;
+	void RescuerTaskGate( void );				// P15cx.8: a rescuer in his mission role is not pulled away by hunt / answer / cover tasks			// P15cx.7 (H181): since Live this rescuer hunted, chased or fought beyond the leash
 	float m_at30Gain[2] = {};				// P15cx.7: his group distance 5 s before the at30 check
 	float m_leadStoppedAt = -100.0f, m_leadFightSince = -1.0f, m_leadFightSeenAt = -100.0f, m_leadLogAt = 0.0f, m_escortLogAt = 0.0f, m_flankWaitSince = -1.0f, m_flankPaceLogAt = 0.0f, m_escortStandAt = -100.0f;
 	bool m_flankerPush = false;

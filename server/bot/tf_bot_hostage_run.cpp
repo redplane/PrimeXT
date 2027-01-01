@@ -834,6 +834,47 @@ void CTfBot::HostageCallStep( CBasePlayer *pl, float dt )
 	Send( pl, 0.0f, 0.0f, 0.0f, buttons, dt );
 }
 
+// P15cx.8 (the rescuers-strayed defect): the hunt of a last-known spot, the answer to a heard shot and a long cover do not pull a rescuer away from his hostages
+void CTfBot::RescuerTaskGate( void )
+{
+	namespace fs = tf_bot_flank_server;
+	if( !m_hostageActive || !fs::FollowOn() || !fs::IsRescuer( m_index ) || ( m_role != Role::Rescue && m_role != Role::LeadOut ))
+	{
+		m_gateCoverSince = -1.0f;
+		return;
+	}
+	const float now = gpGlobals->time;
+	const char *what = nullptr;
+	if( m_tasks.Has( TaskId::HuntEnemy ))
+	{
+		m_tasks.Remove( TaskId::HuntEnemy );
+		what = "hunt";
+	}
+	if( m_tasks.Has( TaskId::AnswerHit ))
+	{
+		m_tasks.Remove( TaskId::AnswerHit );
+		what = "answer";
+	}
+	if( m_tasks.Has( TaskId::SeekCover ))
+	{
+		if( m_gateCoverSince < 0.0f )
+			m_gateCoverSince = now;
+		else if( now - m_gateCoverSince > 2.0f )
+		{
+			m_tasks.Remove( TaskId::SeekCover );
+			m_gateCoverSince = -1.0f;
+			what = "cover-cut";
+		}
+	}
+	else
+		m_gateCoverSince = -1.0f;
+	if( what && now >= m_gateLogAt )
+	{
+		m_gateLogAt = now + 1.0f;
+		ALERT( at_console, "TFBOTH rescuer-gate slot=%d refused=%s\n", m_index, what );
+	}
+}
+
 bool CTfBot::NewRescueRules( void ) const
 {
 	return tf_bot_flank_server::GuardsOn();
