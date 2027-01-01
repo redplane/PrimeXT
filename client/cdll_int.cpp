@@ -43,6 +43,7 @@
 #include "tf_npc_ground_draw.h"
 #include "tf_version_client.h"
 #include "tf_debug_cvars_client.h"
+#include "tf_loadout_client.h"	// P15da.2
 void TF_MuzzleFlash_Init( void );	// entity.cpp (P13t)
 #include <memory>
 
@@ -353,6 +354,7 @@ extern "C" void DLLEXPORT HUD_Frame( double time )
 	// run anti (_-=ZhekA=-_) system for Xash3D engine
 	gEngfuncs.VGui_ViewportPaintBackground( VGUI_GetRect( ));
 	TF_Version_Frame();	// P15ax.5: the _tfver userinfo key follows tf_dev_client_version (test build)
+	TF_Loadout_Frame( time );	// P15da.2
 	TF_DebugCvars_Frame( time );	// P15bz.2: the real game forces the debug display cvars off
 	CDebugVisualizer::GetInstance().RunFrame();
 }

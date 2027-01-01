@@ -31,6 +31,7 @@
 #include "tf_name_tags_client.h"	// P15ca.20
 #include "tf_hostage_hp_client.h"	// P15cu.1
 #include "tf_vip_rules.h"
+#include "tf_loadout_client.h"	// P15da.2
 
 // CHud message handlers
 DECLARE_HUDMESSAGE( Logo );
@@ -184,6 +185,7 @@ int CHud :: MsgFunc_ViewMode( const char *pszName, int iSize, void *pbuf )
 int CHud :: MsgFunc_InitHUD( const char *pszName, int iSize, void *pbuf )
 {
 	TF_FlashEffect_Reset();	// P15ag
+	TF_Loadout_OnInitHUD();	// P15da.2: the profile of this map goes to the server (once per map)
 	// prepare all hud data
 	HUDLIST *pList = m_pHudList;
 

@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "YesNoMessageBox.h"
 #include "Field.h"
 #include "tf_loadout_profile.h"
+#include "tf_loadout_ui.h"
 #include "tf_menu_style.h"
 #include <string>
 #include <vector>
@@ -61,6 +62,19 @@ public:
 	const tf_loadout_choice::UiState &ServerState( void ) const { return m_state; }
 	int InUseTab( void ) const { return m_inUse; }		// 0-2, -1 unknown
 	bool UseNowEnabled( void ) const;
+
+	// P15da.2: the Change button (in a game only): the list of saved profiles, the confirm box with the preview, the server's answer.
+	// true = done, false = refused (the hint line says why). The widgets and tf_dev_loadoutmenu call exactly these.
+	enum class Overlay { None, Picker, Confirm };
+	bool OnChangeOpen( void );				// the button: opens the list (enabled button only)
+	bool OnChangePick( int index );				// a row of the list (0-based); the profile in use and an invalid one are refused; a valid one opens the confirm box
+	bool OnChangeYes( void );				// the confirm box's Yes: asks the client (tf_loadout_profile_change), which asks the server
+	void OnChangeNo( void );				// the confirm box's No: back to the list, nothing sent
+	void OnChangeCancel( void );				// the list's Cancel: closes it, nothing sent
+	Overlay GetOverlay( void ) const { return m_overlay; }
+	tf_loadout_lock::ButtonWhy ChangeWhy( void ) const { return tf_loadout_lock::ButtonFor( m_prof ).why; }
+	int ChangesLeft( void ) const { return m_prof.left; }
+	const char *ChangeNote( void ) const { return m_changeNote; }
 	bool OnTabKey( int tab );				// P15az.3: the key path (1, 2, 3): select, ask the server, close; true = handled
 	bool TranslucentNow( void ) const { return m_mode == Mode::InGame; }	// P15az.3: over a game the see-through colour set is used
 	bool RenderWorldOwned( void ) const { return m_renderWorldOwned; }
@@ -84,11 +98,31 @@ private:
 	void SetStatus( const char *text, bool warn = false );
 	void PollState( void );					// the cvar tf_loadout_state (the server's verdict) changed: show it
 	void RefreshState( void );				// the in-game lines under the rows
+	void RecomputeView( void );				// P15da.2: which profile the in-game screen shows (the registered one)
+	void OnProfileState( const tf_loadout_lock::UiState &s );	// P15da.2: the client's tf_loadout_profile_state changed
+	void RefreshChange( void );				// the Change button, its hint and the two overlays
+	void CloseOverlays( void );
+	void FillConfirm( void );
+	void SetChangeNote( const char *text, bool warn );
+	CMenuAction &MkOv( CMenuAction &a, const char *text, int x, int y, int w, int h, unsigned int color, unsigned int focus, bool inactive );	// an overlay widget: opaque colours (never softened)
 	void ApplyLook( void );					// P15az.3: the colour set of every filled widget for the current mode
 	unsigned int Look( unsigned int color ) const { return TranslucentNow() ? tf_menu_style::ingame::Soften( color ) : color; }
 	void RestoreRenderWorld( void );
 	CMenuAction &Mk( CMenuAction &a, const char *text, int x, int y, int w, int h, unsigned int color = 0, unsigned int focus = 0, bool inactive = false );
 	const tf_loadout_profile::Profile *Selected( void ) const;
+
+	// P15da.2
+	tf_loadout_lock::UiState m_prof;			// the client's mirror of the server's answer (tf_loadout_profile_state)
+	int m_viewIndex = -1;					// in a game: the index in m_store of the profile shown (-1 = a rebuilt one or none)
+	bool m_viewLocked = false;				// the registered set matches no saved profile: m_lockedView is shown
+	tf_loadout_profile::Profile m_lockedView;
+	Overlay m_overlay = Overlay::None;
+	int m_pickIndex = -1;
+	CMenuAction m_btnChange, m_changeHint;
+	CMenuAction m_ovBack, m_pickPanel, m_pickTitle, m_pickRow[tf_loadout_profile::kMaxProfiles], m_pickCancel;
+	CMenuAction m_cfPanel, m_cfTitle, m_cfLine[6], m_cfYes, m_cfNo;
+	char m_changeLabel[32] = "", m_changeHintText[160] = "", m_changeNote[160] = "", m_pickTitleText[48] = "Choose a profile", m_pickText[tf_loadout_profile::kMaxProfiles][140] = {}, m_cfTitleText[140] = "", m_cfText[6][200] = {};
+	bool m_changeNoteWarn = false;
 
 	tf_loadout_profile::Store m_store;
 	std::string m_dir;

@@ -75,6 +75,11 @@ void CbRename( CMenuBaseItem *s, void * ) { Me( s )->BeginEdit( CTFLoadoutMenu::
 void CbDelete( CMenuBaseItem *s, void * ) { Me( s )->OnDeleteAsk(); }
 void CbBack( CMenuBaseItem *s, void * ) { Me( s )->Close(); }
 void CbUse( CMenuBaseItem *s, void * ) { Me( s )->OnUseNow(); }
+void CbChange( CMenuBaseItem *s, void * ) { Me( s )->OnChangeOpen(); }
+void CbPick( CMenuBaseItem *s, void *ex ) { Me( s )->OnChangePick( (int)(intptr_t)ex ); }
+void CbPickCancel( CMenuBaseItem *s, void * ) { Me( s )->OnChangeCancel(); }
+void CbYes( CMenuBaseItem *s, void * ) { Me( s )->OnChangeYes(); }
+void CbNo( CMenuBaseItem *s, void * ) { Me( s )->OnChangeNo(); }
 void CbNameOk( CMenuBaseItem *s, void * ) { Me( s )->OnNameOk(); }
 void CbNameCancel( CMenuBaseItem *s, void * ) { Me( s )->OnNameCancel(); }
 }
@@ -99,6 +104,14 @@ CMenuAction &CTFLoadoutMenu::Mk( CMenuAction &a, const char *text, int x, int y,
 	}
 	if( inactive )
 		a.iFlags |= QMF_INACTIVE;
+	return a;
+}
+
+CMenuAction &CTFLoadoutMenu::MkOv( CMenuAction &a, const char *text, int x, int y, int w, int h, unsigned int color, unsigned int focus, bool inactive )
+{
+	Mk( a, text, x, y, w, h, 0, 0, inactive );
+	if( color )
+		a.SetBackground( color, focus ? focus : color );	// opaque: the list and the box are read over the game, they are not in m_filled (Look never softens them)
 	return a;
 }
 
@@ -265,6 +278,40 @@ void CTFLoadoutMenu::_Init()
 	m_useHint.colorBase = Dim();
 	m_useHint.charSize = kRowCharHeight;
 
+	// P15da.2: the Change button (in a game, beside the profile name), its hint line, the list of profiles and the confirm box (drawn last, over everything)
+	Mk( m_btnChange, m_changeLabel, 664, 16, 200, 32, Button(), ButtonFocus());
+	m_btnChange.onReleased = CbChange;
+	Mk( m_changeHint, m_changeHintText, 262, 54, 738, 30, 0, 0, true );
+	m_changeHint.eTextAlignment = QM_LEFT;
+	m_changeHint.colorBase = Dim();
+	MkOv( m_ovBack, "", 0, 0, 1024, 768, PackRGBA( 0, 0, 0, 165 ), PackRGBA( 0, 0, 0, 165 ), false );	// swallows the clicks on the screen below while a list or a box is open
+	MkOv( m_pickPanel, "", 262, 96, 500, 508, PackRGBA( 26, 30, 26, 255 ), PackRGBA( 26, 30, 26, 255 ), true );	// opaque: the screen below must not show through the list
+	MkOv( m_pickTitle, m_pickTitleText, 278, 104, 468, 32, 0, 0, true );
+	m_pickTitle.eTextAlignment = QM_LEFT;
+	m_pickTitle.colorBase = Amber();
+	for( int i = 0; i < kMaxProfiles; i++ )
+	{
+		MkOv( m_pickRow[i], m_pickText[i], 278, 144 + i * 40, 468, 36, Button(), ButtonFocus(), false );
+		m_pickRow[i].eTextAlignment = QM_LEFT;
+		m_pickRow[i].onReleased = CEventCallback( CbPick, (void *)(intptr_t)i );
+	}
+	MkOv( m_pickCancel, "Cancel", 626, 556, 120, 34, Button(), ButtonFocus(), false );
+	m_pickCancel.onReleased = CbPickCancel;
+	MkOv( m_cfPanel, "", 112, 196, 800, 318, PackRGBA( 26, 30, 26, 255 ), PackRGBA( 26, 30, 26, 255 ), true );
+	MkOv( m_cfTitle, m_cfTitleText, 128, 206, 768, 34, 0, 0, true );
+	m_cfTitle.eTextAlignment = QM_LEFT;
+	m_cfTitle.colorBase = Amber();
+	for( int i = 0; i < 6; i++ )
+	{
+		MkOv( m_cfLine[i], m_cfText[i], 128, 252 + ( i / 2 ) * 58 + ( i % 2 ) * 24, 768, 22, 0, 0, true );
+		m_cfLine[i].eTextAlignment = QM_LEFT;
+		m_cfLine[i].colorBase = i % 2 ? Dim() : Text();
+	}
+	MkOv( m_cfYes, "Yes", 620, 464, 120, 36, Button(), ButtonFocus(), false );
+	MkOv( m_cfNo, "No", 756, 464, 120, 36, Button(), ButtonFocus(), false );
+	m_cfYes.onReleased = CbYes;
+	m_cfNo.onReleased = CbNo;
+
 	m_confirm.Link( this );
 	m_alert.Link( this );
 	m_confirm.onPositive = VoidCb( &CTFLoadoutMenu::OnDeleteYes );
@@ -285,6 +332,13 @@ void CTFLoadoutMenu::_Init()
 	AddItem( m_editLabel ); AddItem( m_editField ); AddItem( m_editOk ); AddItem( m_editCancel ); AddItem( m_editMsg );
 	AddItem( m_statusLine );
 	AddItem( m_inUseLine ); AddItem( m_stateLine ); AddItem( m_btnUse ); AddItem( m_useHint );
+	AddItem( m_btnChange ); AddItem( m_changeHint );
+	AddItem( m_ovBack ); AddItem( m_pickPanel ); AddItem( m_pickTitle );
+	for( int i = 0; i < kMaxProfiles; i++ ) AddItem( m_pickRow[i] );
+	AddItem( m_pickCancel );
+	AddItem( m_cfPanel ); AddItem( m_cfTitle );
+	for( int i = 0; i < 6; i++ ) AddItem( m_cfLine[i] );
+	AddItem( m_cfYes ); AddItem( m_cfNo );
 }
 
 void CTFLoadoutMenu::_VidInit()
@@ -329,6 +383,14 @@ void CTFLoadoutMenu::_VidInit()
 		m_filterBtn[f].charSize = st::kRowCharHeight;
 	}
 	m_useHint.font = m_rowFont;
+	m_changeHint.font = m_rowFont;
+	m_changeHint.charSize = st::kRowCharHeight;
+	m_pickTitle.font = m_rowFont;
+	m_cfTitle.font = m_rowFont;
+	for( int i = 0; i < kMaxProfiles; i++ )
+		m_pickRow[i].font = m_rowFont;
+	for( int i = 0; i < 6; i++ )
+		m_cfLine[i].font = m_smallFont;
 	m_stateLine.font = m_rowFont;
 	m_stateLine.charSize = st::kRowCharHeight;
 	Refresh();
@@ -344,13 +406,57 @@ void CTFLoadoutMenu::SetStatus( const char *text, bool warn )
 
 const Profile *CTFLoadoutMenu::Selected( void ) const
 {
+	if( m_mode == Mode::InGame )	// P15da.2 (AC3): the profile the server registered, not the one the file says now
+	{
+		if( m_viewLocked )
+			return &m_lockedView;
+		return m_viewIndex >= 0 && m_viewIndex < (int)m_store.profiles.size() ? &m_store.profiles[m_viewIndex] : nullptr;
+	}
 	return m_store.selectedProfile >= 0 && m_store.selectedProfile < (int)m_store.profiles.size() ? &m_store.profiles[m_store.selectedProfile] : nullptr;
 }
 
 void CTFLoadoutMenu::PushWire( void )
 {
 	// the client reads the file once at its own start; a menu change reaches a running connection and the next connect through this cvar
-	EngFuncs::CvarSetString( kUserInfoKey, WireForSelected( m_store ).c_str());
+	const Profile *p = Selected();
+	EngFuncs::CvarSetString( kUserInfoKey, m_mode == Mode::InGame ? ( p ? WireForLoadout( *p, p->selectedLoadout ).c_str() : "" ) : WireForSelected( m_store ).c_str());
+}
+
+// P15da.2 (AC3, AC13, L12): in a game the screen shows the profile of the registered set: the first saved profile with the same 3 loadouts (matched by tag, never by name);
+// with no match a read-only profile rebuilt from the 3 wires the server sent; before any answer (or on a server that never answers) the file's selected profile, as before.
+void CTFLoadoutMenu::RecomputeView( void )
+{
+	m_viewLocked = false;
+	m_viewIndex = m_store.selectedProfile;
+	if( m_mode != Mode::InGame )
+		return;
+	if( m_prof.phase == tf_loadout_lock::Phase::Unsupported || m_prof.phase == tf_loadout_lock::Phase::Waiting || !( m_prof.flags & tf_loadout_lock::kFlagHasSet ))
+		return;
+	tf_loadout_lock::ProfileSet set;
+	tf_loadout_lock::Clear( set );
+	for( int i = 0; i < 3; i++ )
+	{
+		char name[32];
+		snprintf( name, sizeof( name ), "tf_loadout_profile_w%d", i + 1 );
+		snprintf( set.wire[i], sizeof( set.wire[i] ), "%s", EngFuncs::GetCvarString( name ));
+	}
+	set.selected = atoi( EngFuncs::GetCvarString( "tf_loadout_profile_sel" ));
+	if( set.selected < 0 || set.selected > 2 )
+		set.selected = 0;
+	if( tf_loadout_lock::SetIsEmpty( set ))
+	{
+		m_viewIndex = -1;	// he registered with no profile
+		return;
+	}
+	const int idx = tf_loadout_lock::FindViewProfile( m_store, tf_loadout_lock::SetTag( set ));
+	if( idx >= 0 )
+	{
+		m_viewIndex = idx;
+		return;
+	}
+	m_viewIndex = -1;
+	m_viewLocked = true;
+	m_lockedView = tf_loadout_lock::ProfileFromWires( set );
 }
 
 void CTFLoadoutMenu::ReloadFile( void )
@@ -361,6 +467,7 @@ void CTFLoadoutMenu::ReloadFile( void )
 	if( !m_haveDir )
 	{
 		SetStatus( "No folder for your loadouts could be found; changes are kept only until you quit", true );
+		RecomputeView();
 		return;
 	}
 	const LoadReport rep = LoadFile( m_dir, m_store );
@@ -391,6 +498,7 @@ void CTFLoadoutMenu::ReloadFile( void )
 		}
 		break;
 	}
+	RecomputeView();
 	PushWire();
 }
 
@@ -426,8 +534,11 @@ void CTFLoadoutMenu::Save( void )
 void CTFLoadoutMenu::Show()
 {
 	SetStatus( "" );
-	ReloadFile();
 	m_mode = InGameNow() ? Mode::InGame : Mode::PreJoin;
+	m_prof = tf_loadout_lock::ParseUiState( EngFuncs::GetCvarString( "tf_loadout_profile_state" ));
+	m_changeNote[0] = 0;
+	CloseOverlays();
+	ReloadFile();
 	if( m_mode == Mode::PreJoin && !g_fromCreate )
 		EngFuncs::CvarSetString( tf_vip_rules::kBanCvar, "" );	// P15ba.4: the main menu knows no map: nothing is marked
 	g_fromCreate = false;
@@ -473,6 +584,7 @@ void CTFLoadoutMenu::RestoreRenderWorld( void )
 
 void CTFLoadoutMenu::Hide()
 {
+	CloseOverlays();
 	RestoreRenderWorld();
 	CMenuFramework::Hide();
 }
@@ -495,6 +607,26 @@ void CTFLoadoutMenu::Close( void )
 
 bool CTFLoadoutMenu::KeyDown( int key )
 {
+	if( m_mode == Mode::InGame && m_overlay != Overlay::None )	// P15da.2: a list or a box is open: Esc backs out of it (nothing sent), the B binding closes the screen, the mouse works, every other key is swallowed
+	{
+		if( UI::Key::IsEscape( key ))
+		{
+			if( m_overlay == Overlay::Confirm )
+				OnChangeNo();
+			else
+				OnChangeCancel();
+			return true;
+		}
+		const char *bound = EngFuncs::KEY_GetBinding( key );
+		if( bound && !stricmp( bound, "tf_loadout_menu" ))
+		{
+			Close();
+			return true;
+		}
+		if( key < K_MWHEELUP )
+			return true;
+		return CMenuFramework::KeyDown( key );
+	}
 	if( m_edit == Edit::None )
 	{
 		// P15az.3: 1, 2, 3 (and the keypad twins) pick a loadout; the screen owns the digits, so the slot binds behind it do not fire
@@ -585,6 +717,11 @@ void CTFLoadoutMenu::PollState( void )
 		Close();	// P15az.3: no answer within a second of the key: the game goes on (a refusal is also printed by the server)
 		return;
 	}
+	{
+		const tf_loadout_lock::UiState ps = tf_loadout_lock::ParseUiState( EngFuncs::GetCvarString( "tf_loadout_profile_state" ));
+		if( ps.seq != m_prof.seq || ps.mapSeq != m_prof.mapSeq )
+			OnProfileState( ps );
+	}
 	const UiState s = ParseState( EngFuncs::GetCvarString( "tf_loadout_state" ));
 	if( s.sequence == m_state.sequence && s.verdict == m_state.verdict && s.event == m_state.event && s.tag == m_state.tag )
 		return;
@@ -624,13 +761,9 @@ void CTFLoadoutMenu::RefreshState( void )
 	m_inUse = -1;
 	if( in && p && m_state.tag )
 	{
-		tf_loadout_profile::Store t = m_store;
 		for( int l = 0; l < kLoadouts && m_inUse < 0; l++ )
-		{
-			t.profiles[t.selectedProfile].selectedLoadout = l;
-			if( (int)WireTag( WireForSelected( t ).c_str()) == m_state.tag )
+			if( (int)WireTag( WireForLoadout( *p, l ).c_str()) == m_state.tag )
 				m_inUse = l;
-		}
 	}
 	if( m_inUse >= 0 )
 		snprintf( m_inUseText, sizeof( m_inUseText ), "In use now: Loadout %d", m_inUse + 1 );
@@ -689,16 +822,27 @@ void CTFLoadoutMenu::Refresh( void )
 	if( p )
 	{
 		char shown[48];
-		FitText( p->name.c_str(), 26, shown, sizeof( shown ));
-		snprintf( m_profText, sizeof( m_profText ), "Profile: %s", shown );
+		FitText( p->name.c_str(), pre ? 26 : 40, shown, sizeof( shown ));
+		if( m_viewLocked && !pre )
+			snprintf( m_profText, sizeof( m_profText ), "%s", shown );	// "Previous profile (locked on this map)" reads whole
+		else
+			snprintf( m_profText, sizeof( m_profText ), "Profile: %s", shown );
 	}
 	else
 		snprintf( m_profText, sizeof( m_profText ), "No profile" );
+	{
+		// P15da.2: in a game the name has the room of the hidden < > buttons (the Change button sits at 664)
+		m_profLabel.pos.x = ( pre ? 300 : 262 ) + m_shift;
+		m_profLabel.size.w = pre ? 250 : 394;
+		m_profLabel.CalcPosition();
+		m_profLabel.CalcSizes();
+	}
 	m_profPrev.SetVisibility( pre && m_store.profiles.size() > 1 );
 	m_profNext.SetVisibility( pre && m_store.profiles.size() > 1 );
 	m_btnNew.SetVisibility( pre );
 	m_btnRename.SetVisibility( pre && p );
 	m_btnDelete.SetVisibility( pre && p );
+	RefreshChange();
 	m_editLabel.SetVisibility( editing );
 	m_editField.SetVisibility( editing );
 	m_editOk.SetVisibility( editing );
@@ -1204,6 +1348,22 @@ bool CTFLoadoutMenu::OnTab( int loadout )
 			return false;
 		}
 	}
+	if( m_mode == Mode::InGame )	// P15da.2: the tab of the profile shown (a saved one keeps the tab in the file, a locked one only here); the file's selected profile is never touched
+	{
+		Profile *vp = m_viewLocked ? &m_lockedView : ( m_viewIndex >= 0 && m_viewIndex < (int)m_store.profiles.size() ? &m_store.profiles[m_viewIndex] : nullptr );
+		if( !vp || loadout < 0 || loadout >= kLoadouts )
+		{
+			SetStatus( "Create a profile first", true );
+			return false;
+		}
+		vp->selectedLoadout = loadout;
+		if( m_viewLocked )
+			PushWire();
+		else
+			Save();
+		Refresh();
+		return true;
+	}
 	if( !SelectLoadout( m_store, loadout ))
 	{
 		SetStatus( "Create a profile first", true );
@@ -1362,6 +1522,210 @@ void CTFLoadoutMenu::OnDeleteYes( void )
 	OnProfileDelete();
 }
 
+// ---- P15da.2: the Change button, the list of profiles, the confirm box
+
+void CTFLoadoutMenu::SetChangeNote( const char *text, bool warn )
+{
+	snprintf( m_changeNote, sizeof( m_changeNote ), "%s", text ? text : "" );
+	m_changeNoteWarn = warn;
+}
+
+void CTFLoadoutMenu::CloseOverlays( void )
+{
+	m_overlay = Overlay::None;
+	m_pickIndex = -1;
+}
+
+// the button (label, greyed), its hint line (the reason it is greyed, else the last answer) and the list / box widgets
+void CTFLoadoutMenu::RefreshChange( void )
+{
+	const bool in = m_mode == Mode::InGame;
+	const tf_loadout_lock::ChangeButton b = tf_loadout_lock::ButtonFor( m_prof );
+	snprintf( m_changeLabel, sizeof( m_changeLabel ), "%s", b.label );
+	m_btnChange.SetVisibility( in );
+	m_btnChange.SetGrayed( b.why != tf_loadout_lock::ButtonWhy::Enabled );
+	const char *hint = b.hint[0] ? b.hint : m_changeNote;
+	snprintf( m_changeHintText, sizeof( m_changeHintText ), "%s", hint );
+	m_changeHint.colorBase = b.hint[0] || m_changeNoteWarn ? st::Warn() : st::Good();
+	m_changeHint.SetVisibility( in && hint[0] );
+
+	const bool pick = in && m_overlay == Overlay::Picker, confirm = in && m_overlay == Overlay::Confirm;
+	m_ovBack.SetVisibility( pick || confirm );
+	m_pickPanel.SetVisibility( pick );
+	m_pickTitle.SetVisibility( pick );
+	m_pickCancel.SetVisibility( pick );
+	const unsigned inUseTag = ( m_prof.flags & tf_loadout_lock::kFlagHasSet ) ? m_prof.tag : 0;
+	for( int i = 0; i < kMaxProfiles; i++ )
+	{
+		const bool has = pick && i < (int)m_store.profiles.size();
+		m_pickRow[i].SetVisibility( has );
+		if( !has )
+			continue;
+		const Profile &p = m_store.profiles[i];
+		const tf_loadout_lock::PickerRow r = tf_loadout_lock::PickerRowFor( p, i == m_viewIndex ? inUseTag : 0 );	// only the profile shown is "In use"; a twin with the same loadouts is "Same profile" for the server
+		char nm[32];
+		FitText( p.name.c_str(), 24, nm, sizeof( nm ));
+		snprintf( m_pickText[i], sizeof( m_pickText[i] ), r.note[0] ? "%s    (%s)" : "%s", nm, r.note );
+		const unsigned base = r.inUse ? st::CellInLoadout() : ( r.pickable ? st::Button() : st::Graphite());
+		m_pickRow[i].SetBackground( base, r.pickable ? st::ButtonFocus() : base );
+		m_pickRow[i].colorBase = r.pickable ? st::Text() : ( r.inUse ? st::Amber() : st::Dim());
+	}
+	m_cfPanel.SetVisibility( confirm );
+	m_cfTitle.SetVisibility( confirm );
+	m_cfYes.SetVisibility( confirm );
+	m_cfNo.SetVisibility( confirm );
+	for( int i = 0; i < 6; i++ )
+		m_cfLine[i].SetVisibility( confirm );
+}
+
+void CTFLoadoutMenu::FillConfirm( void )
+{
+	if( m_pickIndex < 0 || m_pickIndex >= (int)m_store.profiles.size())
+		return;
+	const Profile &p = m_store.profiles[m_pickIndex];
+	char nm[40];
+	FitText( p.name.c_str(), 30, nm, sizeof( nm ));
+	tf_loadout_lock::ConfirmTitle( nm, m_prof.left, m_cfTitleText, sizeof( m_cfTitleText ));
+	for( int l = 0; l < kLoadouts; l++ )
+	{
+		tf_loadout_lock::PreviewLine( p, l, 0, m_cfText[l * 2], sizeof( m_cfText[0] ));
+		tf_loadout_lock::PreviewLine( p, l, 1, m_cfText[l * 2 + 1], sizeof( m_cfText[0] ));
+		m_cfLine[l * 2].colorBase = l == p.selectedLoadout ? st::Amber() : st::Text();
+		m_cfLine[l * 2 + 1].colorBase = st::Dim();
+	}
+}
+
+bool CTFLoadoutMenu::OnChangeOpen( void )
+{
+	if( m_mode != Mode::InGame )
+		return false;
+	const tf_loadout_lock::ChangeButton b = tf_loadout_lock::ButtonFor( m_prof );
+	if( b.why != tf_loadout_lock::ButtonWhy::Enabled )
+	{
+		SetChangeNote( b.hint, true );
+		Refresh();
+		return false;
+	}
+	const Overlay was = m_overlay;
+	if( was == Overlay::None )
+		ReloadFile();	// the list shows the file as it is now
+	m_overlay = Overlay::Picker;
+	SetChangeNote( "", false );
+	Refresh();
+	return true;
+}
+
+bool CTFLoadoutMenu::OnChangePick( int index )
+{
+	if( m_mode != Mode::InGame || m_overlay != Overlay::Picker || index < 0 || index >= (int)m_store.profiles.size())
+		return false;
+	const unsigned inUseTag = ( m_prof.flags & tf_loadout_lock::kFlagHasSet ) ? m_prof.tag : 0;
+	const tf_loadout_lock::PickerRow r = tf_loadout_lock::PickerRowFor( m_store.profiles[index], index == m_viewIndex ? inUseTag : 0 );
+	if( r.inUse )
+	{
+		SetStatus( "That profile is already in use", false );
+		return false;	// a pick of it does nothing
+	}
+	if( !r.pickable )
+	{
+		SetStatus( r.note, true );
+		return false;
+	}
+	m_pickIndex = index;
+	m_overlay = Overlay::Confirm;
+	FillConfirm();
+	Refresh();
+	return true;
+}
+
+bool CTFLoadoutMenu::OnChangeYes( void )
+{
+	if( m_mode != Mode::InGame || m_overlay != Overlay::Confirm || m_pickIndex < 0 || m_pickIndex >= (int)m_store.profiles.size())
+		return false;
+	const tf_loadout_lock::ChangeButton b = tf_loadout_lock::ButtonFor( m_prof );
+	if( b.why != tf_loadout_lock::ButtonWhy::Enabled )	// the answer of another change came first (a second Yes, a map change)
+	{
+		CloseOverlays();
+		SetChangeNote( b.hint, true );
+		Refresh();
+		return false;
+	}
+	const unsigned tag = tf_loadout_lock::SetTag( tf_loadout_lock::SetOf( m_store.profiles[m_pickIndex] ));
+	char req[64];
+	snprintf( req, sizeof( req ), "%d %d %u", atoi( EngFuncs::GetCvarString( "tf_loadout_profile_req" )) + 1, m_pickIndex, tag );
+	EngFuncs::CvarSetString( "tf_loadout_profile_req", req );	// the client DLL takes it on its next frame (tf_loadout_profile_change does the same for a typed request)
+	m_prof.phase = tf_loadout_lock::Phase::Pending;	// the button waits until the answer (the client's next state replaces this)
+	CloseOverlays();
+	SetChangeNote( "", false );
+	SetStatus( "Asked the server..." );
+	Refresh();
+	return true;
+}
+
+void CTFLoadoutMenu::OnChangeNo( void )
+{
+	if( m_overlay != Overlay::Confirm )
+		return;
+	m_overlay = Overlay::Picker;	// back to the list, nothing sent
+	m_pickIndex = -1;
+	Refresh();
+}
+
+void CTFLoadoutMenu::OnChangeCancel( void )
+{
+	if( m_overlay == Overlay::None )
+		return;
+	CloseOverlays();
+	Refresh();
+}
+
+// the client's tf_loadout_profile_state changed: a registration answer, a status push, the answer to our Change, a timeout or a new map
+void CTFLoadoutMenu::OnProfileState( const tf_loadout_lock::UiState &s )
+{
+	using tf_loadout_lock::Phase;
+	using tf_loadout_lock::ProfileEvent;
+	const tf_loadout_lock::UiState was = m_prof;
+	const bool newMap = s.mapSeq != was.mapSeq;
+	m_prof = s;
+	if( newMap )
+		CloseOverlays();	// a list or box never outlives its map
+	const bool answered = was.phase == Phase::Pending && s.phase != Phase::Pending && !newMap;
+	if( answered && s.event == ProfileEvent::Changed )
+		ReloadFile();	// the client saved the file: the accepted profile is the selected one
+	else
+		RecomputeView();
+	if( tf_loadout_lock::ButtonFor( m_prof ).why != tf_loadout_lock::ButtonWhy::Enabled )
+		CloseOverlays();
+	if( answered )
+	{
+		if( s.event == ProfileEvent::Changed )
+		{
+			const Profile *p = Selected();
+			char b[120];
+			snprintf( b, sizeof( b ), "Profile changed to %s", p ? p->name.c_str() : "" );
+			SetChangeNote( b, false );
+			SetStatus( b );
+		}
+		else if( s.event == ProfileEvent::Same )
+		{
+			SetChangeNote( "Same profile", false );
+			SetStatus( "Same profile" );
+		}
+		else if( s.event == ProfileEvent::Refused )
+		{
+			SetChangeNote( tf_loadout_lock::RefusalText( s.reason ), true );
+			SetStatus( tf_loadout_lock::RefusalText( s.reason ), true );
+		}
+		else
+		{
+			SetChangeNote( "No answer from the server; nothing was changed", true );
+			SetStatus( "No answer from the server; nothing was changed", true );
+		}
+	}
+	Con_DPrintf( "TFMENU profile-change state phase=%d left=%d event=%s reason=%s flags=%d tag=%u\n", (int)s.phase, s.left, tf_loadout_lock::EventName( s.event ), tf_loadout_lock::RefusalName( s.reason ), s.flags, s.tag );
+	Refresh();
+}
+
 std::string CTFLoadoutMenu::StateLine( void ) const
 {
 	std::string warn;
@@ -1434,6 +1798,10 @@ std::string CTFLoadoutMenu::StateLine( void ) const
 	if( m_mode == Mode::InGame )
 		s += " server=" + std::string( m_state.verdict < 0 ? "waiting" : VerdictName( (Verdict)m_state.verdict )) + " event=" + std::to_string( m_state.event ) + " inuse=" + std::to_string( m_inUse + 1 )
 			+ " useNow=" + ( UseNowEnabled() ? "1" : "0" ) + " line=\"" + m_stateText + "\" hint=\"" + m_hintText + "\"";
+	if( m_mode == Mode::InGame )	// P15da.2: the profile shown, the changes left, the Change button and the open list / box
+		s += " profile-view=" + std::string( m_viewLocked ? "locked" : m_viewIndex >= 0 ? std::to_string( m_viewIndex + 1 ) : "none" ) + " left=" + std::to_string( m_prof.left )
+			+ " change=" + tf_loadout_lock::ButtonWhyName( tf_loadout_lock::ButtonFor( m_prof ).why ) + " changeLabel=\"" + m_changeLabel + "\" note=\"" + m_changeHintText + "\" overlay="
+			+ ( m_overlay == Overlay::Picker ? "picker" : m_overlay == Overlay::Confirm ? "confirm" : "none" );
 	s += std::string( " translucent=" ) + ( TranslucentNow() ? "1" : "0" ) + " renderworld=" + EngFuncs::GetCvarString( "ui_renderworld" );
 	return s;
 }
@@ -1582,6 +1950,22 @@ static void TFDevLoadoutMenu_f( void )
 		ok = LoadoutGateOk( why, sizeof( why ));
 		Con_Printf( "TFMENU gate %s %s\n", ok ? "ok" : "refused", why );
 	}
+	else if( !strcmp( a, "change-open" ))
+		ok = m->OnChangeOpen();
+	else if( !strcmp( a, "change-pick" ))
+		ok = m->OnChangePick( atoi( arg ) - 1 );
+	else if( !strcmp( a, "change-yes" ))
+		ok = m->OnChangeYes();
+	else if( !strcmp( a, "change-no" ))
+	{
+		m->OnChangeNo();
+	}
+	else if( !strcmp( a, "change-cancel" ))
+	{
+		m->OnChangeCancel();
+	}
+	else if( !strcmp( a, "change-state" ))
+		;
 	else if( !strcmp( a, "remove" ))
 	{
 		int sl = -1;
@@ -1595,6 +1979,8 @@ static void TFDevLoadoutMenu_f( void )
 		Con_Printf( "TFMENU %s refused unknown-action\n", a );
 		return;
 	}
+	if( !strncmp( a, "change-", 7 ))
+		Con_Printf( "TFMENU profile-change %s %s %s | %s\n", a + 7, ok ? "ok" : "refused", m->ChangeNote(), tf_loadout_lock::ButtonWhyName( m->ChangeWhy()));
 	Con_Printf( "TFMENU %s %s %s\n", a, ok ? "ok" : "refused", m->Status());
 	Con_Printf( "%s\n", m->StateLine().c_str());
 }

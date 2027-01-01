@@ -10,4 +10,6 @@ the Free Software Foundation, either version 3 of the License, or
 
 void TF_Loadout_Init( void );		// HUD init: registers _tfl, reads the profile file, sends the selected loadout; the test build adds the tf_dev_loadout_* commands
 void TF_Loadout_VidInit( void );	// P15aq.3: a new level or connection: the verdict of the in-game change is unknown again ("Waiting for the server")
+void TF_Loadout_OnInitHUD( void );	// P15da.2: the first InitHUD of a map sends the selected profile to the server (once per map)
+void TF_Loadout_Frame( double time );	// P15da.2: the answer timeouts
 void TF_Loadout_Reload( void );		// read the profile file again and send the selected loadout

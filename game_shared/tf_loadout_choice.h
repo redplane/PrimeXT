@@ -164,6 +164,6 @@ int TabForKey( int key, int kpEnd, int kpDown, int kpPgDn );
 enum class KeyAction : unsigned char { Nothing = 0, SelectOnly, Apply, Close };
 KeyAction ActionForTabKey( bool inGame, bool hasProfile, int tab, int inUseTab );
 const char *KeyActionName( KeyAction a );	// "nothing", "select", "apply", "close"
-bool ShouldOpenOnB( const UiState &s );	// P15aq.3c: the key B opens the screen only on an Allowed verdict (human 2026-12-09: locked = B does nothing)		// true only for a heard Allowed verdict (Use now enabled)
+bool BOpensScreen( bool inGame );	// P15da.2 (L7, REPLACES P15aq.3c: human 2026-12-09 "locked = B does nothing"): in a game B always opens the screen, whatever the server's verdict; before a game it does nothing
 
 }
