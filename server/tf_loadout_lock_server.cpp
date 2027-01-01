@@ -381,7 +381,7 @@ void Receive( CBasePlayer *pl, int argc, const char *const *argv )
 		tf_loadout_server::SendStatus( pl, lc::Event::Applied );
 		ClientPrint( pl->pev, HUD_PRINTCENTER, UTIL_VarArgs( "Profile changed (%d change%s left on this map)", left, left == 1 ? "" : "s" ));
 		const lc::Loadout *given = pl->m_tfLoadout.hasGiven ? &pl->m_tfLoadout.given : nullptr;
-		tf_chat_server::LoadoutNotes( pl, tf_chat_notes::ApplyOutcome::Applied, number, given );
+		tf_chat_server::LoadoutNotes( pl, tf_chat_notes::ApplyOutcome::Applied, number, given, pl->m_tfLoadout.givenNames );	// P15db.1: the variant names in the teammates' note
 		SendState( pl, ProfileEvent::Changed, Refusal::None, kFlagAppliedNow );
 		return;
 	}

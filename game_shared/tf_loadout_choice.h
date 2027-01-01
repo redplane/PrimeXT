@@ -9,16 +9,18 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #pragma once
+#include "weapons/tf_weapon_attach.h"
 
 namespace tf_loadout_choice
 {
 
 enum class Slot : unsigned char { Primary = 0, Secondary, Melee, Explosive, Flash, Armor };	// P15bv.2: Armor is the sixth slot (Kevlar or Kevlar + Helmet; not a weapon)
 constexpr int kSlotCount = 6;
-constexpr int kWireVersion = 5;	// the newest version; ParseWire reads 1 (no armour field), 2 (no grenade counts), 3, 4 (P15cr.3: the two extra-magazine counts, converted to packs on reading) and 5 (P15cu.7: the ammo packs)
-constexpr int kBaseWireVersion = 3;	// BuildWire writes 3 exactly as before, and 5 only when a pack is bought (a wire with no pack stays byte-identical)
+constexpr int kWireVersion = 6;	// the newest version; ParseWire reads 1 (no armour field), 2 (no grenade counts), 3, 4 (P15cr.3: the two extra-magazine counts, converted to packs on reading), 5 (P15cu.7: the ammo packs) and 6 (P15db.1: the attachments)
+constexpr int kPacksWireVersion = 5;	// P15cu.7: written only when a pack is bought and no attachment is set
+constexpr int kBaseWireVersion = 3;	// BuildWire writes 3 exactly as before, 5 only when a pack is bought and 6 only when an attachment is set (a wire with neither stays byte-identical)
 constexpr int kMinWireVersion = 1;
-int WireFieldCount( int version );	// P15bv.2, P15bv.4, P15cr.3, P15cu.7: 1 -> 6, 2 -> 7, 3 -> 9, 4 -> 11, 5 -> 10, any other version 0
+int WireFieldCount( int version );	// P15bv.2, P15bv.4, P15cr.3, P15cu.7, P15db.1: 1 -> 6, 2 -> 7, 3 -> 9, 4 -> 11, 5 -> 10, 6 -> 11, any other version 0
 constexpr int kMaxWireLength = 79;	// P15bv.4: was 63 (the longest v3 wire is 64: 60 + the two counts)
 constexpr int kMaxTokenLength = 16;
 constexpr const char *kUserInfoKey = "_tfl";	// a "_" key is never sent to the other clients by the engine
@@ -53,7 +55,8 @@ bool IsGrenadeSlot( Slot s );				// Explosive, Flash
 // P15cu.7: packs[type] = the ammunition packs bought of each ammo type (tf_ammo_packs::kTypes, in table order); each costs 1 point; they belong to no slot
 constexpr int kPackTypes = 12;		// = tf_ammo_packs::kTypes (a static_assert in the .cpp)
 constexpr int kMaxExtraMags = 10;	// the sanity cap of the v4 (P15cr.3) extra-magazine counts, read only to be converted to packs
-struct Loadout { const Choice *slot[kSlotCount]; int count[kSlotCount]; int packs[kPackTypes]; };
+constexpr int kAttachSlots = 2;	// P15db.1: Primary, Secondary (the only loadout slots that hold guns); attach[0] is the Primary's, attach[1] the Secondary's
+struct Loadout { const Choice *slot[kSlotCount]; int count[kSlotCount]; int packs[kPackTypes]; tf_weapon_attach::Mounted attach[kAttachSlots]; };	// attach: empty for v1-v5 and for a loadout with no attachment
 
 // P15bv.2: the armour of a loadout (the Armor slot: item_kevlar or item_assaultsuit; they are not weapons, never in the weapon registry)
 enum class ArmorKind : unsigned char { None = 0, Kevlar, KevlarHelmet };
@@ -68,11 +71,13 @@ constexpr const char *kDefaultMeleeClassname = "weapon_knife";
 const Choice *DefaultMelee( void );		// the catalogue row of kDefaultMeleeClassname
 bool FillDefaultMelee( Loadout &l );		// slot[Melee] empty -> DefaultMelee(); true when it filled
 bool IsMeleeChoice( const char *classname );	// a catalogue row in Slot::Melee
+bool IsShieldChoice( const char *classname );	// P15db.3: a shield class of the catalogue (the ballistic shield)
+bool OpensVariantsPage( const Choice &c );	// P15db.3 (V1, V2): a Primary or Secondary gun card opens the gun's Variants page; the shield, knife, grenades, armour and packs keep the click-to-place
 // index of the slot to put in hand at spawn: the highest weight, ties -> the lower slot index; -1 = none; weights[s] < 0 = nothing given in slot s
 int PickInHand( const int weights[kSlotCount] );
 
-enum class Reject : unsigned char { None = 0, Unknown, WrongSlot, NotChoosable, BadCount };	// BadCount (P15bv.4): a grenade count that is missing, not 1..5, or without a grenade
-enum class Malformed : unsigned char { None = 0, TooLong, Fields, Version, Packs };	// Packs (P15cu.7): the pack field of a v5 wire is not 12 characters of 0-9 / a
+enum class Reject : unsigned char { None = 0, Unknown, WrongSlot, NotChoosable, BadCount, BadAttachment };	// BadCount (P15bv.4): a grenade count that is missing, not 1..5, or without a grenade; BadAttachment (P15db.1): an attachment on an empty Primary / Secondary or on a gun that does not take it (SlotReject.token = the gun token, "-" for an empty slot)
+enum class Malformed : unsigned char { None = 0, TooLong, Fields, Version, Packs, Attachments };	// Packs (P15cu.7): the pack field of a v5 / v6 wire is not 12 characters of 0-9 / a; Attachments (P15db.1): the v6 attachment field is not exactly 2 characters, each 0 or a known item code
 
 struct SlotReject { Slot slot; Reject why; char token[kMaxTokenLength + 1]; };	// token sanitised (printable, cut to 16)
 struct Parsed
@@ -118,8 +123,16 @@ int RowForTrackClick( int row, int clickY, const ScrollThumb &thumb, int items, 
 int RowForThumbDrag( int thumbTopY, int trackY, int trackH, int thumbH, int items, int cols, int visibleRows );	// the row whose thumb top is nearest thumbTopY, clamped
 
 int BuildWire( const Loadout &loadout, char *out, int size );	// the length written, -1 if size is too small
-const char *RejectName( Reject r );		// "", "unknown", "wrong-slot", "not-choosable", "bad-count"
-const char *MalformedName( Malformed m );	// "none", "too-long", "fields", "version", "packs"
+
+// P15db.1 (V7, V19): the variant name rule, the one rule of the client, the menu and the server (task 94 adds the per-weapon uniqueness on top).
+// The profile-name rule restricted to printable ASCII (the chat is Latin-only, P15co), no leading or trailing space, not "Default" in any letter case.
+constexpr int kVariantNameMax = 24;
+enum class VariantName : unsigned char { Ok = 0, Empty, TooLong, BadChar, Spaces, Reserved };
+VariantName CheckVariantName( const char *name );	// 1..24 bytes, each 0x20..0x7E except the double quote and the backslash, no leading / trailing space, not "default" in any letter case
+const char *VariantNameWhy( VariantName v );		// "ok", "empty", "too-long", "bad-char", "spaces", "reserved"
+bool VariantCharAllowed( int c );			// the menu field filter uses the same test
+const char *RejectName( Reject r );		// "", "unknown", "wrong-slot", "not-choosable", "bad-count", "bad-attachment"
+const char *MalformedName( Malformed m );	// "none", "too-long", "fields", "version", "packs", "attachments"
 
 // P15aq.3: the in-game change (B). The rule is pure; the server judges, the client and the menu only show the verdict it sends.
 constexpr float kChangeRadius = 10.0f * 39.37f;	// 393.7 u: 10 m from the spawn point (inclusive)

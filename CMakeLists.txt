@@ -143,6 +143,7 @@ if(BUILD_MENU)
 	find_package(RapidJSON CONFIG REQUIRED)
 	target_sources(menu PRIVATE
 		"${CMAKE_SOURCE_DIR}/menu/tf_loadout_menu.cpp"
+		"${CMAKE_SOURCE_DIR}/menu/tf_variants_menu.cpp"	# P15db.3: the Variants and Create pages
 		"${CMAKE_SOURCE_DIR}/menu/tf_loadout_gate.cpp"
 		"${CMAKE_SOURCE_DIR}/menu/tf_vote_menu.cpp"
 		"${CMAKE_SOURCE_DIR}/menu/tf_menu_hooks.cpp"
@@ -182,6 +183,8 @@ if(BUILD_MENU)
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_hostage_lost.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/weapons/tf_map_loadout.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/weapons/tf_magazines.cpp"	# P15cr.2: the magazine table
+		"${CMAKE_SOURCE_DIR}/game_shared/weapons/tf_weapon_attach.cpp"	# P15db.1: the attachment table (the loadout check reads it)
+		"${CMAKE_SOURCE_DIR}/game_shared/tf_variant_names.cpp"	# P15db.1
 		"${CMAKE_SOURCE_DIR}/game_shared/weapons/tf_ammo_packs.cpp"	# P15cu.7: the ammo pack table (task 55 shows the packs in the menu)
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_version.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_choice.cpp"

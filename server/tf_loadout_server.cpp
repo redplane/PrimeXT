@@ -33,6 +33,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_gungame_server.h"
 #include "tf_loadout_lock_server.h"
 #include "weapons/tf_ammo_packs.h"
+#include "tf_attach_server.h"
+#include "tf_variant_names.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -108,6 +110,9 @@ void PrintNotices( CBasePlayer *pl )
 			break;
 		case Reject::BadCount:
 			Notice( pl, UTIL_VarArgs( "Loadout: the %s was not given (its count must be 1 to %d)", SlotName( r.slot ), kMaxGrenadeCount ));
+			break;
+		case Reject::BadAttachment:
+			Notice( pl, UTIL_VarArgs( "Loadout: an attachment does not fit its weapon (%s)", r.token ));
 			break;
 		default:
 			break;
@@ -480,11 +485,14 @@ void Give( CBasePlayer *pl, const Loadout &l, const char *why )
 				ALERT( at_console, "TFLOADOUT give-failed player=%d weapon=%s why=%s\n", pl->entindex(), c->classname, why );
 			continue;
 		}
-		if( !TF_GiveLoadoutItem( pl, c->classname ))
+		CBasePlayerItem *given = TF_GiveLoadoutItem( pl, c->classname );
+		if( !given )
 		{
 			ALERT( at_console, "TFLOADOUT give-failed player=%d weapon=%s why=%s\n", pl->entindex(), c->classname, why );
 			continue;
 		}
+		if( order[k] == (int)Slot::Primary || order[k] == (int)Slot::Secondary )
+			tf_attach_server::Mount( pl, given, l.attach[order[k]], "loadout" );	// P15db.1: the ACOG of the variant, on this instance only
 		TopUpReserve( pl, c->classname );
 	}
 }
@@ -513,6 +521,9 @@ void Equip( CBasePlayer *pl, const char *why )
 	const bool ghost = tf_ghost_server::ApplyLoadout( pl, eff );	// P15cf.6 (D6.2): a Ghost Rebel keeps only melee, flashbangs and the armour (P15cu.3), never a shield
 	tf_zombie_server::ApplyLoadout( pl, eff );	// P15ci.1 (Z25): no shield in a Zombie match
 	tf_vip_server::ApplyBan( pl, eff );		// P15ba.4: a VIP round bans shields, sniper rifles and explosive grenades (the slot stays empty)
+	for( int a = 0; a < kAttachSlots; a++ )
+		if( !eff.slot[a] )
+			eff.attach[a] = tf_weapon_attach::Mounted();	// P15db.1: a rule that cleared the gun cleared its attachment with it
 	{
 		tf_magazines_server::EquipScope magScope( pl );
 		Give( pl, eff, why );
@@ -520,8 +531,20 @@ void Equip( CBasePlayer *pl, const char *why )
 			tf_magazines_server::GivePacks( pl, eff.packs );
 	}
 	tf_magazines_server::LogSpawn( pl );
+	for( int a = 0; a < kAttachSlots; a++ )	// P15db.1: an attachment that was not really mounted (the item is not held) is not reported either
+		if( eff.slot[a] && !tf_weapon_attach::IsEmpty( eff.attach[a] ))
+		{
+			CBasePlayerItem *held = FindItem( pl, eff.slot[a]->classname );
+			if( !held || !tf_weapon_attach::Same( tf_attach_server::MountedOn( held ), eff.attach[a] ))
+				eff.attach[a] = tf_weapon_attach::Mounted();
+		}
 	st.given = eff;	// P15co.4
 	st.hasGiven = true;
+	memset( st.givenNames, 0, sizeof( st.givenNames ));
+	const tf_variant_names::Names *known = st.names.Find( st.raw );	// P15db.1 (V19): the names the client sent for exactly this wire, only for a slot that really carries an attachment
+	for( int a = 0; a < kAttachSlots; a++ )
+		if( known && !tf_weapon_attach::IsEmpty( eff.attach[a] ))
+			snprintf( st.givenNames[a], sizeof( st.givenNames[a] ), "%s", known->name[a] );
 	const ArmorKind armor = ArmorOf( eff );		// P15bv.2: a spawn and the B change set the armour the same way (100 with an item, else 0)
 	ApplyArmour( pl, armor );
 
@@ -560,9 +583,16 @@ void Equip( CBasePlayer *pl, const char *why )
 	snprintf( st.equipped, sizeof( st.equipped ), "%s", st.raw );
 	st.hasEquipped = true;
 	g_equipLines++;
-	ALERT( at_console, "TFLOADOUT equip player=%d why=%s%s stripped=%d kept-c4=%d map-equip=%d given=%s armor=%s armour=%d active=%s mode=%s sp=%d map-rule=%s ghost=%d\n", pl->entindex(), why, round, stripped,
+	char attachText[160];	// P15db.1: what each gun really carries; the variant names only here (AC15)
+	snprintf( attachText, sizeof( attachText ), " attach=primary:%s,secondary:%s", tf_weapon_attach::ItemName( eff.attach[0].item[0] ), tf_weapon_attach::ItemName( eff.attach[1].item[0] ));
+	if( st.givenNames[0][0] || st.givenNames[1][0] )
+	{
+		const size_t used = strlen( attachText );
+		snprintf( attachText + used, sizeof( attachText ) - used, " names=\"%s\"|\"%s\"", st.givenNames[0], st.givenNames[1] );
+	}
+	ALERT( at_console, "TFLOADOUT equip player=%d why=%s%s stripped=%d kept-c4=%d map-equip=%d given=%s armor=%s armour=%d active=%s mode=%s sp=%d map-rule=%s ghost=%d%s\n", pl->entindex(), why, round, stripped,
 		hadBomb ? 1 : 0, mapEquip, given[0] ? given : "none", ArmorKindName( armor ), (int)pl->pev->armorvalue, pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none",
-		tf_game_mode::Name( g_pGameRules->Mode()->Kind()), g_pGameRules->IsMultiplayer() ? 0 : 1, tf_map_loadout::RuleName( mapRule ), ghost ? 1 : 0 );
+		tf_game_mode::Name( g_pGameRules->Mode()->Kind()), g_pGameRules->IsMultiplayer() ? 0 : 1, tf_map_loadout::RuleName( mapRule ), ghost ? 1 : 0, attachText );
 	PrintNotices( pl );
 }
 
@@ -732,8 +762,65 @@ ApplyResult Apply( CBasePlayer *pl, const char *wire, Verdict *verdictOut, int l
 	}
 	SendStatus( pl, Event::Applied );
 	ClientPrint( pl->pev, HUD_PRINTCENTER, "Loadout changed" );
-	tf_chat_server::LoadoutNotes( pl, tf_chat_notes::ApplyOutcome::Applied, loadoutNumber, st.hasGiven ? &st.given : nullptr );	// P15co.4: him, and his teammates
+	tf_chat_server::LoadoutNotes( pl, tf_chat_notes::ApplyOutcome::Applied, loadoutNumber, st.hasGiven ? &st.given : nullptr, st.givenNames );	// P15co.4: him, and his teammates (P15db.1: the mates' note names the variants)
 	return ApplyResult::Applied;
+}
+
+// P15db.1 (V19): the variant names beside a wire. A bad command is ignored as a whole, a bad name alone (it stays Default); nobody is kicked for a name.
+void ReceiveNames( CBasePlayer *pl, int argc, const char *const *argv )
+{
+	if( !pl || IsBotPlayer( pl ))
+		return;
+	PlayerState &st = pl->m_tfLoadout;
+	const float now = gpGlobals->time;
+	if( now - st.namesWindowStart >= 1.0f || now < st.namesWindowStart )
+	{
+		st.namesWindowStart = now;
+		st.namesInWindow = 0;
+		st.namesLimitLogged = false;
+	}
+	if( st.namesInWindow >= tf_variant_names::kNamesPerSecond )
+	{
+		if( !st.namesLimitLogged )
+			ALERT( at_console, "TFLOADOUT names ignored player=%d why=rate-limit\n", pl->entindex());
+		st.namesLimitLogged = true;
+		return;
+	}
+	st.namesInWindow++;
+	const tf_variant_names::Request req = tf_variant_names::ParseRequest( argc, argv );
+	if( req.bad != tf_variant_names::Bad::None )
+	{
+		ALERT( at_console, "TFLOADOUT names bad player=%d why=%s\n", pl->entindex(), tf_variant_names::BadName( req.bad ));
+		return;
+	}
+	for( int i = 0; i < 2; i++ )
+	{
+		if( req.why[i] != VariantName::Ok )
+			ALERT( at_console, "TFLOADOUT names ignored player=%d slot=%s why=%s\n", pl->entindex(), i == 0 ? "primary" : "secondary", VariantNameWhy( req.why[i] ));
+		else if( req.noAttachment[i] )
+			ALERT( at_console, "TFLOADOUT names ignored player=%d slot=%s why=no-attachment\n", pl->entindex(), i == 0 ? "primary" : "secondary" );
+	}
+	st.names.Put( req.wire, req.names );
+#ifdef TF_DEV_TESTS
+	ALERT( at_console, "TFLOADOUT names ok player=%d wire=%s p=\"%s\" s=\"%s\"\n", pl->entindex(), req.wire, req.names.name[0], req.names.name[1] );
+#endif
+}
+
+void OnDisconnect( edict_t *e )
+{
+	CBaseEntity *ent = e ? CBaseEntity::Instance( e ) : nullptr;
+	if( ent && ent->IsPlayer())
+		static_cast<CBasePlayer *>( ent )->m_tfLoadout.names.Clear();
+}
+
+void LevelStart( void )
+{
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *pl = static_cast<CBasePlayer *>( UTIL_PlayerByIndex( i ));
+		if( pl )
+			pl->m_tfLoadout.names.Clear();
+	}
 }
 
 bool ClientCommand( CBasePlayer *pl, const char *cmd )
@@ -747,6 +834,15 @@ bool ClientCommand( CBasePlayer *pl, const char *cmd )
 		for( int i = 0; i < argc; i++ )
 			argv[i] = CMD_ARGV( i );
 		tf_loadout_lock_server::Receive( pl, CMD_ARGC() > 8 ? 8 : argc, argv );
+		return true;
+	}
+	if( !strcmp( cmd, tf_variant_names::kCommand ))	// P15db.1 (V19): tf_loadout_names 1 "<wire>" "<primary name>" "<secondary name>"
+	{
+		const char *argv[8] = {};
+		const int argc = CMD_ARGC() < 8 ? CMD_ARGC() : 8;
+		for( int i = 0; i < argc; i++ )
+			argv[i] = CMD_ARGV( i );
+		ReceiveNames( pl, argc, argv );
 		return true;
 	}
 	if( !strcmp( cmd, "tf_loadout_status" ))

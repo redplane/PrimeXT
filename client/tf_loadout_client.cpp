@@ -14,7 +14,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_loadout_profile.h"
 #include "tf_loadout_ui.h"
 #include "tf_vip_rules.h"
+#include "tf_variant_names.h"
 #include <string>
+#include <vector>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -31,8 +33,16 @@ void SendWire( const char *wire )
 	gEngfuncs.Con_DPrintf( "TFLOADOUT client wire=%s\n", wire[0] ? wire : "(empty)" );
 }
 
+// P15db.2 (V19): the variant names go just before the wire they belong to (nothing for a loadout of Default guns: the same bytes as before)
+void SendNameSends( const std::vector<tf_loadout_profile::NameSend> &list )
+{
+	for( const tf_loadout_profile::NameSend &n : list )
+		TF_Loadout_SendNames( n.wire.c_str(), n.names.name[0], n.names.name[1] );
+}
+
 void SendSelected( void )
 {
+	SendNameSends( tf_loadout_profile::NameSendsForSelected( g_store ));
 	SendWire( tf_loadout_profile::WireForSelected( g_store ).c_str());
 }
 
@@ -92,6 +102,8 @@ void SendProfile( const tf_loadout_profile::Profile *p )
 	tl::Clear( set );
 	if( p )
 		set = tl::SetOf( *p );
+	if( p )
+		SendNameSends( tf_loadout_profile::NameSendsForProfile( *p ));	// P15db.2: the names of the 3 loadouts, the selected one last, before the registration
 	snprintf( cmd, sizeof( cmd ), "tf_loadout_profile %d \"%s\" \"%s\" \"%s\" %d", tl::kRequestVersion, set.wire[0], set.wire[1], set.wire[2], set.selected + 1 );
 	gEngfuncs.pfnServerCmd( cmd );
 }
@@ -247,6 +259,14 @@ void Apply_f( void )
 		snprintf( cmd, sizeof( cmd ), "tf_loadout_apply \"%s\" %d", gEngfuncs.pfnGetCvarString( tf_loadout_choice::kUserInfoKey ), number );
 	else
 		snprintf( cmd, sizeof( cmd ), "tf_loadout_apply \"%s\"", gEngfuncs.pfnGetCvarString( tf_loadout_choice::kUserInfoKey ));
+	{	// P15db.2: the names of the loadout being applied, found in the file by its wire (the tab first); the file is read without sending anything
+		std::string dir;
+		tf_loadout_profile::Store st;
+		tf_variant_names::Names names;
+		const char *wire = gEngfuncs.pfnGetCvarString( tf_loadout_choice::kUserInfoKey );
+		if( tf_loadout_profile::Directory( dir ) && tf_loadout_profile::LoadFile( dir, st ).result == tf_loadout_profile::LoadResult::Ok && tf_loadout_profile::NamesForWire( st, wire, number - 1, names ))
+			TF_Loadout_SendNames( wire, names.name[0], names.name[1] );
+	}
 	gEngfuncs.pfnServerCmd( cmd );
 	gEngfuncs.Con_DPrintf( "TFLOADOUT client apply wire=%s\n", gEngfuncs.pfnGetCvarString( tf_loadout_choice::kUserInfoKey ));
 }
@@ -354,6 +374,11 @@ bool ReadFile( void )
 			const tf_loadout_profile::SaveResult sr = tf_loadout_profile::SaveFile( g_dir, g_store, false, nullptr );
 			gEngfuncs.Con_DPrintf( "TFLOADOUT profile converted mags=%d saved=%d\n", rep.convertedMags, sr == tf_loadout_profile::SaveResult::Ok ? 1 : 0 );
 		}
+		if( rep.droppedVariants > 0 || rep.variantFallbacks > 0 )	// P15db.2 (AC5): repaired on reading, saved at once (the P15cu.7 rule)
+		{
+			const tf_loadout_profile::SaveResult sr = tf_loadout_profile::SaveFile( g_dir, g_store, false, nullptr );
+			gEngfuncs.Con_DPrintf( "TFLOADOUT profile variants dropped=%d fallback=%d saved=%d\n", rep.droppedVariants, rep.variantFallbacks, sr == tf_loadout_profile::SaveResult::Ok ? 1 : 0 );
+		}
 		break;
 	case tf_loadout_profile::LoadResult::Missing:
 		break;	// a brand-new player: no profile, an empty loadout, nothing to say
@@ -429,7 +454,7 @@ void Set_f( void )
 {
 	if( gEngfuncs.Cmd_Argc() < 4 )
 	{
-		gEngfuncs.Con_Printf( "usage: tf_dev_loadout_set <1-3> <primary|secondary|melee|explosive|flash> <classname|->\n" );
+		gEngfuncs.Con_Printf( "usage: tf_dev_loadout_set <1-3> <primary|secondary|melee|explosive|flash> <classname|-> [variant name]\n" );
 		return;
 	}
 	const int l = atoi( gEngfuncs.Cmd_Argv( 1 )) - 1;
@@ -451,7 +476,42 @@ void Set_f( void )
 	}
 	// a dev command: any class name is stored as typed (the server judges it), "-" clears
 	g_store.profiles[g_store.selectedProfile].loadouts[l].slot[slot] = strcmp( cls, "-" ) ? cls : "";
+	{	// P15db.2: an optional variant name (a gun slot only); a name that does not exist in the file's variants reads as Default
+		Loadout &ld = g_store.profiles[g_store.selectedProfile].loadouts[l];
+		for( int k = 0; k < tf_loadout_choice::kAttachSlots; k++ )
+			if( k == slot )
+				ld.variant[k] = gEngfuncs.Cmd_Argc() > 4 ? gEngfuncs.Cmd_Argv( 4 ) : "";
+		ResolveVariants( g_store );
+	}
 	Save();
+}
+
+// tf_dev_variant <create|rename|delete> <classname> "<name>" [scope token | new name]: drives the store functions and saves (evidence only)
+void Variant_f( void )
+{
+	if( gEngfuncs.Cmd_Argc() < 4 )
+	{
+		gEngfuncs.Con_Printf( "usage: tf_dev_variant <create|rename|delete> <classname> \"<name>\" [scope token | new name]\n" );
+		return;
+	}
+	const char *op = gEngfuncs.Cmd_Argv( 1 ), *cls = gEngfuncs.Cmd_Argv( 2 ), *name = gEngfuncs.Cmd_Argv( 3 );
+	VariantCheck c = VariantCheck::NotFound;
+	int fell = 0;
+	if( !strcmp( op, "create" ))
+	{
+		tf_weapon_attach::Mounted m;
+		if( gEngfuncs.Cmd_Argc() > 4 )
+			if( const tf_weapon_attach::Item *it = tf_weapon_attach::FindItemByToken( gEngfuncs.Cmd_Argv( 4 )))
+				m.item[(int)it->slot] = it->id;
+		c = CreateVariant( g_store, cls, name, m );
+	}
+	else if( !strcmp( op, "rename" ))
+		c = RenameVariant( g_store, cls, name, gEngfuncs.Cmd_Argc() > 4 ? gEngfuncs.Cmd_Argv( 4 ) : "" );
+	else if( !strcmp( op, "delete" ))
+		c = DeleteVariant( g_store, cls, name, &fell );
+	gEngfuncs.Con_Printf( "TFLOADOUT variant %s %s \"%s\" -> %s%s fell-back=%d\n", op, cls, name, c == VariantCheck::Ok ? "ok" : "refused: ", VariantCheckText( c ), fell );
+	if( c == VariantCheck::Ok )
+		Save();
 }
 
 void ProfileState_f( void )
@@ -474,6 +534,16 @@ void ProfileSend_f( void )
 	TF_Loadout_OnInitHUD();
 }
 
+// tf_dev_loadout_names "<wire>" "<primary name>" "<secondary name>": P15db.1, sends the tf_loadout_names command raw (a "." in the wire stands for ",")
+void Names_f( void )
+{
+	std::string w = gEngfuncs.Cmd_Argc() > 1 ? gEngfuncs.Cmd_Argv( 1 ) : "";
+	for( char &c : w )
+		if( c == '.' )
+			c = ',';
+	TF_Loadout_SendNames( w.c_str(), gEngfuncs.Cmd_Argc() > 2 ? gEngfuncs.Cmd_Argv( 2 ) : "", gEngfuncs.Cmd_Argc() > 3 ? gEngfuncs.Cmd_Argv( 3 ) : "" );
+}
+
 void Wire_f( void )
 {
 	std::string w = gEngfuncs.Cmd_Argc() > 1 ? gEngfuncs.Cmd_Argv( 1 ) : "";
@@ -484,6 +554,22 @@ void Wire_f( void )
 }
 }
 #endif
+
+void TF_Loadout_SendNames( const char *wire, const char *primaryName, const char *secondaryName )
+{
+	tf_variant_names::Names n;
+	snprintf( n.name[0], sizeof( n.name[0] ), "%s", primaryName ? primaryName : "" );
+	snprintf( n.name[1], sizeof( n.name[1] ), "%s", secondaryName ? secondaryName : "" );
+	char cmd[192];
+	if( !wire || !tf_variant_names::Format( cmd, sizeof( cmd ) - 1, wire, n ))
+	{
+		gEngfuncs.Con_DPrintf( "TFLOADOUT client names not-sent\n" );
+		return;
+	}
+	strcat( cmd, "\n" );
+	gEngfuncs.pfnServerCmd( cmd );
+	gEngfuncs.Con_DPrintf( "TFLOADOUT client names wire=%s p=\"%s\" s=\"%s\"\n", wire, n.name[0], n.name[1] );
+}
 
 void TF_Loadout_Init( void )
 {
@@ -509,7 +595,9 @@ void TF_Loadout_Init( void )
 	gEngfuncs.pfnAddCommand( "tf_dev_loadout_profile", Profile_f );
 	gEngfuncs.pfnAddCommand( "tf_dev_loadout_select", Select_f );
 	gEngfuncs.pfnAddCommand( "tf_dev_loadout_set", Set_f );
+	gEngfuncs.pfnAddCommand( "tf_dev_variant", Variant_f );	// P15db.2
 	gEngfuncs.pfnAddCommand( "tf_dev_loadout_wire", Wire_f );
+	gEngfuncs.pfnAddCommand( "tf_dev_loadout_names", Names_f );
 	gEngfuncs.pfnRegisterVariable( "tf_dev_loadout_profile_noanswer", "0", 0 );	// P15da.2: 1 drops every TFLoadProf (the old-server and lost-answer paths)
 	gEngfuncs.pfnAddCommand( "tf_dev_loadout_profile_state", ProfileState_f );
 	gEngfuncs.pfnAddCommand( "tf_dev_loadout_profile_send", ProfileSend_f );

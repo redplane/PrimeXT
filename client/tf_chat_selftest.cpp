@@ -612,6 +612,32 @@ void TestJoinTiming()
 	Check( JoinDue( false, true, 3.0f ) && JoinDue( false, true, 9.0f ), "join timing: 3.0 s without a team is due (then \"joined.\")" );
 }
 
+// P15db.1 (V19, R7): the teammates' note names the variants in brackets; the self note and the enemies' nothing are unchanged
+void TestNotesWithVariant()
+{
+	using namespace tf_chat_notes;
+	using namespace tf_loadout_choice;
+	Loadout l = {};
+	l.slot[(int)Slot::Primary] = FindByClassname( "weapon_m4a1" );
+	l.slot[(int)Slot::Secondary] = FindByClassname( "weapon_tmp" );
+	l.slot[(int)Slot::Melee] = FindByClassname( "weapon_knife" );
+	LoadoutFacts f = { ApplyOutcome::Applied, 1, true, true, "Hawk", &l };
+	f.variant[0] = "Long range";
+	LoadoutNoteTexts t = LoadoutNotes( f );
+	Check( t.mates == "Hawk changed loadout: M4A1 (Long range), TMP" && t.self == "You now use Loadout 1: M4A1, TMP, Knife", "variant notes: the mates see the name in brackets, the self text is unchanged" );
+	f.variant[1] = "Fast";
+	Check( LoadoutNotes( f ).mates == "Hawk changed loadout: M4A1 (Long range), TMP (Fast)", "variant notes: both guns named" );
+	f.variant[0] = ""; f.variant[1] = nullptr;
+	Check( LoadoutNotes( f ).mates == "Hawk changed loadout: M4A1, TMP", "variant notes: Default (empty or null) shows the gun name alone" );
+	Loadout bare = {};
+	bare.slot[(int)Slot::Melee] = FindByClassname( "weapon_knife" );
+	f.given = &bare; f.variant[0] = "Long range"; f.variant[1] = "Fast";
+	Check( LoadoutNotes( f ).mates == "Hawk changed loadout: melee only", "variant notes: a named slot whose gun the rules removed shows nothing" );
+	f.given = &l; f.modeHasTeams = false;
+	Check( LoadoutNotes( f ).mates.empty() && !LoadoutNotes( f ).self.empty(), "variant notes: a mode without teams tells no mate" );
+	Check( LoadoutList( l, true, nullptr ) == "M4A1, TMP", "variant notes: no names given, the plain list" );
+}
+
 void TestLoadoutNotes()
 {
 	using namespace tf_chat_notes;
@@ -697,6 +723,7 @@ void TestChatSelfTest_f( void )
 	TestAnnounceLeave();
 	TestJoinTiming();
 	TestLoadoutNotes();
+	TestNotesWithVariant();
 	gEngfuncs.Con_Printf( "TFCHATTEST tf_chat_selftest: passed=%d failed=%d\n", g_passed, g_failed );
 }
 }

@@ -144,6 +144,8 @@ lp::Profile ProfileFromWires( const ProfileSet &set )
 		}
 		for( int t = 0; t < lc::kPackTypes; t++ )
 			out.packs[t] = parsed.loadout.packs[t];
+		for( int k = 0; k < lc::kAttachSlots; k++ )	// P15db.2: a v6 wire keeps its attachments (no variant name: the rows show the gun alone)
+			out.attach[k] = parsed.loadout.attach[k];
 	}
 	return p;
 }
@@ -198,6 +200,11 @@ void SlotText( const lp::Loadout &l, lc::Slot slot, char *out, int size )
 			snprintf( out, size, "%d x %s", cnt, name );
 			return;
 		}
+	}
+	if( (int)slot < lc::kAttachSlots && !l.variant[(int)slot].empty())	// P15db.3 (AC10): "M4A1 (Long range)"
+	{
+		snprintf( out, size, "%s (%s)", name, l.variant[(int)slot].c_str());
+		return;
 	}
 	snprintf( out, size, "%s", name );
 }

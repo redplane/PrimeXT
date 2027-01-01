@@ -145,6 +145,7 @@ const char *RejectName( Reject r )
 	case Reject::WrongSlot: return "wrong-slot";
 	case Reject::NotChoosable: return "not-choosable";
 	case Reject::BadCount: return "bad-count";
+	case Reject::BadAttachment: return "bad-attachment";
 	default: return "";
 	}
 }
@@ -157,6 +158,7 @@ const char *MalformedName( Malformed m )
 	case Malformed::Fields: return "fields";
 	case Malformed::Version: return "version";
 	case Malformed::Packs: return "packs";
+	case Malformed::Attachments: return "attachments";
 	default: return "none";
 	}
 }
@@ -208,7 +210,7 @@ Parsed ParseWire( const char *wire, bool ( *isKnownWeapon )( const char *classna
 	}
 
 	const int version = start[0][0] - '0';
-	if( version == 5 && !tf_ammo_packs::DecodeToken( start[9], flen[9], p.loadout.packs ))	// P15cu.7: the pack field is exactly 12 characters, 0-9 or a
+	if( version >= 5 && !tf_ammo_packs::DecodeToken( start[9], flen[9], p.loadout.packs ))	// P15cu.7: the pack field is exactly 12 characters, 0-9 or a
 	{
 		memset( &p.loadout, 0, sizeof( p.loadout ));
 		p.malformed = Malformed::Packs;
@@ -337,6 +339,45 @@ Parsed ParseWire( const char *wire, bool ( *isKnownWeapon )( const char *classna
 			}
 		}
 	}
+	// P15db.1: a v6 wire ends with the attachment field: exactly 2 characters (the Primary's, then the Secondary's Scope item), each '0' (none) or a known item code.
+	// A malformed field empties the loadout (like a bad pack field). An item on an empty slot or on a gun that does not take it is a BadAttachment reject (the wire is refused).
+	if( version == 6 )
+	{
+		const char *as = start[10];
+		const int al = flen[10];
+		tf_weapon_attach::ItemId items[kAttachSlots] = { tf_weapon_attach::ItemId::None, tf_weapon_attach::ItemId::None };
+		bool ok = al == kAttachSlots;
+		for( int k = 0; ok && k < kAttachSlots; k++ )
+		{
+			if( as[k] == '0' )
+				continue;
+			const tf_weapon_attach::Item *it = tf_weapon_attach::FindItemByCode( as[k] );
+			if( it )
+				items[k] = it->id;
+			else
+				ok = false;
+		}
+		if( !ok )
+		{
+			memset( &p.loadout, 0, sizeof( p.loadout ));
+			p.rejectCount = 0;
+			p.malformed = Malformed::Attachments;
+			return p;
+		}
+		for( int k = 0; k < kAttachSlots; k++ )
+		{
+			if( items[k] == tf_weapon_attach::ItemId::None )
+				continue;
+			const Choice *c = p.loadout.slot[k];
+			if( c && tf_weapon_attach::Supports( c->classname, items[k] ))
+				p.loadout.attach[k].item[(int)tf_weapon_attach::FindItem( items[k] )->slot] = items[k];
+			else
+			{
+				const char *tok = c ? c->token : "-";
+				AddReject( p, (Slot)k, Reject::BadAttachment, tok, (int)strlen( tok ));
+			}
+		}
+	}
 	return p;
 }
 
@@ -367,7 +408,7 @@ const char *ReplacementFor( const char *classname )
 
 int WireFieldCount( int version )
 {
-	return version == 1 ? 6 : version == 2 ? 7 : version == 3 ? 9 : version == 4 ? 11 : version == 5 ? 10 : 0;
+	return version == 1 ? 6 : version == 2 ? 7 : version == 3 ? 9 : version == 4 ? 11 : version == 5 ? 10 : version == 6 ? 11 : 0;
 }
 
 ArmorKind ArmorKindOfClassname( const char *classname )
@@ -410,7 +451,10 @@ int SlotCost( const Loadout &l, Slot s )
 	if( !c )
 		return 0;
 	const int n = IsGrenadeSlot( s ) ? ( l.count[(int)s] > 0 ? l.count[(int)s] : kDefaultGrenadeCount ) : 1;
-	return c->cost * n;
+	int attach = 0;	// P15db.1 (V11): attachments cost no loadout points today (tf_weapon_attach::Cost is 0); the sum is kept here so a later price lands in one place
+	if( (int)s < kAttachSlots )
+		attach = tf_weapon_attach::Cost( l.attach[(int)s] );
+	return c->cost * n + attach;
 }
 
 int PacksCost( const Loadout &l )
@@ -473,7 +517,10 @@ int ValidityText( const Validity &v, char *out, int size )
 	case ValidityKind::Valid:
 		return 0;
 	case ValidityKind::Malformed:
-		n = snprintf( out, size, "Damaged loadout value (%s)", MalformedName( v.malformed ));
+		if( v.malformed == Malformed::Attachments )
+			n = snprintf( out, size, "Loadout could not be read (attachments)" );
+		else
+			n = snprintf( out, size, "Damaged loadout value (%s)", MalformedName( v.malformed ));
 		break;
 	case ValidityKind::Rejected:
 		switch( v.reject )
@@ -487,6 +534,7 @@ int ValidityText( const Validity &v, char *out, int size )
 			else
 				n = snprintf( out, size, "Grenade count must be 1 to %d (%s slot)", kMaxGrenadeCount, SlotName( v.slot ));
 			break;
+		case Reject::BadAttachment: n = snprintf( out, size, "Loadout: an attachment does not fit its weapon (%s)", v.token ); break;
 		default: n = snprintf( out, size, "Bad item in the %s slot", SlotName( v.slot )); break;
 		}
 		break;
@@ -533,6 +581,22 @@ bool IsMeleeChoice( const char *classname )
 	return c && c->slot == Slot::Melee;
 }
 
+bool IsShieldChoice( const char *classname )
+{
+	static const char *const kShields[] = { "weapon_ballisticshield" };	// P15db.3: the one list of shield classes in the catalogue (a self-test checks it against the registry's Shield rows)
+	if( !classname )
+		return false;
+	for( const char *sh : kShields )
+		if( !strcmp( classname, sh ))
+			return true;
+	return false;
+}
+
+bool OpensVariantsPage( const Choice &c )
+{
+	return ( c.slot == Slot::Primary || c.slot == Slot::Secondary ) && !IsShieldChoice( c.classname );
+}
+
 int PickInHand( const int weights[kSlotCount] )
 {
 	int best = -1;
@@ -540,6 +604,55 @@ int PickInHand( const int weights[kSlotCount] )
 		if( weights[i] >= 0 && ( best < 0 || weights[i] > weights[best] ))
 			best = i;
 	return best;
+}
+
+// P15db.1 (V7, V19): the variant name rule
+bool VariantCharAllowed( int c )
+{
+	return c >= 0x20 && c <= 0x7E && c != '"' && c != '\\';
+}
+
+VariantName CheckVariantName( const char *name )
+{
+	if( !name || !*name )
+		return VariantName::Empty;
+	const size_t len = strlen( name );
+	if( len > (size_t)kVariantNameMax )
+		return VariantName::TooLong;
+	for( size_t i = 0; i < len; i++ )
+		if( !VariantCharAllowed( (unsigned char)name[i] ))
+			return VariantName::BadChar;
+	if( name[0] == ' ' || name[len - 1] == ' ' )
+		return VariantName::Spaces;
+	static const char kDefault[] = "default";
+	if( len == sizeof( kDefault ) - 1 )
+	{
+		bool same = true;
+		for( size_t i = 0; i < len; i++ )
+		{
+			char c = name[i];
+			if( c >= 'A' && c <= 'Z' )
+				c = (char)( c - 'A' + 'a' );
+			same = same && c == kDefault[i];
+		}
+		if( same )
+			return VariantName::Reserved;
+	}
+	return VariantName::Ok;
+}
+
+const char *VariantNameWhy( VariantName v )
+{
+	switch( v )
+	{
+	case VariantName::Ok: return "ok";
+	case VariantName::Empty: return "empty";
+	case VariantName::TooLong: return "too-long";
+	case VariantName::BadChar: return "bad-char";
+	case VariantName::Spaces: return "spaces";
+	case VariantName::Reserved: return "reserved";
+	}
+	return "";
 }
 
 int BuildWire( const Loadout &loadout, char *out, int size )
@@ -550,10 +663,13 @@ int BuildWire( const Loadout &loadout, char *out, int size )
 	bool hasPacks = false;	// P15cu.7: version 5 only when a pack is bought, else the v3 text of before
 	for( int i = 0; i < kPackTypes; i++ )
 		hasPacks = hasPacks || loadout.packs[i] != 0;
+	bool hasAttach = false;	// P15db.1: version 6 only when an attachment is set (the packs field is then always present)
+	for( int i = 0; i < kAttachSlots; i++ )
+		hasAttach = hasAttach || !tf_weapon_attach::IsEmpty( loadout.attach[i] );
 	char packTok[tf_ammo_packs::kTypes + 1] = "";
-	if( hasPacks && tf_ammo_packs::EncodeToken( loadout.packs, packTok, sizeof( packTok )) < 0 )
+	if(( hasPacks || hasAttach ) && tf_ammo_packs::EncodeToken( loadout.packs, packTok, sizeof( packTok )) < 0 )
 		return -1;	// a count outside 0..10 has no wire form
-	int n = snprintf( buf, sizeof( buf ), "%d", hasPacks ? kWireVersion : kBaseWireVersion );
+	int n = snprintf( buf, sizeof( buf ), "%d", hasAttach ? kWireVersion : hasPacks ? kPacksWireVersion : kBaseWireVersion );
 	for( int i = 0; i < kSlotCount; i++ )
 		n += snprintf( buf + n, sizeof( buf ) - n, ",%s", loadout.slot[i] ? loadout.slot[i]->token : "" );
 	for( int g = 0; g < 2; g++ )	// P15bv.4: the explosive and flash counts (empty for an empty slot; a filled slot with a count out of range is written as it is: the server refuses it)
@@ -564,8 +680,16 @@ int BuildWire( const Loadout &loadout, char *out, int size )
 		else
 			n += snprintf( buf + n, sizeof( buf ) - n, "," );
 	}
-	if( hasPacks )
+	if( hasPacks || hasAttach )
 		n += snprintf( buf + n, sizeof( buf ) - n, ",%s", packTok );
+	if( hasAttach )
+	{
+		char at[kAttachSlots + 1];
+		for( int i = 0; i < kAttachSlots; i++ )
+			at[i] = tf_weapon_attach::WireCodeOf( loadout.attach[i].item[(int)tf_weapon_attach::SlotKind::Scope] );
+		at[kAttachSlots] = 0;
+		n += snprintf( buf + n, sizeof( buf ) - n, ",%s", at );
+	}
 	if( n + 1 > size )
 		return -1;
 	memcpy( out, buf, n + 1 );
