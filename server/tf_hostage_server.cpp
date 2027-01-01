@@ -1042,8 +1042,8 @@ void OnKilled( CBaseEntity *hostage, CBaseEntity *attacker )
 	if( killer && frag != 0 )
 		killer->AddPoints( frag, TRUE );	// H123: a Rebel +1, a Special Force player -1 (the score message goes with it); the world 0; no kill medal
 	const tf_round_rules::HostageCounts c = Counts();
-	ALERT( at_console, "TFHOSTAGE killed ent=%d by=%d team=%s frag=%+d dead=%d/%d alive=%d rescued=%d\n", hostage ? hostage->entindex() : 0, killer ? killer->entindex() : 0, killer ? TeamName( team ) : "world", frag,
-		c.dead, c.target, c.alive, c.rescued );
+	ALERT( at_console, "TFHOSTAGE killed ent=%d by=%d team=%s frag=%+d dead=%d/%d alive=%d rescued=%d t=%.1f\n", hostage ? hostage->entindex() : 0, killer ? killer->entindex() : 0, killer ? TeamName( team ) : "world", frag,
+		c.dead, c.target, c.alive, c.rescued, gpGlobals->time );
 	LatchTarget( tf_round_rules::HostageFirst::Killed, c.dead );
 	SendCounts( nullptr );	// P15cm.5
 	if( killer )
@@ -1055,7 +1055,7 @@ void OnRescued( CBaseEntity *hostage, CBasePlayer *leader )
 	g_rescued++;
 	tf_bot_team::OnHostageRescued( hostage ? hostage->entindex() : 0 );	// P15cm.6: the bots' experience of the hostage group it came from
 	const tf_round_rules::HostageCounts c = Counts();
-	ALERT( at_console, "TFHOSTAGE rescued ent=%d leader=%d alive=%d rescued=%d/%d dead=%d\n", hostage ? hostage->entindex() : 0, leader ? leader->entindex() : 0, c.alive, c.rescued, c.target, c.dead );
+	ALERT( at_console, "TFHOSTAGE rescued ent=%d leader=%d alive=%d rescued=%d/%d dead=%d t=%.1f\n", hostage ? hostage->entindex() : 0, leader ? leader->entindex() : 0, c.alive, c.rescued, c.target, c.dead, gpGlobals->time );
 	LatchTarget( tf_round_rules::HostageFirst::Rescued, c.rescued );
 #ifdef TF_DEV_TESTS
 	if( leader && FBitSet( leader->pev->flags, FL_FAKECLIENT ))

@@ -19,6 +19,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_steer.h"
+#include "bot/tf_bot_nav.h"
+#include "nav/tf_nav_world.h"
 #include "bot/tf_bot_flank_run.h"
 #include "bot/tf_bot_escort.h"
 #include "bot/tf_bot_escort_routes.h"
@@ -300,6 +302,175 @@ void CTfBot::AttackStep( CBasePlayer *pl, float dt )
 	WalkTo( pl, Vector( target[0], target[1], target[2] ), dt, false, true );
 }
 
+// ---- P15cx.6 (H175): the guard of a rescuer: close to him and his hostages, covers them, walks 5 m ahead of him on the lead; never hunts ----
+void CTfBot::GuardDecide( CBasePlayer *pl, float now )
+{
+	namespace fs = tf_bot_flank_server;
+	(void)now;
+	SetPlanMode( true );
+	m_hostageTask = HostageTask::None;
+	m_followers = 0;
+	m_hostageEnt = 0;
+	RemoveMissionTasks();
+	if( m_role != Role::GuardRescue )
+	{
+		m_follower.Clear();
+		m_guardSpotValid = false;
+	}
+	m_role = Role::GuardRescue;
+	m_hostageGroup = -1;
+	m_moveCap = 0.0f;
+	Vector anchor;
+	bool leading = false;
+	int r = 0;
+	if( fs::GuardAnchor( m_index, anchor, leading, r ))
+	{
+		m_hostageCentre = anchor;
+		m_campNode = -1;
+	}
+	m_tasks.Push( TaskStack::Make( TaskId::MoveToPosition ));
+	(void)pl;
+}
+
+namespace
+{
+// the point `ahead` u in front of a rescuer: along the route the plan gave him, else straight toward the nearest rescue zone
+bool AheadOf( int rescuerSlot, const Vector &from, float ahead, Vector &out )
+{
+	namespace fs = tf_bot_flank_server;
+	static float pts[tf_bot_escort_routes::kMaxRoutePoints][3];
+	const int group = fs::GroupOfSlot( rescuerSlot ), choice = fs::RescuerRoute( rescuerSlot );
+	if( group >= 0 && choice >= 0 )
+	{
+		const int n = RoutePtsOf( group, choice, pts );
+		if( n >= 2 )
+		{
+			float f3[3], o[3];
+			ToArr( from, f3 );
+			const float along = tf_bot_escort::AlongPolyline( pts, n, f3 );
+			if( tf_bot_escort::PointAlongPolyline( pts, n, along + ahead, o ))
+			{
+				out = Vector( o[0], o[1], o[2] );
+				return true;
+			}
+		}
+	}
+	Vector zp;
+	if( tf_hostage_server::NearestZone( from, zp ) < 0 )
+		return false;
+	Vector d = zp - from;
+	d.z = 0.0f;
+	const float len = d.Length();
+	out = len <= ahead || len < 1.0f ? zp : Vector( from.x + d.x / len * ahead, from.y + d.y / len * ahead, from.z );
+	return true;
+}
+}
+
+void CTfBot::GuardStep( CBasePlayer *pl, float dt )
+{
+	namespace fs = tf_bot_flank_server;
+	using namespace tf_bot_escort;
+	const float now = gpGlobals->time;
+	Vector anchor;
+	bool leading = false;
+	int rescuer = 0;
+	if( !fs::GuardAnchor( m_index, anchor, leading, rescuer ))
+	{
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return;
+	}
+	m_hostageCentre = anchor;
+	const Vector feet = FeetOf( pl );
+	const float dist = ( feet - anchor ).Length2D();
+	const GuardMove mv = GuardAction( leading, dist );
+	if( (int)mv != m_guardMove || now >= m_guardLogAt )
+	{
+		m_guardMove = (int)mv;
+		m_guardLogAt = now + 5.0f;
+		ALERT( at_console, "TFBOTH guard slot=%d for=%d move=%s dist-group=%.1f leading=%d\n", m_index, rescuer, GuardMoveName( mv ), dist / tf_bot_escort::kUnitsPerMeter, leading ? 1 : 0 );
+	}
+	if( mv == GuardMove::Return )
+	{
+		m_guardSpotValid = false;
+		WalkTo( pl, anchor, dt, false, true );
+		return;
+	}
+	CBasePlayer *rp = (CBasePlayer *)UTIL_PlayerByIndex( rescuer );
+	if( mv == GuardMove::Ahead && rp )
+	{
+		Vector target;
+		if( AheadOf( rescuer, FeetOf( rp ), kGuardAheadU, target ) && ( target - feet ).Length2D() > 90.0f )
+		{
+			WalkTo( pl, target, dt, false, true );
+			return;
+		}
+		Look( pl, target + Vector( 0, 0, 40.0f ), dt, 1.0f );
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return;
+	}
+	// cover: a spot 6 m from the group toward the threat (the last Rebel he saw, else the way ahead), kept while the group stays where it is
+	Vector threat;
+	bool haveThreat = false;
+	if( now - m_lastSeenAt < 10.0f )
+	{
+		threat = m_lastSeenPos;
+		haveThreat = true;
+	}
+	else if( AheadOf( rescuer, anchor, 12.0f * tf_bot_escort::kUnitsPerMeter, threat ))
+		haveThreat = true;
+	if( !m_guardSpotValid || ( anchor - m_guardSpotAnchor ).Length2D() > 4.0f * tf_bot_escort::kUnitsPerMeter )
+	{
+		Vector d = haveThreat ? threat - anchor : Vector( 1, 0, 0 );
+		d.z = 0.0f;
+		const float len = d.Length();
+		Vector spot = len > 1.0f ? anchor + d * ( 6.0f * tf_bot_escort::kUnitsPerMeter / len ) : anchor;
+		const int node = tf_bot_nav::NodeNearPoint( spot, 200.0f, m_edict );
+		if( node >= 0 )
+			spot = tf_nav_world::ToVector( tf_nav_world::Graph().At( node ).floor );
+		m_guardSpot = spot;
+		m_guardSpotAnchor = anchor;
+		m_guardSpotValid = true;
+	}
+	if(( m_guardSpot - feet ).Length2D() > 70.0f || fabsf( m_guardSpot.z - feet.z ) > 80.0f )
+	{
+		WalkTo( pl, m_guardSpot, dt, false, true );
+		return;
+	}
+	if( haveThreat )
+		Look( pl, threat + Vector( 0, 0, 40.0f ), dt, 1.0f );
+	Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+}
+
+// H173 / H175: may this leashed rescuer or guard engage an enemy at that place (false: he is watched, not engaged)
+bool CTfBot::RoleAllowsTarget( const Vector &enemyPos, float distToMe )
+{
+	if( !m_rescueLeash && m_role != Role::GuardRescue )
+		return true;
+	const float now = gpGlobals->time;
+	const float toGroup = ( enemyPos - m_hostageCentre ).Length();
+	const float sinceHit = now - m_hitAt;
+	const bool guard = m_role == Role::GuardRescue;
+	const bool ok = guard ? tf_bot_escort::GuardMayFight( toGroup, sinceHit >= 0.0f && sinceHit <= tf_bot_escort::kGuardHitS ) : tf_bot_escort::RescuerMayFight( distToMe, toGroup, sinceHit, false );
+	if( now >= m_guardFightLogAt )
+	{
+		m_guardFightLogAt = now + 2.0f;
+		if( guard )
+			ALERT( at_console, "TFBOTH guard-fight slot=%d dist-group=%.1f dist-me=%.1f action=%s\n", m_index, toGroup / tf_bot_escort::kUnitsPerMeter, distToMe / tf_bot_escort::kUnitsPerMeter, ok ? "fight" : "ignore" );
+		else
+			ALERT( at_console, "TFBOTH rescuer-leash slot=%d dist=%.1f group=%.1f action=%s\n", m_index, distToMe / tf_bot_escort::kUnitsPerMeter, toGroup / tf_bot_escort::kUnitsPerMeter, ok ? "fight" : "ignore" );
+	}
+	return ok;
+}
+
+bool CTfBot::RoleMayThrowAt( const Vector &at )
+{
+	if( m_rescueLeash )
+		return tf_bot_escort::RescuerMayThrow( false );
+	if( m_role == Role::GuardRescue )
+		return ( at - m_hostageCentre ).Length() <= tf_bot_escort::kGuardFightU;
+	return true;
+}
+
 // ---- the rescuer's lead along the route the plan chose (H138, H158) ----
 // true: this tick's movement was decided here (a hold in cover or a step along the route); false: no route walk (the zone logic of the lead goes on)
 bool CTfBot::RescueRouteStep( CBasePlayer *pl, float dt )
@@ -311,7 +482,8 @@ bool CTfBot::RescueRouteStep( CBasePlayer *pl, float dt )
 	const float now = gpGlobals->time;
 	const int choice = fs::RescuerRoute( m_index );
 	const int group = fs::GroupOfSlot( m_index );
-	if( choice == -1 )
+	const bool leaveAtOnce = NewRescueRules();		// P15cx.6 (H174): no wait in cover, no hold at the route's middle
+	if( choice == -1 && !leaveAtOnce )
 	{
 		// no route is clear yet: he stands in cover near his followers (the plan counts the wait: at most 20 s)
 		m_leadStoppedAt = now;
@@ -335,7 +507,7 @@ bool CTfBot::RescueRouteStep( CBasePlayer *pl, float dt )
 	float mid[3];
 	tf_bot_escort_routes::RouteMiddle( group, choice, mid );
 	const float midAlong = AlongPolyline( pts, n, mid );
-	if( myAlong >= midAlong - 3.0f * tf_bot_escort::kUnitsPerMeter && !RescuerMayPassMiddle( st, fs::RescuerWaited( m_index ) + ( m_rescueWaitStart >= 0.0f ? now - m_rescueWaitStart : 0.0f )))
+	if( !leaveAtOnce && myAlong >= midAlong - 3.0f * tf_bot_escort::kUnitsPerMeter && !RescuerMayPassMiddle( st, fs::RescuerWaited( m_index ) + ( m_rescueWaitStart >= 0.0f ? now - m_rescueWaitStart : 0.0f )))
 	{
 		if( m_rescueWaitStart < 0.0f )
 			m_rescueWaitStart = now;
@@ -350,13 +522,31 @@ bool CTfBot::RescueRouteStep( CBasePlayer *pl, float dt )
 	}
 	m_rescueWaitStart = -1.0f;
 	float target[3];
-	PointAlongPolyline( pts, n, myAlong + 10.0f * tf_bot_escort::kUnitsPerMeter, target );
+	float aheadU = 10.0f * tf_bot_escort::kUnitsPerMeter;
+	if( leaveAtOnce )
+	{
+		// P15cx.6: no progress along the route for 8 s (a fight does not count: this step did not run) aims the walk further ahead (20 m), 16 s: 30 m, as an attacker's sweep does
+		if( now - m_rescueLastAt > 1.0f )
+			m_rescueBestAt = now;
+		m_rescueLastAt = now;
+		if( m_rescueBest < 0.0f || myAlong > m_rescueBest + 3.0f * tf_bot_escort::kUnitsPerMeter )
+		{
+			m_rescueBest = myAlong;
+			m_rescueBestAt = now;
+		}
+		const float stalled = now - m_rescueBestAt;
+		if( stalled > 16.0f )
+			aheadU = 30.0f * tf_bot_escort::kUnitsPerMeter;
+		else if( stalled > 8.0f )
+			aheadU = 20.0f * tf_bot_escort::kUnitsPerMeter;
+	}
+	PointAlongPolyline( pts, n, myAlong + aheadU, target );
 	if( tf_hostage_server::ZoneDistance( Vector( target[0], target[1], target[2] )) < kZoneKeepOutU )
 		PointOutside( pts, n, len, target );
 	if( now >= m_rescueLogAt )
 	{
 		m_rescueLogAt = now + 5.0f;
-		ALERT( at_console, "TFBOTH rescuer-walk slot=%d route=%d along=%.1f len=%.1f state=%s followers=%d\n", m_index, choice, myAlong / tf_bot_escort::kUnitsPerMeter, len / tf_bot_escort::kUnitsPerMeter, RouteStateName( st ), m_followers );
+		ALERT( at_console, "TFBOTH rescuer-walk slot=%d route=%d along=%.1f len=%.1f state=%s followers=%d pos=(%.0f %.0f %.0f) ahead=%.0f\n", m_index, choice, myAlong / tf_bot_escort::kUnitsPerMeter, len / tf_bot_escort::kUnitsPerMeter, RouteStateName( st ), m_followers, feet.x, feet.y, feet.z, aheadU / tf_bot_escort::kUnitsPerMeter );
 	}
 	WalkTo( pl, Vector( target[0], target[1], target[2] ), dt, false, true );
 	return true;

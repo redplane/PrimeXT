@@ -106,6 +106,33 @@ bool RescuerSwitches( RouteState mine, RouteState other, bool atJunction );
 bool RescuerMayPassMiddle( RouteState mine, float waitedS );
 float DistToPolyline( const float ( *pts )[3], int n, const float p[3] );	// 3D distance to the nearest segment; 1e30 for n < 1
 
+// ================= P15cx.6 (H173 to H175, fixes 1 to 4): rescuers stay with the hostages, leave at once, guards cover them =================
+// ---- H175: guards ----
+int GuardsWanted( int sfPlayersAlive, int rescuers );		// min( rescuers, players - rescuers ), never < 0
+struct RoleSplit3 { int botRescuers; int guards; int attackers; int dropped; };	// dropped: 0 none, 1 attackers (no bot was left for one), 2 guards
+// the bots of the plan: botRescuers as RescueRoles (H135, H136); guards = min( GuardsWanted( players, botRescuers + humanLeaders ), bots - botRescuers ); attackers = the rest.
+// Few bots: attackers are dropped first, then guards; a rescuer never (a lone bot rescues)
+RoleSplit3 RescueGuardRoles( int sfPlayersAlive, int humanLeaders, int sfBots );
+constexpr float kGuardRingU = 8.0f * kUnitsPerMeter, kGuardAheadU = 5.0f * kUnitsPerMeter, kGuardFightU = 20.0f * kUnitsPerMeter, kGuardChaseU = 8.0f * kUnitsPerMeter, kGuardHitS = 2.0f;
+enum class GuardMove : unsigned char { Cover = 0, Ahead, Return };
+// collecting (leader not leading): Cover (a spot 4 to 8 m from the group toward the threat); leading: Ahead (kGuardAheadU ahead on his route); beyond kGuardRingU + kGuardChaseU from the group: Return
+GuardMove GuardAction( bool leaderLeading, float distToGroupU );
+const char *GuardMoveName( GuardMove m );		// "cover" "ahead" "return"
+bool GuardMayFight( float enemyToGroupU, bool hitRecently );	// enemyToGroupU <= kGuardFightU || hitRecently
+// the dead rescuer's successor: his guard (alive) first (guardAlive[i] true), else the nearest attacker (H136); returns the index in the list it came from, -1 none; *isGuard tells which list
+int PickSuccessor( const bool *guardAlive, int nGuards, const float *attackerDistU, const bool *attackerAlive, int nAttackers, bool *isGuard );
+// ---- H173: the rescuer's leash before he leads ----
+constexpr float kRescuerLeashU = 15.0f * kUnitsPerMeter;	// an enemy within this of him or of the hostage group is fought
+constexpr float kRescuerHitS = 2.0f;				// or one that hit him this recently
+bool RescuerMayFight( float enemyToMeU, float enemyToGroupU, float sinceHitS, bool leading );	// leading: always (H111 governs the walk); else within the leash of him or the group, or hit within kRescuerHitS
+bool RescuerMayThrow( bool leading );				// before he leads: no grenade throw
+bool RescuerMustReturn( float toGroupU, bool leading );		// not leading and farther than kRescuerLeashU from the group
+// ---- H174: no wait ----
+// the best-valued route (H158 value; a tie within kValueTie: the shorter), Clear or not; an Unsafe route only when every route is Unsafe; -1 only for n <= 0
+int PickRescueRouteNow( const RouteChoiceIn &in );
+// while leading: switch at a junction when his route is Unsafe and another route is not Unsafe and its value is at least his (H174; H138's junction rule kept)
+bool RescuerSwitchesNow( RouteState mine, RouteState other, float myValue, float otherValue, bool atJunction );
+
 // ---- H153, H154: long halls and long rifles (Default only) ----
 constexpr float kLongHallU = 40.0f * kUnitsPerMeter;		// H153 (human: "At least 40m")
 constexpr float kHallStraightU = 150.0f;				// every route point of the stretch within this of the line between its ends

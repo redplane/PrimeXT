@@ -80,6 +80,20 @@ CNpcHostage *HostageByIndex( int idx )
 
 Vector HostageFeet( const CNpcHostage *h ) { return h->pev->origin + Vector( 0, 0, h->pev->mins.z ); }
 
+// the walked length of a path in u (the nodes' floor points between the two ends); the path COST the search returns is not metres (penalties, heat), the collect ring is measured in metres
+float PathLengthU( const Path &p, const Vector &from, const Vector &to )
+{
+	float len = 0.0f;
+	Vector prev = from;
+	for( int i = 0; i < p.count; i++ )
+	{
+		const Vector f = tf_nav_world::ToVector( tf_nav_world::Graph().At( p.nodes[i] ).floor );
+		len += ( f - prev ).Length();
+		prev = f;
+	}
+	return len + ( to - prev ).Length();
+}
+
 int ClassOf( CBasePlayerItem *it )
 {
 	if( !it )
@@ -152,10 +166,22 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 		m_flankPaceState = -1;
 		m_flankerPush = false;
 		m_leadFightSeenAt = -100.0f;
+		m_rescueLeash = false;		// P15cx.6
+		m_firstFollowAt = -1.0f;
+		m_collectEndLogged = false;
+		m_ringN = 0;
+		for( int k = 0; k < 16; k++ )
+			m_gotoProgress[k] = GotoProgress();
+		m_stallCall = false;
+		m_stallRefAt = -100.0f;
+		m_through = false;
+		m_zoneEntryValid = false;
+		m_guardMove = -1;
 		SetPlanMode( false );
 	}
 	if( f.phase != Phase::Live || !pl->IsAlive())
 	{
+		m_rescueLeash = false;
 		if( m_role != Role::None || m_hostageTask != HostageTask::None )
 		{
 			RemoveMissionTasks();
@@ -258,9 +284,16 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 	const bool planOn = fs::Escorting();
 	const fs::Role planRole = planOn ? fs::RoleOf( m_index ) : fs::Role::None;
 	const bool rescuing = fs::Rescuing();		// P15cx.2: the rescue plan (rescuers lead, attackers sweep the routes)
+	const bool newRules = rescuing && !fs::RescueOld();		// P15cx.6: fixes 1 to 3, H173 to H175
+	m_rescueLeash = false;
 	if( rescuing && planRole == fs::Role::Attacker )
 	{
 		AttackDecide( pl, now );
+		return;
+	}
+	if( newRules && planRole == fs::Role::Guard )
+	{
+		GuardDecide( pl, now );
 		return;
 	}
 	if( rescuing && planRole == fs::Role::None )
@@ -271,7 +304,7 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 	HostageView v[tf_hostage_server::kMaxRecords];
 	const int n = tf_hostage_server::Snapshot( v, tf_hostage_server::kMaxRecords, pl );
 	const Vector feet = Feet( pl );
-	if( now - m_hostagePathAt >= kUnreachableForgetS )
+	if( now - m_hostagePathAt >= ( newRules ? kUnreachableForgetNewS : kUnreachableForgetS ))
 	{
 		m_hostagePathAt = now;
 		m_unreachable.Clear();		// a path that failed a while ago may work now (a door opened, a body moved)
@@ -291,6 +324,9 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 		v[i].wasMine = m_mine.Has( v[i].ent );
 		v[i].refusesMe = m_refusedBy.Has( v[i].ent );
 		v[i].unreachable = m_unreachable.Has( v[i].ent );
+		for( int k = 0; k < m_ringN && newRules; k++ )
+			if( m_ringEnt[k] == v[i].ent )
+				v[i].ringBefore = true;
 		for( int b = 1; b <= gpGlobals->maxClients && !v[i].claimed; b++ )
 		{
 			CTfBot *mate = b != m_index ? tf_bot_manager::Find( b ) : nullptr;
@@ -313,7 +349,7 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 					hp->ent = v[i].ent;
 					hp->at = -100.0f;
 				}
-		if( hp && !v[i].following && !v[i].unreachable && now - hp->at >= 3.0f && refreshed < 1 )
+		if( hp && !v[i].following && !v[i].unreachable && now - hp->at >= ( newRules ? 1.0f : 3.0f ) && refreshed < 1 )
 		{
 			// one path search per tick: the path length from here (a player's links) to the node nearest the hostage (the loose probe: a hostage in a corner has no straight line to a node)
 			const Vector at( v[i].pos[0], v[i].pos[1], v[i].pos[2] );
@@ -326,7 +362,7 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 				Path *path = new Path();
 				const SearchResult r = tf_nav_world::FindPath( from, to, tf_bot_nav::kMask, &m_blacklist, now, *path, nullptr, (int)pl->m_tfTeam, false );
 				if( r == SearchResult::Found )
-					cost = path->cost;
+					cost = newRules ? PathLengthU( *path, feet, at ) : path->cost;		// P15cx.6 (fix 1): the new collect ring is measured in metres of path, not in cost
 				else if( r == SearchResult::NoPath )
 					noPath = true;
 				delete path;
@@ -370,7 +406,46 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 	s.pos[2] = feet.z;
 	s.keepEnt = m_hostageTask == HostageTask::GoTo || m_hostageTask == HostageTask::Return ? m_hostageEnt : 0;
 	s.strongKeep = now - m_hostageTaskAt < kTargetHoldS;
+	// P15cx.6 (fix 1): the collect of a rescuer with followers: the hostage he collects now, the seconds since his first follower, the new rule
+	int folN = 0;
+	for( int i = 0; i < n; i++ )
+		if( v[i].alive && !v[i].rescued && v[i].following && v[i].leader == m_index )
+			folN++;
+	if( folN > 0 )
+	{
+		if( m_firstFollowAt < 0.0f )
+			m_firstFollowAt = now;
+	}
+	else
+	{
+		m_firstFollowAt = -1.0f;
+		m_collectEndLogged = false;
+	}
+	s.newRules = newRules;
+	s.sinceFirstFollowerS = folN > 0 ? now - m_firstFollowAt : -1.0f;
+	s.collectKeepEnt = newRules && folN > 0 && ( m_hostageTask == HostageTask::GoTo || m_hostageTask == HostageTask::Call ) ? m_hostageEnt : 0;
 	const HostageOut o = DecideHostageTask( s, v, n, kCallStand );
+	if( newRules && folN > 0 )
+	{
+		// the hostages in the ring now (the next think's hysteresis)
+		m_ringN = 0;
+		for( int i = 0; i < n && m_ringN < 16; i++ )
+		{
+			const HostageView &hv = v[i];
+			if( !hv.alive || hv.rescued || hv.following || hv.refusesMe || hv.unreachable || hv.skip )
+				continue;
+			const float straight = Vector( hv.pos[0] - s.pos[0], hv.pos[1] - s.pos[1], hv.pos[2] - s.pos[2] ).Length();
+			if( InCollectRing( hv.pathToMe, straight, hv.ringBefore ))
+				m_ringEnt[m_ringN++] = hv.ent;
+		}
+		if( o.endWhy != 0 && !m_collectEndLogged )
+		{
+			m_collectEndLogged = true;
+			ALERT( at_console, "TFBOTH collect-end slot=%d followers=%d why=%s since-first=%.1f t=%.1f\n", m_index, folN, o.endWhy == 1 ? "cap" : ( o.endWhy == 2 ? "full" : "none-left" ), s.sinceFirstFollowerS, now );
+		}
+	}
+	else
+		m_ringN = 0;
 	Role role = Role::None;
 	if( o.task == HostageTask::LeadOut )
 		role = Role::LeadOut;
@@ -393,14 +468,31 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 			ALERT( at_aiconsole, "TFBOTH candidates slot=%d pick=%d (ent:straight/path) %s\n", m_index, o.targetEnt, list );
 		}
 		ALERT( at_console, "TFBOTH task slot=%d task=%s ent=%d followers=%d hostages=%d alive=%d rescued=%d\n", m_index, HostageTaskName( o.task ), o.targetEnt, o.followers, n, f.hostagesAlive, f.hostagesRescued );
+		if( newRules && folN > 0 && now - m_collectLogAt >= 1.0f )
+		{
+			m_collectLogAt = now;
+			ALERT( at_console, "TFBOTH collect slot=%d task=%s keep=%d ent=%d ring=%d followers=%d since-first=%.1f t=%.1f\n", m_index, HostageTaskName( o.task ), s.collectKeepEnt, o.targetEnt, m_ringN, folN, s.sinceFirstFollowerS, now );
+		}
 		if( o.targetEnt != m_hostageEnt || role != m_role )
 			m_follower.Clear();		// another goal: plan again
 	}
 	m_hostageTask = o.task;
 	m_hostageEnt = o.targetEnt;
 	m_followers = o.followers;
+	if( newRules && fs::IsRescuer( m_index ) && role == Role::Rescue )
+	{
+		// H173: a rescuer before he leads stays with the hostages (the leash is the group's centre, GuardRole)
+		Vector anchor;
+		if( fs::RescuerAnchor( m_index, anchor ))
+		{
+			m_rescueLeash = true;
+			m_hostageCentre = anchor;
+			m_campNode = -1;
+		}
+	}
 	if( role != Role::LeadOut )
 	{
+		m_rescueBest = -1.0f;		// P15cx.6: the next lead measures its progress anew
 		m_moveCap = 0.0f;
 		m_leadWalking = false;
 		m_leadBack = false;
@@ -511,17 +603,107 @@ void CTfBot::HostageMoveStep( CBasePlayer *pl, float dt )
 	const Vector feet = Feet( pl );
 	const Vector hf = HostageFeet( h );
 	const float flat = ( hf - feet ).Length2D();
-	if( m_hostageTask == HostageTask::Call )
+	if( m_hostageTask == HostageTask::Call || ( m_stallCall && now < m_stallCallUntil ))
 	{
 		HostageCallStep( pl, dt );
 		return;
 	}
+	m_stallCall = false;
 	// GoTo and Return: a walk to the hostage; the last 2 m straight when nothing is in the way
-	if( now - m_gotoLastAt > 1.0f )
+	const bool gotoGap = now - m_gotoLastAt > 1.0f;
+	if( gotoGap )
 		m_gotoBestAt = now;		// another task ran (a fight): the clock starts again
 	m_gotoLastAt = now;
 	const float left = m_follower.Active() ? m_follower.RemainingLength( tf_nav_world::Graph(), tf_nav_world::FromVector( feet )) : flat;	// the way left (a detour does not shrink the straight distance)
-	if( m_gotoEnt != m_hostageEnt )
+	if( NewRescueRules())
+	{
+		// P15cx.6 (fix 1): the give-up clock of each hostage (the time walked toward it without gaining ground), a target switch never restarts it
+		GotoProgress *gp = nullptr;
+		for( int k = 0; k < 16 && !gp; k++ )
+			if( m_gotoProgress[k].ent == m_hostageEnt )
+				gp = &m_gotoProgress[k];
+		if( !gp )
+		{
+			int oldest = 0;
+			for( int k = 0; k < 16 && !gp; k++ )
+			{
+				if( m_gotoProgress[k].ent == 0 )
+					gp = &m_gotoProgress[k];
+				else if( m_gotoProgress[k].lastAt < m_gotoProgress[oldest].lastAt )
+					oldest = k;
+			}
+			if( !gp )
+				gp = &m_gotoProgress[oldest];
+			*gp = GotoProgress();
+			gp->ent = m_hostageEnt;
+			gp->best = 1e9f;
+			gp->lastAt = now;
+		}
+		const float step = gotoGap || gp->lastAt > now ? 0.0f : now - gp->lastAt;
+		gp->lastAt = now;
+		// one metric only: the way left along the path being walked (a straight distance and a path length are not comparable: the first ticks have no path yet)
+		if( !m_follower.Active())
+		{
+			// no path this tick (a re-plan): nothing is counted either way
+		}
+		else if( left < gp->best - 60.0f )
+		{
+			gp->best = left;
+			gp->stalledS = 0.0f;
+		}
+		else if( left > gp->best + 120.0f )
+			gp->best = left;		// a re-plan made the way longer: a new baseline, the time already stalled stays
+		else
+			gp->stalledS += step;
+		if( gp->stalledS > kGotoGiveUpNewS )
+		{
+			m_unreachable.Add( m_hostageEnt );
+			gp->stalledS = 0.0f;
+			ALERT( at_console, "TFBOTH unreachable slot=%d ent=%d (no progress for %.0f s, %.0f u away, follower=%d, way left %.0f) forget=%.0f\n", m_index, m_hostageEnt, kGotoGiveUpNewS, flat, m_follower.Active() ? 1 : 0, left, kUnreachableForgetNewS );
+			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+			return;
+		}
+		// fix 2: the walk gained less than half a metre in 2 s with the hostage in sight within 15 m: call it from here (the same Use press and rolls as a human, H15 to H19)
+		// a walk that gains no ground: the straight distance to the hostage did not shrink AND (when a path is being walked both times) the way left along it did not shrink either (a detour that first leads
+		// away from a hostage in sight is a walk, not a stall)
+		const float straightNow = ( Vector( h->pev->origin ) - pl->pev->origin ).Length();
+		const float leftNow = m_follower.Active() ? left : -1.0f;
+		if( gotoGap || m_stallRefEnt != m_hostageEnt || m_stallRefAt < 0.0f )
+		{
+			m_stallRefEnt = m_hostageEnt;
+			m_stallRefAt = now;
+			m_stallRefLeft = leftNow;
+			m_stallRefStraight = straightNow;
+		}
+		else if( now - m_stallRefAt >= kStallWindowS )
+		{
+			const float gainedStraight = m_stallRefStraight - straightNow;
+			const float gainedPath = m_stallRefLeft >= 0.0f && leftNow >= 0.0f ? m_stallRefLeft - leftNow : -1e9f;
+			const float gained = gainedPath > -1e8f && gainedPath > gainedStraight ? gainedPath : gainedStraight;
+			const float straight = straightNow;
+			bool inSight = false;
+			if( straight <= kStallCallRangeU )
+			{
+				TraceResult str;
+				UTIL_TraceLine( pl->EyePosition(), ( h->pev->absmin + h->pev->absmax ) * 0.5f, dont_ignore_monsters, ignore_glass, pl->edict(), &str );
+				inSight = str.flFraction >= 0.99f || str.pHit == h->edict();
+			}
+			if( CallFromStall( gained, now - m_stallRefAt, inSight, straight ) && now >= m_callHoldUntil && !( m_stallBanEnt == m_hostageEnt && now < m_stallBanUntil ) && !h->Cowering())		// a cowering hostage is called from within 2 m only: the walk goes on
+			{
+				gp->stalledS += kStallWindowS;		// the time he stood calling counts toward the give-up clock: a hostage he cannot get to is given up whatever the calls
+				m_stallCall = true;
+				m_stallCalls++;
+				m_stallCallUntil = now + 6.0f;
+				ALERT( at_console, "TFBOTH stall-call slot=%d ent=%d dist=%.1f gained=%.2f t=%.1f\n", m_index, m_hostageEnt, straight / 39.37f, gained / 39.37f, now );
+				HostageCallStep( pl, dt );
+				return;
+			}
+			m_stallRefAt = now;
+			m_stallRefLeft = leftNow;
+			m_stallRefStraight = straightNow;
+		}
+	}
+	else if( m_gotoEnt != m_hostageEnt )
 	{
 		m_gotoEnt = m_hostageEnt;
 		m_gotoBest = left;
@@ -576,7 +758,8 @@ void CTfBot::HostageCallStep( CBasePlayer *pl, float dt )
 	TraceResult tr;
 	UTIL_TraceLine( eye, centre, ignore_monsters, ignore_glass, pl->edict(), &tr );
 	const bool los = tr.flFraction >= 0.99f;
-	if( !los || dist > kCallStand + 16.0f )
+	const bool stallHere = m_stallCall && now < m_stallCallUntil && dist <= kStallCallRangeU;		// P15cx.6 (fix 2): the walk stalls, he calls from where he stands
+	if( !los || ( dist > kCallStand + 16.0f && !stallHere ))
 	{
 		WalkTo( pl, HostageFeet( h ), dt, dist < 220.0f && los, true );		// not in the call stand yet (or behind a corner): go closer
 		m_callAimSince = -1.0f;
@@ -591,7 +774,18 @@ void CTfBot::HostageCallStep( CBasePlayer *pl, float dt )
 		const bool taken = h->Following() && other && other->IsAlive() && other->m_tfTeam == tf_teams::Team::SpecialForce && h->StrictRescuer();	// P15ct.7 (H97): it follows another living Special Force member: the call result is `taken`
 		m_callJudgeAt = 0.0f;
 		if( follows )
+		{
 			m_callFails = 0;
+			m_stallCall = false;
+		}
+		else if( m_stallCall && dist > 2.0f * 39.37f && !taken )
+		{
+			m_callHoldUntil = now + 5.0f;		// a far call that was not answered locks this caller for 5 s (the hostage's rule): no refusal is learned from it, the walk goes on
+			m_stallBanEnt = m_callEnt;		// and this hostage is not called from a stall again for 30 s (a coward never follows a far call: the bot walks on to it)
+			m_stallBanUntil = now + 30.0f;
+			m_stallCall = false;
+			m_callFails = 0;
+		}
 		else if( taken )
 		{
 			m_refusedBy.Add( m_callEnt );		// judged like a refusal: no lock, it looks for another hostage
@@ -635,6 +829,165 @@ void CTfBot::HostageCallStep( CBasePlayer *pl, float dt )
 		}
 	}
 	Send( pl, 0.0f, 0.0f, 0.0f, buttons, dt );
+}
+
+bool CTfBot::NewRescueRules( void ) const
+{
+	return tf_bot_flank_server::GuardsOn();
+}
+
+// ---- P15cx.6 (fix 3): the leader in a zone too small for his file of followers walks through it and on, so every follower passes into it (each is rescued on entry as before) ----
+namespace
+{
+bool FarPoint( CBasePlayer *pl, const Vector &feet, const Vector &dir, float needU, float wantU, Vector &out )
+{
+	// the farthest point along dir (up to wantU) the player hull reaches; it must pass needU
+	TraceResult tr;
+	const Vector from = pl->pev->origin;
+	const Vector to = from + dir * wantU;
+	UTIL_TraceHull( from, to, ignore_monsters, human_hull, pl->edict(), &tr );
+	const float reach = wantU * tr.flFraction;
+	if( tr.fStartSolid || reach < needU )
+		return false;
+	out = Vector( tr.vecEndPos.x, tr.vecEndPos.y, feet.z );
+	return true;
+}
+
+int OutsideFollowers( CBasePlayer *pl )
+{
+	CBaseEntity *ents[tf_hostage_server::kMaxRecords];
+	const int nh = tf_hostage_server::HostageEntitiesFrame( ents, tf_hostage_server::kMaxRecords );
+	int out = 0;
+	for( int i = 0; i < nh; i++ )
+	{
+		CNpcHostage *h = dynamic_cast<CNpcHostage *>( ents[i] );
+		if( h && h->Following() && h->Leader() == pl && !tf_hostage_server::InRescueZone( h->pev->origin ))
+			out++;
+	}
+	return out;
+}
+}
+
+bool CTfBot::LeadThroughBegin( CBasePlayer *pl, int followers )
+{
+	const float now = gpGlobals->time;
+	tf_hostage_rules::Zone zs[64];
+	const int nz = tf_hostage_server::Zones( zs, 64 );
+	if( m_leadZone < 0 || m_leadZone >= nz || m_through )
+		return m_through;
+	const tf_hostage_rules::Zone &z = zs[m_leadZone];
+	const Vector feet = Feet( pl );
+	const Vector centre( ( z.mins[0] + z.maxs[0] ) * 0.5f, ( z.mins[1] + z.maxs[1] ) * 0.5f, feet.z );
+	Vector dir = centre - m_zoneEntry;
+	dir.z = 0.0f;
+	if( !m_zoneEntryValid || dir.Length() < 24.0f )
+	{
+		const float yr = m_viewYaw / kRad2Deg;
+		dir = Vector( cosf( yr ), sinf( yr ), 0.0f );
+	}
+	dir = dir.Normalize();
+	float depthIn = m_zoneEntryValid ? DotProduct( feet - m_zoneEntry, dir ) : 0.0f;
+	if( depthIn < 0.0f )
+		depthIn = 0.0f;
+	float exitU = 1e9f;
+	if( dir.x > 0.01f )
+		exitU = fminf( exitU, ( z.maxs[0] - feet.x ) / dir.x );
+	else if( dir.x < -0.01f )
+		exitU = fminf( exitU, ( z.mins[0] - feet.x ) / dir.x );
+	if( dir.y > 0.01f )
+		exitU = fminf( exitU, ( z.maxs[1] - feet.y ) / dir.y );
+	else if( dir.y < -0.01f )
+		exitU = fminf( exitU, ( z.mins[1] - feet.y ) / dir.y );
+	if( exitU < 0.0f || exitU > 4000.0f )
+		exitU = 0.0f;
+	const bool fits = FileFitsZone( depthIn + exitU, depthIn, followers );
+	const int outside = OutsideFollowers( pl );
+	const char *why = nullptr;
+	if( !fits )
+		why = "file";
+	else if( outside > 0 )
+	{
+		if( m_throughWaitAt < 0.0f )
+			m_throughWaitAt = now;
+		if( now - m_throughWaitAt >= kThroughWaitS )
+			why = "wait";
+	}
+	else
+		m_throughWaitAt = -1.0f;
+	if( !why )
+		return false;
+	const float past = WalkThroughPastEdgeU( followers );
+	Vector target;
+	if( !FarPoint( pl, feet, dir, exitU + 48.0f, exitU + past, target ))
+	{
+		dir = dir * -1.0f;		// no room on that side: back across the zone the other way
+		const float back = depthIn + ( z.maxs[0] - z.mins[0] > z.maxs[1] - z.mins[1] ? z.maxs[0] - z.mins[0] : z.maxs[1] - z.mins[1] );
+		if( !FarPoint( pl, feet, dir, 64.0f, back * 0.5f + past, target ))
+		{
+			if( now >= m_throughLogAt )
+			{
+				m_throughLogAt = now + 3.0f;
+				ALERT( at_console, "TFBOTH lead-through slot=%d zone=%d followers=%d why=%s result=no-room\n", m_index, m_leadZone, followers, why );
+			}
+			return false;
+		}
+	}
+	m_through = true;
+	m_throughCount++;
+	m_throughSince = now;
+	m_throughTurns = 0;
+	m_throughDir = dir;
+	m_throughTarget = target;
+	m_throughWaitAt = -1.0f;
+	ALERT( at_console, "TFBOTH lead-through slot=%d zone=%d followers=%d outside=%d past=%.1f why=%s t=%.1f\n", m_index, m_leadZone, followers, outside, past / 39.37f, why, now );
+	return true;
+}
+
+bool CTfBot::LeadThroughStep( CBasePlayer *pl, float dt, int followers )
+{
+	const float now = gpGlobals->time;
+	if( !m_through )
+		return false;
+	const Vector feet = Feet( pl );
+	if( followers <= 0 || now - m_throughSince > 10.0f )
+	{
+		ALERT( at_console, "TFBOTH lead-through-end slot=%d followers=%d turns=%d why=%s\n", m_index, followers, m_throughTurns, followers <= 0 ? "done" : "time" );
+		m_through = false;
+		return false;
+	}
+	m_leadStoppedAt = now;
+	if(( m_throughTarget - feet ).Length2D() < 40.0f )
+	{
+		const int outside = OutsideFollowers( pl );
+		if( outside > 0 && m_throughTurns < 2 )
+		{
+			// the file is not all in yet: back across the zone
+			Vector dir = m_throughDir * -1.0f, target;
+			if( FarPoint( pl, feet, dir, 64.0f, 5.0f * 39.37f, target ))
+			{
+				m_throughTurns++;
+				m_throughDir = dir;
+				m_throughTarget = target;
+				m_throughSince = now;
+				ALERT( at_console, "TFBOTH lead-through slot=%d turn=%d outside=%d\n", m_index, m_throughTurns, outside );
+			}
+			else
+				m_throughTurns = 2;
+		}
+		else if( outside > 0 && now - m_throughSince < 3.0f )
+		{
+			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+			return true;
+		}
+		else
+		{
+			ALERT( at_console, "TFBOTH lead-through-end slot=%d followers=%d turns=%d why=reached\n", m_index, followers, m_throughTurns );
+			m_through = false;
+			return false;
+		}
+	}
+	WalkTo( pl, m_throughTarget, dt, true, false );
+	return true;
 }
 
 // ---- the lead: to the nearest rescue zone by the hostage's links ----
@@ -776,6 +1129,15 @@ void CTfBot::HostageLeadStep( CBasePlayer *pl, float dt )
 	// P15cx.2 (H138, H158): a rescuer leads along the route the plan chose (and waits in cover while none is clear)
 	if( RescueRouteStep( pl, dt ))
 		return;
+	if( m_through && LeadThroughStep( pl, dt, nf ))
+		return;		// P15cx.6 (fix 3): the walk through a small zone
+	if( !tf_hostage_server::InRescueZone( tf_hostage_server::RescuePoint( feet )))
+		m_zoneEntryValid = false;
+	else if( !m_zoneEntryValid )
+	{
+		m_zoneEntry = feet;
+		m_zoneEntryValid = true;
+	}
 	// the zone: the nearest by the hostage's path, kept for a while
 	if( m_leadZone < 0 || now - m_zoneChosenAt >= kZoneRetarget )
 	{
@@ -964,6 +1326,8 @@ void CTfBot::HostageLeadStep( CBasePlayer *pl, float dt )
 	if( tf_hostage_server::InRescueZone( hostagePt ) && ( flat < kZoneStandDist || deepEnough ))
 	{
 		m_leadStoppedAt = now;
+		if( nf > 0 && NewRescueRules() && LeadThroughBegin( pl, nf ) && LeadThroughStep( pl, dt, nf ))
+			return;		// P15cx.6 (fix 3): the file of followers does not fit the zone: the leader walks through it
 		// at the middle of the zone (or deep enough inside it): the followers come in (1.5 to 3 m behind him, so well inside) and are rescued; the leader waits for them
 		if( now >= m_hostageLogAt )
 		{

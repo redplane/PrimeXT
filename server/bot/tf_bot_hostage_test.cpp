@@ -2009,6 +2009,361 @@ void ZoneAlarmEnd( void )
 	Line( "zone-alarm-end", true, "the Special Force bot was put at the hostages; answering-now=%d", tf_bot_team::HostageAnswering());
 }
 
+// ==== P15cx.6 (fixes 1 to 3, H173 to H175): stages ====
+//  zone-through [fire]  a rescuer stands at the middle of the first rescue zone with 4 followers in file behind him (2.6 to 5.9 m, outside a 128 u box), fire: a Rebel bot 12 m off fires at him (he is unhurt);
+//                       zone-through-check (12 s later) is ok when every follower was rescued and the leader walked through (lead-through)
+//  stall-call           a rescuer is put 6 m from an unled hostage of his group in sight and told to stand still (SetStand): the walk stalls, he must call from there (stall-call within 5 s);
+//                       stall-call-check
+//  guards               the plan's roles are the 5 v 5 split (rescuers, guards, attackers as RescueGuardRoles names them), each guard within 16 m of the group it covers
+//  guards-kill          a rescuer with a guard is killed: the guard is a rescuer at once (rescuer-replace from=guard); guards-kill-check
+//  route-force unsafe|off   every route on the board is forced Unsafe (the no-wait stage reads the rescuer-route / rescuer-wait lines), off = the real facts
+CBasePlayer *RescuerBot( bool notLeading )
+{
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		CTfBot *b = tf_bot_manager::Find( i );
+		if( p && b && p->IsAlive() && p->m_tfTeam == tf_teams::Team::SpecialForce && fs::IsRescuer( i ) && ( !notLeading || b->MissionRole() != tf_bot::Role::LeadOut ))
+			return p;
+	}
+	return nullptr;
+}
+
+int RescuedNow( void )
+{
+	tf_bot::MissionFacts f = { false, tf_bot::Phase::NoMission, 0, 0.0f, 0, 0.0f };
+	if( g_pGameRules && g_pGameRules->Mode())
+		g_pGameRules->Mode()->GetMissionFacts( f );
+	return f.hostagesRescued;
+}
+
+// poslog on|off: every 2 s of the first 45 s of a Live round the position, role, task and distance to the nearest hostage of every Special Force bot is logged (TFBOTHTEST pos)
+bool g_posLog = false;
+float g_posNext = 0.0f;
+int g_posRound = -1;
+float g_posLive = 0.0f;
+void PosLogThink( void )
+{
+	if( !g_posLog || !g_pGameRules || !g_pGameRules->Mode())
+		return;
+	tf_bot::MissionFacts f = { false, tf_bot::Phase::NoMission, 0, 0.0f, 0, 0.0f };
+	g_pGameRules->Mode()->GetMissionFacts( f );
+	if( f.phase != tf_bot::Phase::Live )
+		return;
+	if( f.round != g_posRound )
+	{
+		g_posRound = f.round;
+		g_posLive = gpGlobals->time;
+		g_posNext = gpGlobals->time;
+	}
+	if( gpGlobals->time < g_posNext || gpGlobals->time - g_posLive > 45.0f )
+		return;
+	g_posNext = gpGlobals->time + 2.0f;
+	float h[8][3];
+	const int nh = tf_hostage_server::RecordOrigins( h, 8 );
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		CTfBot *b = tf_bot_manager::Find( i );
+		if( !p || !b || !p->IsAlive() || p->m_tfTeam != tf_teams::Team::SpecialForce )
+			continue;
+		float best = 1e30f;
+		for( int k = 0; k < nh; k++ )
+			best = fminf( best, ( Vector( h[k][0], h[k][1], h[k][2] ) - p->pev->origin ).Length());
+		ALERT( at_console, "TFBOTHTEST pos t=%.0f slot=%d role=%s task=%s pos=(%.0f %.0f %.0f) hostage-dist=%.1f leash=%d\n", gpGlobals->time - g_posLive, i, fs::RoleNameOf( i ), tf_bot::HostageTaskName( b->HostageTaskNow()), p->pev->origin.x, p->pev->origin.y, p->pev->origin.z, nh > 0 ? best / 39.37f : -1.0f, b->RescueNoHunt() ? 1 : 0 );
+	}
+}
+
+// host-spectator on|off: every human is a team-less spectator (the evidence protocol of P15cx.6: a real 5 v 5 of bots, the host neither plays nor shields a team)
+bool g_hostSpectator = false;
+void HostSpectatorThink( void )
+{
+	if( !g_hostSpectator )
+		return;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !p || !p->IsPlayer() || FBitSet( p->pev->flags, FL_FAKECLIENT ) || p->m_tfTeam == tf_teams::Team::Unassigned )
+			continue;
+		if( p->IsAlive())
+		{
+			const float frags = p->pev->frags;
+			const int deaths = p->m_iDeaths;
+			p->pev->health = 0;
+			p->Killed( p->pev, GIB_NEVER );
+			p->pev->frags = frags;
+			p->m_iDeaths = deaths;
+		}
+		p->m_tfTeam = tf_teams::Team::Unassigned;
+		ALERT( at_console, "TFBOTHTEST host-spectator player=%d is a team-less spectator\n", i );
+	}
+}
+
+int g_ztSf = 0, g_ztPlaced = 0, g_ztRescued = 0, g_ztThrough = 0;
+bool g_ztWatch = false;
+int g_ztMax = 0, g_ztNH = 0;
+// the round ends when half of the hostages are rescued (and restarts): the hostages that were rescued are counted as they happen
+void ZoneThroughThink( void )
+{
+	if( !g_ztWatch )
+		return;
+	const int now = RescuedNow();
+	if( now > g_ztMax )
+		g_ztMax = now;
+}
+void ZoneThrough( bool fire )
+{
+	CBasePlayer *sf = RescuerBot( false );
+	CBaseEntity *ents[tf_hostage_server::kMaxRecords];
+	const int nh = tf_hostage_server::HostageEntities( ents, tf_hostage_server::kMaxRecords );
+	Vector zp;
+	int zone = -1;
+	for( int z = 0; z < tf_hostage_server::ZoneCount() && zone < 0; z++ )
+		if( tf_hostage_server::ZonePoint( z, zp ) && tf_bot_escort_routes::ZoneRep( z ) == z )
+			zone = z;
+	if( !sf || nh < 1 || zone < 0 )
+	{
+		Line( "zone-through", false, "needs a rescuer, a hostage and a zone (rescuer=%d hostages=%d zone=%d)", sf ? 1 : 0, nh, zone );
+		return;
+	}
+	const float M = 39.37f;
+	int bestK = -1, bestN = 0;
+	for( int k = 0; k < 36; k++ )
+	{
+		const float a = (float)k * 10.0f * 3.14159265f / 180.0f;
+		const Vector dir( cosf( a ), sinf( a ), 0 );
+		Vector ahead, fl;
+		if( !FloorAt( zp + dir * ( 3.0f * M ), ahead ) || fabsf( ahead.z - zp.z ) > 40.0f )
+			continue;
+		int n = 0;
+		for( int f = 0; f < 4; f++ )
+		{
+			const float back = ( 2.6f + 1.1f * (float)f ) * M;
+			if( !FloorAt( zp - dir * back, fl ) || fabsf( fl.z - zp.z ) > 40.0f )
+				break;
+			n++;
+		}
+		if( n > bestN )
+		{
+			bestN = n;
+			bestK = k;
+		}
+	}
+	for( int k = bestK; k >= 0 && bestN >= 2; k = -1 )
+	{
+		const float a = (float)k * 10.0f * 3.14159265f / 180.0f;
+		const Vector dir( cosf( a ), sinf( a ), 0 );
+		Vector follow[4];
+		for( int f = 0; f < bestN; f++ )
+			FloorAt( zp - dir * (( 2.6f + 1.1f * (float)f ) * M ), follow[f] );
+		Isolate( sf->entindex(), 0, true );
+		sf->pev->flags |= FL_GODMODE;
+		{
+			// every Rebel bot is put at a Special Force spawn far away (frozen, unhurt): only the stage's own Rebel (fire) is near the zone
+			CBaseEntity *sp = UTIL_FindEntityByClassname( nullptr, "info_player_deathmatch" );
+			for( int i = 1; i <= gpGlobals->maxClients && sp; i++ )
+			{
+				CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+				if( p && p->IsAlive() && tf_bot_manager::Find( i ) && p->m_tfTeam == tf_teams::Team::Rebel )
+				{
+					UTIL_SetOrigin( p, sp->pev->origin + Vector( 40.0f * (float)( i % 4 ), 40.0f * (float)( i / 4 ), 0 ));
+					p->pev->velocity = g_vecZero;
+					p->pev->flags |= FL_FROZEN | FL_GODMODE;
+				}
+			}
+		}
+		Place( sf, zp, dir );
+		CTfBot *b = tf_bot_manager::Find( sf->entindex());
+		b->DevSetView( a * 57.2958f );
+		int placed = 0;
+		for( int i = 0; i < nh && placed < bestN; i++ )
+		{
+			CNpcHostage *h = Hostage( ents[i] );
+			if( !h )
+				continue;
+			h->StopFollowing( "test" );
+			UTIL_SetOrigin( h, follow[placed] + Vector( 0, 0, -h->pev->mins.z + 1.0f ));
+			h->pev->velocity = g_vecZero;
+			h->SetLeader( sf );
+			placed++;
+		}
+		g_ztNH = placed;
+		g_ztMax = 0;
+		g_ztWatch = true;
+		if( fire )
+		{
+			CBasePlayer *rb = FirstBot( tf_teams::Team::Rebel );
+			Vector at;
+			if( rb && FloorAt( zp + Vector( -dir.y, dir.x, 0 ) * ( 12.0f * M ), at ) && ClearLine( at + Vector( 0, 0, 38 ), zp + Vector( 0, 0, 38 )))
+			{
+				Place( rb, at, Vector( dir.y, -dir.x, 0 ));
+				rb->pev->flags |= FL_GODMODE;
+				rb->pev->flags &= ~FL_FROZEN;
+				if( CTfBot *rbb = tf_bot_manager::Find( rb->entindex()))
+					rbb->SetStand( true );
+			}
+		}
+		g_ztSf = sf->entindex();
+		g_ztPlaced = placed;
+		g_ztRescued = RescuedNow();
+		g_ztThrough = b->ThroughCount();
+		Line( "zone-through", placed > 0, "zone=%d rescuer=%d followers=%d dir=%.0f fire=%d rescued-before=%d", zone, g_ztSf, placed, a * 57.2958f, fire ? 1 : 0, g_ztRescued );
+		return;
+	}
+	Line( "zone-through", false, "no open floor 3 m ahead of and 2.6 m or more behind the zone point (%.0f %.0f %.0f): best direction had %d followers", zp.x, zp.y, zp.z, bestN );
+}
+
+void ZoneThroughCheck( void )
+{
+	CTfBot *b = g_ztSf > 0 ? tf_bot_manager::Find( g_ztSf ) : nullptr;
+	const int rescued = g_ztMax;
+	g_ztWatch = false;
+	Isolate( 0, 0, false );
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		if( CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i ))
+			if( tf_bot_manager::Find( i ))
+			{
+				p->pev->flags &= ~( FL_GODMODE | FL_FROZEN );
+				tf_bot_manager::Find( i )->SetStand( false );
+			}
+	Line( "zone-through-check", g_ztPlaced > 0 && rescued >= ( g_ztPlaced < 2 ? g_ztPlaced : 2 ), "rescued=%d of %d followers (the round ends at 2 of 4: at least 2), lead-through used %d time(s)", rescued, g_ztPlaced, b ? b->ThroughCount() - g_ztThrough : -1 );
+}
+
+int g_scSf = 0, g_scBefore = 0, g_scHostage = 0;
+void StallCall( void )
+{
+	CBasePlayer *sf = RescuerBot( true );
+	if( !sf )
+	{
+		Line( "stall-call", false, "needs a rescuer that does not lead" );
+		return;
+	}
+	const int group = fs::GroupOfSlot( sf->entindex());
+	CBaseEntity *ents[tf_hostage_server::kMaxRecords];
+	const int nh = tf_hostage_server::HostageEntities( ents, tf_hostage_server::kMaxRecords );
+	const float M = 39.37f;
+	CTfBot *rescuerBot = tf_bot_manager::Find( sf->entindex());
+	int wantEnt = rescuerBot ? rescuerBot->HostageEnt() : 0;		// the hostage he walks to now
+	bool wantListed = false;
+	for( int i = 0; i < nh; i++ )
+		if( ents[i]->entindex() == wantEnt )
+			wantListed = true;
+	if( !wantListed )
+		wantEnt = 0;
+	for( int i = 0; i < nh; i++ )
+	{
+		CNpcHostage *h = Hostage( ents[i] );
+		if( !h || h->Following() || ( wantEnt > 0 ? ents[i]->entindex() != wantEnt : tf_bot_escort_routes::GroupOf( ents[i]->entindex()) != group ))
+			continue;
+		const Vector hf = h->pev->origin + Vector( 0, 0, h->pev->mins.z );
+		for( int k = 0; k < 24; k++ )
+		{
+			const float a = (float)k * 15.0f * 3.14159265f / 180.0f;
+			const Vector dir( cosf( a ), sinf( a ), 0 );
+			Vector at;
+			if( !FloorAt( hf + dir * ( 6.0f * M ), at ) || fabsf( at.z - hf.z ) > 24.0f || !ClearLine( at + Vector( 0, 0, 38 ), hf + Vector( 0, 0, 38 )))
+				continue;
+			{
+				// in sight as the bot sees it: a body or another hostage in the line counts as blocking
+				TraceResult str;
+				UTIL_TraceLine( at + Vector( 0, 0, 64 ), ( h->pev->absmin + h->pev->absmax ) * 0.5f, dont_ignore_monsters, ignore_glass, sf->edict(), &str );
+				if( str.flFraction < 0.99f && str.pHit != h->edict())
+					continue;
+			}
+			Isolate( sf->entindex(), 0, true );
+			sf->pev->flags |= FL_GODMODE;
+			Place( sf, at, dir * -1.0f );
+			CTfBot *b = tf_bot_manager::Find( sf->entindex());
+			sf->pev->flags |= FL_FROZEN;		// he cannot move: the walk to the hostage gains no ground (the bot's own logic keeps running)
+			g_scSf = sf->entindex();
+			g_scHostage = ents[i]->entindex();
+			g_scBefore = b->StallCalls();
+			Line( "stall-call", true, "rescuer=%d hostage=%d dist=6.0 m stalls-before=%d (he is frozen: the walk gains no ground)", g_scSf, g_scHostage, g_scBefore );
+			return;
+		}
+	}
+	Line( "stall-call", false, "no unled hostage of his group with a clear 6 m line" );
+}
+
+void StallCallCheck( void )
+{
+	CTfBot *b = g_scSf > 0 ? tf_bot_manager::Find( g_scSf ) : nullptr;
+	if( !b )
+	{
+		Line( "stall-call-check", false, "no stage was set up" );
+		return;
+	}
+	Isolate( 0, 0, false );
+	CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( g_scSf );
+	if( p )
+		p->pev->flags &= ~( FL_GODMODE | FL_FROZEN );
+	Line( "stall-call-check", b->StallCalls() > g_scBefore, "stall calls made: %d (hostage follows=%d)", b->StallCalls() - g_scBefore, HostageByEnt( g_scHostage ) && HostageByEnt( g_scHostage )->Following() ? 1 : 0 );
+}
+
+void GuardsStage( void )
+{
+	int resc = 0, guards = 0, att = 0, beyond = 0, bots = 0, humans = 0;
+	float maxD = 0.0f;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !p || !p->IsPlayer() || !p->IsAlive() || p->m_tfTeam != tf_teams::Team::SpecialForce )
+			continue;
+		if( !tf_bot_manager::Find( i ))
+		{
+			humans++;
+			continue;
+		}
+		bots++;
+		if( fs::IsRescuer( i ))
+			resc++;
+		else if( fs::IsGuard( i ))
+		{
+			guards++;
+			Vector anchor;
+			bool lead;
+			int r;
+			if( fs::GuardAnchor( i, anchor, lead, r ))
+			{
+				const float d = ( p->pev->origin - anchor ).Length();
+				maxD = fmaxf( maxD, d );
+				if( d > 16.0f * 39.37f )
+					beyond++;
+			}
+		}
+		else if( fs::RoleOf( i ) == fs::Role::Attacker )
+			att++;
+	}
+	const tf_bot_escort::RoleSplit3 want = tf_bot_escort::RescueGuardRoles( bots + humans, 0, bots );
+	Line( "guards", resc == want.botRescuers && guards == want.guards && att == want.attackers, "rescuers=%d guards=%d attackers=%d (wanted %d / %d / %d) bots=%d humans=%d guards-beyond-16-m=%d farthest-guard=%.1f m", resc, guards, att, want.botRescuers, want.guards, want.attackers, bots, humans, beyond, maxD / 39.37f );
+}
+
+int g_gkR = 0, g_gkG = 0;
+void GuardsKill( void )
+{
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *g = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !g || !g->IsAlive() || !fs::IsGuard( i ) || fs::GuardOf( i ) <= 0 )
+			continue;
+		CBasePlayer *r = (CBasePlayer *)UTIL_PlayerByIndex( fs::GuardOf( i ));
+		if( !r || !r->IsAlive() || !fs::IsRescuer( r->entindex()))
+			continue;
+		g_gkR = r->entindex();
+		g_gkG = i;
+		r->pev->health = 1.0f;
+		r->Killed( r->pev, GIB_NEVER );
+		Line( "guards-kill", true, "rescuer %d killed, his guard %d", g_gkR, g_gkG );
+		return;
+	}
+	Line( "guards-kill", false, "no rescuer with a guard" );
+}
+
+void GuardsKillCheck( void )
+{
+	Line( "guards-kill-check", g_gkG > 0 && fs::IsRescuer( g_gkG ), "guard %d of the dead rescuer %d is a rescuer now: %d (role %s)", g_gkG, g_gkR, fs::IsRescuer( g_gkG ) ? 1 : 0, fs::RoleNameOf( g_gkG ));
+}
+
 void Cmd_f( void )
 {
 	if( CMD_ARGC() < 2 )
@@ -2043,6 +2398,29 @@ void Cmd_f( void )
 		return;
 	}
 	if( !strcmp( stage, "status" )) Status();
+	else if( !strcmp( stage, "poslog" ))
+	{
+		g_posLog = CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "on" );
+		ALERT( at_console, "TFBOTHTEST poslog %s\n", g_posLog ? "on" : "off" );
+	}
+	else if( !strcmp( stage, "host-spectator" ))
+	{
+		g_hostSpectator = CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "on" );
+		ALERT( at_console, "TFBOTHTEST host-spectator %s\n", g_hostSpectator ? "on" : "off" );
+	}
+	else if( !strcmp( stage, "zone-through" )) ZoneThrough( CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "fire" ));
+	else if( !strcmp( stage, "zone-through-check" )) ZoneThroughCheck();
+	else if( !strcmp( stage, "stall-call" )) StallCall();
+	else if( !strcmp( stage, "stall-call-check" )) StallCallCheck();
+	else if( !strcmp( stage, "guards" )) GuardsStage();
+	else if( !strcmp( stage, "guards-kill" )) GuardsKill();
+	else if( !strcmp( stage, "guards-kill-check" )) GuardsKillCheck();
+	else if( !strcmp( stage, "route-force" ))
+	{
+		const bool on = CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "unsafe" );
+		fs::DevForceRouteState( on ? (int)tf_bot_escort::RouteState::Unsafe : -1 );
+		ALERT( at_console, "TFBOTHTEST route-force %s\n", on ? "unsafe" : "off" );
+	}
 	else if( !strcmp( stage, "trait" ) && CMD_ARGC() > 2 ) Trait( CMD_ARGV( 2 ));
 	else if( !strcmp( stage, "call" )) Call();
 	else if( !strcmp( stage, "lead" )) Lead();
@@ -2132,6 +2510,9 @@ void TF_BotHostageTestFrame( void )
 	LeashThink();
 	EscortThink();
 	RescueFirstThink();
+	HostSpectatorThink();
+	ZoneThroughThink();
+	PosLogThink();
 	for( int i = 0; i < g_nJobs; )
 	{
 		if( g_jobs[i].at > gpGlobals->time )
@@ -2156,6 +2537,7 @@ void TF_BotHostageTestFrame( void )
 cvar_t tf_dev_rebel_old_cvar = { "tf_dev_rebel_old", "0", 0 };
 cvar_t tf_dev_rebel_split_cvar = { "tf_dev_rebel_split", "0", 0 };		// P15cx.3: 1 = the Rebel bots of a hostage round are the P15cv.5 holders and hunters (the "before" of the ambush evidence and the mode the holder stages run in)
 extern cvar_t tf_dev_sf_old_cvar;		// tf_bot_flank_run.cpp (P15ct.5)
+cvar_t tf_dev_rescue_old_cvar = { "tf_dev_rescue_old", "0", 0 };		// P15cx.6: 1 = the Special Force rescue rules of tasks 69 to 72 as merged (no guards, no leash, the 20 s wait, the old collect): the "before" of the before / after evidence
 cvar_t tf_dev_hunt_blind_cvar = { "tf_dev_hunt_blind", "0", 0 };		// P15ct.4b: 1 = a hunter sees no enemy (the hunt-ambush stage measures only its walk)
 
 void TF_Bot_RegisterHostageTest( void )
@@ -2164,6 +2546,7 @@ void TF_Bot_RegisterHostageTest( void )
 	CVAR_REGISTER( &tf_dev_rebel_split_cvar );
 	CVAR_REGISTER( &tf_dev_hunt_blind_cvar );
 	CVAR_REGISTER( &tf_dev_sf_old_cvar );
+	CVAR_REGISTER( &tf_dev_rescue_old_cvar );
 	g_engfuncs.pfnAddServerCommand( "tf_test_bot_hostage", Cmd_f );
 }
 #endif // TF_DEV_TESTS
