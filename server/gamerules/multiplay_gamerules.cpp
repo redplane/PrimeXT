@@ -901,6 +901,11 @@ float CHalfLifeMultiplay::FlHEVChargerRechargeTime( void )
 //=========================================================
 int CHalfLifeMultiplay::DeadPlayerWeapons( CBasePlayer *pPlayer )
 {
+	if( tf_gungame_server::DeathDropsNothing())
+	{
+		ALERT( at_console, "TFGUNGAME death-drop none player=%d\n", pPlayer ? pPlayer->entindex() : 0 );	// P15cz.2 (D2.5): the weapons disappear
+		return GR_PLR_DROP_GUN_NO;
+	}
 	return GR_PLR_DROP_GUN_TF;	// P11d: primary and secondary, each in its own box (OQ-P7)
 }
 
@@ -908,6 +913,8 @@ int CHalfLifeMultiplay::DeadPlayerWeapons( CBasePlayer *pPlayer )
 //=========================================================
 int CHalfLifeMultiplay::DeadPlayerAmmo( CBasePlayer *pPlayer )
 {
+	if( tf_gungame_server::DeathDropsNothing())
+		return GR_PLR_DROP_AMMO_NO;	// P15cz.2 (D2.5)
 	return GR_PLR_DROP_AMMO_ACTIVE;
 }
 

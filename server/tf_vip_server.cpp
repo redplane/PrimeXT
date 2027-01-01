@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_vip_rules.h"
 #include "tf_ghost_server.h"
 #include "tf_zombie_server.h"
+#include "tf_gungame_server.h"
 #include "tf_ghost_rules.h"
 #include "tf_loadout_server.h"
 #include "tf_magazines_server.h"
@@ -76,6 +77,8 @@ static bool VipMode( CBasePlayer *pl )
 
 bool RefusesPickup( CBasePlayer *pl, const char *what )
 {
+	if( !GrantActive() && tf_gungame_server::RefusesPickup( pl, what ))
+		return true;	// P15cz.2 (D2.2): a Gun game player takes no gun, weapon box, armoury item or armour from the world
 	if( !GrantActive() && tf_zombie_server::RefusesPickup( pl, what ))
 		return true;	// P15ci.2 (D2.8): a zombie takes nothing from the world
 	if( GrantActive() || !VipMode( pl ) || g_pGameRules->Mode()->AllowsWorldPickup( pl ))
@@ -144,6 +147,8 @@ int ApplyBan( CBasePlayer *pl, tf_loadout_choice::Loadout &l )
 
 bool RefusesDrop( CBasePlayer *pl, const char *what )
 {
+	if( tf_gungame_server::RefusesDrop( pl, what ))
+		return true;	// P15cz.2 (D2.4): nothing is dropped in a Gun game match
 	if( !VipMode( pl ) || g_pGameRules->Mode()->AllowsDrop( pl ))
 		return false;
 	static float s_next = 0.0f;
