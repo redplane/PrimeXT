@@ -755,9 +755,9 @@ const char *KeyActionName( KeyAction a )
 	}
 }
 
-bool ShouldOpenOnB( const UiState &s )
+bool BOpensScreen( bool inGame )
 {
-	return UiCanApply( s );	// waiting (-1), locked, not playing, no spawn point: B does nothing
+	return inGame;
 }
 
 int FitText( const char *text, int maxChars, char *out, int size )

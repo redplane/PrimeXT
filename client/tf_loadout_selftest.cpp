@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_loadout_lock.h"
 #include "tf_chat_notes.h"
 #include "tf_loadout_lock.h"
+#include "tf_loadout_ui.h"
 #include "tf_chat_notes.h"
 #include "weapons/tf_map_loadout.h"
 #include "weapons/tf_weapon_registry.h"
@@ -564,21 +565,11 @@ void TestLoadoutVerdictText( void )
 	Check( !VerdictText( (Verdict)99 )[0] && !VerdictName( (Verdict)99 )[0], "P15aq.3 text: out of range -> empty" );
 }
 
-void TestLoadoutBKey( void )
+void TestBOpensScreen( void )
 {
-	bool opens = true, nothing = true;
-	for( int v = 0; v < kVerdictCount; v++ )
-	{
-		UiState s;
-		s.verdict = v;
-		if( v == (int)Verdict::Allowed )
-			opens = opens && ShouldOpenOnB( s );
-		else
-			nothing = nothing && !ShouldOpenOnB( s );
-	}
-	Check( opens, "P15aq.3c B: an Allowed verdict opens the screen" );
-	Check( nothing, "P15aq.3c B: weapon used, too far, not playing, mode, no spawn point: B does nothing" );
-	Check( !ShouldOpenOnB( ParseState( "-1 0 0 0" )) && !ShouldOpenOnB( ParseState( "" )) && !ShouldOpenOnB( ParseState( nullptr )), "P15aq.3c B: no verdict yet (waiting) or a damaged state: B does nothing" );
+	// P15da.2 (L7): replaces TestLoadoutBKey (P15aq.3c: B opened only on an Allowed verdict)
+	Check( BOpensScreen( true ), "P15da.2 B: in a game B opens the screen whatever the verdict (allowed, weapon used, too far, not playing, mode, no spawn point) and before any verdict" );
+	Check( !BOpensScreen( false ), "P15da.2 B: before a game B does nothing" );
 }
 
 void TestLoadoutUiState( void )
@@ -1660,6 +1651,186 @@ void TestGunRowSpare( void )
 
 #include "tf_loadout_lock_selftest.inc"
 
+// ---- P15da.2: the in-game loadout screen's profile rules (tf_loadout_ui)
+namespace tl = tf_loadout_lock;
+
+tf_loadout_profile::Profile MkProfile( const char *name, const char *primary, const char *secondary, int sel = 0 )
+{
+	using namespace tf_loadout_profile;
+	Store s;
+	CreateProfile( s, name );
+	Slot placed;
+	if( primary )
+		PlaceWeapon( s, 0, primary, &placed );
+	if( secondary )
+		PlaceWeapon( s, 0, secondary, &placed );
+	s.profiles[0].selectedLoadout = sel;
+	return s.profiles[0];
+}
+
+void TestProfileUiState( void )
+{
+	tl::UiState s;
+	s.phase = tl::Phase::Pending;
+	s.left = 1;
+	s.event = tl::ProfileEvent::Same;
+	s.reason = tl::Refusal::NoChangesLeft;
+	s.flags = 10;
+	s.tag = 4242;
+	s.seq = 17;
+	s.mapSeq = 3;
+	char t[96];
+	Check( tl::FormatUiState( s, t, sizeof( t )) > 0, "P15da.2 state: formats" );
+	const tl::UiState r = tl::ParseUiState( t );
+	Check( r.phase == s.phase && r.left == 1 && r.event == s.event && r.reason == s.reason && r.flags == 10 && r.tag == 4242 && r.seq == 17 && r.mapSeq == 3, "P15da.2 state: the round trip keeps every field" );
+	Check( tl::FormatUiState( s, t, 4 ) < 0 && tl::FormatUiState( s, nullptr, 10 ) < 0, "P15da.2 state: a too small buffer is refused" );
+	const char *bad[] = { "", "x", "0 1 2", "9 0 0 0 0 0 0 0", "0 3 0 0 0 0 0 0", "0 0 9 0 0 0 0 0", "0 0 0 9 0 0 0 0", "0 0 0 0 99 0 0 0", "0 0 0 0 0 70000 0 0", "0 0 0 0 0 0 -1 0", "0 0 0 0 0 0 0 -1" };
+	bool allDefault = tl::ParseUiState( nullptr ).phase == tl::Phase::Waiting;
+	for( const char *b : bad )
+	{
+		const tl::UiState d = tl::ParseUiState( b );
+		allDefault = allDefault && d.phase == tl::Phase::Waiting && d.left == tl::kChangesPerMap && d.seq == 0 && d.tag == 0;
+	}
+	Check( allDefault, "P15da.2 state: null, empty, junk, short and every out-of-range field give the Waiting state" );
+}
+
+void TestChangeButton( void )
+{
+	tl::UiState s;
+	s.phase = tl::Phase::Known;
+	s.left = 2;
+	tl::ChangeButton b = tl::ButtonFor( s );
+	Check( b.why == tl::ButtonWhy::Enabled && !strcmp( b.label, "Change (2 left)" ) && !b.hint[0], "P15da.2 button: 2 left is enabled" );
+	s.left = 1;
+	b = tl::ButtonFor( s );
+	Check( b.why == tl::ButtonWhy::Enabled && !strcmp( b.label, "Change (1 left)" ), "P15da.2 button: 1 left is enabled" );
+	s.left = 0;
+	b = tl::ButtonFor( s );
+	Check( b.why == tl::ButtonWhy::NoChangesLeft && !strcmp( b.label, "Change (0 left)" ) && !strcmp( b.hint, "No profile changes left on this map" ), "P15da.2 button: 0 left is greyed with the hint (AC5)" );
+	s.left = 2;
+	s.flags = tl::kFlagGunGame;
+	b = tl::ButtonFor( s );
+	Check( b.why == tl::ButtonWhy::GunGame && !strcmp( b.hint, "Loadouts are not used in Gun game" ), "P15da.2 button: Gun game is greyed with its text (AC6)" );
+	s.left = 0;
+	Check( tl::ButtonFor( s ).why == tl::ButtonWhy::GunGame, "P15da.2 button: Gun game beats 0 left" );
+	s.flags = 0;
+	s.phase = tl::Phase::Pending;
+	b = tl::ButtonFor( s );
+	Check( b.why == tl::ButtonWhy::Pending && !strcmp( b.hint, "Waiting for the server" ) && !strcmp( b.label, "Change" ), "P15da.2 button: a Change waiting for its answer is greyed (AC9)" );
+	s.phase = tl::Phase::Waiting;
+	Check( tl::ButtonFor( s ).why == tl::ButtonWhy::Waiting, "P15da.2 button: no answer yet is Waiting" );
+	s.phase = tl::Phase::Unsupported;
+	s.flags = tl::kFlagGunGame;
+	b = tl::ButtonFor( s );
+	Check( b.why == tl::ButtonWhy::Unsupported && !strcmp( b.hint, "Not supported by this server" ), "P15da.2 button: an old server beats everything" );
+	Check( !strcmp( tl::ButtonWhyName( tl::ButtonWhy::Enabled ), "enabled" ) && !strcmp( tl::ButtonWhyName( tl::ButtonWhy::NoChangesLeft ), "no-changes-left" ) && !strcmp( tl::ButtonWhyName( tl::ButtonWhy::GunGame ), "gungame" )
+		&& !strcmp( tl::ButtonWhyName( tl::ButtonWhy::Unsupported ), "unsupported" ) && !strcmp( tl::ButtonWhyName( tl::ButtonWhy::Waiting ), "waiting" ) && !strcmp( tl::ButtonWhyName( tl::ButtonWhy::Pending ), "pending" ), "P15da.2 button: the log names" );
+}
+
+void TestFindViewProfile( void )
+{
+	using namespace tf_loadout_profile;
+	Store s;
+	Check( tl::FindViewProfile( s, 5 ) == -1, "P15da.2 view: an empty store has no match" );
+	s.profiles.push_back( MkProfile( "Alpha", "weapon_ak47", "weapon_glock18" ));
+	s.profiles.push_back( MkProfile( "Bravo", "weapon_m4a1", "weapon_hkusp" ));
+	s.profiles.push_back( MkProfile( "Copy of Bravo", "weapon_m4a1", "weapon_hkusp", 2 ));
+	s.selectedProfile = 0;
+	const unsigned tagB = tl::SetTag( tl::SetOf( s.profiles[1] ));
+	Check( tl::FindViewProfile( s, tagB ) == 1, "P15da.2 view: the profile with the registered tag is found (the name is not compared), not the selected one (L12)" );
+	Check( tl::SetTag( tl::SetOf( s.profiles[2] )) == tagB, "P15da.2 view: two profiles with the same 3 loadouts share the tag (the selected tab is not part of the set): the first one is the match" );
+	Check( tl::FindViewProfile( s, 1 ) == -1 && tl::FindViewProfile( s, 0 ) == -1, "P15da.2 view: no match and tag 0 give -1" );
+}
+
+void TestProfileFromWires( void )
+{
+	using namespace tf_loadout_profile;
+	Store s;
+	CreateProfile( s, "Full" );
+	Slot placed;
+	PlaceWeapon( s, 0, "weapon_ak47", &placed );
+	PlaceWeapon( s, 0, "weapon_glock18", &placed );
+	PlaceWeapon( s, 0, "weapon_m61", &placed );
+	SetGrenadeCount( s, 0, Slot::Explosive, 2 );
+	s.profiles[0].loadouts[1].slot[(int)Slot::Primary] = "weapon_awp";
+	s.profiles[0].loadouts[1].slot[(int)Slot::Armor] = "item_kevlar";
+	s.profiles[0].loadouts[1].packs[0] = 1;
+	s.profiles[0].loadouts[1].packs[2] = 2;
+	s.profiles[0].selectedLoadout = 1;
+	const tl::ProfileSet set = tl::SetOf( s.profiles[0] );
+	const Profile back = tl::ProfileFromWires( set );
+	Check( tl::SameSet( tl::SetOf( back ), set ) && tl::SetOf( back ).selected == 1, "P15da.2 rebuild: the rebuilt profile has the same 3 wires and the selected tab" );
+	Check( back.name == tl::kLockedProfileName && back.name == "Previous profile (locked on this map)", "P15da.2 rebuild: the name" );
+	Check( back.loadouts[0].slot[(int)Slot::Explosive] == "weapon_m61" && back.loadouts[0].count[(int)Slot::Explosive] == 2 && back.loadouts[1].packs[2] == 2 && back.loadouts[1].slot[(int)Slot::Armor] == "item_kevlar", "P15da.2 rebuild: grenade counts, packs and armour come back" );
+	tl::ProfileSet empty;
+	tl::Clear( empty );
+	Check( tl::SetIsEmpty( empty ) && !tl::SetIsEmpty( set ) && tl::ProfileFromWires( empty ).loadouts[0].slot[(int)Slot::Primary].empty(), "P15da.2 rebuild: an empty set (a player with no profile) is recognised and rebuilds to empty loadouts" );
+	tl::ProfileSet v3 = set;
+	snprintf( v3.wire[2], sizeof( v3.wire[2] ), "3,ak47,glock18,knife,m61,flashbang,,1,1" );
+	Check( tl::ProfileFromWires( v3 ).loadouts[2].slot[(int)Slot::Primary] == "weapon_ak47", "P15da.2 rebuild: an older wire version is read" );
+}
+
+void TestPickerRows( void )
+{
+	using namespace tf_loadout_profile;
+	const Profile a = MkProfile( "Alpha", "weapon_ak47", "weapon_glock18" );
+	Profile over = MkProfile( "Over", "weapon_awp", "weapon_deagle" );
+	over.loadouts[1].slot[(int)Slot::Primary] = "weapon_awp";
+	over.loadouts[1].slot[(int)Slot::Secondary] = "weapon_coltpython";
+	over.loadouts[1].slot[(int)Slot::Explosive] = "weapon_m61";
+	over.loadouts[1].slot[(int)Slot::Armor] = "item_assaultsuit";
+	const unsigned inUse = tl::SetTag( tl::SetOf( a ));
+	tl::PickerRow r = tl::PickerRowFor( a, inUse );
+	Check( r.inUse && !r.pickable && !strcmp( r.note, "In use" ), "P15da.2 picker: the profile in use is marked and not pickable (AC7)" );
+	r = tl::PickerRowFor( over, inUse );
+	Check( !r.pickable && !r.inUse && !strncmp( r.note, "Invalid: Loadout 2: ", 20 ) && strstr( r.note, "over 10 points" ), "P15da.2 picker: an over-budget loadout greys the profile with its reason" );
+	const Profile ok = MkProfile( "Other", "weapon_m4a1", "weapon_hkusp" );
+	r = tl::PickerRowFor( ok, inUse );
+	Check( r.pickable && !r.inUse && !r.note[0], "P15da.2 picker: another valid profile is pickable" );
+	r = tl::PickerRowFor( ok, 0 );
+	Check( r.pickable, "P15da.2 picker: with no set registered (tag 0) nothing is in use" );
+	Check( !tl::PickerRowFor( a, inUse ).pickable, "P15da.2 picker: the only profile being in use leaves nothing pickable" );
+}
+
+void TestPreviewLines( void )
+{
+	using namespace tf_loadout_profile;
+	Store s;
+	CreateProfile( s, "Full" );
+	Slot placed;
+	PlaceWeapon( s, 0, "weapon_ak47", &placed );
+	PlaceWeapon( s, 0, "weapon_glock18", &placed );
+	PlaceWeapon( s, 0, "weapon_m61", &placed );
+	SetGrenadeCount( s, 0, Slot::Explosive, 2 );
+	PlaceWeapon( s, 0, "item_kevlar", &placed );
+	Profile p = s.profiles[0];
+	p.loadouts[0].packs[2] = 2;	// a hand-built loadout (over the 10 points: the preview does not judge)
+	char a[200], b[200];
+	tl::PreviewLine( p, 0, 0, a, sizeof( a ));
+	tl::PreviewLine( p, 0, 1, b, sizeof( b ));
+	Check( !strcmp( a, "Loadout 1 (selected): Primary AK-47 | Secondary Glock 18" ), "P15da.2 preview: part 0 names the primary and secondary and marks the selected loadout" );
+	Check( !strcmp( b, "Explosive 2 x M61 | Flashbang none | Armor Kevlar | Packs 2 x 5.56 NATO" ), "P15da.2 preview: part 1 has the grenades (count), flashbang none, armour and packs" );
+	tl::PreviewLine( p, 1, 0, a, sizeof( a ));
+	tl::PreviewLine( p, 1, 1, b, sizeof( b ));
+	Check( !strcmp( a, "Loadout 2: Primary none | Secondary none" ) && !strcmp( b, "Explosive none | Flashbang none | Armor none | Packs none" ), "P15da.2 preview: an empty loadout shows none everywhere, no mark" );
+	p.loadouts[2].slot[(int)Slot::Melee] = "weapon_knife";
+	p.loadouts[2].slot[(int)Slot::Primary] = "weapon_zzz_future";
+	tl::PreviewLine( p, 2, 0, a, sizeof( a ));
+	Check( !strstr( a, "Melee" ) && strstr( a, "Primary weapon_zzz_future" ), "P15da.2 preview: the knife is not listed; an unknown stored name is shown as stored" );
+	p.loadouts[2].slot[(int)Slot::Melee] = "weapon_zzz_blade";
+	tl::PreviewLine( p, 2, 0, a, sizeof( a ));
+	Check( strstr( a, "| Melee weapon_zzz_blade" ) != nullptr, "P15da.2 preview: a melee weapon that is not the knife is listed" );
+	Check( tl::PreviewLine( p, 5, 0, a, sizeof( a )) == 0 && !a[0] && tl::PreviewLine( p, 0, 0, nullptr, 10 ) == 0, "P15da.2 preview: a bad loadout or buffer gives nothing" );
+	char tiny[12];
+	tl::PreviewLine( p, 0, 0, tiny, sizeof( tiny ));
+	Check( strlen( tiny ) < sizeof( tiny ), "P15da.2 preview: a small buffer is cut, terminated" );
+	char t[120];
+	tl::ConfirmTitle( "Raid", 2, t, sizeof( t ));
+	Check( !strcmp( t, "Change to Raid? 2 changes left on this map" ), "P15da.2 confirm: plural" );
+	tl::ConfirmTitle( "Raid", 1, t, sizeof( t ));
+	Check( !strcmp( t, "Change to Raid? 1 change left on this map" ), "P15da.2 confirm: singular" );
+}
+
 void LoadoutSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1688,7 +1859,7 @@ void LoadoutSelfTest_f( void )
 	TestLoadoutChangeCooldown();
 	TestLoadoutVerdictText();
 	TestLoadoutUiState();
-	TestLoadoutBKey();
+	TestBOpensScreen();
 	TestLoadoutTabKeys();
 	TestMeleeCatalogue();
 	TestMeleeProfile();
@@ -1721,6 +1892,12 @@ void LoadoutSelfTest_f( void )
 	TestProfileSetTag();
 	TestProfileIdentity();
 	TestProfileNoteTexts();
+	TestProfileUiState();
+	TestChangeButton();
+	TestFindViewProfile();
+	TestProfileFromWires();
+	TestPickerRows();
+	TestPreviewLines();
 	gEngfuncs.Con_Printf( "tf_loadout_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
