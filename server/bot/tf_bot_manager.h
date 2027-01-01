@@ -45,6 +45,7 @@ void OnShotHeard( int botIndex, int shooterIndex, const Vector &firingPos, float
 bool IsFlashedBot( int botIndex, float now );		// P15by.1: this bot is Blind or its ears ring (the flashed rule of the minimap)
 void MarkSpot( CBasePlayer *thrower, const Vector &pos, float now, float hold = tf_bot::kTeamSpotTime );	// P15ba.10 (D7): a throw to this spot is on its way: no teammate throws within 300 u of it for 4 s
 bool SpotTaken( CBasePlayer *thrower, const Vector &pos, float now );
+void OnGunGameReequip( CBasePlayer *pl );	// P15cz.4 (D4.3): a Gun game re-equip of a bot: the per-weapon state of the removed gun is dropped
 bool ShieldPickupOk( CBasePlayer *pl, bool enemySeen );	// P15bb.6 (D7): this bot may walk to and take a ballistic shield now (free Primary slot, team under its count, not the VIP, not banned)
 #ifdef TF_DEV_TESTS
 int ShieldCountOf( int group );			// P15bb.6 tests: the drawn count of a group (0 = none drawn), group 0 = the no-team group

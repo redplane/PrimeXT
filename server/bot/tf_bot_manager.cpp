@@ -119,6 +119,7 @@ extern CTfBot *g_bots[33];
 int LivingBotCarriers( int group, const CBasePlayer *except );
 int g_shieldRow[3] = { -1, -1, -1 };	// the table row the group's count was drawn for (-1 = none); respawn modes redraw when the people move into another row
 float g_shieldCheckAt = 0.0f;
+bool g_ggUnlimitedLogged = false;	// P15cz.4: "TFBOTGG unlimited-ammo off" once per map
 #ifdef TF_DEV_TESTS
 int g_shieldKept[3] = {};		// the living bot carriers a lowering redraw found (the test stages)
 #endif
@@ -975,6 +976,7 @@ void tf_bot_manager::LevelStart( void )
 	for( int g = 0; g < 3; g++ )
 		g_shieldRow[g] = -1;
 	g_shieldCheckAt = 0.0f;
+	g_ggUnlimitedLogged = false;	// P15cz.4
 	memset( g_roundCarrier, 0, sizeof( g_roundCarrier ));
 	g_shieldSkipKey = -1;
 	memset( g_gone, 0, sizeof( g_gone ));
@@ -1041,6 +1043,13 @@ void tf_bot_manager::OnDisconnect( edict_t *e )
 	}
 }
 
+void tf_bot_manager::OnGunGameReequip( CBasePlayer *pl )
+{
+	CTfBot *b = pl ? Find( pl->entindex()) : nullptr;
+	if( b )
+		b->ResetWeaponState();	// P15cz.4 (D4.3)
+}
+
 bool tf_bot_manager::IsBot( const CBasePlayer *pl )
 {
 	const int idx = pl ? const_cast<CBasePlayer *>( pl )->entindex() : 0;
@@ -1049,6 +1058,10 @@ bool tf_bot_manager::IsBot( const CBasePlayer *pl )
 
 void tf_bot_manager::OnDamageDealt( CBasePlayer *attacker, CBasePlayer *victim, float damage )
 {
+#ifdef TF_DEV_TESTS
+	if( attacker && victim && attacker != victim )
+		tf_gungame_server::DevNoteHit( attacker, damage );	// P15cz.4: the botguns check counts hits
+#endif
 	if( !( damage > 0.0f ) || !attacker || !victim || attacker == victim || !tf_ghost_server::MatchOn())
 		return;
 	CTfBot *b = Find( attacker->entindex());
@@ -1250,6 +1263,8 @@ int tf_bot_manager::ShieldCarriersOf( int group, int *eligibleBots )
 bool tf_bot_manager::ShieldPickupOk( CBasePlayer *pl, bool enemySeen )
 {
 	if( !pl || !pl->IsAlive() || !FBitSet( pl->pev->flags, FL_FAKECLIENT ))
+		return false;
+	if( tf_gungame_server::MatchOn())		// P15cz.4 (D4.2): no pick-up walks in a Gun game match
 		return false;
 	if( tf_ghost_server::IsGhostTeam( pl ))		// P15cu.3 (Q7): a Rebel bot of a Ghost match never wants a shield
 		return false;
@@ -1454,6 +1469,11 @@ void tf_bot_manager::Frame( void )
 			if( !tf_intermission_server::IsHeld( (CBasePlayer *)e ))	// P15bi.2 (D4): a held bot carries nothing
 				if( !tf_gungame_server::MatchOn())	// P15cz.1: a Gun game bot keeps the reserve of his roll
 					g_bots[i]->RefillReserve( tf_bot_unlimited_ammo.value != 0.0f );		// P15t: after the weapon frame of pfnRunPlayerMove
+				else if( tf_bot_unlimited_ammo.value != 0.0f && !g_ggUnlimitedLogged )
+				{
+					g_ggUnlimitedLogged = true;
+					ALERT( at_console, "TFBOTGG unlimited-ammo off why=gungame\n" );	// P15cz.4 (D4.1): a Gun game bot is carry-limited like a human
+				}
 		}
 	}
 	if( gpGlobals->time >= g_shieldCheckAt )		// P15bc.1 (D5): a join, leave or team change that moves a respawn-mode group into another row redraws its count now

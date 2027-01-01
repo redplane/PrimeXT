@@ -45,5 +45,6 @@ void NoteLoadoutUnused( CBasePlayer *pl );			// D2.1: a human whose loadout hold
 void RegisterDevCommands( void );			// tf_dev_gungame_roll <player index> [n], tf_test_gungame <stage>
 struct DevGiveScope { DevGiveScope(); ~DevGiveScope(); };	// D2.6: the test build's give / tf_test_give pass the pick-up and drop refusals
 bool DevGiveActive( void );
+void DevNoteHit( CBasePlayer *attacker, float damage );	// P15cz.4: CBasePlayer::TakeDamage through tf_bot_manager::OnDamageDealt: a hit of the tf_test_gungame botguns check
 #endif
 }

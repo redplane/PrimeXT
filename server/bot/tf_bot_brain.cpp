@@ -44,6 +44,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_ghost.h"
 #include "npc/tf_npc_aim.h"
 #include "tf_zombie_server.h"
+#include "bot/tf_bot_gungame.h"
 #include <math.h>
 
 #ifdef TF_DEV_TESTS
@@ -518,7 +519,7 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 		t.desire = ( now - m_hitAt < 1.0f ) ? 90.0f : ( health < 30.0f ? 70.0f : 85.0f );
 		m_tasks.Push( t );
 		m_tasks.Remove( TaskId::HuntEnemy );
-		if( health < 30.0f && now >= m_coverUntil && !m_za.on && !m_tasks.Has( TaskId::SeekCover ))		// P15cp.2 D2.5: a zombie bot never seeks cover
+		if( health < 30.0f && now >= m_coverUntil && !m_za.on && !m_ggRush && !m_tasks.Has( TaskId::SeekCover ))		// P15cp.2 D2.5: a zombie bot never seeks cover
 			m_tasks.Push( TaskStack::Make( TaskId::SeekCover ));
 	}
 	else
@@ -1292,7 +1293,7 @@ void CTfBot::MeleeFightStep( CBasePlayer *pl, const Entry &te, float dt )
 	if( !in.friendInLine && SneakBHostageOn())
 		in.friendInLine = tf_bot_perception::HostageInMeleeLine( pl, view, reach + 16.0f );		// P15cu.6b: the knife never hurts a hostage the bot must protect (a ghost cutting at a player behind a held hostage)
 	in.frozen = tf_mode::RoundFrozen();
-	in.approachUnaimed = m_za.on;		// P15cp.2 D2.6: a zombie bot closes in at once, the reaction time gates only the swing
+	in.approachUnaimed = m_za.on || m_ggRush;		// P15cp.2 D2.6: a zombie bot closes in at once, the reaction time gates only the swing
 	in.reachDist = tf_npc_melee::ReachDistance( tf_nav::MakeVec3( eye.x, eye.y, eye.z ), tf_nav::MakeVec3( bmin.x, bmin.y, bmin.z ), tf_nav::MakeVec3( bmax.x, bmax.y, bmax.z ));
 	in.reach = reach;
 	const MeleeFireOutput out = DecideMeleeFire( in );
@@ -1366,6 +1367,17 @@ void CTfBot::MeleeFightStep( CBasePlayer *pl, const Entry &te, float dt )
 				clear = hw.flFraction >= 1.0f || hw.flFraction * flat2 >= flat2 - 48.0f;
 			}
 		}
+		if( m_ggRush && clear && !m_stand )
+		{
+			// P15cz.4 (D4.5): a knife-stage rusher strafes in: a side step on top of the run, alternating every 0.45 s (the side move only; the buttons stay task 85's)
+			const float st = RushStrafe( dist, now, m_index );
+			if( st != 0.0f )
+			{
+				const float spd = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed;
+				Send( pl, spd, st * spd * 0.6f, 0.0f, 0, dt );
+				return;
+			}
+		}
 		WalkTo( pl, point, dt, clear );
 		return;
 	}
@@ -1401,7 +1413,7 @@ void CTfBot::HuntStep( CBasePlayer *pl, float dt )
 	{
 		// the hunted enemy's current position (Server, or a sighting): the hunt goes where he is now
 		const Entry *e = m_mem.LastKnown( m_huntEnt );
-		if( e && HuntFollows( e->src, tf_bot_roam_server::Active()) && now - e->time < 0.6f )		// P15bc.2 (D2): no Server follow in the roam modes
+		if( e && HuntFollows( e->src, tf_bot_roam_server::Active() && !m_ggRush ) && now - e->time < 0.6f )		// P15bc.2 (D2): no Server follow in the roam modes
 		{
 #ifdef TF_DEV_TESTS
 			if( e->src == KnowSource::Server )

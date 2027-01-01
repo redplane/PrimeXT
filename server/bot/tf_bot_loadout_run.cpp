@@ -338,6 +338,33 @@ void CTfBot::ResetLife( void )
 	m_lsClip = -1;
 }
 
+// P15cz.4 (D4.3): a Gun game re-equip (a roll, the knife stage, a spawn): the state of the gun that was removed is dropped; the target and the memory stay, so the bot keeps fighting with the new gun
+void CTfBot::ResetWeaponState( void )
+{
+	m_ammoAction = AmmoAction::None;
+	m_lowOccur = m_lowRolled = m_lowWon = m_coverReload = false;
+	m_lpActive = m_lpDropped = false;
+	m_reserveInit = 0;
+	m_wantReload = false;
+	m_burstRounds = m_burstSize = 0;
+	m_burstClipPrev = -1;
+	m_burstPhaseAt = m_burstPause = 0.0f;
+	m_fbRounds = 0;
+	m_fbClip = -1;
+	m_fbWait = false;
+	m_fbWaitAt = 0.0f;
+	m_fbWid = 0;
+	m_modeSw = tf_bot::ModeSwitchState();
+	m_wantUnzoomAt = 0.0f;
+	m_tac = TacticsNow();
+	m_tacKey = -1;
+	m_nextWeapon = 0.0f;
+	m_lastSwitch = 0.0f;
+	m_nextReload = 0.0f;
+	m_triggerDown = false;
+	m_tasks.Remove( TaskId::PickupItem );
+}
+
 #ifdef TF_DEV_TESTS
 // tf_test_bot_secondary: P15bn.1. For the first living non-VIP bot: roll 0 -> the TMP, no USP, no weaponbox made, the weapon in hand unchanged; roll 0.9 -> the USP, no TMP
 namespace

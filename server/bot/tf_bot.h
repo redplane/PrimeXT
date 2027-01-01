@@ -140,6 +140,9 @@ public:
 	bool ShieldCarrier( void ) const;				// P15bb.6: the bot holds a ballistic shield now (in hand or on its back): the mission leads with it, the shield posture applies
 	void RefillReserve( bool enabled );	// P15t, after pfnRunPlayerMove: 1 or 2 magazines of reserve at spawn and each time a reserve reaches 0 (tf_bot_unlimited_ammo); replaces the P15o top-up
 	void ResetLife( void );			// death: the per-life ammo and last-seen state
+	void ResetWeaponState( void );			// P15cz.4 (D4.3): a Gun game re-equip: the per-weapon state of the removed gun is dropped
+	bool GunGameRush( void ) const { return m_ggRush; }
+	int GunGameTarget( void ) const { return m_ggTarget; }
 	int AmmoActionNow( void ) const { return (int)m_ammoAction; }
 	bool IsVipBot( void ) const { return m_isVip; }		// P15ba.6: this bot is the VIP of the round (no pickups; P15ba.8: he raises the shield while he moves and lowers it to fight)
 	const char *RoleLogName( void ) const { return tf_bot::RoleName( m_role ); }
@@ -755,6 +758,7 @@ private:
 	const tf_nav::ILinkCost *m_planCost = nullptr;		// P15ci.6: a plan made now uses this link cost (the stalk's view cost) instead of the break cost
 	void ZombieSetState( tf_bot::ZombieState s, const char *why, float now );
 	void ZombieHunt( CBasePlayer *pl, int ent, float now );		// the HuntEnemy task toward a human (refreshed every half second)
+	void GunGameStep( CBasePlayer *pl, float now );		// P15cz.4 (D4.4): the knife-stage rush (10 Hz, after BrainDecide)
 	bool ZombieDodgeFrag( CBasePlayer *pl, float now, bool exempt );
 	Roam m_state = Roam::Dead;
 	bool m_paused = false;
@@ -874,6 +878,10 @@ private:
 	float m_scanUntil = 0.0f;
 	int m_scanNode = -1;
 	int m_plantAborts = 0, m_relocK = 0, m_huntEnt = -1;
+	bool m_ggRush = false;	// P15cz.4: the knife-stage rush is running
+	int m_ggTarget = -1;
+	float m_ggNextPick = 0.0f, m_ggLogAt = 0.0f, m_ggProgAt = 0.0f;
+
 	bool m_relocate = false;
 	bool m_arrived = false, m_headAim = false, m_hasFire = false, m_wantReload = false;
 	float m_fireYaw = 0.0f, m_firePitch = 0.0f, m_lastSwitch = 0.0f;
