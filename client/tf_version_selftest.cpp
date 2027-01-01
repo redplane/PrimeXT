@@ -35,18 +35,19 @@ Verdict V( const char *text ) { return Check( text, BuildRange() ); }
 void TestConstants( void )
 {
 	const Range r = BuildRange();
-	Check( Same( kVersion, 1, 0, 0 ), "constants: kVersion is 1.0.0" );
-	Check( Same( kMinClient, 1, 0, 0 ), "constants: kMinClient is 1.0.0" );
-	Check( Same( r.min, 1, 0, 0 ) && Same( r.below, 2, 0, 0 ), "constants: BuildRange is [1.0.0, 2.0.0)" );
+	Check( Same( kVersion, 1, 1, 0 ), "constants: kVersion is 1.1.0 (P15dc.2)" );
+	Check( Same( kMinClient, 1, 1, 0 ), "constants: kMinClient is 1.1.0 (P15dc.2: a client built before the weapon order is refused)" );
+	Check( Same( r.min, 1, 1, 0 ) && Same( r.below, 2, 0, 0 ), "constants: BuildRange is [1.1.0, 2.0.0)" );
 	Check( Compare( kMinClient, kVersion ) <= 0, "constants: the minimum is not above the build's own version" );
 	Check( Check( kVersion, r ) == Verdict::Accepted, "constants: a build accepts itself" );
-	Check( Same( TF_Version_ClientClaim(), 1, 0, 0 ), "constants: the client claims its own version when the override is empty" );
+	Check( Same( TF_Version_ClientClaim(), 1, 1, 0 ), "constants: the client claims its own version when the override is empty" );
 }
 
 void TestCheckToday( void )
 {
-	Check( V( "1.0.0" ) == Verdict::Accepted && V( "1.0.1" ) == Verdict::Accepted && V( "1.5.0" ) == Verdict::Accepted && V( "1.99.99" ) == Verdict::Accepted,
-		"Check: 1.0.0, 1.0.1, 1.5.0, 1.99.99 are accepted" );
+	Check( V( "1.1.0" ) == Verdict::Accepted && V( "1.1.1" ) == Verdict::Accepted && V( "1.5.0" ) == Verdict::Accepted && V( "1.99.99" ) == Verdict::Accepted,
+		"Check: 1.1.0, 1.1.1, 1.5.0, 1.99.99 are accepted" );
+	Check( V( "1.0.0" ) == Verdict::TooOld && V( "1.0.99" ) == Verdict::TooOld, "Check: 1.0.0 (a client built before P15dc) is too old" );
 	Check( V( "0.9.9" ) == Verdict::TooOld, "Check: 0.9.9 is too old" );
 	Check( V( "2.0.0" ) == Verdict::TooNew && V( "3.1.0" ) == Verdict::TooNew, "Check: 2.0.0 and 3.1.0 are too new" );
 }
@@ -109,12 +110,12 @@ void TestRange( void )
 
 void TestTexts( void )
 {
-	Check( !strcmp( Label(), "Tactical Force 1.0.0" ) && Label() == Label(), "Label: Tactical Force 1.0.0, built once" );
+	Check( !strcmp( Label(), "Tactical Force 1.1.0" ) && Label() == Label(), "Label: Tactical Force 1.1.0, built once" );
 	Check( !strcmp( VerdictName( Verdict::Accepted ), "accepted" ) && !strcmp( VerdictName( Verdict::TooOld ), "too-old" )
 		&& !strcmp( VerdictName( Verdict::TooNew ), "too-new" ) && !strcmp( VerdictName( Verdict::Malformed ), "malformed" ), "VerdictName: the four names" );
 	Check( !strcmp( VerdictName( (Verdict)99 ), "" ), "VerdictName: out of range is empty" );
 	char line[160];
-	Check( InfoLine( "client", "test", line, sizeof( line )) > 0 && !strcmp( line, "TFVERSION client 1.0.0 accepts 1.0.0 to below 2.0.0 kind=test" ), "InfoLine: the log line" );
+	Check( InfoLine( "client", "test", line, sizeof( line )) > 0 && !strcmp( line, "TFVERSION client 1.1.0 accepts 1.1.0 to below 2.0.0 kind=test" ), "InfoLine: the log line" );
 	char tiny[10];
 	Check( InfoLine( "client", "test", tiny, sizeof( tiny )) == 0 && tiny[0] == '\0' && InfoLine( "c", "t", nullptr, 5 ) == 0, "InfoLine: too small a buffer returns 0 and an empty string" );
 }

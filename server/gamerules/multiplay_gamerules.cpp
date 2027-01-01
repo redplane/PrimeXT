@@ -204,7 +204,7 @@ void CHalfLifeMultiplay :: Think ( void )
 			if( tf_map_vote_server::Frame( gpGlobals->time, out ) == tf_map_vote_server::FrameResult::Finished )
 			{
 				tf_team_vote_server::Commit( out.teamPlan );	// P15cn.2: the placement of the humans for the voted map (ignored when empty)
-				ChangeLevel( out.map.c_str(), out.setMode ? out.tfMode.c_str() : nullptr, out.weatherVote.c_str(), out.zombieTypeVote.c_str(), out.deathmatchTypeVote.c_str());
+				ChangeLevel( out.map.c_str(), out.setMode ? out.tfMode.c_str() : nullptr, out.weatherVote.c_str(), out.zombieTypeVote.c_str(), out.deathmatchTypeVote.c_str(), out.gungameOrderVote.c_str());
 			}
 			return;
 		}
@@ -1250,7 +1250,7 @@ static bool NextMapValid( const char *map, void * )
 	return IS_MAP_VALID( (char *)map ) != 0;
 }
 
-void CHalfLifeMultiplay :: ChangeLevel( const char *chosenMap, const char *tfMode, const char *weatherVote, const char *zombieTypeVote, const char *deathmatchTypeVote )
+void CHalfLifeMultiplay :: ChangeLevel( const char *chosenMap, const char *tfMode, const char *weatherVote, const char *zombieTypeVote, const char *deathmatchTypeVote, const char *gungameOrderVote )
 {
 	std::vector<std::string> installed;
 	int num = 0;
@@ -1294,6 +1294,12 @@ void CHalfLifeMultiplay :: ChangeLevel( const char *chosenMap, const char *tfMod
 		// P15cz.3: the vote's Team Deathmatch / Free For All kind for the next map only: tf_gungame_server::BeginMap reads and clears it at the next map load
 		CVAR_SET_STRING( tf_gungame_server::kVoteCvar, deathmatchTypeVote );
 		ALERT( at_console, "TFVOTE deathmatch tf_deathmatch_type_vote=\"%s\"\n", deathmatchTypeVote );
+	}
+	if( voted && gungameOrderVote && gungameOrderVote[0] )
+	{
+		// P15dc.2 (D2.9): the vote's weapon order for the next map only: tf_gungame_server::BeginMap reads it (used only when that map plays Gun game) and clears it at the map load
+		CVAR_SET_STRING( tf_gungame_server::kOrderVoteCvar, gungameOrderVote );
+		ALERT( at_console, "TFVOTE gungame-order tf_gungame_order_vote=\"%s\"\n", gungameOrderVote );
 	}
 	ALERT( at_console, "TFNEXTMAP current=%s kind=%s candidates=%d skipped=%d next=%s why=%s\n", current, kind.c_str(), pick.candidates, pick.skipped, szNextMap, voted ? "vote" : ( pick.sameMap ? "same-map" : "random" ));
 

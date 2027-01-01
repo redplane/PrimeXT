@@ -540,6 +540,9 @@ StartCheck PlanGame( const GameForm &f, bool mapInstalled, GamePlan &out )
 	{
 		const tf_deathmatch_type::DeathmatchType dt = DeathmatchTypeRowShown( f.play ) && (int)f.deathmatchType >= 0 && f.deathmatchType < tf_deathmatch_type::DeathmatchType::Count ? f.deathmatchType : tf_deathmatch_type::kDefaultType;
 		out.deathmatchType = { "tf_deathmatch_type", tf_deathmatch_type::Word( dt ) };
+		// P15dc.2 (D2.1): the host's Weapon order; random while the row is hidden
+		const tf_gungame_order::Order go = GunGameOrderRowShown( f.play, dt ) && (int)f.gungameOrder >= 0 && f.gungameOrder < tf_gungame_order::Order::Count ? f.gungameOrder : tf_gungame_order::kDefaultOrder;
+		out.gungameOrder = { "tf_gungame_order", tf_gungame_order::Word( go ) };
 	}
 	return StartCheck::Ok;
 }
@@ -552,6 +555,11 @@ bool ZombieTypeRowShown( GamePlay g )
 bool DeathmatchTypeRowShown( GamePlay g )
 {
 	return g == GamePlay::TeamDeathmatch || g == GamePlay::FreeForAll;
+}
+
+bool GunGameOrderRowShown( GamePlay g, tf_deathmatch_type::DeathmatchType t )
+{
+	return DeathmatchTypeRowShown( g ) && ( t == tf_deathmatch_type::DeathmatchType::GunGame || t == tf_deathmatch_type::DeathmatchType::Random );
 }
 
 std::vector<tf_weather_choice::HostKind> WeatherKindsFor( GamePlay g )

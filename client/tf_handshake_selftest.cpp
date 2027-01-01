@@ -155,6 +155,28 @@ void TestDeathmatchTypeKey( void )
 	Check( !strcmp( kDeathmatchTypeKey, "sv_tf_deathmatch_type" ), "deathmatch type: the key name" );
 }
 
+// P15dc.2 (D2.11): the optional sv_tf_gungame_order key names the order of a Gun game match
+void TestGunGameOrderKey( void )
+{
+	Answer a;
+	std::string base = kFull;
+	const size_t at = base.find( "Bomb defuse" );
+	std::string t = base, f = base;
+	t.replace( at, 11, "Team Deathmatch" );
+	f.replace( at, 11, "Free for all" );
+	const std::string gun = "\\sv_tf_deathmatch_type\\gungame";
+	Check( ParseAnswer(( t + gun + "\\sv_tf_gungame_order\\sequential" ).c_str(), a ) && a.gungameOrder == (int)tf_gungame_order::Order::Sequential && !strcmp( DisplayLabel( a ), "Team Deathmatch (Gun game, Sequential)" ) && !strcmp( DisplayName( a ), "Team Deathmatch" ), "gun game order: sequential -> Team Deathmatch (Gun game, Sequential)" );
+	Check( ParseAnswer(( t + gun + "\\sv_tf_gungame_order\\random" ).c_str(), a ) && a.gungameOrder == (int)tf_gungame_order::Order::Random && !strcmp( DisplayLabel( a ), "Team Deathmatch (Gun game, Random)" ), "gun game order: random -> Team Deathmatch (Gun game, Random)" );
+	Check( ParseAnswer(( t + gun ).c_str(), a ) && a.gungameOrder == -1 && !strcmp( DisplayLabel( a ), "Team Deathmatch (Gun game)" ), "gun game order: no key (an older server) -> Team Deathmatch (Gun game)" );
+	Check( ParseAnswer(( t + gun + "\\sv_tf_gungame_order\\x" ).c_str(), a ) && a.gungameOrder == -1 && !strcmp( DisplayLabel( a ), "Team Deathmatch (Gun game)" ) && ParseAnswer(( t + gun + "\\sv_tf_gungame_order\\" ).c_str(), a ) && a.gungameOrder == -1, "gun game order: a bad or empty value is no key" );
+	Check( ParseAnswer(( t + gun + "\\sv_tf_gungame_order\\SEQUENTIAL" ).c_str(), a ) && !strcmp( DisplayLabel( a ), "Team Deathmatch (Gun game, Sequential)" ), "gun game order: letter case is ignored" );
+	Check( ParseAnswer(( f + gun + "\\sv_tf_gungame_order\\random" ).c_str(), a ) && !strcmp( DisplayLabel( a ), "Free for all (Gun game, Random)" ) && ParseAnswer(( f + gun + "\\sv_tf_gungame_order\\sequential" ).c_str(), a ) && !strcmp( DisplayLabel( a ), "Free for all (Gun game, Sequential)" ) && !strcmp( DisplayName( a ), "Free for all" ), "gun game order: Free for all" );
+	Check( ParseAnswer(( t + "\\sv_tf_deathmatch_type\\default\\sv_tf_gungame_order\\sequential" ).c_str(), a ) && a.gungameOrder == -1 && !strcmp( DisplayLabel( a ), "Team Deathmatch" ), "gun game order: a Default match ignores the key" );
+	Check( ParseAnswer(( std::string( kFull ) + gun + "\\sv_tf_gungame_order\\sequential" ).c_str(), a ) && !strcmp( DisplayLabel( a ), "Bomb defuse" ), "gun game order: a Bomb defuse answer ignores the key" );
+	Check( ParseAnswer(( t + gun + "\\sv_tf_gungame_order\\sequential\\sv_tf_ghost\\1" ).c_str(), a ) && !strcmp( DisplayLabel( a ), "Ghost" ) && ParseAnswer(( t + gun + "\\sv_tf_gungame_order\\sequential\\sv_tf_zombie\\1" ).c_str(), a ) && !strcmp( DisplayLabel( a ), "Zombie" ), "gun game order: Ghost and Zombie keep their names" );
+	Check( !strcmp( kGunGameOrderKey, "sv_tf_gungame_order" ) && strlen( DisplayLabel( a )) < 48, "gun game order: the key name; the labels fit 48 characters" );
+}
+
 void TestId( void )
 {
 	char buf[32];
@@ -166,15 +188,17 @@ void TestCheckClient( void )
 {
 	const tf_version::Range r = tf_version::BuildRange();
 	char reason[128];
-	Check( CheckClient( "1.0.0", r ) == Verdict::Accepted && RefuseReason( Verdict::Accepted, "1.0.0", r, reason, sizeof( reason )) == 0 && reason[0] == '\0', "CheckClient: 1.0.0 is accepted, the reason is empty" );
+	Check( CheckClient( "1.1.0", r ) == Verdict::Accepted && RefuseReason( Verdict::Accepted, "1.1.0", r, reason, sizeof( reason )) == 0 && reason[0] == '\0', "CheckClient: 1.1.0 is accepted, the reason is empty" );
 	Check( CheckClient( "0.9.0", r ) == Verdict::TooOld && RefuseReason( Verdict::TooOld, "0.9.0", r, reason, sizeof( reason )) > 0
-		&& !strcmp( reason, "Your Tactical Force 0.9.0 is too old for this server (it accepts 1.0.0 to below 2.0.0)." ), "RefuseReason: the too-old text names both versions" );
+		&& !strcmp( reason, "Your Tactical Force 0.9.0 is too old for this server (it accepts 1.1.0 to below 2.0.0)." ), "RefuseReason: the too-old text names both versions" );
+	Check( CheckClient( "1.0.0", r ) == Verdict::TooOld && RefuseReason( Verdict::TooOld, "1.0.0", r, reason, sizeof( reason )) > 0
+		&& !strcmp( reason, "Your Tactical Force 1.0.0 is too old for this server (it accepts 1.1.0 to below 2.0.0)." ), "RefuseReason: a 1.0.0 client (built before P15dc) is refused with the existing text (P15dc.2)" );
 	Check( CheckClient( "2.0.0", r ) == Verdict::TooNew && RefuseReason( Verdict::TooNew, "2.0.0", r, reason, sizeof( reason )) > 0
-		&& !strcmp( reason, "Your Tactical Force 2.0.0 is too new for this server (it accepts 1.0.0 to below 2.0.0)." ), "RefuseReason: the too-new text names both versions" );
+		&& !strcmp( reason, "Your Tactical Force 2.0.0 is too new for this server (it accepts 1.1.0 to below 2.0.0)." ), "RefuseReason: the too-new text names both versions" );
 	bool none = true;
 	for( const char *v : { "", "abc", "1.0", "1.0.0-beta" } )
 		none = none && CheckClient( v, r ) == Verdict::Malformed && RefuseReason( Verdict::Malformed, v, r, reason, sizeof( reason )) > 0
-			&& !strcmp( reason, "This server accepts Tactical Force 1.0.0 to below 2.0.0; your game sent no Tactical Force version." );
+			&& !strcmp( reason, "This server accepts Tactical Force 1.1.0 to below 2.0.0; your game sent no Tactical Force version." );
 	Check( none && CheckClient( nullptr, r ) == Verdict::Malformed, "RefuseReason: no or malformed version gets the no-version text" );
 	const tf_version::Range big = { { 65535, 65535, 65535 }, { 65535, 65535, 65535 } };
 	bool fits = true;
@@ -198,6 +222,7 @@ void HandshakeSelfTest_f( void )
 	TestGhostKey();	// P15cf.2
 	TestZombieTypeKey();	// P15cr.5
 	TestDeathmatchTypeKey();	// P15cz.3
+	TestGunGameOrderKey();	// P15dc.2
 	TestId();
 	TestCheckClient();
 	gEngfuncs.Con_Printf( "tf_handshake_selftest: %d passed, %d failed\n", g_passed, g_failed );

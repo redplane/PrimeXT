@@ -359,7 +359,7 @@ public:
 	virtual void EndMultiplayerGame( void ) { GoToIntermission(); }
 
 protected:
-	virtual void ChangeLevel( const char *chosenMap = nullptr, const char *tfMode = nullptr, const char *weatherVote = nullptr, const char *zombieTypeVote = nullptr, const char *deathmatchTypeVote = nullptr );	// P15ca.17: the voted map and (optional) tf_mode; none = the random pick; P15cr.5: the voted Zombie type for that map only
+	virtual void ChangeLevel( const char *chosenMap = nullptr, const char *tfMode = nullptr, const char *weatherVote = nullptr, const char *zombieTypeVote = nullptr, const char *deathmatchTypeVote = nullptr, const char *gungameOrderVote = nullptr );	// P15ca.17: the voted map and (optional) tf_mode; none = the random pick; P15cr.5: the voted Zombie type for that map only
 	virtual void GoToIntermission( void );
 	float m_flIntermissionEndTime;
 	BOOL m_iEndIntermissionButtonHit;

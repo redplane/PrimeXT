@@ -74,10 +74,16 @@ const char *DisplayLabel( const Answer &a )
 	// P15cz.3: a Gun game Team Deathmatch / Free For All (not a Ghost or Zombie match, whatever the key says)
 	if( !a.ghost && !a.zombie && a.deathmatchType == (int)tf_deathmatch_type::DeathmatchType::GunGame && ( a.gameplay == Gameplay::TeamDeathmatch || a.gameplay == Gameplay::FreeForAll ))
 	{
-		static char gun[2][40];
-		char *l = gun[a.gameplay == Gameplay::TeamDeathmatch ? 0 : 1];
+		static char gun[2][1 + (int)tf_gungame_order::Order::Count][48];	// by game play, then no order key (an older server) or the order
+		const int o = a.gungameOrder >= 0 && a.gungameOrder < (int)tf_gungame_order::Order::Count ? a.gungameOrder + 1 : 0;
+		char *l = gun[a.gameplay == Gameplay::TeamDeathmatch ? 0 : 1][o];
 		if( !l[0] )
-			tf_deathmatch_type::DisplayLabel( GameplayName( a.gameplay ), tf_deathmatch_type::DeathmatchType::GunGame, l, 40 );
+		{
+			if( o == 0 )
+				tf_deathmatch_type::DisplayLabel( GameplayName( a.gameplay ), tf_deathmatch_type::DeathmatchType::GunGame, l, 48 );
+			else
+				snprintf( l, 48, "%s (Gun game, %s)", GameplayName( a.gameplay ), tf_gungame_order::Label( (tf_gungame_order::Order)( o - 1 )));
+		}
 		return l;
 	}
 	return DisplayName( a );
@@ -164,6 +170,9 @@ bool ParseAnswer( const char *info, Answer &out )
 	char dm[16];
 	tf_deathmatch_type::DeathmatchType dmt;
 	a.deathmatchType = InfoValue( info, kDeathmatchTypeKey, dm, sizeof( dm )) && tf_deathmatch_type::FromWord( dm, dmt ) && dmt != tf_deathmatch_type::DeathmatchType::Random ? (int)dmt : -1;	// P15cz.3: optional; never "random" (the server publishes the resolved kind)
+	char go[16];
+	tf_gungame_order::Order gor;
+	a.gungameOrder = a.deathmatchType == (int)tf_deathmatch_type::DeathmatchType::GunGame && InfoValue( info, kGunGameOrderKey, go, sizeof( go )) && tf_gungame_order::FromWord( go, gor ) ? (int)gor : -1;	// P15dc.2: optional, read only for a Gun game answer
 	memcpy( a.id, id, 16 );
 	a.id[16] = '\0';
 	out = a;

@@ -457,10 +457,13 @@ const tf_gungame_rules::Sequence &List( void ) { return g_seq; }
 
 namespace
 {
-// P15cz.3 (D3.3): "Sub game play: Gun game" / "Sub game play: Default"
+// P15cz.3 (D3.3): "Sub game play: Default"; P15dc.2 (D2.13, O12): "Sub game play: Gun game (Sequential)" / "Sub game play: Gun game (Random)" names the order the match plays
 void AnnounceText( char *out, int size )
 {
-	snprintf( out, size, "Sub game play: %s", tf_deathmatch_type::Label( MatchType()));
+	if( MatchType() == tf_deathmatch_type::DeathmatchType::GunGame )
+		snprintf( out, size, "Sub game play: %s (%s)", tf_deathmatch_type::Label( MatchType()), tf_gungame_order::Label( MatchOrder()));
+	else
+		snprintf( out, size, "Sub game play: %s", tf_deathmatch_type::Label( MatchType()));
 }
 bool RandomAnnounced( void )	// a Random request resolved in a Team Deathmatch / Free For All map (a Random that does not apply announces nothing)
 {
