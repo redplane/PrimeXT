@@ -48,8 +48,10 @@ Decision DecideVip( const Counts &c, VipState v, bool clockExpired );
 // P15cv.3 (C2, H124): the round decision of a hostage rescue round is by counts only. `alive` = living and not rescued; total = alive + rescued + dead; target = ceil( N / 2 ) with N the hostages at round start.
 // `first` latches the first target reached this round (a kill count at the target = Killed, a rescue count at the target = Rescued); it never changes back, so two events of one frame keep their order.
 enum class HostageFirst : unsigned char { None = 0, Killed, Rescued };
-struct HostageCounts { int total, alive, rescued, dead; int target = 0; HostageFirst first = HostageFirst::None; };
-int HostageTarget( int startCount );	// ( n + 1 ) / 2 for n > 0, else 0: the hostages that must be killed (Rebels) or rescued (Special Force)
+// P15cx.10 (H184, human 2027-01-01): ONE rescue wins for Special Force (target = 1); the Rebels win only when EVERY hostage is dead (killTarget = N); `target` is the rescue target.
+struct HostageCounts { int total, alive, rescued, dead; int target = 0; HostageFirst first = HostageFirst::None; int killTarget = 0; };
+int HostageRescueTarget( int startCount );	// 1 for n > 0, else 0: the rescues that win the round for Special Force (H184)
+int HostageKillTarget( int startCount );	// n for n > 0, else 0: the hostage deaths that win it for the Rebels (every hostage)
 // First match wins: nobody on a team -> none; the one-team rule off and a team with no player -> none; total == 0 or target == 0 -> DecideElimination (a map with no hostage, H1);
 // first == Killed -> Rebel / HostagesKilled; first == Rescued -> Special Force / HostagesRescued; every Rebel dead -> Special Force / RebelsEliminated; every Special Force dead -> Rebel / SfEliminated
 // (both dead in one frame: the elimination tie rule, a draw); the clock out -> Rebel / HostagesNotRescued. Every hostage death counts toward killed (H124): a player, a grenade, a fall, the world.

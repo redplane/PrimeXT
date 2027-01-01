@@ -821,6 +821,40 @@ void AmbushSplit( CBasePlayer **rebels, int nr, const tf_bot::HostageView *views
 	EnsureExp( g_hostageGroups, tf_bot::TargetKind::Hostages );
 	g.rebelDecided = true;
 	g.ambushMode = true;
+	// P15cx.10 (H189): one keeper per rescue-zone cluster takes the holder post at the zone; the others ambush the routes
+	bool keeper[33] = {};
+	int keepers = 0;
+	{
+		const int nzAll = tf_hostage_server::ZoneCount() < tf_bot_escort_routes::kMaxZones ? tf_hostage_server::ZoneCount() : tf_bot_escort_routes::kMaxZones;
+		int repOf[tf_bot_escort_routes::kMaxZones], clusters = 0;
+		for( int z = 0; z < nzAll; z++ )
+			if( tf_bot_escort_routes::ZoneRep( z ) == z )
+				repOf[clusters++] = z;
+		const int want = tf_bot_route_ambush::KeeperCount( nr, clusters );
+		for( int k = 0; k < want; k++ )
+		{
+			Vector zp;
+			if( !tf_hostage_server::ZonePoint( repOf[k], zp ))
+				continue;
+			int bi = -1;
+			float bd = 1e30f;
+			for( int i = 0; i < nr; i++ )
+			{
+				const float d = ( rebels[i]->pev->origin - zp ).Length();
+				if( !keeper[i] && d < bd )
+				{
+					bd = d;
+					bi = i;
+				}
+			}
+			if( bi < 0 )
+				break;
+			keeper[bi] = true;
+			keepers++;
+			g.holdZone[rebels[bi]->entindex()] = repOf[k];
+			ALERT( at_console, "TFBOTH keeper slot=%d zone=%d dist=%.1f ghost=%d\n", rebels[bi]->entindex(), repOf[k], bd / 39.37f, tf_ghost_server::IsGhost( rebels[bi] ) ? 1 : 0 );
+		}
+	}
 	const int routes = tf_bot_route_ambush_server::RouteCount();
 	float weight[tf_bot_route_ambush_server::kMaxRoutes];
 	bool hasSpot[tf_bot_route_ambush_server::kMaxRoutes];
@@ -835,11 +869,13 @@ void AmbushSplit( CBasePlayer **rebels, int nr, const tf_bot::HostageView *views
 		hasSpot[r] = tf_bot_route_ambush_server::UsableSpots( r ) > 0 && !( g.ghostMatch && ap );
 		( ap ? app : esc )++;
 	}
-	const int dealt = tf_bot_route_ambush::DealAmbushers( weight, hasSpot, routes < tf_bot_route_ambush_server::kMaxRoutes ? routes : tf_bot_route_ambush_server::kMaxRoutes, nr, perRoute );
+	const int dealt = tf_bot_route_ambush::DealAmbushers( weight, hasSpot, routes < tf_bot_route_ambush_server::kMaxRoutes ? routes : tf_bot_route_ambush_server::kMaxRoutes, nr - keepers, perRoute );
 	for( int r = 0; r < routes; r++ )
 		ALERT( at_console, "TFBOTH ambush-deal route=%d weight=%.2f spots=%d preferred=%d bots=%d\n", r, weight[r], tf_bot_route_ambush_server::UsableSpots( r ), tf_bot_route_ambush_server::PreferredSpots( r ), perRoute[r] );
 	// each (bot, route slot) pair by the shortest distance from the bot to the route's best spot, the shortest first
 	bool taken[33] = {};
+	for( int i = 0; i < nr; i++ )
+		taken[i] = keeper[i];
 	int given = 0;
 	for( int round = 0; round < dealt; round++ )
 	{
@@ -878,7 +914,7 @@ void AmbushSplit( CBasePlayer **rebels, int nr, const tf_bot::HostageView *views
 	for( int i = 0; i < nr; i++ )
 	{
 		const int idx = rebels[i]->entindex();
-		if( g.ambusher[idx] )
+		if( g.ambusher[idx] || keeper[i] )
 			continue;
 		if( GiveSpot( rebels[i], AmbushRouteForJoin(), "leftover" ))
 		{
@@ -900,7 +936,7 @@ void AmbushSplit( CBasePlayer **rebels, int nr, const tf_bot::HostageView *views
 	for( int i = 0; i < nr; i++ )
 		if( tf_ghost_server::IsGhost( rebels[i] ))
 			ghosts++;
-	ALERT( at_console, "TFBOTH split ambushers=%d routes=%d escort=%d approach=%d ghosts=%d hunters=%d\n", given, routes, esc, app, ghosts, hunters );
+	ALERT( at_console, "TFBOTH split ambushers=%d keepers=%d routes=%d escort=%d approach=%d ghosts=%d hunters=%d\n", given, keepers, routes, esc, app, ghosts, hunters );
 	char ex[400];
 	ExpText( 0, ex, sizeof( ex ));
 	ALERT( at_console, "TFBOT split map=%s round=%d team=rebel kind=hostages mode=ambush ambushers=%d routes=%d groups=%d hostages=%d exp=%s rounds=%d\n", STRING( gpGlobals->mapname ), g.round,

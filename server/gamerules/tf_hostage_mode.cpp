@@ -471,9 +471,9 @@ void CHostageMode::RunStage( const char *what )
 			move = h.target - h.rescued > 0 ? h.target - h.rescued : 1;
 		if( same )
 		{
-			victims = h.target - h.dead;	// kills still needed (the last one is the same-frame kill)
-			move = h.target - h.rescued;
-			if( victims < 1 || move < 1 || victims + move > n )
+			victims = n - 1;	// P15cx.10 (H184): every hostage but one dies (the round goes on), then the last one is rescued: Special Force win at the first rescue
+			move = 1;
+			if( victims < 0 || move < 1 || victims + move > n )
 			{
 				Report( what, false, "needs %d victims and %d rescuers among %d living hostages (target %d)", victims, move, n, h.target );
 				return;
@@ -490,10 +490,8 @@ void CHostageMode::RunStage( const char *what )
 			host->SetLeader( leader );
 			UTIL_SetOrigin( host, c );
 		}
-		if( same )
-			ents[n - victims]->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 1000.0f, DMG_BULLET );	// recorded first, the rescues arrive in the hostages' own think
 		SetStage( what );
-		m_pend = { m_stageName, gpGlobals->time + 0.3f, gpGlobals->time + 3.0f, same ? Winner::Rebel : Winner::SpecialForce, same ? tf_round_rules::Why::HostagesKilled : tf_round_rules::Why::HostagesRescued, 0, m_round, h.total };
+		m_pend = { m_stageName, gpGlobals->time + 0.3f, gpGlobals->time + 3.0f, Winner::SpecialForce, tf_round_rules::Why::HostagesRescued, 0, m_round, h.total };
 		return;
 	}
 	if( !strcmp( what, "hud-kill" ) || !strcmp( what, "hud-rescue" ) || !strcmp( what, "hud" ))
@@ -554,10 +552,10 @@ void CHostageMode::RunStage( const char *what )
 			Report( what, false, "needs a living %s player", reb ? "Rebel" : "Special Force" );
 			return;
 		}
-		const int need = h.target - h.dead;
+		const int need = h.killTarget - h.dead;		// P15cx.10 (H184): every hostage must die
 		if( need < 1 || need > n )
 		{
-			Report( what, false, "needs %d living hostages to kill (target %d dead %d alive %d)", need, h.target, h.dead, n );
+			Report( what, false, "needs %d living hostages to kill (kill target %d dead %d alive %d)", need, h.killTarget, h.dead, n );
 			return;
 		}
 		entvars_t *atk = killer ? killer->pev : VARS( INDEXENT( 0 ));

@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "hud_glyph_bake.h"
 #include "hud_firemode.h"
 #include "tf_tdm_rules.h"
+#include "tf_hostage_rules.h"
 #include "tf_score_panel.h"
 #include "tf_game_mode.h"
 #include "weapons/tf_trigger_mode.h"
@@ -561,7 +562,8 @@ void HUD_DrawHostageCounts( int alive, int rescued, int dead, int target )
 		if( i > 0 && target > 0 )
 		{
 			char suffix[16];
-			Q_snprintf( suffix, sizeof( suffix ), "/ %d", target > 99 ? 99 : target );	// P15cv.3 (H129): RESCUED 1 / 2, DEAD 1 / 2
+			const int shown = i == 2 ? tf_hostage_rules::DeadTarget( alive, rescued, dead ) : target;		// P15cx.10 (H188): RESCUED x / 1, DEAD x / N
+			Q_snprintf( suffix, sizeof( suffix ), "/ %d", shown > 99 ? 99 : shown );
 			DrawCodeText( H.suffix[i].x, H.suffix[i].y, H.labelScale, suffix, cr[i], cg[i], cb[i] );
 		}
 	}
