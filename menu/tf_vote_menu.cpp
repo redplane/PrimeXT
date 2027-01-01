@@ -527,7 +527,14 @@ void CTFVoteMenu::Refresh( void )
 			else if( PlayIndex( ctx ) == (int)tf_create_server::GamePlay::Default || PlayIndex( ctx ) == (int)tf_create_server::GamePlay::Ghost )	// P15cf.2: Ghost plays the same missions
 				snprintf( m_lineText[i], sizeof( m_lineText[i] ), "%s", tf_create_server::DefaultPlayLabel( tf_create_server::DefaultPlayFor( m_options[i].c_str())));
 			else
-				snprintf( m_lineText[i], sizeof( m_lineText[i] ), "%s", ctx.c_str());
+			{
+				// P15dc.2: a voted label with an order ("Free For All (Random, Sequential order)", 39 characters) does not fit a map tile: the tile shows the part in the brackets, the header above it the whole label
+				const size_t open = ctx.find( " (" );
+				if( ctx.size() > 26 && open != std::string::npos && ctx.back() == ')' )
+					snprintf( m_lineText[i], sizeof( m_lineText[i] ), "%s", ctx.substr( open + 2, ctx.size() - open - 3 ).c_str());
+				else
+					snprintf( m_lineText[i], sizeof( m_lineText[i] ), "%s", ctx.c_str());
+			}
 			static const char *exts[] = { "tga", "bmp", "png", "jpg" };
 			for( const char *e : exts )
 			{
