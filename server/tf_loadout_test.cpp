@@ -876,6 +876,22 @@ bool RunAttachStage( CBasePlayer *pl, const char *stage, Result &r )
 		Fresh( pl, "3,ak47,hkusp,knife,,,,," );
 		ALERT( at_console, "TFATTACHTEST stage=attach-rules pass=%d\n", r.ok ? 1 : 0 );
 	}
+	else if( !strcmp( stage, "attach-ban" ))	// P15db.6: a weapon-ban rule of the game play clears an ACOG gun together with its ACOG (hostage Rebel, Ghost Rebel / Special Force, as_ VIP); a gun the rule lets stay keeps it
+	{
+		Fresh( pl, kAcog2 );	// M4A1 + TMP, both with the ACOG
+		CBasePlayerItem *gun[2] = { ItemOf( pl, "weapon_m4a1" ), ItemOf( pl, "weapon_tmp" ) };
+		for( int a = 0; a < 2; a++ )
+		{
+			const bool acog = !tf_weapon_attach::IsEmpty( pl->m_tfLoadout.given.attach[a] );
+			if( gun[a] )
+				r.Check( HasAcog( gun[a] ) && acog, UTIL_VarArgs( "slot %d: the gun stayed but its ACOG is gone (held acog %d, given acog %d)", a, HasAcog( gun[a] ) ? 1 : 0, acog ? 1 : 0 ));
+			else
+				r.Check( !acog, UTIL_VarArgs( "slot %d: the rule cleared the gun but the loadout still reports its ACOG", a ));
+		}
+		ALERT( at_console, "TFATTACHTEST stage=attach-ban mode=%s team=%d m4a1=%d m4a1Acog=%d tmp=%d tmpAcog=%d pass=%d\n", tf_game_mode::Name( g_pGameRules->Mode()->Kind()), (int)pl->m_tfTeam,
+			gun[0] ? 1 : 0, gun[0] && HasAcog( gun[0] ) ? 1 : 0, gun[1] ? 1 : 0, gun[1] && HasAcog( gun[1] ) ? 1 : 0, r.ok ? 1 : 0 );
+		Respawn( pl );
+	}
 	else if( !strcmp( stage, "attach-oldclient" ))	// AC2, AC13: a v5 wire (packs) and a v3 wire equip exactly as before, no names needed
 	{
 		pl->m_tfLoadout.names.Clear();
@@ -896,7 +912,7 @@ void Cmd_f( void )
 	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_loadout <client#> <full|beretta|p228|partial|empty|strip|shared|serbu|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots|gren-count|gren-max|gren-old-wire|gren-bad-count|gren-pickup-human|gren-melee-map|gren-vip|gren-bot|budget-ok|budget-over-kick|budget-connect-refuse|budget-bot|draw-after-last-grenade|draw-after-retire-pending|draw-after-drop|no-force-own-switch|no-force-spawn|scope-nesting|change-during-draw|change-same-primary|change-to-knife-only|change-refused|change-same|mags-spawn|mags-shared|mags-limit|mags-pickup|mags-bot|mags-cleared|mags-vip|mags-wide|mags-hud-ak|mags-hud-shared|mags-hud-wide|packs-spawn|packs-shared|packs-nogun|packs-cleared-melee|packs-cleared-ban|packs-death|packs-old-wire|packs-budget|packs-apply|packs-vip|packs-bots|packs-hud-bought|packs-hud-wide|floors|profile-register|profile-change|profile-same|profile-limit|profile-invalid|profile-malformed|profile-lock-userinfo|profile-lock-apply|profile-now|profile-next-spawn|profile-reconnect|profile-clash|profile-mapchange|profile-gungame|profile-legacy|profile-bot|profile-rounds|profile-notes|attach-equip|attach-drop|attach-report|attach-note|attach-names-bad|attach-refuse|attach-rules|attach-oldclient>\n" );
+		ALERT( at_console, "usage: tf_test_loadout <client#> <full|beretta|p228|partial|empty|strip|shared|serbu|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots|gren-count|gren-max|gren-old-wire|gren-bad-count|gren-pickup-human|gren-melee-map|gren-vip|gren-bot|budget-ok|budget-over-kick|budget-connect-refuse|budget-bot|draw-after-last-grenade|draw-after-retire-pending|draw-after-drop|no-force-own-switch|no-force-spawn|scope-nesting|change-during-draw|change-same-primary|change-to-knife-only|change-refused|change-same|mags-spawn|mags-shared|mags-limit|mags-pickup|mags-bot|mags-cleared|mags-vip|mags-wide|mags-hud-ak|mags-hud-shared|mags-hud-wide|packs-spawn|packs-shared|packs-nogun|packs-cleared-melee|packs-cleared-ban|packs-death|packs-old-wire|packs-budget|packs-apply|packs-vip|packs-bots|packs-hud-bought|packs-hud-wide|floors|profile-register|profile-change|profile-same|profile-limit|profile-invalid|profile-malformed|profile-lock-userinfo|profile-lock-apply|profile-now|profile-next-spawn|profile-reconnect|profile-clash|profile-mapchange|profile-gungame|profile-legacy|profile-bot|profile-rounds|profile-notes|attach-equip|attach-drop|attach-report|attach-note|attach-names-bad|attach-refuse|attach-rules|attach-ban|attach-oldclient>\n" );
 		return;
 	}
 	CBasePlayer *pl = Client( 1 );

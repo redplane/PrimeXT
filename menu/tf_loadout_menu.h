@@ -125,7 +125,8 @@ private:
 	tf_loadout_profile::Profile m_lockedView;
 	Overlay m_overlay = Overlay::None;
 	int m_pickIndex = -1;
-	CMenuAction m_btnChange, m_changeHint;
+	CTFReadableAction m_btnChange;
+	CMenuAction m_changeHint;
 	CMenuAction m_ovBack, m_pickPanel, m_pickTitle, m_pickRow[tf_loadout_profile::kMaxProfiles], m_pickCancel;
 	CMenuAction m_cfPanel, m_cfTitle, m_cfLine[6], m_cfYes, m_cfNo;
 	char m_changeLabel[32] = "", m_changeHintText[160] = "", m_changeNote[160] = "", m_pickTitleText[48] = "Choose a profile", m_pickText[tf_loadout_profile::kMaxProfiles][140] = {}, m_cfTitleText[140] = "", m_cfText[6][200] = {};
@@ -165,7 +166,8 @@ private:
 	bool m_cardOpens[tf_menu_style::kVisibleCards] = {};	// the card in that window slot opens a Variants page
 	CMenuAction m_scrollTrack, m_scrollThumb;		// P15bv.1
 	CMenuAction m_emptyNote, m_readOnlyNote, m_statusLine;
-	CMenuAction m_inUseLine, m_stateLine, m_btnUse, m_useHint;	// P15aq.3
+	CMenuAction m_inUseLine, m_stateLine, m_useHint;
+	CTFReadableAction m_btnUse;	// P15aq.3
 	tf_loadout_choice::UiState m_state;
 	// P15az.3
 	struct Filled { CMenuAction *item; unsigned int color, focus; };
