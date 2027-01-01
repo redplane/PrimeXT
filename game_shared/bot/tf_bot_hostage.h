@@ -63,6 +63,7 @@ struct HostageView
 	bool claimed;			// a teammate bot is going to, calling or going back for it (the team spreads over the hostages instead of crowding one door)
 	float pathToMe;			// the path length from the bot, < 0 = unknown (the straight distance is used)
 	bool skip = false;		// P15ct.5: this bot works for the rescue plan and leaves this hostage to another bot (a caller takes his group's, a fetcher one, an escort none): never a candidate
+	bool ringBefore = false;	// P15cx.6 (fix 1): the hostage was in this bot's collect ring at the last think (the hysteresis of the ring)
 };
 
 // single-link clustering: two hostages are in one group when a chain of hostages at most kHostageGroupRadius apart joins them. groupOf[i] is the group of hostage i (0 .. count - 1,
@@ -71,14 +72,30 @@ int GroupHostages( const HostageView *h, int n, int *groupOf, float ( *centres )
 
 enum class HostageTask : unsigned char { None = 0, GoTo, Call, LeadOut, Return, Hunt };
 const char *HostageTaskName( HostageTask t );		// "none" "goto" "call" "lead" "return" "hunt"
-struct HostageSelfIn { bool sf; int me; float pos[3]; int keepEnt = 0; bool strongKeep = false; };	// the bot: team Special Force, its player index, its feet, the hostage it walks to now (kept unless another is clearly nearer; strongKeep: kept while it is still a candidate, the first seconds after the choice)
-struct HostageOut { HostageTask task; int targetEnt; int followers; };
+// P15cx.6 (fix 1, fix 2, fix 3): the collect of a rescuer with followers, the call from where the walk stalls, the file of followers in a small zone
+constexpr float kCollectEnterU = 8.0f * kHostageUnitsPerMeter, kCollectLeaveU = 10.0f * kHostageUnitsPerMeter;	// the ring, measured by path, with hysteresis: a hostage enters at 8 m and leaves at 10 m
+constexpr float kCollectPathMaxU = 12.0f * kHostageUnitsPerMeter, kCollectPathFactor = 2.0f;	// a hostage whose path is longer than 12 m, or over 2 x its straight distance (plus kCollectPathSlackU), is never in the ring
+constexpr float kCollectPathSlackU = 2.0f * kHostageUnitsPerMeter;	// a node to node path of a hostage a few metres away is a little longer than the straight line: this much is allowed on top of the factor
+constexpr float kCollectCapS = 8.0f;			// collecting ends this long after the first follower: he leads out with whoever follows
+constexpr float kGotoGiveUpNewS = 8.0f, kUnreachableForgetNewS = 30.0f;	// per hostage, a target switch never restarts them
+constexpr float kStallGainU = 0.5f * kHostageUnitsPerMeter, kStallWindowS = 2.0f, kStallCallRangeU = 15.0f * kHostageUnitsPerMeter;	// a walk that gains less than this in this window, with the hostage in sight within this, is a stall: he calls from there
+constexpr float kFileFirstU = 1.5f * kHostageUnitsPerMeter, kFileStepU = 1.1f * kHostageUnitsPerMeter, kThroughExtraU = 0.5f * kHostageUnitsPerMeter;	// the strict-follow file (H96 to H104): the first follower 1.5 m behind the leader, each next 1.1 m further
+constexpr float kThroughWaitS = 3.0f;			// a leader that stands in a zone this long with a follower still outside it walks through
+// the ring test: the path is known (>= 0), at most kCollectPathMaxU and at most kCollectPathFactor x the straight distance + kCollectPathSlackU, and at most kCollectEnterU (not in the ring before) or kCollectLeaveU (in it before)
+bool InCollectRing( float pathU, float straightU, bool inRingBefore );
+// a call from where he stands: the walk gained less than kStallGainU in the last kStallWindowS (windowS >= kStallWindowS), the hostage is in sight (a trace that counts bodies and followers) and within kStallCallRangeU
+bool CallFromStall( float gainedU, float windowS, bool inSight, float straightU );
+float FileLengthU( int followers );			// 1.5 m + 1.1 m x ( n - 1 ); n <= 0: 0
+bool FileFitsZone( float zoneDepthAlongU, float leaderDepthU, int followers );	// FileLengthU( n ) <= the leader's depth inside the zone along his way in, which is at most the zone's depth along it
+float WalkThroughPastEdgeU( int followers );		// how far past the zone's far edge the leader walks: FileLengthU + 0.5 m
+struct HostageSelfIn { bool sf; int me; float pos[3]; int keepEnt = 0; bool strongKeep = false; int collectKeepEnt = 0; float sinceFirstFollowerS = -1.0f; bool newRules = false; };	// the bot: team Special Force, its player index, its feet, the hostage it walks to now (kept unless another is clearly nearer; strongKeep: kept while it is still a candidate, the first seconds after the choice); P15cx.6: the hostage he collects now, the seconds since his first follower (< 0 none), the new collect rule
+struct HostageOut { HostageTask task; int targetEnt; int followers; unsigned char endWhy = 0; };	// endWhy: a LeadOut that ends collecting: 1 cap (kCollectCapS), 2 full (kMaxLeadFollowers), 3 none left in the ring (P15cx.6, newRules only)
 // Special Force: followers (living, not rescued, following me) > 0 -> LeadOut, but a callable hostage within kCollectRange is called first (Call when inside the call range, else GoTo: the group is led out together);
 // else a callable hostage (alive, not rescued, not following anybody, not refusing me, not locked for me)
 // within callRange of the bot -> Call (the nearest; a hostage that was mine and fled counts first); else the nearest hostage by path (the straight distance when the path is unknown) that is
 // alive, not rescued, not following, not refusing me and not unreachable -> Return when it was mine, else GoTo; none left -> Hunt. A Rebel: None.
 HostageOut DecideHostageTask( const HostageSelfIn &s, const HostageView *h, int n, float callRange );
-inline bool IsHostageRole( Role r ) { return r == Role::Rescue || r == Role::LeadOut || r == Role::GuardHostages || r == Role::HuntRescue || r == Role::HoldZone || r == Role::Attack || r == Role::Ambush; }
+inline bool IsHostageRole( Role r ) { return r == Role::Rescue || r == Role::LeadOut || r == Role::GuardHostages || r == Role::HuntRescue || r == Role::HoldZone || r == Role::Attack || r == Role::Ambush || r == Role::GuardRescue; }
 int DealGuards( const int *livingPerGroup, int groups, int bots, int *outPerGroup );	// D9.1: bots dealt over the groups by their living hostages: every group with a living hostage gets one first (while bots last), then the group with the most hostages per guard; returns the bots dealt
 bool LeashAllowsChase( float targetDistFromCentre, float myDistFromCentre );	// D9.3: both within kGuardRadius + kGuardLeash
 // D9.2: an entrance of a hostage group: the point of a route (polyline from far to the group's centre) at path distance `ahead` from the centre (the route's start when it is shorter); returns false for an empty route

@@ -5840,6 +5840,267 @@ void TestDecideHostageTask( void )
 	Check( kCallStand < 2.0f * kHostageUnitsPerMeter, "hostage task: the call stand is inside the 2 m close range (no roll)" );
 }
 
+// ---- P15cx.6 (fixes 1 to 3, H173 to H175): the collect without thrash, the call from a stall, the file through a small zone, the guards, the leash, no wait ----
+void TestCollectRing( void )
+{
+	const float m = kHostageUnitsPerMeter;
+	Check( InCollectRing( 8.0f * m, 6.0f * m, false ) && !InCollectRing( 8.01f * m, 6.0f * m, false ), "collect ring: enters at 8 m of path (8.0 in, 8.01 out)" );
+	Check( InCollectRing( 10.0f * m, 6.0f * m, true ) && !InCollectRing( 10.01f * m, 6.0f * m, true ), "collect ring: stays until 10 m of path (10.0 in, 10.01 out): the hysteresis" );
+	Check( !InCollectRing( 9.0f * m, 6.0f * m, false ) && InCollectRing( 9.0f * m, 6.0f * m, true ), "collect ring: a hostage at 9 m of path is in the ring only when it was in it before" );
+	Check( !InCollectRing( 12.5f * m, 8.0f * m, true ) && !InCollectRing( 11.0f * m, 8.0f * m, true ), "collect ring: 12.5 m of path is out (the 12 m cap), 11 m is out (beyond the 10 m leave ring)" );
+	Check( InCollectRing( 7.0f * m, 2.5f * m, false ) && !InCollectRing( 7.5f * m, 2.5f * m, false ), "collect ring: the path may be at most 2 x the straight distance plus the 2 m slack (2.5 m straight: 7.0 in, 7.5 out)" );
+	Check( !InCollectRing( -1.0f, 3.0f * m, true ) && !InCollectRing( NAN, 3.0f * m, true ) && !InCollectRing( 3.0f * m, NAN, true ) && !InCollectRing( 3.0f * m, -1.0f, true ), "collect ring: an unknown path (-1), a NaN path or a NaN straight distance is never in the ring" );
+	Check( InCollectRing( 0.0f, 0.0f, false ), "collect ring: standing on it" );
+}
+
+void TestDecideHostageTaskCollect( void )
+{
+	const float m = kHostageUnitsPerMeter;
+	HostageSelfIn me = { true, 3, { 0, 0, 0 } };
+	me.newRules = true;
+	HostageView h[3] = { HV( 10, 30 * m, 0 ), HV( 11, 6.0f * m, 0 ), HV( 12, 6.0f * m, 2.0f * m ) };
+	h[0].following = true;
+	h[0].leader = 3;
+	h[1].pathToMe = 7.5f * m;
+	h[2].pathToMe = 7.9f * m;
+	me.sinceFirstFollowerS = 1.0f;
+	HostageOut o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::GoTo && o.targetEnt == 11 && o.followers == 1 && o.endWhy == 0, "collect (fix 1): two callable hostages at 7.5 and 7.9 m of path: the nearer by path is walked to" );
+	me.collectKeepEnt = 12;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::GoTo && o.targetEnt == 12, "collect (fix 1): the kept target stays while it is in the ring, though another is nearer: no flip between two near hostages" );
+	h[1].pathToMe = 7.0f * m;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.targetEnt == 12, "collect (fix 1): the kept target stays whatever the other's path does" );
+	h[2].pathToMe = 13.0f * m;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::GoTo && o.targetEnt == 11, "collect (fix 1): the kept target leaves the ring (13 m of path): the other one is collected" );
+	me.collectKeepEnt = 0;
+	h[2].pathToMe = 9.0f * m;
+	h[1].pathToMe = -1.0f;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::LeadOut && o.endWhy == 3, "collect (fix 1): 9 m of path and not in the ring before does not enter it; path unknown is not in the ring: he leads out (none-left)" );
+	h[2].ringBefore = true;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::GoTo && o.targetEnt == 12, "collect (fix 1): 9 m of path and in the ring before: still collected (the edge does not flip in and out)" );
+	h[2].pathToMe = 7.0f * m;
+	h[2].pos[1] = 0.0f;
+	h[2].pos[0] = 2.0f * m;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::LeadOut && o.endWhy == 3, "collect (fix 1): 2 m straight but 7 m of path (a wall between): the path factor keeps it out of the ring, he leads out" );
+	h[2] = HV( 12, 1.0f * m, 0 );
+	h[2].pathToMe = 1.2f * m;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::Call && o.targetEnt == 12, "collect (fix 1): a hostage in the call stand is called" );
+	// the cap and the full group
+	h[2] = HV( 12, 6.0f * m, 2.0f * m );
+	h[2].pathToMe = 7.0f * m;
+	me.sinceFirstFollowerS = 7.9f;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::GoTo && o.endWhy == 0, "collect (fix 1): 7.9 s after the first follower he still collects" );
+	me.sinceFirstFollowerS = 8.0f;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::LeadOut && o.endWhy == 1 && o.targetEnt == 10, "collect (fix 1): 8.0 s after the first follower he leads out with whoever follows (cap)" );
+	me.sinceFirstFollowerS = 1.0f;
+	HostageView four[5] = { HV( 40, 30 * m, 0 ), HV( 41, 30 * m, 5 * m ), HV( 44, 31 * m, 0 ), HV( 45, 31 * m, 2 * m ), HV( 42, 1.0f * m, 0 ) };
+	for( int i = 0; i < 4; i++ )
+	{
+		four[i].following = true;
+		four[i].leader = 3;
+	}
+	four[4].pathToMe = 1.2f * m;
+	o = DecideHostageTask( me, four, 5, kCallStand );
+	Check( o.task == HostageTask::LeadOut && o.endWhy == 2 && o.followers == 4, "collect (fix 1): four followers: he leads out at once (full)" );
+	// the old rule: unchanged
+	me.newRules = false;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::GoTo && o.targetEnt == 11 && o.endWhy == 0, "collect (fix 1): newRules false = the old rule (the nearest by straight distance within 8 m, no cap)" );
+	me.sinceFirstFollowerS = 50.0f;
+	o = DecideHostageTask( me, h, 3, kCallStand );
+	Check( o.task == HostageTask::GoTo, "collect (fix 1): newRules false ignores the cap" );
+	Check( kCollectCapS == 8.0f && kGotoGiveUpNewS == 8.0f && kUnreachableForgetNewS == 30.0f && kStallWindowS == 2.0f, "collect (fix 1): the constants (cap 8 s, give-up 8 s, forget 30 s, stall window 2 s)" );
+}
+
+void TestCallFromStall( void )
+{
+	const float m = kHostageUnitsPerMeter;
+	Check( CallFromStall( 0.49f * m, 2.0f, true, 5.0f * m ) && !CallFromStall( 0.5f * m, 2.0f, true, 5.0f * m ), "stall call (fix 2): a gain of 0.49 m in 2 s is a stall, 0.5 m is not" );
+	Check( !CallFromStall( 0.0f, 1.99f, true, 5.0f * m ) && CallFromStall( 0.0f, 2.0f, true, 5.0f * m ), "stall call (fix 2): the window is 2 s" );
+	Check( !CallFromStall( 0.0f, 2.0f, false, 5.0f * m ), "stall call (fix 2): the hostage must be in sight (a body, a follower or another hostage in the way blocks it)" );
+	Check( CallFromStall( 0.0f, 2.0f, true, 15.0f * m ) && !CallFromStall( 0.0f, 2.0f, true, 15.01f * m ), "stall call (fix 2): within 15 m (15.0 in, 15.01 out)" );
+	Check( CallFromStall( -3.0f * m, 2.0f, true, 5.0f * m ), "stall call (fix 2): a walk that lost ground is a stall" );
+	Check( !CallFromStall( 0.0f, 2.0f, true, -1.0f ) && !CallFromStall( 0.0f, 2.0f, true, NAN ), "stall call (fix 2): an unknown distance never calls" );
+}
+
+void TestFileThroughZone( void )
+{
+	const float m = kHostageUnitsPerMeter;
+	Check( FileLengthU( 0 ) == 0.0f && FileLengthU( -1 ) == 0.0f, "file: no follower, no file" );
+	Check( fabsf( FileLengthU( 1 ) - 1.5f * m ) < 0.01f && fabsf( FileLengthU( 2 ) - 2.6f * m ) < 0.01f && fabsf( FileLengthU( 3 ) - 3.7f * m ) < 0.01f && fabsf( FileLengthU( 4 ) - 4.8f * m ) < 0.01f, "file: 1.5 m + 1.1 m per further follower (1.5, 2.6, 3.7, 4.8 m)" );
+	// the 128 u point zone of cs_italy: the leader at its middle, 64 u (1.6 m) in, 128 u (3.25 m) deep
+	Check( !FileFitsZone( 128.0f, 64.0f, 4 ) && !FileFitsZone( 128.0f, 64.0f, 2 ) && FileFitsZone( 128.0f, 64.0f, 1 ), "file: in a 128 u box with the leader at the middle a file of 4 or 2 does not fit, one follower does (1.5 m <= 1.6 m)" );
+	Check( FileFitsZone( 10.0f * m, 5.0f * m, 4 ) && !FileFitsZone( 10.0f * m, 4.7f * m, 4 ), "file: a 10 m brush with the leader 5 m in fits 4 followers (4.8 m); 4.7 m in does not" );
+	Check( !FileFitsZone( 2.0f * m, 6.0f * m, 4 ), "file: the room is at most the zone's own depth" );
+	Check( fabsf( WalkThroughPastEdgeU( 4 ) - 5.3f * m ) < 0.01f && fabsf( WalkThroughPastEdgeU( 0 ) - 0.5f * m ) < 0.01f, "file: the walk goes on past the far edge by the file plus 0.5 m (5.3 m for 4 followers)" );
+}
+
+void TestGuardRoles( void )
+{
+	namespace es = tf_bot_escort;
+	Check( es::GuardsWanted76( 1, 1 ) == 0 && es::GuardsWanted76( 2, 1 ) == 1 && es::GuardsWanted76( 3, 1 ) == 1 && es::GuardsWanted76( 4, 1 ) == 1 && es::GuardsWanted76( 5, 2 ) == 2 && es::GuardsWanted76( 6, 2 ) == 2 && es::GuardsWanted76( 10, 2 ) == 2, "guards (task 76, tf_dev_rescue_76; CHANGED by H177 P15cx.7: the default rule is GuardsWanted, this is the kept 76 rule under its new name): one per rescuer, never more than the players that are not rescuers (1 -> 0, 2 to 4 -> 1, 5 or more -> 2)" );
+	Check( es::GuardsWanted76( 0, 1 ) == 0 && es::GuardsWanted76( 5, 0 ) == 0 && es::GuardsWanted76( 2, 2 ) == 0 && es::GuardsWanted76( 3, 5 ) == 0, "guards: no players, no rescuers or all rescuers -> 0" );
+	es::RoleSplit3 r = es::RescueGuardRoles( 5, 0, 5, true );
+	Check( r.botRescuers == 2 && r.guards == 2 && r.attackers == 1 && r.dropped == 0, "guard roles (task 76 rule, rescue76 true): a 5 v 5 of bots: 2 rescuers, 2 guards, 1 attacker" );
+	r = es::RescueGuardRoles( 5, 0, 5 );
+	Check( r.botRescuers == 2 && r.guards == 1 && r.attackers == 2 && r.dropped == 0, "guard roles (H177, CHANGED row: was 2 / 2 / 1): a 5 v 5 of bots: 2 rescuers, 1 guard, 2 attackers" );
+	r = es::RescueGuardRoles( 1, 0, 1 );
+	Check( r.botRescuers == 1 && r.guards == 0 && r.attackers == 0 && r.dropped == 0, "guard roles: a lone bot rescues (no guard, no attacker)" );
+	r = es::RescueGuardRoles( 2, 0, 2 );
+	Check( r.botRescuers == 1 && r.guards == 0 && r.attackers == 1 && r.dropped == 0, "guard roles (H177, CHANGED row: was 1 / 1 / 0): two bots: a rescuer and an attacker, no guard" );
+	r = es::RescueGuardRoles( 2, 0, 1 );
+	Check( r.botRescuers == 1 && r.guards == 0 && r.attackers == 0 && r.dropped == 0, "guard roles (H177, CHANGED: dropped was 2): one bot and a human who does not lead: the bot rescues, no guard wanted" );
+	r = es::RescueGuardRoles( 5, 1, 4 );
+	Check( r.botRescuers == 1 && r.guards == 1 && r.attackers == 2, "guard roles (H177, CHANGED row: was 1 / 2 / 1): a human leads: one bot rescuer and one guard, two attackers" );
+	r = es::RescueGuardRoles( 5, 0, 3 );
+	Check( r.botRescuers == 2 && r.guards == 1 && r.attackers == 0 && r.dropped == 1, "guard roles (H177, CHANGED: dropped was 2): 5 players with 3 bots: 2 rescuers, 1 guard, no attacker" );
+	r = es::RescueGuardRoles( 5, 0, 4 );
+	Check( r.botRescuers == 2 && r.guards == 1 && r.attackers == 1 && r.dropped == 0, "guard roles (H177, CHANGED row: was 2 / 2 / 0): 4 bots: 2 rescuers, 1 guard, 1 attacker" );
+	r = es::RescueGuardRoles( 10, 0, 0 );
+	Check( r.botRescuers == 0 && r.guards == 0 && r.attackers == 0, "guard roles: no bots, no roles" );
+	r = es::RescueGuardRoles( 10, 0, 9 );
+	Check( r.botRescuers == 2 && r.guards == 1 && r.attackers == 6, "guard roles (H177, CHANGED row: was 2 / 2 / 5): a big team: 2 rescuers, 1 guard, the rest attack (H137)" );
+	Check( es::GuardAction( false, 0.0f ) == es::GuardMove::Cover && es::GuardAction( false, 16.0f * es::kUnitsPerMeter ) == es::GuardMove::Cover && es::GuardAction( false, 16.1f * es::kUnitsPerMeter ) == es::GuardMove::Return, "guard action: collecting: cover the group, beyond 8 m + 8 m walk back" );
+	Check( es::GuardAction( true, 5.0f * es::kUnitsPerMeter ) == es::GuardMove::Ahead && es::GuardAction( true, 17.0f * es::kUnitsPerMeter ) == es::GuardMove::Return, "guard action: on the lead: ahead of the leader, beyond the leash walk back" );
+	Check( !strcmp( es::GuardMoveName( es::GuardMove::Cover ), "cover" ) && !strcmp( es::GuardMoveName( es::GuardMove::Ahead ), "ahead" ) && !strcmp( es::GuardMoveName( es::GuardMove::Return ), "return" ), "guard action: the names" );
+	Check( es::GuardMayFight( 20.0f * es::kUnitsPerMeter, false ) && !es::GuardMayFight( 20.1f * es::kUnitsPerMeter, false ) && es::GuardMayFight( 50.0f * es::kUnitsPerMeter, true ), "guard fight: an enemy within 20 m of the group, or one that hit him" );
+	const bool ga[2] = { false, true };
+	const float ad[2] = { 30.0f, 10.0f };
+	const bool aa[2] = { true, false };
+	bool isGuard = false;
+	Check( es::PickSuccessor( ga, 2, ad, aa, 2, &isGuard ) == 1 && isGuard, "successor: a living guard takes the dead rescuer's place first" );
+	const bool gn[2] = { false, false };
+	Check( es::PickSuccessor( gn, 2, ad, aa, 2, &isGuard ) == 0 && !isGuard, "successor: no living guard: the nearest living attacker (H136)" );
+	const bool ab[2] = { true, true };
+	Check( es::PickSuccessor( nullptr, 0, ad, ab, 2, &isGuard ) == 1 && !isGuard, "successor: the nearest attacker of two" );
+	Check( es::PickSuccessor( gn, 2, ad, nullptr, 0, &isGuard ) == -1 && es::PickSuccessor( nullptr, 0, nullptr, nullptr, 0, nullptr ) == -1, "successor: nobody -> -1" );
+}
+
+void TestRescuerLeash( void )
+{
+	namespace es = tf_bot_escort;
+	const float m = es::kUnitsPerMeter;
+	Check( es::RescuerMayFight( 15.0f * m, 30.0f * m, 10.0f, false ) && !es::RescuerMayFight( 15.1f * m, 30.0f * m, 10.0f, false ), "rescuer leash (H173): an enemy within 15 m of him is fought (15.0 in, 15.1 out)" );
+	Check( es::RescuerMayFight( 30.0f * m, 15.0f * m, 10.0f, false ) && !es::RescuerMayFight( 30.0f * m, 15.1f * m, 10.0f, false ), "rescuer leash (H173): an enemy within 15 m of the hostage group is fought" );
+	Check( es::RescuerMayFight( 40.0f * m, 40.0f * m, 2.0f, false ) && !es::RescuerMayFight( 40.0f * m, 40.0f * m, 2.1f, false ) && !es::RescuerMayFight( 40.0f * m, 40.0f * m, -1.0f, false ), "rescuer leash (H173): a far enemy is fought only when he hit the bot within 2 s" );
+	Check( es::RescuerMayFight( 90.0f * m, 90.0f * m, 99.0f, true ), "rescuer leash (H173): a leader fights by H111" );
+	Check( !es::RescuerMayThrow( false ) && es::RescuerMayThrow( true ), "rescuer leash (H173): no grenade before he leads" );
+	Check( es::RescuerMustReturn( 15.1f * m, false ) && !es::RescuerMustReturn( 15.0f * m, false ) && !es::RescuerMustReturn( 80.0f * m, true ), "rescuer leash (H173): beyond 15 m of the group he walks back, a leader does not" );
+}
+
+void TestPickRescueRouteNow( void )
+{
+	namespace es = tf_bot_escort;
+	using S = es::RouteState;
+	const S a[2] = { S::Unsafe, S::Unsafe };
+	const float la[2] = { 3000.0f, 2000.0f }, va[2] = { 0.8f, 0.6f };
+	es::RouteChoiceIn in = { 2, a, la, va, nullptr, 0.0f };
+	Check( es::PickRescueRouteNow( in ) == 0, "route now (H174): every route unsafe: he still leaves at once on the best-valued one" );
+	const S b[2] = { S::Unsafe, S::Unknown };
+	const float vb[2] = { 0.9f, 0.3f };
+	in = { 2, b, la, vb, nullptr, 0.0f };
+	Check( es::PickRescueRouteNow( in ) == 1, "route now (H174): an unsafe route is skipped while another one is not" );
+	const S c[3] = { S::Unknown, S::HalfClear, S::Clear };
+	const float lc[3] = { 3000.0f, 2000.0f, 2500.0f }, vc[3] = { 0.62f, 0.60f, 0.3f };
+	in = { 3, c, lc, vc, nullptr, 0.0f };
+	Check( es::PickRescueRouteNow( in ) == 1, "route now (H174): the state does not matter, only the value: a tie within 0.05 goes to the shorter (a clear route of value 0.3 loses)" );
+	const float vd[3] = { 0.9f, 0.6f, 0.8f };
+	in.value = vd;
+	Check( es::PickRescueRouteNow( in ) == 0, "route now (H174): the best value wins whatever the state" );
+	in.value = nullptr;
+	Check( es::PickRescueRouteNow( in ) == 1, "route now (H174): no values: the shortest" );
+	in.n = 0;
+	Check( es::PickRescueRouteNow( in ) == -1, "route now (H174): no route -> -1" );
+	es::RouteChoiceIn none = { 2, nullptr, la, va, nullptr, 0.0f };
+	Check( es::PickRescueRouteNow( none ) == -1, "route now (H174): no states -> -1" );
+	Check( es::RescuerSwitchesNow( S::Unsafe, S::Unknown, 0.5f, 0.5f, true ) && es::RescuerSwitchesNow( S::Unsafe, S::Clear, 0.5f, 0.9f, true ), "switch now (H174): at a junction from an unsafe route to a route that is not unsafe and not worse" );
+	Check( !es::RescuerSwitchesNow( S::Unsafe, S::Clear, 0.5f, 0.4f, true ) && !es::RescuerSwitchesNow( S::Unsafe, S::Clear, 0.5f, 0.9f, false ) && !es::RescuerSwitchesNow( S::Clear, S::Clear, 0.5f, 0.9f, true ) && !es::RescuerSwitchesNow( S::Unsafe, S::Unsafe, 0.5f, 0.9f, true ), "switch now (H174): not to a worse route, not away from a junction, not from a safe route, not to an unsafe one" );
+}
+
+// ---- P15cx.7 (H177 to H181) ----
+void TestGuardsWantedH177( void )
+{
+	namespace es = tf_bot_escort;
+	Check( es::GuardsWanted( 5, 2 ) == 1 && es::GuardsWanted( 10, 2 ) == 1 && es::GuardsWanted( 3, 2 ) == 1 && es::GuardsWanted( 2, 2 ) == 0, "guards H177: 2 rescuers -> 1 guard (none when nobody else is left)" );
+	Check( es::GuardsWanted( 1, 1 ) == 0 && es::GuardsWanted( 2, 1 ) == 0 && es::GuardsWanted( 3, 1 ) == 1 && es::GuardsWanted( 8, 1 ) == 1, "guards H177: 1 rescuer -> a guard only with at least 2 other players (2 players: none, 3: one)" );
+	Check( es::GuardsWanted( 0, 1 ) == 0 && es::GuardsWanted( 5, 0 ) == 0, "guards H177: no players or no rescuer -> 0" );
+	bool ok = true;
+	for( int players = 1; players <= 8; players++ )
+		for( int humans = 0; humans <= 2 && humans < players; humans++ )
+			for( int lead = 0; lead <= 2 && lead <= humans; lead++ )
+			{
+				const int bots = players - humans;
+				const es::RoleSplit3 r = es::RescueGuardRoles( players, lead, bots );
+				if( r.botRescuers + r.guards + r.attackers != bots || r.guards > 1 || r.guards < 0 || r.attackers < 0 )
+					ok = false;
+			}
+	Check( ok, "guard roles H177: players 1 to 8 x humans 0-2 x human leaders 0-2: the roles add up to the bots, at most one guard" );
+	const es::RoleSplit3 r3 = es::RescueGuardRoles( 3, 0, 3 ), r2 = es::RescueGuardRoles( 2, 0, 2 );
+	Check( r3.botRescuers == 1 && r3.guards == 1 && r3.attackers == 1 && r2.botRescuers == 1 && r2.guards == 0 && r2.attackers == 1, "guard roles H177: 3 bots: rescuer, guard, attacker; 2 bots: rescuer, attacker" );
+}
+
+void TestPickCoveredRescuer( void )
+{
+	namespace es = tf_bot_escort;
+	const float m = es::kUnitsPerMeter;
+	es::CoverCand c[2] = { { 0, 100.0f * m, true }, { 0, 80.0f * m, false } };
+	Check( es::PickCoveredRescuer( c, 2, -1, 99.0f ) == 0, "cover H177: nobody leads: the rescuer assigned at Live" );
+	c[1].followers = 1;
+	Check( es::PickCoveredRescuer( c, 2, -1, 99.0f ) == 1, "cover H177: the one who leads followers" );
+	c[0].followers = 2;
+	Check( es::PickCoveredRescuer( c, 2, -1, 99.0f ) == 0, "cover H177: both lead: more followers" );
+	c[1].followers = 2;
+	Check( es::PickCoveredRescuer( c, 2, -1, 99.0f ) == 0, "cover H177: a tie of followers: the one farther from his zone" );
+	c[1].routeToZoneU = 120.0f * m;
+	Check( es::PickCoveredRescuer( c, 2, -1, 99.0f ) == 1, "cover H177: ... the farther one is the other" );
+	Check( es::PickCoveredRescuer( c, 2, 0, 4.9f ) == 0 && es::PickCoveredRescuer( c, 2, 0, 5.0f ) == 1, "cover H177: a switch only after 5 s" );
+	Check( es::PickCoveredRescuer( c, 0, -1, 9.0f ) == -1 && es::PickCoveredRescuer( nullptr, 2, -1, 9.0f ) == -1, "cover H177: nobody -> -1" );
+}
+
+void TestLeaderNoStop( void )
+{
+	namespace es = tf_bot_escort;
+	bool any = false;
+	for( float d = 0.0f; d < 3000.0f; d += 37.0f )
+		for( float t = 0.0f; t < 10.0f; t += 0.3f )
+			any = any || es::LeaderStopsForFight( false, d, t );
+	Check( !any, "leader H178: a leader never stops for a fight (any distance, any time)" );
+	Check( es::LeaderStopsForFight( true, 15.0f * es::kUnitsPerMeter, 1.9f ) && !es::LeaderStopsForFight( true, 15.1f * es::kUnitsPerMeter, 1.0f ) && !es::LeaderStopsForFight( true, 5.0f * es::kUnitsPerMeter, 2.0f ), "leader H178: tf_dev_rescue_76 keeps the 2 s stop within 15 m" );
+}
+
+void TestNextGroup( void )
+{
+	namespace es = tf_bot_escort;
+	Check( es::GroupDone( 0 ) && !es::GroupDone( 1 ), "second trip H180: a group is done when no living hostage of it is free" );
+	es::GroupCand g[4] = { { 0, false, 10.0f }, { 2, true, 20.0f }, { 1, false, 90.0f }, { 3, false, 50.0f } };
+	Check( es::PickNextGroup( g, 4 ) == 3, "second trip H180: the nearest group with something to fetch that nobody else has" );
+	g[3].claimedByOther = true;
+	Check( es::PickNextGroup( g, 4 ) == 2, "second trip H180: a claimed group is skipped" );
+	g[2].fetchable = 0;
+	Check( es::PickNextGroup( g, 4 ) == -1 && es::PickNextGroup( nullptr, 3 ) == -1 && es::PickNextGroup( g, 0 ) == -1, "second trip H180: none left -> -1 (he hunts)" );
+	es::GroupCand u[2] = { { 1, false, -1.0f }, { 1, false, 30.0f } };
+	Check( es::PickNextGroup( u, 2 ) == 1, "second trip H180: a known path beats an unknown one" );
+}
+
+void TestRescuerAt30( void )
+{
+	namespace es = tf_bot_escort;
+	const float m = es::kUnitsPerMeter;
+	Check( es::RescuerAt30( 15.0f * m, 0.0f, true ) == es::At30State::AtGroup && es::RescuerAt30( 15.01f * m, 0.0f, false ) == es::At30State::Strayed, "at30 H181: at the group within 15 m (15.0 in, 15.01 out with no gain)" );
+	Check( es::RescuerAt30( 40.0f * m, 5.0f * m, false ) == es::At30State::Walking && es::RescuerAt30( 40.0f * m, 4.9f * m, false ) == es::At30State::Strayed, "at30 H181: walking when the way to the group shrank by 5 m in 5 s (5.0 yes, 4.9 no)" );
+	Check( es::RescuerAt30( 40.0f * m, 9.0f * m, true ) == es::At30State::Strayed && es::RescuerAt30( -1.0f, 9.0f * m, false ) == es::At30State::Walking, "at30 H181: a hunt since Live is strayed whatever the gain" );
+	Check( !strcmp( es::At30StateName( es::At30State::AtGroup ), "at-group" ) && !strcmp( es::At30StateName( es::At30State::Walking ), "walking" ) && !strcmp( es::At30StateName( es::At30State::Strayed ), "strayed" ), "at30 H181: the names" );
+}
+
 void TestHostageLineOfFire( void )
 {
 	{
@@ -7551,6 +7812,18 @@ void BotSelfTest_f( void )
 	TestAttackerPhase();
 	TestRouteState();
 	TestPickRescueRoute();
+	TestCollectRing();		// P15cx.6
+	TestDecideHostageTaskCollect();
+	TestCallFromStall();
+	TestFileThroughZone();
+	TestGuardRoles();
+	TestRescuerLeash();
+	TestPickRescueRouteNow();
+	TestGuardsWantedH177();		// P15cx.7
+	TestPickCoveredRescuer();
+	TestLeaderNoStop();
+	TestNextGroup();
+	TestRescuerAt30();
 	TestLongHall();
 	TestRouteSide();
 	TestHostageDetour();

@@ -408,6 +408,219 @@ bool RescuerSwitches( RouteState mine, RouteState other, bool atJunction )
 	return atJunction && mine == RouteState::Unsafe && ( other == RouteState::Clear || other == RouteState::HalfClear );
 }
 
+int GuardsWanted76( int players, int rescuers )
+{
+	if( players <= 0 || rescuers <= 0 )
+		return 0;
+	const int others = players - rescuers;
+	const int g = rescuers < others ? rescuers : others;
+	return g > 0 ? g : 0;
+}
+
+int GuardsWanted( int players, int rescuers )
+{
+	// H177: one guard for two rescuers; with one rescuer a guard only when at least 2 other players are left (an attacker remains)
+	if( players <= 0 || rescuers <= 0 )
+		return 0;
+	if( rescuers >= 2 )
+		return players - rescuers >= 1 ? 1 : 0;
+	return players - 1 >= 2 ? 1 : 0;
+}
+
+RoleSplit3 RescueGuardRoles( int players, int humanLeaders, int bots, bool rescue76 )
+{
+	RoleSplit3 r = { 0, 0, 0, 0 };
+	const RescueSplit rs = RescueRoles( players, humanLeaders, bots );
+	r.botRescuers = rs.botRescuers;
+	if( bots <= 0 )
+		return r;
+	const int leading = r.botRescuers + ( humanLeaders > 0 ? humanLeaders : 0 );
+	int want = rescue76 ? GuardsWanted76( players, leading ) : GuardsWanted( players, leading );
+	const int room = bots - r.botRescuers;
+	if( want > room )
+		want = room;
+	if( want < 0 )
+		want = 0;
+	r.guards = want;
+	r.attackers = room - want;
+	// the plan wanted this many guards; when the bots are too few the attackers went first (none left), then the guards
+	const int wantedGuards = rescue76 ? GuardsWanted76( players, leading ) : GuardsWanted( players, leading );
+	if( wantedGuards > r.guards )
+		r.dropped = 2;
+	else if( r.attackers == 0 && room > 0 )
+		r.dropped = 1;
+	return r;
+}
+
+// ---- P15cx.7 ----
+int PickCoveredRescuer( const CoverCand *c, int n, int current, float sinceLastSwitchS )
+{
+	if( !c || n <= 0 )
+		return -1;
+	int best = -1;
+	for( int i = 0; i < n; i++ )
+	{
+		if( best < 0 )
+		{
+			best = i;
+			continue;
+		}
+		const bool li = c[i].followers > 0, lb = c[best].followers > 0;
+		bool better = false;
+		if( li != lb )
+			better = li;
+		else if( li && c[i].followers != c[best].followers )
+			better = c[i].followers > c[best].followers;
+		else if( li )
+			better = c[i].routeToZoneU > c[best].routeToZoneU;
+		else if( c[i].assignedAtLive != c[best].assignedAtLive )
+			better = c[i].assignedAtLive;
+		if( better )
+			best = i;
+	}
+	if( current >= 0 && current < n && best != current && sinceLastSwitchS < kCoverHoldS )
+		return current;
+	return best;
+}
+
+bool LeaderStopsForFight( bool rescue76, float enemyDistU, float sinceFightStartS )
+{
+	return rescue76 && enemyDistU <= kLeadFightStopDist && sinceFightStartS < kLeadFightMaxStopS;
+}
+
+bool GroupDone( int livingNotFollowingAnybody )
+{
+	return livingNotFollowingAnybody <= 0;
+}
+
+int PickNextGroup( const GroupCand *c, int n )
+{
+	int best = -1;
+	for( int i = 0; c && i < n; i++ )
+	{
+		if( c[i].fetchable <= 0 || c[i].claimedByOther )
+			continue;
+		if( best < 0 || ( c[i].pathU >= 0.0f && ( c[best].pathU < 0.0f || c[i].pathU < c[best].pathU )))
+			best = i;
+	}
+	return best;
+}
+
+At30State RescuerAt30( float groupDistU, float gainedLast5sU, bool strayedSinceLive )
+{
+	if( groupDistU >= 0.0f && groupDistU <= kAt30NearU )
+		return At30State::AtGroup;
+	if( !strayedSinceLive && gainedLast5sU >= kAt30GainU )
+		return At30State::Walking;
+	return At30State::Strayed;
+}
+
+const char *At30StateName( At30State s )
+{
+	switch( s )
+	{
+	case At30State::AtGroup: return "at-group";
+	case At30State::Walking: return "walking";
+	case At30State::Strayed: return "strayed";
+	}
+	return "?";
+}
+
+GuardMove GuardAction( bool leaderLeading, float distToGroupU )
+{
+	if( distToGroupU > kGuardRingU + kGuardChaseU )
+		return GuardMove::Return;
+	return leaderLeading ? GuardMove::Ahead : GuardMove::Cover;
+}
+
+const char *GuardMoveName( GuardMove m )
+{
+	switch( m )
+	{
+	case GuardMove::Cover: return "cover";
+	case GuardMove::Ahead: return "ahead";
+	case GuardMove::Return: return "return";
+	}
+	return "?";
+}
+
+bool GuardMayFight( float enemyToGroupU, bool hitRecently )
+{
+	return hitRecently || enemyToGroupU <= kGuardFightU;
+}
+
+int PickSuccessor( const bool *guardAlive, int nGuards, const float *attackerDistU, const bool *attackerAlive, int nAttackers, bool *isGuard )
+{
+	if( isGuard )
+		*isGuard = false;
+	if( guardAlive )
+		for( int i = 0; i < nGuards; i++ )
+			if( guardAlive[i] )
+			{
+				if( isGuard )
+					*isGuard = true;
+				return i;
+			}
+	int best = -1;
+	if( attackerDistU )
+		for( int i = 0; i < nAttackers; i++ )
+		{
+			if( attackerAlive && !attackerAlive[i] )
+				continue;
+			if( best < 0 || attackerDistU[i] < attackerDistU[best] )
+				best = i;
+		}
+	return best;
+}
+
+bool RescuerMayFight( float enemyToMeU, float enemyToGroupU, float sinceHitS, bool leading )
+{
+	if( leading )
+		return true;
+	return enemyToMeU <= kRescuerLeashU || enemyToGroupU <= kRescuerLeashU || ( sinceHitS >= 0.0f && sinceHitS <= kRescuerHitS );
+}
+
+bool RescuerMayThrow( bool leading )
+{
+	return leading;
+}
+
+bool RescuerMustReturn( float toGroupU, bool leading )
+{
+	return !leading && toGroupU > kRescuerLeashU;
+}
+
+int PickRescueRouteNow( const RouteChoiceIn &in )
+{
+	if( in.n <= 0 || !in.state )
+		return -1;
+	int best = -1;
+	bool anySafe = false;
+	for( int i = 0; i < in.n; i++ )
+		if( in.state[i] != RouteState::Unsafe )
+			anySafe = true;
+	for( int i = 0; i < in.n; i++ )
+	{
+		if( anySafe && in.state[i] == RouteState::Unsafe )
+			continue;
+		if( best < 0 )
+		{
+			best = i;
+			continue;
+		}
+		const float vi = in.value ? in.value[i] : 0.0f, vb = in.value ? in.value[best] : 0.0f;
+		const float li = in.lenU ? in.lenU[i] : 0.0f, lb = in.lenU ? in.lenU[best] : 0.0f;
+		if( vi > vb + kValueTie || ( fabsf( vi - vb ) <= kValueTie && li < lb ))
+			best = i;
+	}
+	return best;
+}
+
+bool RescuerSwitchesNow( RouteState mine, RouteState other, float myValue, float otherValue, bool atJunction )
+{
+	return atJunction && mine == RouteState::Unsafe && other != RouteState::Unsafe && otherValue >= myValue;
+}
+
 bool RescuerMayPassMiddle( RouteState mine, float waitedS )
 {
 	return mine == RouteState::Clear || waitedS >= kRescuerWaitMaxS;

@@ -170,6 +170,53 @@ HostageOut DecideHostageTask( const HostageSelfIn &s, const HostageView *h, int 
 				firstFollower = h[i].ent;
 			o.followers++;
 		}
+	if( o.followers > 0 && s.newRules )
+	{
+		// P15cx.6 (fix 1): collecting ends kCollectCapS after the first follower or when full; else the kept target while it is callable and in the ring; else the nearest callable hostage in the ring (by path, with the hysteresis)
+		o.targetEnt = firstFollower;
+		if( s.sinceFirstFollowerS >= kCollectCapS )
+		{
+			o.task = HostageTask::LeadOut;
+			o.endWhy = 1;
+			return o;
+		}
+		if( o.followers >= kMaxLeadFollowers )
+		{
+			o.task = HostageTask::LeadOut;
+			o.endWhy = 2;
+			return o;
+		}
+		int pick = -1;
+		float pickD = 1e30f;
+		for( int pass = 0; pass < 2 && pick < 0; pass++ )
+			for( int i = 0; i < n; i++ )
+			{
+				const HostageView &v = h[i];
+				if( !v.alive || v.rescued || v.following || v.refusesMe || v.unreachable || v.skip )
+					continue;
+				if( pass == 0 && ( s.collectKeepEnt == 0 || v.ent != s.collectKeepEnt ))
+					continue;
+				const float straight = Dist3( s.pos, v.pos );
+				const bool inRing = straight <= callRange || InCollectRing( v.pathToMe, straight, pass == 0 || v.ringBefore );
+				if( !inRing )
+					continue;
+				const float d = v.pathToMe >= 0.0f ? v.pathToMe : straight;
+				if( pass == 0 || d < pickD )
+				{
+					pick = i;
+					pickD = d;
+				}
+			}
+		if( pick >= 0 )
+		{
+			o.task = Dist3( s.pos, h[pick].pos ) <= callRange ? HostageTask::Call : HostageTask::GoTo;
+			o.targetEnt = h[pick].ent;
+			return o;
+		}
+		o.task = HostageTask::LeadOut;
+		o.endWhy = 3;
+		return o;
+	}
 	if( o.followers > 0 )
 	{
 		// the rest of the group first: the nearest callable hostage within kCollectRange (a close call ignores the lock)
@@ -272,6 +319,36 @@ HostageOut DecideHostageTask( const HostageSelfIn &s, const HostageView *h, int 
 	}
 	o.task = HostageTask::Hunt;
 	return o;
+}
+
+bool InCollectRing( float pathU, float straightU, bool inRingBefore )
+{
+	if( !( pathU >= 0.0f ) || !( straightU >= 0.0f ))
+		return false;		// an unknown path (< 0) or a NaN
+	if( pathU > kCollectPathMaxU || pathU > kCollectPathFactor * straightU + kCollectPathSlackU )
+		return false;
+	return pathU <= ( inRingBefore ? kCollectLeaveU : kCollectEnterU );
+}
+
+bool CallFromStall( float gainedU, float windowS, bool inSight, float straightU )
+{
+	return inSight && windowS >= kStallWindowS && gainedU < kStallGainU && straightU >= 0.0f && straightU <= kStallCallRangeU;
+}
+
+float FileLengthU( int followers )
+{
+	return followers <= 0 ? 0.0f : kFileFirstU + kFileStepU * (float)( followers - 1 );
+}
+
+bool FileFitsZone( float zoneDepthAlongU, float leaderDepthU, int followers )
+{
+	const float room = leaderDepthU < zoneDepthAlongU ? leaderDepthU : zoneDepthAlongU;
+	return FileLengthU( followers ) <= room;
+}
+
+float WalkThroughPastEdgeU( int followers )
+{
+	return FileLengthU( followers ) + kThroughExtraU;
 }
 
 LagAction LeaderLagAction( const LagIn &in )

@@ -161,6 +161,10 @@ public:
 	int FlankHopNow( void ) const { return m_flankHop; }		// P15cm.7 (the tests read it)
 	bool FlankControlled( void ) const { return m_flankCtl; }
 	int HostageFollowers( void ) const { return m_followers; }
+	bool RescueNoHunt( void ) const { return m_rescueLeash || m_role == tf_bot::Role::GuardRescue; }		// a leashed rescuer or a guard never hunts
+	bool RescuerStrayed( void ) const { return m_rescuerStrayed; }		// P15cx.7 (H181)
+	int StallCalls( void ) const { return m_stallCalls; }		// P15cx.6 (fix 2): the calls made from where a stalled walk stood
+	int ThroughCount( void ) const { return m_throughCount; }		// P15cx.6 (fix 3): the walks through a small zone
 	bool LeadWalking( void ) const { return m_leadWalking; }
 	float LeadLag( void ) const { return m_leadLag; }
 	bool PlanIsHostage( void ) const { return m_planHostage; }
@@ -621,16 +625,51 @@ private:
 	void AttackStep( CBasePlayer *pl, float dt );						// the walk of the Attack role: its route, the zone entrances, the long hall holds of a long-rifle attacker
 	bool AttackChaseBlocked( const Vector &target ) const;				// the attacker may not chase a target that far off its route (H137)
 	bool RescueRouteStep( CBasePlayer *pl, float dt );					// a rescuer leading along the route the plan chose; false = no route walk (the zone logic goes on)
+	// P15cx.6 (H173 to H175, fixes 1 to 3): the guard, the rescuer's leash, the call from a stall, the walk through a small zone (tf_bot_attack_run.cpp, tf_bot_hostage_run.cpp)
+	void GuardDecide( CBasePlayer *pl, float now );						// the 10 Hz role of a guard (tf_bot_flank_run: Role::Guard)
+	void GuardStep( CBasePlayer *pl, float dt );						// the walk of a guard: cover the group while the rescuer collects, 5 m ahead of him on the lead
+	bool RoleAllowsTarget( const Vector &enemyPos, float distToMe );			// H173 / H175: may this leashed rescuer or guard engage an enemy there (false: watched, not engaged)
+	bool RoleMayThrowAt( const Vector &at );						// H173 / H175: a leashed rescuer throws nothing, a guard only at an enemy within 20 m of the group
+	bool LeadThroughStep( CBasePlayer *pl, float dt, int followers );			// fix 3: in a zone too small for his file of followers the leader walks through it and on; true = this tick's move is decided
+	bool m_rescueLeash = false;				// P15cx.6: a bot rescuer before he leads (new rules)
+	float m_firstFollowAt = -1.0f;				// fix 1: when his first follower came (this lead)
+	bool m_collectEndLogged = false;
+	int m_collectLogKeep = -1, m_collectLogTask = -1;
+	float m_collectLogAt = -100.0f;
+	int m_ringEnt[16] = {};					// fix 1: the hostages that were in the collect ring at the last think
+	int m_ringN = 0;
+	struct GotoProgress { int ent = 0; float best = 0.0f, stalledS = 0.0f, lastAt = -100.0f; };
+	GotoProgress m_gotoProgress[16];			// fix 1: the give-up clock per hostage (a target switch never restarts it)
+	float m_stallRefLeft = -1.0f, m_stallRefAt = -100.0f;	// fix 2: the way left 2 s ago
+	int m_stallRefEnt = 0;
+	float m_stallRefStraight = 0.0f, m_stallBanUntil = 0.0f;
+	int m_stallBanEnt = 0;
+	int m_stallCalls = 0, m_throughCount = 0;
+	Vector m_zoneEntry = Vector( 0, 0, 0 );		// fix 3: where the leader came into the zone
+	bool m_zoneEntryValid = false;
+	bool LeadThroughBegin( CBasePlayer *pl, int followers );	// fix 3: start the walk through the zone when the file does not fit (or a follower is still outside after 3 s)
+	bool NewRescueRules( void ) const;					// P15cx.6: the plan is the rescue plan and the new rules are on (not tf_dev_rescue_old 1)
+	bool m_stallCall = false;				// fix 2: the next call is made from where he stands
+	float m_stallCallUntil = 0.0f;
+	int m_guardMove = -1;					// H175: the last logged guard move
+	float m_guardLogAt = 0.0f, m_guardFightLogAt = 0.0f;
+	int m_throughTurns = 0;					// fix 3: the walk-through: the crossings made
+	float m_throughSince = -1.0f, m_throughWaitAt = -1.0f, m_throughLogAt = 0.0f;
+	bool m_through = false;
+	Vector m_guardSpot = Vector( 0, 0, 0 ), m_guardSpotAnchor = Vector( 0, 0, 0 );		// H175: the cover spot a guard holds and the group place it was chosen for
+	bool m_guardSpotValid = false;
+	Vector m_throughTarget = Vector( 0, 0, 0 ), m_throughDir = Vector( 1, 0, 0 );
 	int AttackPhaseNow( void ) const { return m_attackPhase; }
 	unsigned char m_attackPhase = 0;							// tf_bot_escort::AttackPhase
 	bool m_attackHeadZone = false;
 	int m_attackPlan = -1, m_attackRoute = -1, m_attackGroup = -1;
 	float m_attackBest = -1.0f, m_attackBestAt = 0.0f, m_attackLastAt = -100.0f;
+	float m_rescueBest = -1.0f, m_rescueBestAt = 0.0f, m_rescueLastAt = -100.0f;		// P15cx.6: the rescuer's progress along his route (the walk aims further ahead while it stalls, as the attacker's does)
 	float m_attackLogAt = 0.0f, m_hallZoomAt = -100.0f, m_hallHeldSince = -1.0f, m_rescueLogAt = 0.0f, m_rescueWaitStart = -1.0f;
 	unsigned int m_hallDone = 0;
 	int m_attackLastPhaseLogged = -1;
 	// P15cq.9: the Rebel defence of a hostage round (tf_bot_hostage_run.cpp)
-	bool GuardRole( void ) const { return m_role == tf_bot::Role::GuardHostages || m_role == tf_bot::Role::HoldZone || m_flankerPush; }	// P15ct.4: the roles with a guard area (a post, a leash)
+	bool GuardRole( void ) const { return m_role == tf_bot::Role::GuardHostages || m_role == tf_bot::Role::HoldZone || m_flankerPush || m_role == tf_bot::Role::GuardRescue || m_rescueLeash; }	// P15ct.4: the roles with a guard area (a post, a leash)
 	void HostageHunterStep( CBasePlayer *pl, float dt );					// a hunter walks to the Special Force leader of a rescue, or shoots his hostage when the pick says so
 	bool HostageShootStep( CBasePlayer *pl, float dt );					// the hunter aims at the led hostage and fires (true = this tick's move and fire are decided)
 	void HunterDecide( CBasePlayer *pl, float now );					// P15cv.5: the 10 Hz goal of a Rebel hunter or holder (tf_bot::RebelHunterGoal, RebelShootsHostage)
@@ -835,6 +874,9 @@ private:
 	float m_callAimSince = -1.0f, m_lastUse = -100.0f, m_callJudgeAt = 0.0f, m_hostageLogAt = 0.0f, m_leadLag = 0.0f, m_zoneChosenAt = -100.0f, m_hostagePathAt = -100.0f, m_leadWaitAt = -100.0f;
 	int m_callEnt = 0, m_callFails = 0, m_leadZone = -1, m_followerEnt[8] = {}, m_gotoEnt = 0;
 	// P15ct.5: the escort plan of a hostage round
+	Vector m_leadFightFrom = Vector( 0, 0, 0 );		// P15cx.7: where the leader's fight began (the metres walked during it are logged)
+	bool m_rescuerStrayed = false;			// P15cx.7 (H181): since Live this rescuer hunted, chased or fought beyond the leash
+	float m_at30Gain[2] = {};				// P15cx.7: his group distance 5 s before the at30 check
 	float m_leadStoppedAt = -100.0f, m_leadFightSince = -1.0f, m_leadFightSeenAt = -100.0f, m_leadLogAt = 0.0f, m_escortLogAt = 0.0f, m_flankWaitSince = -1.0f, m_flankPaceLogAt = 0.0f, m_escortStandAt = -100.0f;
 	bool m_flankerPush = false;
 	float m_flankWaited = 0.0f, m_leadFightPath[24][3] = {}, m_escortAhead = 0.0f, m_leadStopRun = 0.0f, m_leadStopMax = 0.0f, m_leadOffMax = 0.0f;

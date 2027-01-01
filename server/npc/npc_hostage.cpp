@@ -1538,6 +1538,7 @@ bool CNpcHostage::TryHandover( float now, const char *why )
 	if( !following && !lateWindow )
 		return false;
 	const int oldLeader = lateWindow ? m_handoverFrom : m_control.leader;
+	const float reach = tf_hostage_server::Rescue76() ? kHandoverReach76 : kHandoverReach;		// P15cx.7 (H179): 20 m, task 76: 10 m
 	HandoverCand cand[33];
 	CBasePlayer *who[33];
 	int n = 0;
@@ -1555,7 +1556,7 @@ bool CNpcHostage::TryHandover( float now, const char *why )
 		c.refusedByHostage = false;	// P15cv.2 (H126): no refusal any more
 		c.dist = ( Vector( p->pev->origin.x, p->pev->origin.y, p->pev->absmin.z ) - GetAbsOrigin()).Length();
 		c.lineOfSight = false;
-		if( c.alive && c.specialForce && !c.isOldLeader && c.dist <= kHandoverReach )
+		if( c.alive && c.specialForce && !c.isOldLeader && c.dist <= reach )
 		{
 			TraceResult tr;
 			UTIL_TraceLine( eye, ( p->pev->absmin + p->pev->absmax ) * 0.5f, ignore_monsters, ignore_glass, edict(), &tr );
@@ -1563,7 +1564,7 @@ bool CNpcHostage::TryHandover( float now, const char *why )
 		}
 		n++;
 	}
-	const int pick = PickHandover( cand, n );
+	const int pick = PickHandover( cand, n, reach );
 	if( pick < 0 )
 		return false;
 	CBasePlayer *to = who[pick];
