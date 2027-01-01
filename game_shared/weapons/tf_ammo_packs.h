@@ -31,6 +31,13 @@ int PacksCost( const int packs[kTypes] );	// sum x kPackCost (a negative entry c
 bool Compatible( int type, const char *primaryClass, const char *secondaryClass );	// a gun of the two slots uses this type
 int DisplayOrder( const char *primaryClass, const char *secondaryClass, int out[kTypes] );	// the Primary's type, then the Secondary's (if different), then the rest in table order; returns kTypes
 int GunRowText( const char *displayName, int spare, int packRounds, char *out, int size );	// "M4A1 - 2 spare magazines + 60 rounds" / "M4A1 - 2 spare magazines" (packRounds 0); length; always terminated
+// P15cz.7 (R8): the spare a gun row of the loadout screen shows, given the other gun row (Primary <-> Secondary; null or "" = none)
+struct GunRowSpareInfo { int magazines; int rounds; bool raised; bool shared; };
+// magazines = SpareAtSpawn( kind ); plain = SpareRounds( gun ) ( + SpareRounds( other ) when it uses the same ammo ); rounds = max( plain, SpareFloor ) clamped;
+// raised = rounds > plain; shared = the other gun uses the same ammo. A class not in tf_magazines: all zero.
+GunRowSpareInfo GunRowSpare( const char *gunClass, const char *otherGunClass );
+// !raised -> GunRowText( name, magazines, packRounds ); raised -> "%s - %d spare rounds[ (shared)][ + %d rounds]". Returns the length; always terminated; null safe.
+int GunRowSpareText( const char *displayName, const GunRowSpareInfo &s, int packRounds, char *out, int size );
 // D7.8 (human 2026-12-30): are the bought packs given at this spawn? true on a fy_ / aim_ melee-only map and for the VIP (packs are never lost)
 bool GivenAtSpawn( bool meleeOnlyMap, bool vip );
 // the wire token: one character per type, '0'..'9' then 'a' = 10

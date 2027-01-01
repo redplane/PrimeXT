@@ -1681,25 +1681,25 @@ void TestAmmo( void )
 		Check( false, "ammo: a living human is needed" );
 		return;
 	}
-	// the expected numbers: Zombie floors, or today's numbers outside a Zombie match (the same stage shows both)
-	const int r556 = on ? 90 : 60, r9 = on ? 120 : 100, g12 = on ? 56 : 24;
+	// the expected numbers: the floors, the same numbers in every game play (P15cz.7)
+	const int r556 = 90, r9 = 120, g12 = 56;
 	p->RemoveAllItems( FALSE );
 	AmmoEquip( p, "m4a1", "glock18" );
 	AmmoCase( "a-m4a1-glock", AmmoReserve( p, "556nato" ) == r556 && AmmoLimit( p, "556nato" ) == r556 && AmmoReserve( p, "9mm" ) == r9 && AmmoLimit( p, "9mm" ) == r9 );
 	AmmoEquip( p, "ak47", "elite" );
-	AmmoCase( "b-ak47-elite", AmmoReserve( p, "762x39" ) == r556 && AmmoReserve( p, "9mm" ) == ( on ? 120 : 75 ));
+	AmmoCase( "b-ak47-elite", AmmoReserve( p, "762x39" ) == r556 && AmmoReserve( p, "9mm" ) == 120);
 	AmmoEquip( p, "galil", "tmp" );
-	AmmoCase( "c-galil-tmp", AmmoReserve( p, "556nato" ) == ( on ? 90 : 70 ) && AmmoReserve( p, "9mm" ) == ( on ? 120 : 90 ));
+	AmmoCase( "c-galil-tmp", AmmoReserve( p, "556nato" ) == 90 && AmmoReserve( p, "9mm" ) == 120);
 	AmmoEquip( p, "mp5navy", "glock18" );
 	AmmoCase( "d-mp5-glock", AmmoReserve( p, "9mm" ) == 190 && AmmoLimit( p, "9mm" ) == 190 );
 	AmmoEquip( p, "aug", "hkusp" );
 	AmmoCase( "e-aug-usp", AmmoReserve( p, "556nato" ) == r556 && AmmoReserve( p, "45acp" ) == 60 );
 	AmmoEquip( p, "scout", "hkusp" );
-	AmmoCase( "f-scout-usp", AmmoReserve( p, "762nato" ) == ( on ? 90 : 20 ));
+	AmmoCase( "f-scout-usp", AmmoReserve( p, "762nato" ) == 90);
 	AmmoEquip( p, "m3", "serbu" );
-	AmmoCase( "f2a-m3-serbu", AmmoReserve( p, "12gauge" ) == ( on ? 56 : 39 ) && AmmoLimit( p, "12gauge" ) == ( on ? 56 : 39 ));
+	AmmoCase( "f2a-m3-serbu", AmmoReserve( p, "12gauge" ) == 56 && AmmoLimit( p, "12gauge" ) == 56);
 	AmmoEquip( p, "xm1014", "hkusp" );
-	AmmoCase( "f2b-xm1014-usp", AmmoReserve( p, "12gauge" ) == ( on ? 56 : 21 ));
+	AmmoCase( "f2b-xm1014-usp", AmmoReserve( p, "12gauge" ) == 56);
 	AmmoEquip( p, "m3", "hkusp", "12gauge", 1 );
 	AmmoCase( "f2c-m3-1pack", AmmoReserve( p, "12gauge" ) == g12 + 8 && AmmoLimit( p, "12gauge" ) == g12 + 8 );
 	AmmoEquip( p, "m4a1", "hkusp", "556nato", 2 );

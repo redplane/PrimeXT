@@ -687,6 +687,19 @@ void StageCarry( CBasePlayer *h )
 		Frame();
 		snprintf( name, sizeof( name ), "%s: Glock 18 roll: 5.56 limit 0, 9x19 limit %d = reserve %d", who, p->m_tfAmmoLimit[a9], p->m_rgAmmo[a9] );
 		Check( p->m_tfAmmoLimit[ai] == 0 && p->m_tfAmmoLimit[a9] > 0 && p->m_rgAmmo[a9] == p->m_tfAmmoLimit[a9], name );
+		// P15cz.7: the floors of the shared spare rule (M4A1 90, then FAMAS 90 never 180, Glock 120, M3 56, Scout 90)
+		snprintf( name, sizeof( name ), "%s: floors: M4A1 %d, FAMAS %d (want 90 / 90), Glock %d (want 120)", who, lim1, lim2, p->m_tfAmmoLimit[a9] );
+		Check( lim1 == 90 && lim2 == 90 && p->m_tfAmmoLimit[a9] == 120 && p->m_rgAmmo[a9] == 120, name );
+		const int a12 = CBasePlayer::GetAmmoIndex( "12gauge" ), a762 = CBasePlayer::GetAmmoIndex( "762nato" );
+		CVAR_SET_STRING( "tf_dev_gungame_force", "weapon_m3" );
+		g_pending[p->entindex()] = 1;
+		Frame();
+		const int m3 = p->m_tfAmmoLimit[a12], m3r = p->m_rgAmmo[a12];
+		CVAR_SET_STRING( "tf_dev_gungame_force", "weapon_scout" );
+		g_pending[p->entindex()] = 1;
+		Frame();
+		snprintf( name, sizeof( name ), "%s: M3 roll 12-gauge limit %d reserve %d (want 56 / 56), Scout roll 7.62 NATO limit %d (want 90), 12-gauge back to %d", who, m3, m3r, p->m_tfAmmoLimit[a762], p->m_tfAmmoLimit[a12] );
+		Check( m3 == 56 && m3r == 56 && p->m_tfAmmoLimit[a762] == 90 && p->m_rgAmmo[a762] == 90 && p->m_tfAmmoLimit[a12] == 0, name );
 	}
 	CVAR_SET_STRING( "tf_dev_gungame_force", "" );
 }

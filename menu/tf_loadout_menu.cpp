@@ -734,11 +734,13 @@ void CTFLoadoutMenu::Refresh( void )
 		}
 		else if( c && ( s == (int)Slot::Primary || s == (int)Slot::Secondary ) && tf_magazines::Find( c->classname ))	// P15cu.8: "M4A1 - 2 spare magazines + 60 rounds"
 		{
-			const tf_magazines::Row *mr = tf_magazines::Find( c->classname );
 			const int type = tf_ammo_packs::TypeOfGun( c->classname );
+			const int other = s == (int)Slot::Primary ? (int)Slot::Secondary : (int)Slot::Primary;
 			char b[96];
-			tf_ammo_packs::GunRowText( c->displayName, tf_magazines::SpareAtSpawn( mr->kind ), tf_ammo_packs::RoundsFor( type, p->loadouts[p->selectedLoadout].packs[type >= 0 ? type : 0] ), b, sizeof( b ));
-			FitText( b, 40, m_rowText[s], sizeof( m_rowText[s] ));
+			// P15cz.7 (R8): the real spare in rounds where the floor raises it, the type's total marked shared when both guns use it
+			const tf_ammo_packs::GunRowSpareInfo sp = tf_ammo_packs::GunRowSpare( c->classname, p->loadouts[p->selectedLoadout].slot[other].c_str());
+			tf_ammo_packs::GunRowSpareText( c->displayName, sp, tf_ammo_packs::RoundsFor( type, p->loadouts[p->selectedLoadout].packs[type >= 0 ? type : 0] ), b, sizeof( b ));
+			FitText( b, 50, m_rowText[s], sizeof( m_rowText[s] ));
 		}
 		else if( c )
 			FitText( c->displayName, maxc, m_rowText[s], sizeof( m_rowText[s] ));
