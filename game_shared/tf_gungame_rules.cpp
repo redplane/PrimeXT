@@ -8,6 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #include "tf_gungame_rules.h"
 #include <string.h>
+#include <initializer_list>
 
 namespace tf_gungame_rules
 {
@@ -122,4 +123,25 @@ KillVerdict Judge( const KillIn &in )
 	v.reroll = !v.wins && !v.entersKnifeStage;
 	return v;
 }
+
+static int Format( const char *prefix, const char *name, const char *suffix, char *out, int size )
+{
+	if( !out || size <= 0 )
+		return 0;
+	out[0] = 0;
+	if( !name || !*name )
+		return 0;
+	int n = 0;
+	for( const char *part : { prefix, name, suffix } )
+		for( const char *c = part; *c && n < size - 1; c++ )
+			out[n++] = *c;
+	out[n] = 0;
+	return n;
+}
+
+int RollText( const char *displayName, char *out, int size ) { return Format( "New weapon: ", displayName, "", out, size ); }
+
+const char *KnifeText( void ) { return "Knife only: one kill to win"; }
+
+int KnifeNote( const char *subject, char *out, int size ) { return Format( "", subject, " is on the knife", out, size ); }
 }
