@@ -48,6 +48,7 @@ const char *NameCheckText( NameCheck c )
 }
 
 void CbCard( CMenuBaseItem *s, void *ex ) { Me( s )->OnCardIndex( (int)(intptr_t)ex ); }
+void CbCardVar( CMenuBaseItem *s, void *ex ) { Me( s )->OnCardVariants( (int)(intptr_t)ex ); }
 void CbTrack( CMenuBaseItem *s, void * ) { Me( s )->OnTrackClick(); }
 void CbThumb( CMenuBaseItem *s, void * ) { Me( s )->OnThumbPress(); }
 void CbRemove( CMenuBaseItem *s, void *ex ) { Me( s )->OnRemove( (Slot)(int)(intptr_t)ex ); }
@@ -237,6 +238,10 @@ void CTFLoadoutMenu::_Init()
 		Mk( m_cardMark[i], m_markText[i], x + 8, y + 46, kCardW - 16, 20, 0, 0, true );
 		m_cardMark[i].eTextAlignment = QM_LEFT;
 		m_cardMark[i].colorBase = Amber();
+		// P15db.3: the Variants button on the kind line of a gun card (right side; the kind text "Secondary" ends before it)
+		Mk( m_cardVar[i], "Variants", x + kCardW - 6 - 66, y + 24, 66, 22, Button(), ButtonFocus());
+		m_cardVar[i].onReleased = CEventCallback( CbCardVar, (void *)(intptr_t)i );
+		m_cardOpens[i] = false;
 		// P15cu.8: the ammo pack card's warning line and its "-" / "+" over the lower right corner (shown only where a pack card is)
 		Mk( m_cardWarn[i], m_warnText[i], x + 8, y + 37, kCardW - 16, 12, 0, 0, true );
 		m_cardWarn[i].eTextAlignment = QM_LEFT;
@@ -326,7 +331,7 @@ void CTFLoadoutMenu::_Init()
 	for( int s = 0; s < kSlotCount; s++ ) AddItem( m_rowCost[s] );
 	AddItem( m_barTrack ); AddItem( m_barFill ); AddItem( m_barText );
 	for( int i = 0; i < kVisibleCards; i++ ) { AddItem( m_card[i] ); AddItem( m_cardKind[i] ); AddItem( m_cardCost[i] ); AddItem( m_cardMark[i] ); AddItem( m_cardWarn[i] ); }
-	for( int i = 0; i < kVisibleCards; i++ ) { AddItem( m_packMinus[i] ); AddItem( m_packPlus[i] ); }
+	for( int i = 0; i < kVisibleCards; i++ ) { AddItem( m_packMinus[i] ); AddItem( m_packPlus[i] ); AddItem( m_cardVar[i] ); }
 	AddItem( m_scrollTrack ); AddItem( m_scrollThumb );
 	AddItem( m_emptyNote ); AddItem( m_readOnlyNote );
 	AddItem( m_editLabel ); AddItem( m_editField ); AddItem( m_editOk ); AddItem( m_editCancel ); AddItem( m_editMsg );
@@ -381,6 +386,11 @@ void CTFLoadoutMenu::_VidInit()
 	{
 		m_filterBtn[f].font = m_rowFont;
 		m_filterBtn[f].charSize = st::kRowCharHeight;
+	}
+	for( int i = 0; i < st::kVisibleCards; i++ )
+	{
+		m_cardVar[i].font = m_smallFont;	// the 66-unit button keeps "Variants" whole at the smallest window
+		m_cardVar[i].charSize = kSmallChar + 1;
 	}
 	m_useHint.font = m_rowFont;
 	m_changeHint.font = m_rowFont;
@@ -885,11 +895,24 @@ void CTFLoadoutMenu::Refresh( void )
 			char b[96];
 			// P15cz.7 (R8): the real spare in rounds where the floor raises it, the type's total marked shared when both guns use it
 			const tf_ammo_packs::GunRowSpareInfo sp = tf_ammo_packs::GunRowSpare( c->classname, p->loadouts[p->selectedLoadout].slot[other].c_str());
-			tf_ammo_packs::GunRowSpareText( c->displayName, sp, tf_ammo_packs::RoundsFor( type, p->loadouts[p->selectedLoadout].packs[type >= 0 ? type : 0] ), b, sizeof( b ));
+			// P15db.3 (AC9): "M4A1 (Long range) - 2 spare magazines ...": the variant name in brackets; a long name is cut so the spare text stays whole
+			const std::string lbl = SlotLabelWithVariant( p->loadouts[p->selectedLoadout], (Slot)s );
+			const int packRounds = tf_ammo_packs::RoundsFor( type, p->loadouts[p->selectedLoadout].packs[type >= 0 ? type : 0] );
+			tf_ammo_packs::GunRowSpareText( lbl.c_str(), sp, packRounds, b, sizeof( b ));
+			if( (int)strlen( b ) > 50 && lbl.size() > 12 )
+			{
+				char cut[64];
+				const int keep = (int)lbl.size() - ( (int)strlen( b ) - 50 );
+				FitText( lbl.c_str(), keep < 12 ? 12 : keep, cut, sizeof( cut ));
+				tf_ammo_packs::GunRowSpareText( cut, sp, packRounds, b, sizeof( b ));
+			}
 			FitText( b, 50, m_rowText[s], sizeof( m_rowText[s] ));
-		}
-		else if( c )
-			FitText( c->displayName, maxc, m_rowText[s], sizeof( m_rowText[s] ));
+			}
+			else if( c )
+			{
+				const std::string lbl = ( s == (int)Slot::Primary || s == (int)Slot::Secondary ) ? SlotLabelWithVariant( p->loadouts[p->selectedLoadout], (Slot)s ) : std::string( c->displayName );
+				FitText( lbl.c_str(), maxc, m_rowText[s], sizeof( m_rowText[s] ));
+			}
 		else
 		{
 			char b[80];
@@ -992,6 +1015,8 @@ void CTFLoadoutMenu::Refresh( void )
 		m_cardKind[k].SetCharSize( QM_SMALLFONT );
 		m_cardWarn[k].SetCharSize( QM_SMALLFONT );
 		m_cardMark[k].SetCharSize( QM_SMALLFONT );
+			m_cardMark[k].font = m_rowFont;
+			m_cardMark[k].charSize = st::kRowCharHeight;
 		m_warnText[k][0] = 0;
 		{
 			const int cardY = st::kCardY0 + ( k / st::kCardCols ) * st::kCardStepY;	// a pack card's info line sits 3 units higher, its warning line below it
@@ -1010,6 +1035,7 @@ void CTFLoadoutMenu::Refresh( void )
 			m_cardCount++;
 			m_packTypeAt[k] = type;
 			m_cardClass[k] = nullptr;
+			m_cardOpens[k] = false;
 			m_card[k].font = m_rowFont;	// the title in the row font, the info and warning lines in the small font
 			m_card[k].charSize = st::kRowCharHeight;
 			m_cardKind[k].font = m_smallFont;
@@ -1041,16 +1067,16 @@ void CTFLoadoutMenu::Refresh( void )
 		snprintf( m_cardCostText[k], sizeof( m_cardCostText[k] ), "%d", c.cost );
 		const unsigned marks = p ? LoadoutMarks( *p, c.classname ) : 0;
 		m_markText[k][0] = 0;
-		if( marks )
+		if( marks )	// P15db.3 (AC2): "Loadout 1 (Long range), 3": each number followed by its own variant name when it is not Default
 		{
-			int n = snprintf( m_markText[k], sizeof( m_markText[k] ), "Loadout" );
-			bool first = true;
-			for( int l = 0; l < kLoadouts; l++ )
-				if( marks & ( 1u << l ))
-				{
-					n += snprintf( m_markText[k] + n, sizeof( m_markText[k] ) - n, "%s%d", first ? " " : ", ", l + 1 );
-					first = false;
-				}
+			const std::string mk = CardMarkText( *p, c.classname );
+			FitText( mk.c_str(), 30, m_markText[k], sizeof( m_markText[k] ));
+		}
+		m_cardOpens[k] = OpensVariantsPage( c );
+		if( strchr( m_markText[k], '(' ))	// P15db.3: "Loadout 1 (Long range), 3" is longer than the card: the small font of the gun rows
+		{
+			m_cardMark[k].font = m_smallFont;
+			m_cardMark[k].charSize = kSmallChar + 1;
 		}
 		m_cardBanned[k] = m_banVip && tf_vip_rules::BannedChoiceIn( banCtx, c );
 		if( m_cardBanned[k] )
@@ -1066,6 +1092,7 @@ void CTFLoadoutMenu::Refresh( void )
 		m_cardKind[i].SetVisibility( on );
 		m_cardCost[i].SetVisibility( on );
 		m_cardMark[i].SetVisibility( on );
+		m_cardVar[i].SetVisibility( on && m_cardOpens[i] && m_packTypeAt[i] < 0 );	// P15db.3
 		m_cardWarn[i].SetVisibility( on && m_warnText[i][0] );
 		const bool pack = on && m_packTypeAt[i] >= 0;	// P15cu.8: "-" and "+" over a pack card, dim at the ends
 		const int n = pack && p ? p->loadouts[p->selectedLoadout].packs[m_packTypeAt[i]] : 0;
@@ -1203,9 +1230,41 @@ void CTFLoadoutMenu::OnCardIndex( int index )
 	{
 		if( !m_cardClass[index] )	// P15cu.8: an ammo pack card: its buttons buy and sell
 			SetStatus( "A pack is kept whatever your guns: its rounds are carried from the spawn and fill any gun of this type you pick up" );
+		else if( m_cardOpens[index] )	// P15db.3 (V1): a gun card opens the gun's Variants page; the card click no longer places it
+			OnVariantsOpen( m_cardClass[index] );
 		else
 			OnCard( m_cardClass[index] );
 	}	// bound by Refresh to the item the widget shows
+}
+
+bool CTFLoadoutMenu::OnVariantsOpen( const char *classname )
+{
+	if( m_mode != Mode::PreJoin )
+	{
+		SetStatus( "Read-only in a game: change your weapons in Multiplayer > Loadouts", true );
+		return false;
+	}
+	const Choice *c = classname ? FindByClassname( classname ) : nullptr;
+	if( !c || !OpensVariantsPage( *c ) || !TF_VariantsMenu())
+	{
+		SetStatus( "That weapon has no variants page", true );
+		return false;
+	}
+	if( tf_vip_rules::BannedChoiceIn( EngFuncs::GetCvarString( tf_vip_rules::kBanCvar ), *c ))
+	{
+		SetStatus( tf_vip_rules::BanContextIsZombie( EngFuncs::GetCvarString( tf_vip_rules::kBanCvar )) ? "Not available in Zombie matches" : "Not available on as_ maps (VIP rounds)", true );	// P15ba.4: the same refusal as the click had
+		return false;
+	}
+	return TF_VariantsMenu()->Open( this, c->classname );
+}
+
+// the page changed the store (Equip, Create, Rename, Delete): save the file, push the wire, show the new rows and cards at once
+void CTFLoadoutMenu::VariantsChanged( const char *status, bool warn )
+{
+	Save();
+	if( strncmp( m_status, "Could not", 9 ))	// a failed save keeps its own warning
+		SetStatus( status ? status : "", warn );
+	Refresh();
 }
 
 bool CTFLoadoutMenu::OnRemove( Slot slot )
@@ -1796,6 +1855,17 @@ std::string CTFLoadoutMenu::StateLine( void ) const
 			s += "]";
 		}
 	}
+	if( p )	// P15db.3: the variant of the Primary and the Secondary of the selected loadout ("" = Default) and the Variants buttons shown
+	{
+		const tf_loadout_profile::Loadout &vl = p->loadouts[p->selectedLoadout];
+		s += " variants=primary:" + vl.variant[0] + ",secondary:" + vl.variant[1];
+	}
+	{
+		int vb = 0;
+		for( int k = 0; k < st::kVisibleCards; k++ )
+			vb += m_cardVar[k].IsVisible() ? 1 : 0;
+		s += " variantButtons=" + std::to_string( vb );
+	}
 	s += std::string( " catalogueShown=" ) + ( m_card[0].IsVisible() ? "1" : "0" ) + " status=\"" + m_status + "\"";
 	if( m_mode == Mode::InGame )
 		s += " server=" + std::string( m_state.verdict < 0 ? "waiting" : VerdictName( (Verdict)m_state.verdict )) + " event=" + std::to_string( m_state.event ) + " inuse=" + std::to_string( m_inUse + 1 )
@@ -1827,6 +1897,57 @@ void UI_TFLoadout_Create( void )
 ADD_COMMAND( menu_tfloadout_create, UI_TFLoadout_Create );
 
 #ifdef TF_DEV_TESTS
+// P15db.3 (AC12): the Variants and Create pages: variants <class>, variant-equip <n>, variant-rename <n> "<name>", variant-delete <n>, variant-delete-yes / -no,
+// variant-create-open, variant-create-slot scope, variant-create-item <none|acog>, variant-create-ok "<name>", variant-create-cancel, variant-back, variant-state
+// (card index 0 = Default, 1.. = the player's variants in creation order). handled = false for an unknown action.
+static void TFDevVariantAction( const char *a, const char *arg, const char *arg2, bool &handled, bool &ok )
+{
+	handled = true;
+	CTFVariantsMenu *v = TF_VariantsMenu();
+	if( !v )
+	{
+		ok = false;
+		return;
+	}
+	if( !strcmp( a, "variant-equip" ))
+		ok = v->OnEquip( atoi( arg ));
+	else if( !strcmp( a, "variant-rename" ))
+		ok = v->OnRenameOpen( atoi( arg )) && v->OnRenameOk( arg2 );
+	else if( !strcmp( a, "variant-rename-open" ))
+		ok = v->OnRenameOpen( atoi( arg ));
+	else if( !strcmp( a, "variant-rename-ok" ))
+		ok = v->OnRenameOk( arg );
+	else if( !strcmp( a, "variant-rename-cancel" ))
+		v->OnRenameCancel();
+	else if( !strcmp( a, "variant-delete" ))
+		ok = v->OnDeleteAsk( atoi( arg ));
+	else if( !strcmp( a, "variant-delete-yes" ))
+		ok = v->OnDeleteYes();
+	else if( !strcmp( a, "variant-delete-no" ))
+		v->OnDeleteNo();
+	else if( !strcmp( a, "variant-create-open" ))
+		ok = v->OnCreateOpen();
+	else if( !strcmp( a, "variant-create-slot" ))
+		ok = !stricmp( arg, "scope" ) && v->OnCreateSlot( tf_weapon_attach::SlotKind::Scope );
+	else if( !strcmp( a, "variant-create-item" ))
+	{
+		const tf_weapon_attach::Item *it = tf_weapon_attach::FindItemByToken( arg );
+		ok = ( !stricmp( arg, "none" ) || it ) && v->OnCreateItem( it ? it->id : tf_weapon_attach::ItemId::None );
+	}
+	else if( !strcmp( a, "variant-create-ok" ))
+		ok = v->OnCreateOk( arg );
+	else if( !strcmp( a, "variant-create-cancel" ))
+		v->OnCreateCancel();
+	else if( !strcmp( a, "variant-name" ))
+		v->SetNameText( arg );
+	else if( !strcmp( a, "variant-back" ))
+		v->Back();
+	else if( !strcmp( a, "variant-state" ))
+		;
+	else
+		handled = false;
+}
+
 // Test build only: tf_dev_loadoutmenu <action> [args] drives the screen without a mouse; each action calls the handler the widget calls.
 // Logged as "TFMENU <action> ok|refused <status>" and a "TFMENUSTATE ..." line (what the screen shows).
 static void TFDevLoadoutMenu_f( void )
@@ -1975,6 +2096,27 @@ static void TFDevLoadoutMenu_f( void )
 			if( !strcmp( arg, SlotName( (Slot)i )))
 				sl = i;
 		ok = sl >= 0 && m->OnRemove( (Slot)sl );
+	}
+	else if( !strcmp( a, "variants" ))	// P15db.3: open the Variants page of a gun (the card click)
+	{
+		ok = m->OnVariantsOpen( arg );
+		if( ok && TF_VariantsMenu())
+			Con_Printf( "TFMENU variants-page %s\n%s\n", arg, TF_VariantsMenu()->StateLine().c_str());
+	}
+	else if( !strncmp( a, "variant-", 8 ))
+	{
+		bool handled = false;
+		TFDevVariantAction( a, arg, EngFuncs::CmdArgc() > 3 ? EngFuncs::CmdArgv( 3 ) : "", handled, ok );
+		if( !handled )
+		{
+			Con_Printf( "TFMENU %s refused unknown-action\n", a );
+			return;
+		}
+		Con_Printf( "TFMENU %s %s %s\n", a, ok ? "ok" : "refused", TF_VariantsMenu() ? TF_VariantsMenu()->Status() : "no-menu" );
+		if( TF_VariantsMenu())
+			Con_Printf( "%s\n", TF_VariantsMenu()->StateLine().c_str());
+		Con_Printf( "%s\n", m->StateLine().c_str());
+		return;
 	}
 	else
 	{

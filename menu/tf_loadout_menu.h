@@ -17,10 +17,11 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_loadout_profile.h"
 #include "tf_loadout_ui.h"
 #include "tf_menu_style.h"
+#include "tf_variants_menu.h"
 #include <string>
 #include <vector>
 
-class CTFLoadoutMenu : public CMenuFramework
+class CTFLoadoutMenu : public CMenuFramework, public ITFVariantsHost
 {
 public:
 	enum class Mode { PreJoin, InGame };
@@ -35,6 +36,11 @@ public:
 	// handlers: the widgets and tf_dev_loadoutmenu call exactly these. true = done, false = refused (the status line says why)
 	bool OnCard( const char *classname );
 	bool OnRemove( tf_loadout_choice::Slot slot );
+	// P15db.3 (V1, V2): a Primary or Secondary gun card (and its Variants button) opens the gun's page; a click no longer places these guns (OnCard still places, for the hooks and the other cards)
+	bool OnVariantsOpen( const char *classname );
+	tf_loadout_profile::Store &VariantStore( void ) override { return m_store; }
+	int SelectedLoadoutIndex( void ) const override { const tf_loadout_profile::Profile *p = Selected(); return p ? p->selectedLoadout : -1; }
+	void VariantsChanged( const char *status, bool warn ) override;
 	int PointsLeft( void ) const { return m_pointsLeft; }
 	bool PointsLow( void ) const { return m_barLow; }
 	bool OnGrenadeCount( tf_loadout_choice::Slot slot, int delta );	// P15bv.4: the "-" and "+" of a grenade cell (1 to 5); pre-join only; false when refused (the status line says why)
@@ -81,6 +87,7 @@ public:
 
 	// widget callbacks
 	void OnCardIndex( int index );
+	void OnCardVariants( int index ) { OnCardIndex( index ); }	// the Variants button: the same click as the card body
 	void OnTrackClick( void );				// P15bv.1: a click on the bar's track: one page towards the click
 	void OnThumbPress( void );				// P15bv.1: starts a thumb drag
 	void OnNameOk( void );
@@ -154,6 +161,8 @@ private:
 	CMenuAction m_rowCost[tf_loadout_choice::kSlotCount], m_cardCost[tf_menu_style::kVisibleCards];	// P15bv.5: the points of a filled slot / of a catalogue item, right-aligned on the title line
 	CMenuAction m_barTrack, m_barFill, m_barText;	// P15bv.5: the points bar		// P15bv.4: the count buttons of the explosive (0) and flash (1) cells
 	CMenuAction m_card[tf_menu_style::kVisibleCards], m_cardKind[tf_menu_style::kVisibleCards], m_cardMark[tf_menu_style::kVisibleCards];
+	CMenuAction m_cardVar[tf_menu_style::kVisibleCards];	// P15db.3: the Variants button laid over the kind line of a gun card
+	bool m_cardOpens[tf_menu_style::kVisibleCards] = {};	// the card in that window slot opens a Variants page
 	CMenuAction m_scrollTrack, m_scrollThumb;		// P15bv.1
 	CMenuAction m_emptyNote, m_readOnlyNote, m_statusLine;
 	CMenuAction m_inUseLine, m_stateLine, m_btnUse, m_useHint;	// P15aq.3

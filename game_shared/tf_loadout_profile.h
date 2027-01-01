@@ -94,4 +94,13 @@ struct NameSend { std::string wire; tf_variant_names::Names names; };
 std::vector<NameSend> NameSendsForSelected( const Store &s );	// the tf_loadout_names the client sends before the selected loadout's wire (0 or 1)
 std::vector<NameSend> NameSendsForProfile( const Profile &p );	// one per loadout with a name, the selected loadout last (before tf_loadout_profile)
 std::string SlotLabelWithVariant( const Loadout &l, tf_loadout_choice::Slot slot );	// "M4A1 (Long range)"; the display name alone for Default; "" for an empty slot
+// ---- P15db.3: the Variants and Create pages (pure texts and states; the pages only draw them) ----
+std::string CardMarkText( const Profile &p, const char *classname );	// the catalogue card's mark line (AC2): "Loadout 1 (Long range), 3"; "" when in no loadout of the profile; each loadout number is followed by its own variant name when it is not Default
+std::string VariantsPageTitle( const char *displayName );	// "M4A1 variants"
+enum class CreateState : unsigned char { Enabled = 0, NoProfile, NoSlot, AtCap };
+CreateState CreateStateFor( const Store &s, const char *classname );	// the order NoProfile, NoSlot, AtCap (AC6)
+const char *CreateStateText( CreateState c );	// "", "Create a profile first", "This weapon takes no attachments yet", "10 variants at most"
+std::string SlotRowText( tf_weapon_attach::SlotKind slot, tf_weapon_attach::ItemId chosen );	// "Scope: ACOG" / "Scope: None": the Create page's own slot column (the only place that names an attachment)
+unsigned VariantUsedIn( const Profile &p, const char *classname, const char *variantName );	// bit i set = loadout i + 1 of this profile holds the gun with this variant ("" / "Default" = the plain gun)
+bool VariantNameCharOk( int c );	// the field filter of the pages: printable ASCII except the double quote and the backslash (= tf_loadout_choice::VariantCharAllowed)
 }

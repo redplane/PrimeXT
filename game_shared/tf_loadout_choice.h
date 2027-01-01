@@ -71,6 +71,8 @@ constexpr const char *kDefaultMeleeClassname = "weapon_knife";
 const Choice *DefaultMelee( void );		// the catalogue row of kDefaultMeleeClassname
 bool FillDefaultMelee( Loadout &l );		// slot[Melee] empty -> DefaultMelee(); true when it filled
 bool IsMeleeChoice( const char *classname );	// a catalogue row in Slot::Melee
+bool IsShieldChoice( const char *classname );	// P15db.3: a shield class of the catalogue (the ballistic shield)
+bool OpensVariantsPage( const Choice &c );	// P15db.3 (V1, V2): a Primary or Secondary gun card opens the gun's Variants page; the shield, knife, grenades, armour and packs keep the click-to-place
 // index of the slot to put in hand at spawn: the highest weight, ties -> the lower slot index; -1 = none; weights[s] < 0 = nothing given in slot s
 int PickInHand( const int weights[kSlotCount] );
 

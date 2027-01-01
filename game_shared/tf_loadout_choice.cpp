@@ -581,6 +581,22 @@ bool IsMeleeChoice( const char *classname )
 	return c && c->slot == Slot::Melee;
 }
 
+bool IsShieldChoice( const char *classname )
+{
+	static const char *const kShields[] = { "weapon_ballisticshield" };	// P15db.3: the one list of shield classes in the catalogue (a self-test checks it against the registry's Shield rows)
+	if( !classname )
+		return false;
+	for( const char *sh : kShields )
+		if( !strcmp( classname, sh ))
+			return true;
+	return false;
+}
+
+bool OpensVariantsPage( const Choice &c )
+{
+	return ( c.slot == Slot::Primary || c.slot == Slot::Secondary ) && !IsShieldChoice( c.classname );
+}
+
 int PickInHand( const int weights[kSlotCount] )
 {
 	int best = -1;
