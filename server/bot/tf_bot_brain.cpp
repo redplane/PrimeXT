@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_weapon_tactics.h"
 #include "bot/tf_bot_route_ambush.h"
 #include "bot/tf_bot.h"
+#include "bot/tf_bot_flank_run.h"
 #include "bot/tf_bot_chat_server.h"
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot_roam.h"
@@ -173,6 +174,8 @@ bool CTfBot::WalkTo( CBasePlayer *pl, const Vector &point, float dt, bool direct
 	{
 		if( gpGlobals->time < m_replanAt )
 		{
+			if( m_hostageActive && tf_bot_flank_server::GroupOn())
+				return WalkTo( pl, point, dt, true );		// P15cx.11 (H194): a Special Force bot of a group round never stands in a spawn pocket the graph has no way out of: a straight walk while the plan waits
 			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
 			return false;
 		}
@@ -185,6 +188,8 @@ bool CTfBot::WalkTo( CBasePlayer *pl, const Vector &point, float dt, bool direct
 		if( node < 0 || !PlanTo( pl, node ))
 		{
 			m_replanAt = gpGlobals->time + 1.0f;
+			if( m_hostageActive && tf_bot_flank_server::GroupOn())
+				return WalkTo( pl, point, dt, true );
 			return true;		// no path: give the task up
 		}
 	}

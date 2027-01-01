@@ -214,12 +214,13 @@ constexpr float kAtSpawnU = 8.0f * kUnitsPerMeter;
 bool At30AtSpawn( float distToStartU, bool forming );		// true = a failure: within 8 m of its start and not forming
 // H196 (Ghost match, section 4b)
 constexpr float kGhostRingU = 7.0f * kUnitsPerMeter, kGhostMinGapU = 1.5f * kUnitsPerMeter;
-constexpr float kGhostSlowU = 12.0f * kUnitsPerMeter, kGhostStopU = 18.0f * kUnitsPerMeter, kGhostStopAfterS = 4.0f, kGhostHoldMaxS = 6.0f, kGhostFormS = 5.0f;		// H197 tuning step 2 (design: 10 / 15 m, 5 s, 10 s)
+constexpr float kGhostSlowU = 9.0f * kUnitsPerMeter, kGhostStopU = 14.0f * kUnitsPerMeter, kGhostStopAfterS = 4.5f, kGhostHoldMaxS = 10.0f, kGhostFormS = 5.0f;		// H197 tuning: step 2 used 12 / 18 m, 4 s, 6 s (Special Force won 70 % after H198 / H199); step 4 (8 / 12 m, 4 s) gave 36 %, step 5: slow beyond 9 m, hold beyond 14 m for 4.5 s (the design values gave 64 % with two keepers)
 bool GhostGroupMode( bool ghostMatch, bool hostageRound );
 float GhostSectorFor( int memberIdx, int members, bool isRescuerLeading );	// offset in degrees from the travel direction (0 front, 180 rear)
 enum class GhostPace : unsigned char { Walk = 0, Slow, Hold };
 GhostPace GhostGroupPace( float farthestMemberU, float farthestSinceS, float heldS );	// beyond kGhostStopU for kGhostStopAfterS: Hold (at most kGhostHoldMaxS, then Walk); beyond kGhostSlowU: Slow
 bool GhostMayChase( float distFromCentreU );
+bool GhostMayHunt( bool hostageNeedsRescue );	// H199: a Special Force bot of a Ghost match never hunts a ghost while a hostage needs rescue
 
 // the name of a route for the hint to human teammates: one route -> "main"; else the side of the route's middle seen from the group toward the zone: "left", "middle" (within 4 m of the line) or "right"
 const char *RouteSide( const float groupCentre[3], const float zonePoint[3], const float routeMid[3], int routes );

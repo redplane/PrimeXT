@@ -427,11 +427,24 @@ void CTfBot::GroupStuckTick( CBasePlayer *pl, const Vector &feet, float myAlong 
 				m_skipFrom = myAlong;
 			}
 			ALERT( at_console, "TFBOTH lead-stuck slot=%d along=%.1f pos=(%.0f %.0f %.0f) action=%s skip=%.0f\n", m_index, myAlong / tf_bot_escort::kUnitsPerMeter, feet.x, feet.y, feet.z, act, m_skipU / tf_bot_escort::kUnitsPerMeter );
+			if( stage == 1 )
+			{
+				// what stands within 80 u of a bot that does not move (H193 diagnosis)
+				char nb[200] = "";
+				int nl = 0;
+				CBaseEntity *e = nullptr;
+				while(( e = UTIL_FindEntityInSphere( e, pl->pev->origin, 80.0f )) != nullptr && nl < 160 )
+					if( e != pl && ( e->pev->solid != SOLID_NOT || FClassnameIs( e->pev, "func_door" )))
+						nl += snprintf( nb + nl, sizeof( nb ) - nl, "%s:%d:%s ", STRING( e->pev->classname ), e->entindex(), e->pev->solid == SOLID_BSP ? "bsp" : "s" );
+				ALERT( at_console, "TFBOTH lead-stuck-near slot=%d pos=(%.0f %.0f %.0f) vel=%.0f near=%s\n", m_index, feet.x, feet.y, feet.z, pl->pev->velocity.Length2D(), nb );
+			}
 			if( stage == 1 && tf_bot_nav::Available())
 			{
 				const int own = tf_nav_world::NearestReachableNode( feet, m_planMask, m_edict ), goal = m_lastWalkGoal;
 				ALERT( at_console, "TFBOTH lead-stuck-diag slot=%d own-node=%d comp=%d goal-node=%d goal-comp=%d replan-at=%.1f follower=%d plan=%d\n", m_index, own, own >= 0 ? tf_bot_nav::Component( own ) : -1, goal, goal >= 0 ? tf_bot_nav::Component( goal ) : -1, m_replanAt, m_follower.Active() ? 1 : 0, ( goal >= 0 && PlanTo( pl, goal )) ? 1 : 0 );
 			}
+			if( stage == 3 )
+				tf_bot_flank_server::EscapeStuck( m_index );
 			m_follower.Clear();
 			m_lastWalkGoal = -1;
 			m_replanAt = 0.0f;
@@ -767,14 +780,22 @@ void CTfBot::GuardStep( CBasePlayer *pl, float dt )
 // H173 / H175: may this leashed rescuer or guard engage an enemy at that place (false: he is watched, not engaged)
 bool CTfBot::RoleAllowsTarget( const Vector &enemyPos, float distToMe )
 {
-	const bool ghostEscort = gpGlobals->time - m_ghostEscortAt < 0.6f;		// P15cx.11 (H196 G4): a Ghost match escort never leaves the group to chase: the guard's leash (20 m of the group, or one that hit him)
+	const bool ghostEscort = gpGlobals->time - m_ghostEscortAt < 0.6f && tf_bot_flank_server::HostagesNeedRescue();		// P15cx.11 (H196 G4): a Ghost match escort never leaves the group to chase: the guard's leash (20 m of the group, or one that hit him)
 	if( !m_rescueLeash && m_role != Role::GuardRescue && !ghostEscort )
 		return true;
 	const float now = gpGlobals->time;
 	const float toGroup = ( enemyPos - m_hostageCentre ).Length();
 	const float sinceHit = now - m_hitAt;
 	const bool guard = m_role == Role::GuardRescue || ghostEscort;
-	const bool ok = guard ? tf_bot_escort::GuardMayFight( toGroup, sinceHit >= 0.0f && sinceHit <= tf_bot_escort::kGuardHitS ) : tf_bot_escort::RescuerMayFight( distToMe, toGroup, sinceHit, false );
+	bool ok = guard ? tf_bot_escort::GuardMayFight( toGroup, sinceHit >= 0.0f && sinceHit <= tf_bot_escort::kGuardHitS ) : tf_bot_escort::RescuerMayFight( distToMe, toGroup, sinceHit, false );
+	if( ghostEscort )
+	{
+		// H196 G4 (coordinator): a Ghost escort never goes more than 7 m from the centre of the group to fight, except when hit
+		Vector centre;
+		CBasePlayer *me = Player();
+		if( me && tf_bot_flank_server::GhostCentre( centre ))
+			ok = tf_bot_escort::GhostMayChase(( FeetOf( me ) - centre ).Length2D()) || ( sinceHit >= 0.0f && sinceHit <= tf_bot_escort::kGuardHitS );
+	}
 	if( now >= m_guardFightLogAt )
 	{
 		m_guardFightLogAt = now + 2.0f;

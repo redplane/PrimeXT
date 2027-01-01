@@ -6396,8 +6396,9 @@ void TestGroupEscortP15cx11( void )
 	Check( es::GhostGroupMode( true, true ) && !es::GhostGroupMode( true, false ) && !es::GhostGroupMode( false, true ), "P15cx.11 GhostGroupMode: a Ghost match and a hostage round" );
 	Check( es::GhostSectorFor( 0, 1, false ) == 0.0f && es::GhostSectorFor( 1, 2, false ) == 180.0f && es::GhostSectorFor( 1, 3, false ) == 135.0f && es::GhostSectorFor( 2, 3, false ) == -135.0f && es::GhostSectorFor( 3, 4, false ) == 180.0f && es::GhostSectorFor( 0, 4, true ) == 180.0f, "P15cx.11 GhostSectorFor: front, rear, the two rear quarters; the leading rescuer takes the rear" );
 	using es::GhostPace;
-	Check( es::GhostGroupPace( 9.0f * m, 0, 0 ) == GhostPace::Walk && es::GhostGroupPace( 13.0f * m, 0, 0 ) == GhostPace::Slow && es::GhostGroupPace( 19.0f * m, 3.9f, 0 ) == GhostPace::Slow && es::GhostGroupPace( 19.0f * m, 4.0f, 0 ) == GhostPace::Hold, "P15cx.11 GhostGroupPace (H197 tuned): walk, slow beyond 12 m, hold beyond 18 m for 4 s" );
-	Check( es::GhostGroupPace( 19.0f * m, 9.0f, 5.9f ) == GhostPace::Hold && es::GhostGroupPace( 19.0f * m, 20.0f, 6.0f ) == GhostPace::Slow, "P15cx.11 GhostGroupPace (H197 tuned): a hold lasts at most 6 s" );
+	Check( es::GhostGroupPace( 8.0f * m, 0, 0 ) == GhostPace::Walk && es::GhostGroupPace( 10.0f * m, 0, 0 ) == GhostPace::Slow && es::GhostGroupPace( 15.0f * m, 4.4f, 0 ) == GhostPace::Slow && es::GhostGroupPace( 15.0f * m, 4.5f, 0 ) == GhostPace::Hold, "P15cx.11 GhostGroupPace (H197 tuned): walk, slow beyond 9 m, hold beyond 14 m for 4.5 s" );
+	Check( es::GhostGroupPace( 15.0f * m, 9.0f, 9.9f ) == GhostPace::Hold && es::GhostGroupPace( 15.0f * m, 20.0f, 10.0f ) == GhostPace::Slow, "P15cx.11 GhostGroupPace: a hold lasts at most 10 s" );
+	Check( !es::GhostMayHunt( true ) && es::GhostMayHunt( false ), "P15cx.11 H199 GhostMayHunt: never while a hostage needs rescue, the old behaviour when none is left" );
 	Check( es::GhostMayChase( 7.0f * m ) && !es::GhostMayChase( 7.1f * m ), "P15cx.11 GhostMayChase: within 7 m of the centre" );
 }
 

@@ -979,4 +979,9 @@ bool GhostMayChase( float distFromCentreU )
 {
 	return distFromCentreU <= kGhostRingU;
 }
+
+bool GhostMayHunt( bool hostageNeedsRescue )
+{
+	return !hostageNeedsRescue;
+}
 }

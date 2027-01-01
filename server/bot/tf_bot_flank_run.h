@@ -56,6 +56,8 @@ bool GroupOn( void );			// P15cx.11: the rescue plan walks out as one group (fal
 struct GroupInfo { int rescuer; int state; int guide; bool isGuide; bool lagHold; float guideAlong, firstAlong, lastAlong, rescuerAlong; int route, group; int members, memberIdx; };
 bool GroupInfoOf( int slot, GroupInfo &out );	// an attacker (his rescuer's group) or a rescuer; false: none
 void NoteCollectEnded( int rescuerSlot );	// the rescuer's collect ended: he walks out with his followers
+bool EscapeStuck( int slot );		// P15cx.11 (H193): a guide or rescuer that stood still for 9 s gives up the lead or takes another route
+bool GhostCentre( Vector &out );	// H196 G4: the centre of the living Special Force bots of a Ghost match group
 int GhostPaceNow( void );		// H196 G5: 0 walk, 1 slow, 2 hold (a Ghost match group)
 bool IsRescuer( int slot );
 int AttackGroupOf( int slot );		// the hostage group of the route an attacker sweeps, -1 none (Hunt from the start)

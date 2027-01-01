@@ -842,6 +842,30 @@ void CTfBot::HostageCallStep( CBasePlayer *pl, float dt )
 void CTfBot::RescuerTaskGate( void )
 {
 	namespace fs = tf_bot_flank_server;
+	if( m_hostageActive && fs::GroupOn() && tf_ghost_server::MatchOn() && !tf_bot_escort::GhostMayHunt( fs::HostagesNeedRescue()))
+		return;		// H199: no hostage left to rescue: the old behaviour
+	if( m_hostageActive && fs::GroupOn() && tf_ghost_server::MatchOn() && m_role != Role::None )
+	{
+		// H199 (human 2027-01-01): a Special Force bot of a Ghost match never leaves the group to hunt a ghost, answer a hit or follow a sound while a hostage needs rescue
+		m_ghostEscortAt = gpGlobals->time;
+		const char *w2 = nullptr;
+		if( m_tasks.Has( TaskId::HuntEnemy ))
+		{
+			m_tasks.Remove( TaskId::HuntEnemy );
+			w2 = "hunt";
+		}
+		if( m_tasks.Has( TaskId::AnswerHit ))
+		{
+			m_tasks.Remove( TaskId::AnswerHit );
+			w2 = "answer";
+		}
+		if( w2 && gpGlobals->time >= m_gateLogAt )
+		{
+			m_gateLogAt = gpGlobals->time + 1.0f;
+			ALERT( at_console, "TFBOTH ghost-gate slot=%d refused=%s\n", m_index, w2 );
+		}
+		return;
+	}
 	if( !m_hostageActive || !fs::FollowOn() || !fs::IsRescuer( m_index ) || ( m_role != Role::Rescue && m_role != Role::LeadOut ))
 	{
 		m_gateCoverSince = -1.0f;

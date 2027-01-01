@@ -181,6 +181,8 @@ private:
 	void StartFollowing( CBasePlayer *leader, bool takeover );
 	void ResetFollowState( CBaseEntity *leader, float now );		// P15ct.7: the trail, the file key and the statistics of a new follow
 	void FaceTowards( const Vector &p );
+	bool ServiceApproach( float now );						// P15cx.11 (H198)
+	void StopApproach( const char *why );
 	bool Blinded( void ) const { return gpGlobals->time < m_blindUntil; }
 	bool MovingNow( void ) const;					// a route is being walked
 	void ResolveSequences( void );
@@ -210,6 +212,10 @@ private:
 	int m_voiceCount = 0;
 	char m_lastVoiceFile[64] = {};
 	EHANDLE m_hLeader;
+	EHANDLE m_hApprTo;							// P15cx.11 (H198): the Special Force member it walks to
+	int m_apprOn = 0, m_apprArrived = 0;
+	float m_apprSeenAt = -100.0f;
+	tf_hostage_rules::FollowMove m_apprMove = tf_hostage_rules::FollowMove::Stand;
 	tf_hostage_control::ControlState m_control;			// P15cq.3 (not saved: a hostage is created again at every round start, a load keeps it Held)
 	EHANDLE m_hRunAheadLeader;					// P15cx.1 (H146): the Special Force leader this hostage left to run to a zone it saw (his frag when it is rescued)
 	bool m_zrNoRouteLogged = false;					// P15cx.1: "hold why=no-route" is logged once per round

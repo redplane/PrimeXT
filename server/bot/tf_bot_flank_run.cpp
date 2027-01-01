@@ -154,6 +154,7 @@ struct State
 	float lagWaitStart[33] = {}, lagOffUntil[33] = {}, groupLogAt[33] = {}, walkLogAt[33] = {};
 	bool lagHold[33] = {};
 	float guideAt[33] = {};
+	float guideBanUntil[33] = {};	// attacker slot: not a guide until then (he stood still as one)
 	float ghostFarSince = -1.0f, ghostHoldStart = -1.0f, ghostHoldOffUntil = 0.0f, ghostLogAt = 0.0f;
 	int ghostPace = 0;
 	RCand cand[tf_bot_escort_routes::kMaxGroups][tf_bot_flank::kMaxCandidates];
@@ -246,6 +247,10 @@ void ClearAll( int round )
 }
 
 Vector Feet( CBasePlayer *pl ) { return pl->pev->origin + Vector( 0, 0, pl->pev->mins.z ); }
+Vector g_spawnPos[33];		// P15cx.11: the Live positions of the Special Force bots
+float g_maxFromSpawn[33];	// P15cx.11 (H194): the farthest each Special Force bot has been from that position since Live (0.5 s samples)
+Vector g_ghostCentre( 0, 0, 0 );	// P15cx.11 (H196): the centre of the living Special Force bots in a Ghost match group
+bool g_ghostCentreOk = false;
 
 // the objective of a hostage round: the centre of the hostage group nearest by path to the team (the groups of the living hostages, kHostageGroupRadius single link)
 // Returns 1 found, 0 none, -1 the search budget is spent (try again next time)
@@ -2058,7 +2063,7 @@ void UpdateGroups( CBasePlayer **bots, int nb, const HInfo *hs, int nh, float no
 		for( int a = 0; a < nAtt; a++ )
 		{
 			CBasePlayer *ap = (CBasePlayer *)UTIL_PlayerByIndex( att[a] );
-			inGroup[a] = ap && ( Feet( ap ) - rf ).Length() <= 25.0f * rs::kUnitsPerMeter;
+			inGroup[a] = ap && ( Feet( ap ) - rf ).Length() <= 25.0f * rs::kUnitsPerMeter && now >= g.guideBanUntil[att[a]];
 			attAlive[a] = inGroup[a];
 		}
 		int want = g.guide[s];
@@ -2152,9 +2157,12 @@ void UpdateGhostGroup( CBasePlayer **bots, int nb, float now )
 	if( nl < 2 )
 	{
 		g.ghostPace = 0;
+		g_ghostCentreOk = false;
 		return;
 	}
 	const Vector centre = sum * ( 1.0f / (float)nl );
+	g_ghostCentre = centre;
+	g_ghostCentreOk = true;
 	float far1 = 0.0f;
 	char mem[400] = "";
 	int ml = 0;
@@ -2512,6 +2520,8 @@ void UpdateRescue( const tf_bot::MissionFacts &f, float now )
 	if( FollowOn())
 		UpdateFronts( bots, nb, hs, nh, rg, rc, nr, now );
 	UpdateGuards( bots, nb, hs, nh, present, players, humansLeading, rg, rc, nr, now );
+	for( int i = 0; i < nb; i++ )
+		g_maxFromSpawn[bots[i]->entindex()] = fmaxf( g_maxFromSpawn[bots[i]->entindex()], ( Feet( bots[i] ) - g_spawnPos[bots[i]->entindex()] ).Length2D());
 	if( GroupModeCfg())
 	{
 		UpdateGroups( bots, nb, hs, nh, now );		// P15cx.11
@@ -2633,6 +2643,41 @@ void At30( float now )
 				hAt++;
 		}
 		ALERT( at_console, "TFBOTFLANK at30-group round=%d at-spawn=%d rescuers-at-spawn=%d hostages-at-spawn=%d states=%s\n", g.round, rAt + hAt, rAt, hAt, st );
+		// H194 as amended (coordinator): a collect in progress or a forming group is no miss; a rescuer that has not left the Special Force spawn, or that is moving with his hostages still at their start, is
+		int miss = 0, collecting = 0, formingN = 0, movingN = 0;
+		char st2[260] = "";
+		int sl2 = 0;
+		for( int i = 0; i < nb; i++ )
+		{
+			const int s = bots[i]->entindex();
+			if( g.role[s] != Role::Rescuer )
+				continue;
+			const float fromSpawn = ( Feet( bots[i] ) - g_spawnPos[s] ).Length2D();
+			const int gs = g.grpState[s];
+			const char *verdict = "collect";
+			if( gs == (int)rs::GroupState::Forming )
+			{
+				verdict = "forming";
+				formingN++;
+			}
+			else if( g_maxFromSpawn[s] <= rs::kAtSpawnU )
+			{
+				verdict = "MISS-at-spawn";
+				miss++;
+			}
+			else if( gs == (int)rs::GroupState::Moving )
+			{
+				verdict = ( nearStart( Feet( bots[i] ), rec, nrec ) <= rs::kAtSpawnU && now - g.collectEndAt[s] > rs::kFormMaxS + 5.0f ) ? "MISS-moving-at-start" : "moving";		// a group that started moving less than 5 s ago still has its rear at the start
+				if( verdict[0] == 'M' )
+					miss++;
+				else
+					movingN++;
+			}
+			else
+				collecting++;
+			sl2 += snprintf( st2 + sl2, sizeof( st2 ) - sl2, "%s%d:%s(%.0fm)", sl2 ? "," : "", s, verdict, fromSpawn / rs::kUnitsPerMeter );
+		}
+		ALERT( at_console, "TFBOTFLANK at30-group round=%d miss=%d collect=%d forming=%d moving=%d rescuers=%s\n", g.round, miss, collecting, formingN, movingN, st2 );
 	}
 	ALERT( at_console, "TFBOTFLANK at30 round=%d near=%d of=%d near-non-rescuer=%d rescuers=%d rescuers-far=%d rescuers-strayed=%d guards=%d\n", g.round, nearN, nb, nearNon, rescuersN, farR, strayedN, guardsN );
 }
@@ -3012,7 +3057,19 @@ void Frame( void )
 		return;
 	}
 	if( f.hostageRound && g.liveAt < 0.0f )
+	{
 		g.liveAt = now;
+		{
+			CBasePlayer *sb[33];
+			const int nsb = SfBots( sb, 33 );
+			for( int i = 0; i < 33; i++ )
+				g_spawnPos[i] = Vector( 0, 0, 0 );
+			for( int i = 0; i < nsb; i++ )
+				g_spawnPos[sb[i]->entindex()] = Feet( sb[i] );		// P15cx.11 (H194): where each Special Force bot stood at Live
+			for( int i = 0; i < 33; i++ )
+				g_maxFromSpawn[i] = 0.0f;
+		}
+	}
 	if( f.hostageRound && g.liveAt >= 0.0f && !g.at25Done && now - g.liveAt >= 25.0f )
 	{
 		g.at25Done = true;
@@ -3199,6 +3256,42 @@ void NoteCollectEnded( int rescuerSlot )
 	}
 }
 
+bool EscapeStuck( int slot )
+{
+	// H193 (coordinator fix round): a guide or rescuer that stood still for 9 s: the guide steps out of the lead (the rescuer leads for 30 s), the rescuer takes another route
+	if( !GroupOn() || slot <= 0 || slot >= 33 )
+		return false;
+	const float now = gpGlobals->time;
+	for( int s = 1; s < 33; s++ )
+	{
+		if( g.role[s] != Role::Rescuer || !g.isRescuer[s] )
+			continue;
+		if( g.guide[s] == slot )
+		{
+			g.guideBanUntil[slot] = now + 30.0f;
+			g.guide[s] = 0;
+			g.guideAt[s] = now;
+			tf_hostage_server::SetGuideOf( s, 0, "stuck-guide" );
+			ALERT( at_console, "TFBOTH stuck-escape slot=%d action=drop-guide rescuer=%d\n", slot, s );
+			return true;
+		}
+		if( s == slot )
+		{
+			const int k = g.rGroup[s], mine = g.rChosen[s];
+			for( int a = 0; k >= 0 && k < kMaxG && a < g.nActive[k]; a++ )
+				if( g.activeIdx[k][a] != mine && mine >= 0 )
+				{
+					g.rChosen[s] = g.activeIdx[k][a];
+					ALERT( at_console, "TFBOTH stuck-escape slot=%d action=other-route from=%d to=%d\n", slot, mine, g.rChosen[s] );
+					return true;
+				}
+			return false;
+		}
+	}
+	return false;
+}
+
+bool GhostCentre( Vector &out ) { out = g_ghostCentre; return GroupOn() && tf_ghost_server::MatchOn() && g_ghostCentreOk; }
 int GhostPaceNow( void ) { return GroupOn() && tf_ghost_server::MatchOn() ? g.ghostPace : 0; }
 
 bool IsGuard( int slot ) { return Rescuing() && slot > 0 && slot < 33 && g.isGuard[slot] && g.role[slot] == Role::Guard; }
