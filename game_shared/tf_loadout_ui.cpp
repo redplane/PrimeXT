@@ -144,6 +144,8 @@ lp::Profile ProfileFromWires( const ProfileSet &set )
 		}
 		for( int t = 0; t < lc::kPackTypes; t++ )
 			out.packs[t] = parsed.loadout.packs[t];
+		for( int k = 0; k < lc::kAttachSlots; k++ )	// P15db.2: a v6 wire keeps its attachments (no variant name: the rows show the gun alone)
+			out.attach[k] = parsed.loadout.attach[k];
 	}
 	return p;
 }

@@ -27,10 +27,14 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_ammo_packs.h"
 #include "weapon_context.h"
 #include "weapons/tf_grenade.h"
+#include "weapons/tf_weapon_attach.h"
+#include "tf_variant_names.h"
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
 #include <string>
+#include <vector>
+#include <utility>
 #ifdef _WIN32
 #include <direct.h>
 #endif
@@ -1831,6 +1835,8 @@ void TestPreviewLines( void )
 	Check( !strcmp( t, "Change to Raid? 1 change left on this map" ), "P15da.2 confirm: singular" );
 }
 
+#include "tf_loadout_variant_selftest.inc"
+
 void LoadoutSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1898,6 +1904,7 @@ void LoadoutSelfTest_f( void )
 	TestFindViewProfile();
 	TestProfileFromWires();
 	TestPickerRows();
+	tv::TestVariantSuite();	// P15db.2
 	TestPreviewLines();
 	gEngfuncs.Con_Printf( "tf_loadout_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
