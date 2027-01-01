@@ -457,10 +457,13 @@ const tf_gungame_rules::Sequence &List( void ) { return g_seq; }
 
 namespace
 {
-// P15cz.3 (D3.3): "Sub game play: Gun game" / "Sub game play: Default"
+// P15cz.3 (D3.3): "Sub game play: Default"; P15dc.2 (D2.13, O12): "Sub game play: Gun game (Sequential)" / "Sub game play: Gun game (Random)" names the order the match plays
 void AnnounceText( char *out, int size )
 {
-	snprintf( out, size, "Sub game play: %s", tf_deathmatch_type::Label( MatchType()));
+	if( MatchType() == tf_deathmatch_type::DeathmatchType::GunGame )
+		snprintf( out, size, "Sub game play: %s (%s)", tf_deathmatch_type::Label( MatchType()), tf_gungame_order::Label( MatchOrder()));
+	else
+		snprintf( out, size, "Sub game play: %s", tf_deathmatch_type::Label( MatchType()));
 }
 bool RandomAnnounced( void )	// a Random request resolved in a Team Deathmatch / Free For All map (a Random that does not apply announces nothing)
 {
@@ -1366,6 +1369,14 @@ void StageRandom( CBasePlayer *h )
 	Check( MatchType() != tf_deathmatch_type::DeathmatchType::Random && MatchType() != tf_deathmatch_type::DeathmatchType::Count, "the resolved kind of the map is never Random" );
 	Check( RequestedType() == tf_deathmatch_type::DeathmatchType::Random, "the map was loaded with tf_deathmatch_type random (requested=random)" );
 	Check( g_randomDrawn && g_announced && g_announceCount >= 1, "a Random map load announced its pick to the human" );
+	{
+		// P15dc.2 (D2.13, O12): the announcement names the order when Random drew Gun game
+		char text[48];
+		AnnounceText( text, sizeof( text ));
+		const std::string want = MatchType() == tf_deathmatch_type::DeathmatchType::GunGame ? std::string( "Sub game play: Gun game (" ) + tf_gungame_order::Label( MatchOrder()) + ")" : std::string( "Sub game play: Default" );
+		ALERT( at_console, "TFGUNGAME randomtest announce=\"%s\"\n", text );
+		Check( want == text, "the announcement text names the order when Random drew Gun game (Sub game play: Gun game (Sequential) / (Random)), else Default" );
+	}
 	bool once = true;
 	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
 		if( g_toldSlot[i] != ( Player( i ) && !IsBot( Player( i )) && g_toldSlot[i] ))

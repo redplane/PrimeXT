@@ -421,6 +421,16 @@ PlayRows MakePlayRows( const std::vector<tf_create_server::GamePlay> &plays )
 		first += KindCountFor( g );
 		r.n++;
 	}
+	// P15dc.2 (D2.3): one order row per offered Team Deathmatch / Free For All play, after every kind tile
+	for( tf_create_server::GamePlay g : { tf_create_server::GamePlay::TeamDeathmatch, tf_create_server::GamePlay::FreeForAll } )
+	{
+		const int at = (int)( std::find( plays.begin(), plays.end(), g ) - plays.begin());
+		if( at >= (int)plays.size() || r.orderN >= kMaxOrderRows )
+			continue;
+		r.order[r.orderN] = { at, kGunGameOrders, first };
+		first += kGunGameOrders;
+		r.orderN++;
+	}
 	return r;
 }
 
@@ -431,6 +441,12 @@ std::string PlayContext( const std::string &currentPlayName, const PlayRows &row
 	std::string s = currentPlayName + "|" + std::to_string( rows.playCount ) + "|";
 	for( int i = 0; i < rows.n; i++ )
 		s += ( i ? "," : "" ) + std::to_string( rows.row[i].playOption ) + ":" + std::to_string( rows.row[i].kindCount );
+	if( rows.orderN > 0 )
+	{
+		s += "|";
+		for( int i = 0; i < rows.orderN; i++ )
+			s += ( i ? "," : "" ) + std::to_string( rows.order[i].playOption ) + ":" + std::to_string( rows.order[i].kindCount );
+	}
 	return s;
 }
 
@@ -445,7 +461,8 @@ bool ParsePlayRows( const std::string &ctx, int optionCount, const std::vector<s
 		return true;
 	}
 	const size_t bar2 = ctx.find( '|', bar + 1 );
-	if( bar2 != std::string::npos && ctx.find( '|', bar2 + 1 ) != std::string::npos )
+	const size_t bar3 = bar2 == std::string::npos ? std::string::npos : ctx.find( '|', bar2 + 1 );	// P15dc.2: the optional fourth part, the order rows
+	if( bar3 != std::string::npos && ctx.find( '|', bar3 + 1 ) != std::string::npos )
 		return false;
 	std::string name, head = bar2 == std::string::npos ? ctx : ctx.substr( 0, bar2 );
 	int playCount = -1;
@@ -468,35 +485,63 @@ bool ParsePlayRows( const std::string &ctx, int optionCount, const std::vector<s
 		}
 		return true;
 	}
-	const std::string text = ctx.substr( bar2 + 1 );
+	// "<play option>:<tile count>" items, comma separated; false on junk (an item of more than 6 characters, a non-digit, a missing part)
+	struct Item { int opt, cnt; };
+	auto parseItems = []( const std::string &text, Item *out, int cap, int &count ) -> bool
+	{
+		count = 0;
+		size_t p = 0;
+		while( p < text.size())
+		{
+			const size_t comma = text.find( ',', p );
+			const std::string item = text.substr( p, comma == std::string::npos ? std::string::npos : comma - p );
+			const size_t colon = item.find( ':' );
+			if( colon == std::string::npos || colon == 0 || colon + 1 >= item.size() || item.size() > 6 || count >= cap )
+				return false;
+			int opt = 0, cnt = 0;
+			for( size_t i = 0; i < item.size(); i++ )
+			{
+				if( i == colon )
+					continue;
+				if( item[i] < '0' || item[i] > '9' )
+					return false;
+				( i < colon ? opt : cnt ) = ( i < colon ? opt : cnt ) * 10 + ( item[i] - '0' );
+			}
+			out[count++] = { opt, cnt };
+			if( comma == std::string::npos )
+				break;
+			p = comma + 1;
+		}
+		return true;
+	};
+	const std::string text = bar3 == std::string::npos ? ctx.substr( bar2 + 1 ) : ctx.substr( bar2 + 1, bar3 - bar2 - 1 );
 	PlayRows r;
 	r.playCount = playCount;
 	int first = 0;
-	size_t p = 0;
-	while( p < text.size())
+	Item items[kMaxKindRows], oitems[kMaxOrderRows];
+	int nItems = 0, nOrders = 0;
+	if( !parseItems( text, items, kMaxKindRows, nItems ))
+		return false;
+	for( int i = 0; i < nItems; i++ )
 	{
-		const size_t comma = text.find( ',', p );
-		const std::string item = text.substr( p, comma == std::string::npos ? std::string::npos : comma - p );
-		const size_t colon = item.find( ':' );
-		if( colon == std::string::npos || colon == 0 || colon + 1 >= item.size() || item.size() > 6 || r.n >= kMaxKindRows )
-			return false;
-		int opt = 0, cnt = 0;
-		for( size_t i = 0; i < item.size(); i++ )
-		{
-			if( i == colon )
-				continue;
-			if( item[i] < '0' || item[i] > '9' )
-				return false;
-			( i < colon ? opt : cnt ) = ( i < colon ? opt : cnt ) * 10 + ( item[i] - '0' );
-		}
-		if( opt >= playCount || cnt < 1 || cnt > kZombieKinds || RowOfPlay( r, opt ) >= 0 )
+		if( items[i].opt >= playCount || items[i].cnt < 1 || items[i].cnt > kZombieKinds || RowOfPlay( r, items[i].opt ) >= 0 )
 			return false;	// a play holds one row
-		r.row[r.n] = { opt, cnt, first };
-		first += cnt;
+		r.row[r.n] = { items[i].opt, items[i].cnt, first };
+		first += items[i].cnt;
 		r.n++;
-		if( comma == std::string::npos )
-			break;
-		p = comma + 1;
+	}
+	if( bar3 != std::string::npos )
+	{
+		if( r.n < 1 || !parseItems( ctx.substr( bar3 + 1 ), oitems, kMaxOrderRows, nOrders ) || nOrders < 1 )
+			return false;
+		for( int i = 0; i < nOrders; i++ )
+		{
+			if( oitems[i].opt >= playCount || oitems[i].cnt < 1 || oitems[i].cnt > kGunGameOrders || RowOfPlay( r, oitems[i].opt ) < 0 || OrderRowOfPlay( r, oitems[i].opt ) >= 0 )
+				return false;	// an order row belongs to a play that has a kind row, and a play holds one
+			r.order[r.orderN] = { oitems[i].opt, oitems[i].cnt, first };
+			first += oitems[i].cnt;
+			r.orderN++;
+		}
 	}
 	if( r.n > 0 && playCount + first != optionCount )
 		return false;	// the rows must account for every option after the plays
@@ -580,6 +625,123 @@ const char *KindWhyName( KindWhy w )
 	return "";
 }
 
+int TotalKinds( const PlayRows &rows )
+{
+	int t = 0;
+	for( int i = 0; i < rows.n; i++ )
+		t += rows.row[i].kindCount;
+	return t;
+}
+
+int OrderRowOfPlay( const PlayRows &rows, int playPick )
+{
+	if( playPick < 0 )
+		return -1;
+	for( int i = 0; i < rows.orderN; i++ )
+		if( rows.order[i].playOption == playPick )
+			return i;
+	return -1;
+}
+
+int OrderRowOfPos( const PlayRows &rows, int pos )
+{
+	if( pos < 0 )
+		return -1;
+	for( int i = 0; i < rows.orderN; i++ )
+		if( pos >= rows.order[i].firstKind && pos < rows.order[i].firstKind + rows.order[i].kindCount )
+			return i;
+	return -1;
+}
+
+bool OrderRowShown( tf_create_server::GamePlay g, int kindInRow )
+{
+	return tf_create_server::DeathmatchTypeRowShown( g ) && ( kindInRow == (int)tf_deathmatch_type::DeathmatchType::GunGame || kindInRow == (int)tf_deathmatch_type::DeathmatchType::Random );
+}
+
+unsigned char PackPlayVote( int playPick, int kindInRow, int orderPick )
+{
+	const int p = ( playPick < 0 || playPick > 7 ) ? 0 : playPick;
+	const int k = ( kindInRow < 0 || kindInRow > 7 ) ? 0 : kindInRow;
+	const int o = ( orderPick < 0 || orderPick > 3 ) ? 0 : orderPick;
+	return (unsigned char)( p | ( k << 3 ) | ( o << 6 ));
+}
+
+void UnpackPlayVote( unsigned char v, int &playPick, int &kindInRow, int &orderPick )
+{
+	playPick = v & 0x07;
+	kindInRow = ( v >> 3 ) & 0x07;
+	orderPick = ( v >> 6 ) & 0x03;
+}
+
+int KindInRowOf( const PlayRows &rows, int playPick, int kindPos )
+{
+	const int r = RowOfPlay( rows, playPick );
+	if( r < 0 || RowOfKind( rows, kindPos ) != r )
+		return -1;
+	return kindPos - rows.row[r].firstKind;
+}
+
+bool PlayVoterDone( int playPick, int kindPos, int orderPick, const PlayRows &rows )
+{
+	if( !PlayVoterDone( playPick, kindPos, rows ))
+		return false;
+	const int o = OrderRowOfPlay( rows, playPick );
+	if( o < 0 )
+		return true;
+	const int k = KindInRowOf( rows, playPick, kindPos );
+	if( k != (int)tf_deathmatch_type::DeathmatchType::GunGame && k != (int)tf_deathmatch_type::DeathmatchType::Random )
+		return true;	// a Default kind needs no order
+	return OrderRowOfPos( rows, orderPick ) == o;
+}
+
+OrderTally TallyOrderRow( const PlayRows &rows, int orderRow, const int *playVotes, const int *kindPos, const int *orderPicks, int voters, float roll )
+{
+	OrderTally t = { false, tf_gungame_order::kDefaultOrder, KindWhy::None, { 0, 0 } };
+	if( !playVotes || orderRow < 0 || orderRow >= rows.orderN )
+		return t;
+	const PlayRow &o = rows.order[orderRow];
+	int n = 0;
+	for( int i = 0; i < voters; i++ )
+	{
+		if( playVotes[i] != o.playOption )
+			continue;
+		const int k = kindPos ? KindInRowOf( rows, playVotes[i], kindPos[i] ) : -1;
+		if( k == (int)tf_deathmatch_type::DeathmatchType::Default )
+			continue;	// a Default voter has no say in the order
+		n++;
+		const int pos = orderPicks ? orderPicks[i] - o.firstKind : -1;
+		t.counts[orderPicks && orderPicks[i] >= o.firstKind && pos < o.kindCount && pos < kGunGameOrders ? pos : (int)tf_gungame_order::Order::Random]++;
+	}
+	if( !n )
+		return t;
+	int best = 0;
+	for( int k = 0; k < kGunGameOrders; k++ )
+		if( t.counts[k] > best )
+			best = t.counts[k];
+	int tied[kGunGameOrders], nt = 0;
+	for( int k = 0; k < kGunGameOrders; k++ )
+		if( t.counts[k] == best )
+			tied[nt++] = k;
+	if( roll < 0.0f ) roll = 0.0f;
+	if( roll >= 1.0f ) roll = 0.999999f;
+	int pick = (int)( roll * nt );
+	if( pick >= nt ) pick = nt - 1;
+	t.voted = true;
+	t.order = (tf_gungame_order::Order)tied[nt == 1 ? 0 : pick];
+	t.why = nt == 1 ? KindWhy::Votes : KindWhy::TieRandom;
+	return t;
+}
+
+std::string PlayKindOrderLabel( tf_create_server::GamePlay g, int kind, int order )
+{
+	if( order < 0 || order >= kGunGameOrders || !OrderRowShown( g, kind ))
+		return PlayKindLabel( g, kind );
+	const tf_gungame_order::Order o = (tf_gungame_order::Order)order;
+	if( kind == (int)tf_deathmatch_type::DeathmatchType::GunGame )
+		return std::string( tf_create_server::GamePlayName( g )) + " (Gun game, " + tf_gungame_order::Label( o ) + ")";
+	return std::string( tf_create_server::GamePlayName( g )) + " (Random, " + tf_gungame_order::Label( o ) + " order)";	// the order applies only if Random draws Gun game
+}
+
 const char *PlayKindName( tf_create_server::GamePlay g, int kind )
 {
 	if( kind < 0 || kind >= KindCountFor( g ))
@@ -626,11 +788,19 @@ std::string SplitPlayLabel( const std::string &ctx, std::string &label )
 	const std::string l = ctx.substr( tilde + 1 );
 	for( tf_create_server::GamePlay g : { tf_create_server::GamePlay::Zombie, tf_create_server::GamePlay::TeamDeathmatch, tf_create_server::GamePlay::FreeForAll } )
 		for( int k = 0; k < KindCountFor( g ); k++ )
+		{
 			if( l == PlayKindLabel( g, k ))
 			{
 				label = l;
 				return ctx.substr( 0, tilde );
 			}
+			for( int o = 0; o < kGunGameOrders; o++ )	// P15dc.2: "Team Deathmatch (Gun game, Sequential)", "Free For All (Random, Sequential order)"
+				if( l == PlayKindOrderLabel( g, k, o ) && l != PlayKindLabel( g, k ))
+				{
+					label = l;
+					return ctx.substr( 0, tilde );
+				}
+		}
 	return ctx;	// a map name with a '~' and no known label stays whole
 }
 

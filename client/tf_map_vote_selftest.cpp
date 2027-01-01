@@ -231,7 +231,7 @@ void TestWire()
 	unsigned char shortCounts[6] = { 2, 0, 0, 0, 3, 1 };
 	Check( !Decode( shortCounts, 6, s, secs, my, win, c, strs, cx, o ), "wire: counts cut short are rejected" );
 	Check( Encode( Stage::Play, 1.0f, 0, 0, counts, 3, &ctx, &opts, buf, 10 ) < 0, "wire: a small output buffer is refused" );
-	Check( Encode( Stage::Play, 1.0f, 0, 0, counts, 16, nullptr, nullptr, buf, 192 ) < 0 && Encode( Stage::Play, 1.0f, 0, 0, counts, 3, nullptr, nullptr, nullptr, 192 ) < 0, "wire: too many options and a null buffer are refused (P15cz.3: the Play stage holds fifteen)" );
+	Check( Encode( Stage::Play, 1.0f, 0, 0, counts, 20, nullptr, nullptr, buf, 192 ) < 0 && Encode( Stage::Play, 1.0f, 0, 0, counts, 3, nullptr, nullptr, nullptr, 192 ) < 0, "wire: too many options and a null buffer are refused (P15dc.2: the Play stage holds nineteen)" );
 	len = Encode( Stage::Play, 900.0f, 300, -3, nullptr, 2, nullptr, nullptr, buf, 192 );
 	Decode( buf, len, s, secs, my, win, c, strs, cx, o );
 	Check( Near( secs, 63.75f ) && my == 255 && win == 0 && c.size() == 2 && c[0] == 0, "wire: seconds and votes are clamped, null counts are zero" );
@@ -247,7 +247,7 @@ void TestStateText()
 	Check( ParseStateText( "0 0 0 0 0", back ) && back.stage == Stage::None && back.counts.empty(), "state text: the initial value" );
 	Check( !ParseStateText( "junk", back ) && back.stage == Stage::None, "state text: junk" );
 	Check( !ParseStateText( "1 2 3", back ) && !ParseStateText( "1 9 3 0 0", back ) && !ParseStateText( "1 2 -3 0 0", back ) && !ParseStateText( nullptr, back ) && !ParseStateText( "1 2 3 4 5x", back ), "state text: short, stage out of range, negative time, null, trailing junk" );
-	Check( !ParseStateText( "1 2 3 4 5 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1", back ) && ParseStateText( "1 2 3 4 5 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1", back ) && back.counts.size() == 15 && !ParseStateText( "1 3 3 4 5 1 1 1 1 1 1 1", back ), "state text: more than 15 counts in the Play stage (P15cz.3: 15 are allowed), more than 6 in the Map stage" );
+	Check( !ParseStateText( "1 2 3 4 5 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1", back ) && ParseStateText( "1 2 3 4 5 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1", back ) && back.counts.size() == 19 && !ParseStateText( "1 3 3 4 5 1 1 1 1 1 1 1", back ), "state text: more than 19 counts in the Play stage (P15dc.2: 19 are allowed), more than 6 in the Map stage" );
 	std::vector<std::string> o = SplitOptions( "Default;de_dust2;;x" );
 	Check( o.size() == 4 && o[0] == "Default" && o[2].empty() && o[3] == "x", "split options: items, empty item kept" );
 	Check( SplitOptions( "" ).empty() && SplitOptions( nullptr ).empty() && SplitOptions( "a;" ).size() == 2, "split options: empty, null, trailing separator" );
@@ -292,7 +292,7 @@ void TestWeatherTimeline()
 	Check( !strcmp( StageName( Stage::Weather ), "weather" ) && (int)Stage::Weather == 6 && (int)Stage::Show == 4 && (int)Stage::Finished == 5, "weather stage: name; the old wire values keep their numbers" );
 	Check( Order( Stage::None ) < Order( Stage::Result ) && Order( Stage::Result ) < Order( Stage::Play ) && Order( Stage::Play ) < Order( Stage::Map ) && Order( Stage::Map ) < Order( Stage::Weather )
 		&& Order( Stage::Weather ) < Order( Stage::Show ) && Order( Stage::Show ) < Order( Stage::Finished ), "weather stage: Order is chronological although the value 6 is not" );
-	Check( KnownStage( 0 ) && KnownStage( 6 ) && KnownStage( 7 ) && !KnownStage( 8 ) && !KnownStage( 77 ) && !KnownStage( -1 ) && MaxOptionsFor( Stage::Weather ) == 11 && MaxOptionsFor( Stage::Map ) == 6 && MaxOptionsFor( Stage::Play ) == 15, "weather stage: known stage bytes and option limits" );
+	Check( KnownStage( 0 ) && KnownStage( 6 ) && KnownStage( 7 ) && !KnownStage( 8 ) && !KnownStage( 77 ) && !KnownStage( -1 ) && MaxOptionsFor( Stage::Weather ) == 11 && MaxOptionsFor( Stage::Map ) == 6 && MaxOptionsFor( Stage::Play ) == 19, "weather stage: known stage bytes and option limits" );
 }
 
 void TestWeatherOptions()
@@ -547,7 +547,7 @@ void TestPlayContext()
 	Check( ParsePlayContext( "Default", name, count ) && name == "Default" && count == -1, "play context: the old format (no '|') means every option is a play" );
 	Check( !ParsePlayContext( "Zombie|", name, count ) && !ParsePlayContext( "Zombie|x", name, count ) && !ParsePlayContext( "Zombie|6", name, count ) && !ParsePlayContext( "Zombie|123", name, count ) && count == -1, "play context: a missing, bad or too large count is refused" );
 	Check( ParsePlayContext( "Ghost|0", name, count ) && count == 0, "play context: zero plays parses" );
-	Check( kZombieKinds == 4 && kMaxPlayStageOptions == 15 && MaxOptionsFor( Stage::Play ) == 15 && MaxOptionsFor( Stage::Map ) == kMaxOptions && MaxOptionsFor( Stage::Team ) == kMaxOptions && MaxOptionsFor( Stage::Weather ) == kMaxWeatherOptions, "play stage: 5 plays + 4 kinds (P15cs.1: Nemesis), the other stages keep their limits" );
+	Check( kZombieKinds == 4 && kMaxPlayStageOptions == 19 && MaxOptionsFor( Stage::Play ) == 19 && MaxOptionsFor( Stage::Map ) == kMaxOptions && MaxOptionsFor( Stage::Team ) == kMaxOptions && MaxOptionsFor( Stage::Weather ) == kMaxWeatherOptions, "play stage: 5 plays + 4 kinds (P15cs.1: Nemesis), the other stages keep their limits" );
 }
 
 void TestPlayVoterDone()
@@ -628,15 +628,15 @@ void TestPlayStageEncode()
 	const int counts[9] = { 1, 2, 3, 4, 5, 6, 7, 8, 9 };
 	const std::string ctx = PlayContext( "Team Deathmatch", 5 );
 	unsigned char buf[192];
-	const int mine = PackWeatherVote( 5, 2 );
+	const int mine = PackPlayVote( 5, 2, 0 );
 	const int len = Encode( Stage::Play, 8.0f, mine, 0, counts, 9, &ctx, &opts, buf, sizeof( buf ));
 	Stage s; float secs; int my, win; std::vector<int> c; bool strs; std::string cx; std::vector<std::string> o;
 	Check( len > 0 && len <= 192 && Decode( buf, len, s, secs, my, win, c, strs, cx, o ) && s == Stage::Play && o == opts && c.size() == 9 && cx == ctx, "play stage: 5 plays + 4 kinds encode and decode within 192 bytes" );
-	int pp, kp;
-	UnpackWeatherVote( (unsigned char)my, pp, kp );
-	Check( pp == 5 && kp == 2 && opts[pp - 1] == "Zombie" && opts[5 + kp - 1] == "Survivor", "play stage: the packed myVote decodes to (Zombie, Survivor)" );
+	int pp, kp, op;
+	UnpackPlayVote( (unsigned char)my, pp, kp, op );
+	Check( pp == 5 && kp == 2 && op == 0 && opts[pp - 1] == "Zombie" && opts[5 + kp - 1] == "Survivor", "play stage: the packed myVote decodes to (Zombie, Survivor, no order)" );
 	opts.push_back( "x" );
-	Check( Encode( Stage::Play, 1.0f, 0, 0, counts, 16, nullptr, nullptr, buf, 192 ) < 0, "play stage: sixteen options are refused" );
+	Check( Encode( Stage::Play, 1.0f, 0, 0, counts, 20, nullptr, nullptr, buf, 192 ) < 0, "play stage: twenty options are refused" );
 	// the worst case in bytes: the longest names
 	std::vector<std::string> worst = { "Default", "Team Deathmatch", "Free For All", "Ghost", "Zombie", "Classic", "Survivor", "Nemesis", "Mix" };
 	Check( Encode( Stage::Play, 1.0f, 0, 0, counts, 9, &ctx, &worst, buf, 192 ) < 130, "play stage: the message is well under the 192 byte limit" );
@@ -661,6 +661,104 @@ const std::vector<std::string> &FifteenOptions()
 	return o;
 }
 
+const std::vector<std::string> &NineteenOptions()
+{
+	static const std::vector<std::string> o = { "Default", "Team Deathmatch", "Free For All", "Ghost", "Zombie", "Classic", "Survivor", "Nemesis", "Mix", "Default", "Gun game", "Random", "Default", "Gun game", "Random", "Sequential", "Random", "Sequential", "Random" };
+	return o;
+}
+
+// P15dc.2 (D2.3, D2.4): the order rows and the four-part context
+void TestOrderRows()
+{
+	using tf_create_server::GamePlay;
+	const PlayRows r = MakePlayRows( FivePlays());
+	Check( r.orderN == 2 && r.order[0].playOption == 1 && r.order[0].kindCount == 2 && r.order[0].firstKind == 10 && r.order[1].playOption == 2 && r.order[1].kindCount == 2 && r.order[1].firstKind == 12 && TotalKinds( r ) == 10, "order rows: Team Deathmatch 1:2 at tile 10, Free For All 2:2 at tile 12 (after every kind tile)" );
+	const PlayRows noTdm = MakePlayRows( { GamePlay::Default, GamePlay::FreeForAll, GamePlay::Zombie } );
+	Check( noTdm.n == 2 && noTdm.orderN == 1 && noTdm.order[0].playOption == 1 && noTdm.order[0].firstKind == 7, "order rows: without Team Deathmatch there is one order row, after Zombie 4 + Free For All 3" );
+	const PlayRows noDm = MakePlayRows( { GamePlay::Default, GamePlay::Zombie } );
+	Check( noDm.orderN == 0 && MakePlayRows( { GamePlay::Default, GamePlay::Ghost } ).orderN == 0, "order rows: none without a deathmatch play" );
+	Check( PlayContext( "Default", r ) == "Default|5|4:4,1:3,2:3|1:2,2:2" && PlayContext( "Default", noDm ) == "Default|2|1:4" && PlayContext( "Default", noTdm ) == "Default|3|2:4,1:3|1:2", "order rows: the four-part context prints only when there are order rows" );
+	PlayRows back; std::string name;
+	Check( ParsePlayRows( "Default|5|4:4,1:3,2:3|1:2,2:2", 19, NineteenOptions(), name, back ) && name == "Default" && back.n == 3 && back.orderN == 2 && back.order[0].playOption == 1 && back.order[0].firstKind == 10 && back.order[1].firstKind == 12, "order rows: the four-part context round trips" );
+	Check( ParsePlayRows( PlayContext( "Team Deathmatch", r ), 19, NineteenOptions(), name, back ) && name == "Team Deathmatch" && back.orderN == 2, "order rows: PlayContext then ParsePlayRows" );
+	Check( ParsePlayRows( "Default|5|4:4,1:3,2:3", 15, FifteenOptions(), name, back ) && back.orderN == 0 && back.n == 3, "order rows: a three-part context has no order row" );
+	Check( !ParsePlayRows( "Default|5|4:4,1:3,2:3|1:2,2:2", 15, FifteenOptions(), name, back ) && back.orderN == 0 && back.n == 0, "order rows: the order tiles must be in the option count" );
+	Check( !ParsePlayRows( "Default|5|4:4,1:3,2:3|0:2", 17, NineteenOptions(), name, back ) && !ParsePlayRows( "Default|5|4:4,1:3,2:3|1:2,1:2", 19, NineteenOptions(), name, back ) && !ParsePlayRows( "Default|5|4:4,1:3,2:3|1:3", 18, NineteenOptions(), name, back )
+		&& !ParsePlayRows( "Default|5|4:4,1:3,2:3|", 15, FifteenOptions(), name, back ) && !ParsePlayRows( "Default|5|4:4,1:3,2:3|1:2|1:2", 17, NineteenOptions(), name, back ) && !ParsePlayRows( "Default|5||1:2", 7, NineteenOptions(), name, back ), "order rows: an order row on a play with no kind row, two on one play, three tiles, an empty or a fifth part are refused" );
+	Check( OrderRowOfPlay( r, 1 ) == 0 && OrderRowOfPlay( r, 2 ) == 1 && OrderRowOfPlay( r, 4 ) == -1 && OrderRowOfPlay( r, -1 ) == -1 && OrderRowOfPos( r, 10 ) == 0 && OrderRowOfPos( r, 11 ) == 0 && OrderRowOfPos( r, 12 ) == 1 && OrderRowOfPos( r, 13 ) == 1 && OrderRowOfPos( r, 14 ) == -1 && OrderRowOfPos( r, 9 ) == -1 && OrderRowOfPos( r, -1 ) == -1, "order rows: OrderRowOfPlay and OrderRowOfPos" );
+	Check( KindInRowOf( r, 1, 5 ) == 1 && KindInRowOf( r, 1, 9 ) == -1 && KindInRowOf( r, 1, -1 ) == -1 && KindInRowOf( r, 0, 5 ) == -1 && KindInRowOf( r, 4, 2 ) == 2, "order rows: KindInRowOf is the index in the play's own row" );
+	Check( OrderRowShown( GamePlay::TeamDeathmatch, 1 ) && OrderRowShown( GamePlay::FreeForAll, 2 ) && !OrderRowShown( GamePlay::TeamDeathmatch, 0 ) && !OrderRowShown( GamePlay::TeamDeathmatch, -1 ) && !OrderRowShown( GamePlay::Zombie, 1 ) && !OrderRowShown( GamePlay::Default, 2 ) && !OrderRowShown( GamePlay::Ghost, 1 ), "order rows: shown for Team Deathmatch / Free For All with Gun game or Random only" );
+}
+
+void TestPackPlayVote()
+{
+	int p, k, o;
+	bool all = true;
+	for( int pp = 0; pp <= 5; pp++ )
+		for( int kk = 0; kk <= 4; kk++ )
+			for( int oo = 0; oo <= 2; oo++ )
+			{
+				UnpackPlayVote( PackPlayVote( pp, kk, oo ), p, k, o );
+				all = all && p == pp && k == kk && o == oo;
+			}
+	Check( all, "play vote: every play, kind and order value round trips" );
+	UnpackPlayVote( PackPlayVote( 8, 0, 0 ), p, k, o );
+	Check( p == 0 && k == 0 && o == 0, "play vote: a play out of range packs as none" );
+	UnpackPlayVote( PackPlayVote( 2, 9, 1 ), p, k, o );
+	Check( p == 2 && k == 0 && o == 1, "play vote: a kind out of range packs as none" );
+	UnpackPlayVote( PackPlayVote( 2, 3, 4 ), p, k, o );
+	Check( p == 2 && k == 3 && o == 0, "play vote: an order out of range packs as none" );
+	UnpackPlayVote( PackPlayVote( -1, -1, -1 ), p, k, o );
+	Check( p == 0 && k == 0 && o == 0 && PackPlayVote( 5, 4, 2 ) == ( 5 | ( 4 << 3 ) | ( 2 << 6 )), "play vote: negative picks pack as none; 5 / 4 / 2 fit" );
+}
+
+void TestPlayVoterDoneOrder()
+{
+	const PlayRows r = MakePlayRows( FivePlays());
+	Check( !PlayVoterDone( 1, 5, -1, r ) && PlayVoterDone( 1, 5, 10, r ) && PlayVoterDone( 1, 5, 11, r ) && PlayVoterDone( 1, 6, 11, r ), "order early close: a Team Deathmatch Gun game or Random voter needs an order pick" );
+	Check( PlayVoterDone( 1, 4, -1, r ) && PlayVoterDone( 1, 4, 10, r ), "order early close: a Team Deathmatch Default voter needs none (and one would not matter)" );
+	Check( !PlayVoterDone( 1, 5, 12, r ) && !PlayVoterDone( 1, 5, 99, r ) && PlayVoterDone( 2, 8, 12, r ) && !PlayVoterDone( 2, 8, 10, r ), "order early close: an order pick of the other row does not count" );
+	Check( !PlayVoterDone( 1, -1, 10, r ) && !PlayVoterDone( -1, -1, -1, r ) && !PlayVoterDone( 1, 8, 10, r ), "order early close: a kind pick is still needed, in its own row" );
+	Check( PlayVoterDone( 0, -1, -1, r ) && PlayVoterDone( 3, -1, -1, r ) && PlayVoterDone( 4, 1, -1, r ) && !PlayVoterDone( 4, -1, -1, r ), "order early close: a play with no order row works as before (Zombie needs its kind)" );
+	const PlayRows none = MakePlayRows( { GamePlay::Default, GamePlay::Zombie } );
+	Check( PlayVoterDone( 1, 2, -1, none ) && PlayVoterDone( 0, -1, -1, none ), "order early close: no order row at all" );
+}
+
+void TestTallyOrderRow()
+{
+	const PlayRows r = MakePlayRows( FivePlays());
+	int pv[4] = { 1, 1, 1, 1 }, kv[4] = { 5, 6, -1, 4 }, ov[4] = { 10, 10, 11, -1 };	// Gun game + Sequential, Random + Sequential, no kind + Random, Default (ignored)
+	OrderTally t = TallyOrderRow( r, 0, pv, kv, ov, 4, 0.5f );
+	Check( t.voted && t.why == KindWhy::Votes && t.order == tf_gungame_order::Order::Sequential && t.counts[0] == 2 && t.counts[1] == 1, "order tally: 2 Sequential vs 1 Random, a voter with no kind counts, a Default voter does not" );
+	kv[3] = 5;
+	t = TallyOrderRow( r, 0, pv, kv, ov, 4, 0.5f );
+	Check( t.voted && t.why == KindWhy::TieRandom && t.counts[0] == 2 && t.counts[1] == 2, "order tally: a Gun game voter with no order counts Random" );
+	Check( TallyOrderRow( r, 0, pv, kv, ov, 4, 0.0f ).order == tf_gungame_order::Order::Sequential && TallyOrderRow( r, 0, pv, kv, ov, 4, 0.99f ).order == tf_gungame_order::Order::Random, "order tally: the tie is broken by the roll" );
+	ov[0] = 12;	// an order pick of the Free For All row counts Random
+	t = TallyOrderRow( r, 0, pv, kv, ov, 4, 0.5f );
+	Check( t.counts[0] == 1 && t.counts[1] == 3 && t.order == tf_gungame_order::Order::Random, "order tally: a pick outside the row counts Random" );
+	t = TallyOrderRow( r, 1, pv, kv, ov, 4, 0.5f );
+	Check( !t.voted && t.why == KindWhy::None && t.counts[0] == 0 && t.counts[1] == 0, "order tally: no voter of the play: the host's setting" );
+	int dv[2] = { 1, 1 }, dk[2] = { 4, 4 }, dov[2] = { -1, -1 };
+	t = TallyOrderRow( r, 0, dv, dk, dov, 2, 0.5f );
+	Check( !t.voted, "order tally: only Default voters: no order" );
+	Check( !TallyOrderRow( r, 5, pv, kv, ov, 4, 0.5f ).voted && !TallyOrderRow( r, -1, pv, kv, ov, 4, 0.5f ).voted && !TallyOrderRow( r, 0, nullptr, kv, ov, 4, 0.5f ).voted, "order tally: a bad row or null votes" );
+	int fv[3] = { 2, 2, 1 }, fk[3] = { 8, 9, 5 }, fo[3] = { 13, 13, 10 };
+	t = TallyOrderRow( r, 1, fv, fk, fo, 3, 0.5f );
+	Check( t.voted && t.order == tf_gungame_order::Order::Random && t.counts[1] == 2, "order tally: the Free For All row counts its own voters only" );
+}
+
+void TestKindOrderLabel()
+{
+	Check( PlayKindOrderLabel( GamePlay::TeamDeathmatch, 1, 0 ) == "Team Deathmatch (Gun game, Sequential)" && PlayKindOrderLabel( GamePlay::TeamDeathmatch, 1, 1 ) == "Team Deathmatch (Gun game, Random)", "order label: Gun game names the order" );
+	Check( PlayKindOrderLabel( GamePlay::FreeForAll, 2, 0 ) == "Free For All (Random, Sequential order)" && PlayKindOrderLabel( GamePlay::FreeForAll, 2, 1 ) == "Free For All (Random, Random order)", "order label: Random says 'order' (the order applies only if Random draws Gun game)" );
+	Check( PlayKindOrderLabel( GamePlay::TeamDeathmatch, 1, -1 ) == "Team Deathmatch (Gun game)" && PlayKindOrderLabel( GamePlay::TeamDeathmatch, 0, 0 ) == "Team Deathmatch (Default)" && PlayKindOrderLabel( GamePlay::Zombie, 1, 0 ) == "Zombie (Survivor)" && PlayKindOrderLabel( GamePlay::TeamDeathmatch, 1, 5 ) == "Team Deathmatch (Gun game)" && PlayKindOrderLabel( GamePlay::Ghost, 1, 0 ).empty(), "order label: no order, a Default kind, Zombie and a bad order fall back to the kind label" );
+	std::string label;
+	Check( SplitPlayLabel( "de_dust2|Dusk|Rain~Team Deathmatch (Gun game, Sequential)", label ) == "de_dust2|Dusk|Rain" && label == "Team Deathmatch (Gun game, Sequential)", "split label: a Gun game label with an order is recognised" );
+	Check( SplitPlayLabel( "x~Free For All (Random, Sequential order)", label ) == "x" && label == "Free For All (Random, Sequential order)", "split label: a Random label with an order is recognised" );
+	Check( SplitPlayLabel( "x~Free For All (Random, Sequential)", label ) == "x~Free For All (Random, Sequential)" && label.empty() && SplitPlayLabel( "x~Team Deathmatch (Default, Random)", label ) == "x~Team Deathmatch (Default, Random)", "split label: an unknown order label is left alone" );
+}
+
 void TestPlayRows()
 {
 	using tf_create_server::GamePlay;
@@ -670,7 +768,7 @@ void TestPlayRows()
 	Check( two.n == 2 && two.row[0].playOption == 1 && two.row[0].firstKind == 0 && two.row[1].playOption == 2 && two.row[1].firstKind == 3, "play rows: plays without Zombie give two rows starting at kind position 0" );
 	const PlayRows none = MakePlayRows( { GamePlay::Default, GamePlay::Ghost } );
 	Check( none.n == 0 && none.playCount == 2, "play rows: no play with kinds, no row" );
-	Check( PlayContext( "Default", r ) == "Default|5|4:4,1:3,2:3" && PlayContext( "Ghost", none ) == "Ghost", "play rows: the context text; no row is the plain name" );
+	Check( PlayContext( "Default", r ) == "Default|5|4:4,1:3,2:3|1:2,2:2" && PlayContext( "Ghost", none ) == "Ghost", "play rows: the context text; no row is the plain name" );
 	PlayRows back; std::string name;
 	Check( ParsePlayRows( "Default|5|4:4,1:3,2:3", 15, FifteenOptions(), name, back ) && name == "Default" && back.playCount == 5 && back.n == 3 && back.row[1].firstKind == 4 && back.row[2].firstKind == 7, "play rows: the three-part context round trips" );
 	std::vector<std::string> nine( FifteenOptions().begin(), FifteenOptions().begin() + 9 );
@@ -742,29 +840,46 @@ void TestPlayKindLabel()
 	Check( SplitPlayLabel( "x~Team Deathmatch (Nope)", label ) == "x~Team Deathmatch (Nope)" && label.empty(), "split label: an unknown label is left alone" );
 }
 
-void TestPlayStageWorstCase()
+void TestPlayStageWorstCase19()
 {
+	using tf_create_server::GamePlay;
 	const PlayRows r = MakePlayRows( FivePlays());
-	std::vector<std::string> opts = FifteenOptions();
+	std::vector<std::string> opts = NineteenOptions();
 	const std::string ctx = PlayContext( "Team Deathmatch", r );
-	int counts[15] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 };
-	unsigned char buf[192];
-	const int len = Encode( Stage::Play, 8.0f, PackWeatherVote( 2, 6 ), 0, counts, 15, &ctx, &opts, buf, sizeof( buf ));
+	int counts[19];
+	for( int i = 0; i < 19; i++ )
+		counts[i] = i + 1;
+	unsigned char buf[kMaxMessageBytes];
+	const int len = Encode( Stage::Play, 8.0f, PackPlayVote( 2, 3, 2 ), 0, counts, 19, &ctx, &opts, buf, sizeof( buf ));
 	Stage s; float secs; int my, win; std::vector<int> c; bool strs; std::string cx; std::vector<std::string> o;
-	Check( len > 0 && len <= 192 && len <= 177 && Decode( buf, len, s, secs, my, win, c, strs, cx, o ) && s == Stage::Play && o == opts && c.size() == 15 && cx == ctx && c[14] == 15, "play stage: 5 plays + 10 kinds encode and decode within 192 bytes (worst case 177)" );
-	int pp, kp;
-	UnpackWeatherVote( (unsigned char)my, pp, kp );
-	Check( pp == 2 && kp == 6, "play stage: the packed myVote carries a kind position above the Zombie row" );
+	Check( kMaxMessageBytes == 256 && len == 225 && Decode( buf, len, s, secs, my, win, c, strs, cx, o ) && s == Stage::Play && o == opts && c.size() == 19 && cx == ctx && c[18] == 19, "play stage: 5 plays + 10 kinds + 4 order tiles encode and decode in 225 bytes (the worst case, 31 to spare of 256)" );
+	int pp, kp, op;
+	UnpackPlayVote( (unsigned char)my, pp, kp, op );
+	Check( pp == 2 && kp == 3 && op == 2, "play stage: the packed myVote carries the play, the kind within its row and the order" );
 	std::vector<std::string> many = opts;
 	many.push_back( "x" );
-	Check( Encode( Stage::Play, 1.0f, 0, 0, counts, 16, &ctx, &many, buf, sizeof( buf )) < 0, "play stage: sixteen options are refused" );
+	Check( Encode( Stage::Play, 1.0f, 0, 0, counts, 20, &ctx, &many, buf, sizeof( buf )) < 0, "play stage: twenty options are refused" );
 	std::string text = "4 2 80 0 0";
-	for( int i = 1; i <= 15; i++ )
+	for( int i = 1; i <= 19; i++ )
 		text += " " + std::to_string( i );
 	State st;
-	Check( ParseStateText( text.c_str(), st ) && st.counts.size() == 15 && st.counts[14] == 15, "play stage: the state text parses 15 counts" );
-	Check( !ParseStateText(( text + " 16" ).c_str(), st ), "play stage: the state text refuses 16 counts" );
-	Check( kMaxStageOptions == 15 && kMaxPlayStageOptions == kMaxPlayOptions + kZombieKinds + 2 * kDeathmatchKinds, "play stage: kMaxStageOptions is the larger of the Play and the Weather stage" );
+	Check( ParseStateText( text.c_str(), st ) && st.counts.size() == 19 && st.counts[18] == 19, "play stage: the state text parses 19 counts" );
+	Check( !ParseStateText(( text + " 20" ).c_str(), st ), "play stage: the state text refuses 20 counts" );
+	Check( kMaxStageOptions == 19 && kMaxPlayStageOptions == kMaxPlayOptions + kZombieKinds + 2 * kDeathmatchKinds + kMaxOrderRows * kGunGameOrders, "play stage: kMaxStageOptions is the larger of the Play and the Weather stage" );
+}
+
+// P15dc.2 (D2.6): six map names of the longest length with the longest voted label as the context fit the message buffer
+void TestMapStageLongLabel()
+{
+	unsigned char buf[kMaxMessageBytes];
+	std::vector<std::string> six;
+	for( int i = 0; i < 6; i++ )
+		six.push_back( std::string( kMaxNameChars, (char)( 'a' + i )));
+	const int sc[6] = { 1, 2, 3, 4, 5, 6 };
+	const std::string ctx = PlayKindOrderLabel( GamePlay::TeamDeathmatch, 2, 0 );
+	const int len = Encode( Stage::Map, 12.0f, 1, 0, sc, 6, &ctx, &six, buf, sizeof( buf ));
+	Stage s; float secs; int my, win; std::vector<int> c; bool strs; std::string cx; std::vector<std::string> o;
+	Check( ctx == "Team Deathmatch (Random, Sequential order)" && len > 0 && len <= kMaxMessageBytes && Decode( buf, len, s, secs, my, win, c, strs, cx, o ) && o == six && cx == ctx, "map stage: six names of 23 characters and the longest voted label fit the message buffer" );
 }
 
 void TestMapVoteSelfTest_f( void )
@@ -775,7 +890,13 @@ void TestMapVoteSelfTest_f( void )
 	TestPlayVoterDoneRows();
 	TestTallyKindRow();
 	TestPlayKindLabel();
-	TestPlayStageWorstCase();
+	TestPlayStageWorstCase19();
+	TestMapStageLongLabel();
+	TestOrderRows();
+	TestPackPlayVote();
+	TestPlayVoterDoneOrder();
+	TestTallyOrderRow();
+	TestKindOrderLabel();
 	TestPlayVoterDone();
 	TestTallyZombieKind();
 	TestPlayStageEncode();

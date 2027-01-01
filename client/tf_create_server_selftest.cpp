@@ -643,6 +643,60 @@ void TestDeathmatchTypeRow( void )
 	Check( ok, "DeathmatchTypeRow: the kind leaves `settings` (8 names, spectate last), `weather` and the Zombie type unchanged" );
 }
 
+// P15dc.2 (D2.1): the Weapon order row (Sequential / Random) under the Sub game play row
+void TestGunGameOrderRow( void )
+{
+	using tf_deathmatch_type::DeathmatchType;
+	using tf_gungame_order::Order;
+	bool shownOk = true;
+	for( int g = 0; g < (int)GamePlay::Count; g++ )
+		for( int t = 0; t < (int)DeathmatchType::Count; t++ )
+		{
+			const bool want = ( g == (int)GamePlay::TeamDeathmatch || g == (int)GamePlay::FreeForAll ) && t != (int)DeathmatchType::Default;
+			if( GunGameOrderRowShown( (GamePlay)g, (DeathmatchType)t ) != want )
+				shownOk = false;
+		}
+	Check( shownOk, "GunGameOrderRow: shown for Team Deathmatch and Free For All with Gun game or Random, hidden with Default and for Default, Ghost and Zombie" );
+	Check( tf_gungame_order::FromSaved( "" ) == Order::Random && tf_gungame_order::FromSaved( nullptr ) == Order::Random && tf_gungame_order::FromSaved( "bogus" ) == Order::Random && tf_gungame_order::FromSaved( "sequential" ) == Order::Sequential, "GunGameOrderRow: nothing saved or an unknown word is Random" );
+	GameForm f = { "T", GamePlay::TeamDeathmatch, "de_dust2_cz", 5, 8, "", "3:00", 100, 10, true, 1 };
+	Check( f.gungameOrder == Order::Random, "GunGameOrderRow: a form built without the row is Random" );
+	f.deathmatchType = DeathmatchType::GunGame;
+	f.gungameOrder = Order::Sequential;
+	GamePlan p;
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && p.gungameOrder.name == "tf_gungame_order" && p.gungameOrder.value == "sequential", "GunGameOrderRow: a Team Deathmatch Gun game form with Sequential sends tf_gungame_order sequential" );
+	f.play = GamePlay::FreeForAll; f.deathmatchType = DeathmatchType::Random; f.gungameOrder = Order::Random;
+	GamePlan pf;
+	Check( PlanGame( f, true, pf ) == StartCheck::Ok && pf.gungameOrder.value == "random", "GunGameOrderRow: a Free For All Random form with Random sends random" );
+	f.play = GamePlay::FreeForAll; f.deathmatchType = DeathmatchType::Random; f.gungameOrder = Order::Sequential;
+	GamePlan pr;
+	Check( PlanGame( f, true, pr ) == StartCheck::Ok && pr.gungameOrder.value == "sequential", "GunGameOrderRow: Random sub game play keeps the chosen order (it applies if Random draws Gun game)" );
+	f.play = GamePlay::TeamDeathmatch; f.deathmatchType = DeathmatchType::Default; f.gungameOrder = Order::Sequential;
+	GamePlan pd;
+	Check( PlanGame( f, true, pd ) == StartCheck::Ok && pd.gungameOrder.value == "random", "GunGameOrderRow: a Default sub game play hides the row: random is sent (the saved Sequential is kept by the menu)" );
+	bool ok = true;
+	for( int g = 0; g < (int)GamePlay::Count; g++ )
+	{
+		f.play = (GamePlay)g; f.deathmatchType = DeathmatchType::GunGame; f.gungameOrder = Order::Sequential;
+		GamePlan q;
+		const bool shown = f.play == GamePlay::TeamDeathmatch || f.play == GamePlay::FreeForAll;
+		if( PlanGame( f, true, q ) != StartCheck::Ok || q.gungameOrder.value != ( shown ? "sequential" : "random" )) ok = false;
+	}
+	Check( ok, "GunGameOrderRow: Default, Ghost (and Zombie) forms send random whatever the row holds" );
+	f.play = GamePlay::TeamDeathmatch; f.deathmatchType = DeathmatchType::GunGame; f.gungameOrder = (Order)77;
+	GamePlan bad;
+	Check( PlanGame( f, true, bad ) == StartCheck::Ok && bad.gungameOrder.value == "random", "GunGameOrderRow: an out-of-range order is Random" );
+	f.gungameOrder = Order::Sequential;
+	GamePlan s1;
+	PlanGame( f, true, s1 );
+	f.gungameOrder = Order::Random;
+	GamePlan s2;
+	PlanGame( f, true, s2 );
+	ok = s1.settings.size() == s2.settings.size() && s1.settings.size() == 8 && s1.settings.back().name == "tf_spectate_mode" && s1.weather.size() == 2 && s1.deathmatchType.value == "gungame";
+	for( size_t k = 0; ok && k < s1.settings.size(); k++ )
+		if( s1.settings[k].name != s2.settings[k].name || s1.settings[k].value != s2.settings[k].value ) ok = false;
+	Check( ok, "GunGameOrderRow: the order leaves `settings` (8 names, spectate last), `weather` and the kind unchanged" );
+}
+
 // P15cr.5: the Zombie type row
 void TestZombieTypeRow( void )
 {
@@ -692,6 +746,7 @@ void CreateServerSelfTest_f( void )
 	g_passed = g_failed = 0;
 	TestZombieTypeRow();	// P15cr.5
 	TestDeathmatchTypeRow();	// P15cz.3
+	TestGunGameOrderRow();	// P15dc.2
 	TestModes();
 	TestDefaultPlay();
 	TestSaved();

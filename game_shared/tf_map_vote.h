@@ -26,14 +26,17 @@ constexpr int kMaxMapOptions = 6, kMaxPlayOptions = 5, kMaxVoters = 32;
 constexpr int kMaxOptions = kMaxMapOptions;	// the most options of the Map and Show stages
 constexpr int kZombieKinds = (int)tf_zombie_type::ZombieType::Count;	// P15cr.5: Classic, Survivor, Nemesis (P15cs.1), Mix (tf_zombie_type order), the second row of the Play stage under the Zombie tile
 constexpr int kDeathmatchKinds = (int)tf_deathmatch_type::DeathmatchType::Count;	// P15cz.3: Default, Gun game, Random (tf_deathmatch_type order), the kind row under the Team Deathmatch and the Free For All tiles
+constexpr int kGunGameOrders = (int)tf_gungame_order::Order::Count;	// P15dc.2 (D2.3): Sequential, Random (tf_gungame_order order), the order row under the Team Deathmatch and the Free For All tiles
+constexpr int kMaxOrderRows = 2;	// P15dc.2: the Team Deathmatch order row and the Free For All order row
 constexpr int kMaxKindRows = 3;	// P15cz.3: the Zombie row, the Team Deathmatch row, the Free For All row
-constexpr int kMaxPlayStageOptions = kMaxPlayOptions + kZombieKinds + 2 * kDeathmatchKinds;	// P15cr.5, P15cz.3: the most options of the Play stage (5 plays + 4 Zombie kinds + 2 x 3 deathmatch kinds = 15)
+constexpr int kMaxPlayStageOptions = kMaxPlayOptions + kZombieKinds + 2 * kDeathmatchKinds + kMaxOrderRows * kGunGameOrders;	// P15cr.5, P15cz.3, P15dc.2: the most options of the Play stage (5 plays + 4 Zombie kinds + 2 x 3 deathmatch kinds + 2 x 2 order tiles = 19)
+constexpr int kMaxMessageBytes = 256;	// P15dc.2 (D2.6): the TFVote send buffer (was 192); the worst Play stage message is 225 bytes
 constexpr int kMaxWeatherTimes = 5, kMaxWeatherKinds = 6;	// P15ck.9: Random, Original, Dawn, Dusk, Night; Random, Clear, Rain, Snow, Fog, Thunderstorm
 constexpr int kMaxWeatherOptions = kMaxWeatherTimes + kMaxWeatherKinds;	// the most options of the Weather stage (the two rows in one list)
 constexpr int kMaxStageOptions = kMaxPlayStageOptions > kMaxWeatherOptions ? kMaxPlayStageOptions : kMaxWeatherOptions;	// P15cz.3: the most options (counts) of any stage: fixed arrays that hold a stage's counts use this
 constexpr float kWeatherSeconds = 10.0f;	// P15ck.9
 constexpr float kTeamSeconds = 10.0f;	// P15cn.1
-constexpr int kMaxNameChars = 23;	// a map name longer than this is not offered (the message holds at most 192 bytes: 6 names, the context and the counts fit)
+constexpr int kMaxNameChars = 23;	// a map name longer than this is not offered (the message holds at most kMaxMessageBytes bytes: 6 names, the context and the counts fit)
 // P15ck.9: Weather = 6 and P15cn.1: Team = 7 are appended so the old wire values stay; they run between Map and Show, so NEVER compare stages with < or >: use Order()
 enum class Stage : unsigned char { None = 0, Result, Play, Map, Show, Finished, Weather, Team };
 const char *StageName( Stage s );	// "none", "result", "play", "map", "show", "finished", "weather", "team"; "" out of range
@@ -90,21 +93,39 @@ const char *ZombieKindWhyName( ZombieKindWhy w );	// "votes", "tie-random", "non
 // play pick, n > playCount the kind pick at the global kind position n - playCount - 1. The context is "<current play name>|<playCount>|<rows>", <rows> = "<play option index>:<kind count>" per row
 // in kind order (Zombie, Team Deathmatch, Free For All), comma separated ("Default|5|4:4,1:3,2:3"); no row: the plain play name.
 struct PlayRow { int playOption; int kindCount; int firstKind; };	// firstKind: the global kind position of the row's first tile (0-based, after the plays)
-struct PlayRows { int playCount = -1; int n = 0; PlayRow row[kMaxKindRows] = { { -1, 0, 0 }, { -1, 0, 0 }, { -1, 0, 0 } }; };
+// P15dc.2 (D2.3): after the kind rows come the order rows (one per offered Team Deathmatch / Free For All play, 2 tiles: Sequential, Random); an order row's firstKind is counted after every kind tile,
+// so the option index of any tile after the plays is playCount + firstKind + k
+struct PlayRows { int playCount = -1; int n = 0; PlayRow row[kMaxKindRows] = { { -1, 0, 0 }, { -1, 0, 0 }, { -1, 0, 0 } };
+	int orderN = 0; PlayRow order[kMaxOrderRows] = { { -1, 0, 0 }, { -1, 0, 0 } }; };
 int KindCountFor( tf_create_server::GamePlay g );	// Zombie 4, Team Deathmatch 3, Free For All 3, else 0
 PlayRows MakePlayRows( const std::vector<tf_create_server::GamePlay> &plays );	// the rows of the offered plays, in the order above
-std::string PlayContext( const std::string &currentPlayName, const PlayRows &rows );	// the three-part context; the plain name when there is no row
+std::string PlayContext( const std::string &currentPlayName, const PlayRows &rows );	// the three-part context, a fourth part "<play option>:2,..." (P15dc.2, D2.4) when there are order rows; the plain name when there is no row
 // the context of a Play stage with optionCount options (`options` = the option texts, used to find the Zombie tile of an old two-part context): false for a bad context (the outputs are cleared)
 // also accepts the P15cr.5 two-part context (one Zombie row, kind count from the option count, as PlayKindCount) and a context with no '|' (no row, playCount -1)
 bool ParsePlayRows( const std::string &ctx, int optionCount, const std::vector<std::string> &options, std::string &currentPlayName, PlayRows &rows );
 int RowOfPlay( const PlayRows &rows, int playPick );	// the row index of a 0-based play pick, -1 none
 int RowOfKind( const PlayRows &rows, int kindPos );	// the row index a global kind position lies in, -1 none
-bool PlayVoterDone( int playPick, int kindPos, const PlayRows &rows );	// a play pick, and a kind pick in its row when the play has a row (0-based picks, -1 none; D3.7)
+bool PlayVoterDone( int playPick, int kindPos, const PlayRows &rows );	// a play pick, and a kind pick in its row when the play has a row (0-based picks, -1 none; D3.7); the kind rows only (P15cz)
 enum class KindWhy : unsigned char { Votes = 0, TieRandom, None };
 struct KindTally { bool voted; int kind; KindWhy why; int counts[kZombieKinds]; };	// kind: the index within the row
 // the kinds of the voters whose play pick is the row's play; a kind pick outside the row (or none) counts for noPickKind (an index within the row); most votes wins, a tie at random (roll in [0, 1)); voted false with no voter
 KindTally TallyKindRow( const PlayRow &row, const int *playVotes, const int *kindPos, int voters, int noPickKind, float roll );
 const char *KindWhyName( KindWhy w );	// "votes", "tie-random", "none"
+// ---- P15dc.2: the order row (Sequential / Random) under the Team Deathmatch and Free For All tiles ----
+int TotalKinds( const PlayRows &rows );	// the kind tiles of every row
+int KindInRowOf( const PlayRows &rows, int playPick, int kindPos );	// the kind index within the row of the play's kind pick (0-based), -1 when the pick is none or outside that play's row
+int OrderRowOfPlay( const PlayRows &rows, int playPick );	// the order row index of a 0-based play pick, -1 none
+int OrderRowOfPos( const PlayRows &rows, int pos );	// the order row a global tile position lies in (firstKind .. firstKind + 1), -1 none
+bool OrderRowShown( tf_create_server::GamePlay g, int kindInRow );	// Team Deathmatch / Free For All and the kind (0-based in the row) is Gun game or Random
+unsigned char PackPlayVote( int playPick, int kindInRow, int orderPick );	// D2.5: bits 0-2 the play (0 none, 1..5), bits 3-5 the kind within the play's row (0 none, 1..4), bits 6-7 the order (0 none, 1 Sequential, 2 Random); a value out of range packs as none
+void UnpackPlayVote( unsigned char v, int &playPick, int &kindInRow, int &orderPick );
+// D2.7: a play pick; a kind pick in its row when the play has one; an order pick (a global tile position, -1 none) in its order row when the play has an order row and the kind is Gun game or Random
+bool PlayVoterDone( int playPick, int kindPos, int orderPick, const PlayRows &rows );
+struct OrderTally { bool voted; tf_gungame_order::Order order; KindWhy why; int counts[kGunGameOrders]; };
+// D2.8: the voters whose play pick is the order row's play and whose kind pick is Gun game, Random or none (none counts Random) vote; an order pick that is none or outside the row counts Random;
+// the most votes wins, a tie at random (roll in [0, 1)); voted false with no such voter (the host's setting then decides). orderPicks and kindPos are global tile positions (-1 none)
+OrderTally TallyOrderRow( const PlayRows &rows, int orderRow, const int *playVotes, const int *kindPos, const int *orderPicks, int voters, float roll );
+std::string PlayKindOrderLabel( tf_create_server::GamePlay g, int kind, int order );	// D2.9: "Team Deathmatch (Gun game, Sequential)", "Free For All (Random, Sequential order)"; order -1 or a kind with no order: PlayKindLabel
 const char *PlayKindName( tf_create_server::GamePlay g, int kind );	// the tile text of a kind (Zombie: Classic ..., Team Deathmatch / Free For All: Default, Gun game, Random); "" when g has no row or kind is out of range
 std::string PlayKindLabel( tf_create_server::GamePlay g, int kind );	// "Team Deathmatch (Gun game)", "Free For All (Random)", "Zombie (Survivor)"; "" when g has no row or kind is out of range
 std::string PlayLabel( tf_create_server::GamePlay g, bool typeVoted, tf_zombie_type::ZombieType t );	// "Zombie (Survivor)" for a Zombie result with a voted type, else the game play name

@@ -61,6 +61,7 @@ struct State
 	std::string context;
 	int winner = -1;	// the winning option of the stage that just closed (1-based on the wire)
 	int votes[kMaxVoters + 1];	// by entity index: the option index, -1 = none (the Weather stage: the pick in the Time of day row)
+	int orderVotes[kMaxVoters + 1];	// P15dc.2 (D2.5): the Play stage: the global tile position of the order pick (Sequential / Random), -1 = none
 	int kindVotes[kMaxVoters + 1];	// the Weather stage: the pick in the Weather row (index in the kinds), -1 = none; the Play stage (P15cz.3): the global kind position, -1 = none
 	bool gone[kMaxVoters + 1];	// disconnected during the vote
 	float lastSend = 0.0f;
@@ -79,6 +80,11 @@ struct State
 	tf_deathmatch_type::DeathmatchType dmType = tf_deathmatch_type::kDefaultType;
 	std::string dmWhy = "none";	// votes, tie-random, none (for tf_test_mapvote)
 	int dmCounts[kDeathmatchKinds] = { 0, 0, 0 };
+	// P15dc.2 (D2.8): the weapon order the winning Team Deathmatch / Free For All voters took (only when the voted kind is Gun game or Random)
+	bool orderVoted = false;
+	tf_gungame_order::Order order = tf_gungame_order::kDefaultOrder;
+	std::string orderWhy = "none";	// votes, tie-random, none, kind-default (for tf_test_mapvote)
+	int orderCounts[kGunGameOrders] = { 0, 0 };
 	std::string result[2];	// the winners by stage (play, map) for tf_test_mapvote check
 	std::string resultWhy[2];
 	// P15ck.9: the Weather stage (after the map; not run when the host's weather is Off)
@@ -107,7 +113,7 @@ void ClearVotes( void )
 {
 	for( int i = 0; i <= kMaxVoters; i++ )
 	{
-		g.votes[i] = g.kindVotes[i] = -1;
+		g.votes[i] = g.kindVotes[i] = g.orderVotes[i] = -1;
 		g.teamOrder[i] = 0;
 	}
 }
@@ -176,7 +182,7 @@ int CountHumans( int *voted )
 			else if( g.playKinds )
 			{
 				// P15cr.5, P15cz.3: a play pick, and a kind pick in its row too when the play has a row (Zombie, Team Deathmatch, Free For All)
-				if( g.votes[i] >= 0 && g.votes[i] < (int)g.plays.size() && PlayVoterDone( g.votes[i], g.kindVotes[i], g.rows ))
+				if( g.votes[i] >= 0 && g.votes[i] < (int)g.plays.size() && PlayVoterDone( g.votes[i], g.kindVotes[i], g.orderVotes[i], g.rows ))
 					v++;
 			}
 			else if( g.votes[i] >= 0 && g.votes[i] < (int)g.options.size())
@@ -211,6 +217,9 @@ void Counts( int *counts )
 				counts[g.votes[i]]++;
 			if( g.kindVotes[i] >= 0 && g.votes[i] >= 0 && RowOfKind( g.rows, g.kindVotes[i] ) == RowOfPlay( g.rows, g.votes[i] ) && plays + g.kindVotes[i] < (int)g.options.size())
 				counts[plays + g.kindVotes[i]]++;	// P15cz.3: only a kind pick inside the row of the voter's own play counts
+			if( g.orderVotes[i] >= 0 && g.votes[i] >= 0 && OrderRowOfPos( g.rows, g.orderVotes[i] ) == OrderRowOfPlay( g.rows, g.votes[i] ) && OrderRowOfPos( g.rows, g.orderVotes[i] ) >= 0
+				&& OrderRowShown( g.plays[g.votes[i]], KindInRowOf( g.rows, g.votes[i], g.kindVotes[i] )) && plays + g.orderVotes[i] < (int)g.options.size())
+				counts[plays + g.orderVotes[i]]++;	// P15dc.2: an order pick counts only inside the order row of the voter's play while his kind is Gun game or Random
 		}
 		else if( g.votes[i] >= 0 && g.votes[i] < (int)g.options.size())
 			counts[g.votes[i]]++;
@@ -231,7 +240,7 @@ std::string VotedKindLabel( void )
 	if( g.winnerPlay == GamePlay::Zombie && g.zombieTypeVoted )
 		return PlayKindLabel( GamePlay::Zombie, (int)g.zombieType );
 	if(( g.winnerPlay == GamePlay::TeamDeathmatch || g.winnerPlay == GamePlay::FreeForAll ) && g.dmTypeVoted )
-		return PlayKindLabel( g.winnerPlay, (int)g.dmType );
+		return PlayKindOrderLabel( g.winnerPlay, (int)g.dmType, g.orderVoted ? (int)g.order : -1 );	// P15dc.2: "Team Deathmatch (Gun game, Sequential)" when an order was voted
 	return "";
 }
 
@@ -285,9 +294,17 @@ void SendTo( CBasePlayer *pl, Stage s, float now, bool strings )
 	int mine = ( idx >= 1 && idx <= kMaxVoters && g.votes[idx] >= 0 ) ? g.votes[idx] + 1 : 0;
 	if( s == Stage::Weather )	// the two picks in one byte (tf_map_vote::PackWeatherVote)
 		mine = ( idx >= 1 && idx <= kMaxVoters ) ? PackWeatherVote( g.votes[idx] >= 0 ? g.votes[idx] + 1 : 0, g.kindVotes[idx] >= 0 ? g.kindVotes[idx] + 1 : 0 ) : 0;
-	else if( s == Stage::Play && g.playKinds )	// P15cr.5: the play pick and the kind pick in one byte, like the Weather stage
-		mine = ( idx >= 1 && idx <= kMaxVoters ) ? PackWeatherVote( g.votes[idx] >= 0 ? g.votes[idx] + 1 : 0, g.kindVotes[idx] >= 0 ? g.kindVotes[idx] + 1 : 0 ) : 0;
-	unsigned char buf[192];
+	else if( s == Stage::Play && g.playKinds )	// P15cr.5, P15dc.2 (D2.5): the play pick, the kind pick within the play's row and the order pick within its order row in one byte (PackPlayVote)
+	{
+		mine = 0;
+		if( idx >= 1 && idx <= kMaxVoters )
+		{
+			const int k = KindInRowOf( g.rows, g.votes[idx], g.kindVotes[idx] );
+			const int o = OrderRowOfPos( g.rows, g.orderVotes[idx] );
+			mine = PackPlayVote( g.votes[idx] >= 0 ? g.votes[idx] + 1 : 0, k >= 0 ? k + 1 : 0, o >= 0 && o == OrderRowOfPlay( g.rows, g.votes[idx] ) ? g.orderVotes[idx] - g.rows.order[o].firstKind + 1 : 0 );
+		}
+	}
+	unsigned char buf[kMaxMessageBytes];
 	const int n = (int)g.options.size();
 	std::string context = g.context;
 	if( s == Stage::Show )	// P15cn.1: the team decided for this player (nothing before P15cn.2 decides one)
@@ -350,6 +367,9 @@ void EnterPlay( float now )
 		for( int r = 0; r < g.rows.n; r++ )
 			for( int k = 0; k < g.rows.row[r].kindCount; k++ )
 				g.options.push_back( PlayKindName( g.plays[g.rows.row[r].playOption], k ));
+		for( int r = 0; r < g.rows.orderN; r++ )	// P15dc.2 (D2.3): then the order tiles (Sequential, Random) of the Team Deathmatch and Free For All rows
+			for( int k = 0; k < g.rows.order[r].kindCount; k++ )
+				g.options.push_back( tf_gungame_order::Label( (tf_gungame_order::Order)k ));
 	}
 	g.winner = -1;
 	ClearVotes();
@@ -361,11 +381,12 @@ void Close( int slot, Stage s, const char *why )
 {
 	const int cur = ( s == Stage::Play ) ? (int)( std::find( g.plays.begin(), g.plays.end(), g.current ) - g.plays.begin()) : -1;
 	const int currentOption = ( cur >= 0 && cur < (int)g.plays.size()) ? cur : -1;
-	int votes[kMaxVoters], kinds[kMaxVoters];
+	int votes[kMaxVoters], kinds[kMaxVoters], orders[kMaxVoters];
 	for( int i = 0; i < kMaxVoters; i++ )
 	{
 		votes[i] = IsHuman( i + 1 ) ? g.votes[i + 1] : -1;
 		kinds[i] = IsHuman( i + 1 ) ? g.kindVotes[i + 1] : -1;
+		orders[i] = IsHuman( i + 1 ) ? g.orderVotes[i + 1] : -1;
 	}
 	int counts[kMaxStageOptions] = {};
 	Counts( counts );
@@ -399,6 +420,9 @@ void Close( int slot, Stage s, const char *why )
 		// P15cz.3: Team Deathmatch or Free For All won on its total: the kind with the most votes among its voters (a voter with no kind counts for Random; a tie at random)
 		g.dmTypeVoted = false;
 		g.dmWhy = "none";
+		g.orderVoted = false;
+		g.orderWhy = "none";
+		g.orderCounts[0] = g.orderCounts[1] = 0;
 		const GamePlay won = r.winner >= 0 && r.winner < (int)g.plays.size() ? g.plays[r.winner] : GamePlay::Default;
 		if( won == GamePlay::TeamDeathmatch || won == GamePlay::FreeForAll )
 		{
@@ -413,6 +437,20 @@ void Close( int slot, Stage s, const char *why )
 					g.dmCounts[k] = kt.counts[k];
 			}
 			ALERT( at_console, "TFVOTE deathmatch-type play=%s type=%s counts=%d,%d,%d why=%s\n", won == GamePlay::TeamDeathmatch ? "tdm" : "ffa", g.dmTypeVoted ? tf_deathmatch_type::Word( g.dmType ) : "none", g.dmCounts[0], g.dmCounts[1], g.dmCounts[2], g.dmWhy.c_str());
+			// P15dc.2 (D2.8): the weapon order among the voters of that play, only when the voted kind is Gun game or Random (a voted Default hands no order)
+			const int orow = OrderRowOfPlay( g.rows, r.winner );
+			if( g.dmTypeVoted && orow >= 0 && ( g.dmType == tf_deathmatch_type::DeathmatchType::GunGame || g.dmType == tf_deathmatch_type::DeathmatchType::Random ))
+			{
+				const OrderTally ot = TallyOrderRow( g.rows, orow, votes, kinds, orders, kMaxVoters, Roll());
+				g.orderVoted = ot.voted;
+				g.order = ot.order;
+				g.orderWhy = KindWhyName( ot.why );
+				for( int k = 0; k < kGunGameOrders; k++ )
+					g.orderCounts[k] = ot.counts[k];
+			}
+			else if( g.dmTypeVoted )
+				g.orderWhy = "kind-default";
+			ALERT( at_console, "TFVOTE gungame-order play=%s order=%s counts=%d,%d why=%s\n", won == GamePlay::TeamDeathmatch ? "tdm" : "ffa", g.orderVoted ? tf_gungame_order::Word( g.order ) : "none", g.orderCounts[0], g.orderCounts[1], g.orderWhy.c_str());
 		}
 	}
 }
@@ -717,6 +755,7 @@ FrameResult Frame( float now, Outcome &out )
 	out.tfMode = tf_create_server::ModeSetting( tf_create_server::ModeFor( g.winnerPlay ));
 	out.weatherVote = g.weatherStage ? g.weatherVote : "";
 	out.zombieTypeVote = ( g.zombieTypeVoted && g.winnerPlay == GamePlay::Zombie ) ? tf_zombie_type::Word( g.zombieType ) : "";	// P15cr.5
+	out.gungameOrderVote = ( g.orderVoted && g.dmTypeVoted && ( g.winnerPlay == GamePlay::TeamDeathmatch || g.winnerPlay == GamePlay::FreeForAll )) ? tf_gungame_order::Word( g.order ) : "";	// P15dc.2
 	out.deathmatchTypeVote = ( g.dmTypeVoted && ( g.winnerPlay == GamePlay::TeamDeathmatch || g.winnerPlay == GamePlay::FreeForAll )) ? tf_deathmatch_type::Word( g.dmType ) : "";	// P15cz.3
 	out.teamPlan = tf_team_vote_server::Plan();
 	if( g.teamRan && g.teamFinished )
@@ -753,6 +792,13 @@ bool TryVote( CBasePlayer *pl, int option )
 		why = "closed";
 	else if( option < 1 || option > (int)g.options.size() || idx < 1 || idx > kMaxVoters )
 		why = "range";
+	else if( g.stage == Stage::Play && g.playKinds && option > (int)g.plays.size() && option - (int)g.plays.size() - 1 >= TotalKinds( g.rows ))
+	{
+		// P15dc.2 (D2.5): an order pick is accepted only in the order row of the voter's play pick and while his kind pick there is Gun game or Random
+		const int pos = option - (int)g.plays.size() - 1;
+		if( OrderRowOfPos( g.rows, pos ) < 0 || OrderRowOfPos( g.rows, pos ) != OrderRowOfPlay( g.rows, g.votes[idx] ) || !OrderRowShown( g.plays[g.votes[idx]], KindInRowOf( g.rows, g.votes[idx], g.kindVotes[idx] )))
+			why = "no-order-row";
+	}
 	else if( g.stage == Stage::Play && g.playKinds && option > (int)g.plays.size() && RowOfKind( g.rows, option - (int)g.plays.size() - 1 ) != RowOfPlay( g.rows, g.votes[idx] ))
 		why = RowOfKind( g.rows, option - (int)g.plays.size() - 1 ) >= 0 && g.rows.row[RowOfKind( g.rows, option - (int)g.plays.size() - 1 )].playOption == g.zombieOption ? "no-zombie" : "no-kind-row";	// P15cr.5, P15cz.3: a kind pick is accepted only while this voter's play pick is the play of that kind row
 	if( why )
@@ -779,8 +825,14 @@ bool TryVote( CBasePlayer *pl, int option )
 			if( RowOfKind( g.rows, g.kindVotes[idx] ) != RowOfPlay( g.rows, g.votes[idx] ))
 				g.kindVotes[idx] = -1;
 		}
+		else if( option - plays - 1 >= TotalKinds( g.rows ))
+			g.orderVotes[idx] = option - plays - 1;	// P15dc.2: an order pick
 		else
 			g.kindVotes[idx] = option - plays - 1;
+		// P15dc.2 (D2.5): the order pick goes when the play moved away from its row or the kind is no longer Gun game or Random (a change between those two keeps it)
+		if( g.orderVotes[idx] >= 0 && ( OrderRowOfPos( g.rows, g.orderVotes[idx] ) != OrderRowOfPlay( g.rows, g.votes[idx] )
+			|| !OrderRowShown( g.plays[g.votes[idx]], KindInRowOf( g.rows, g.votes[idx], g.kindVotes[idx] ))))
+			g.orderVotes[idx] = -1;
 	}
 	else
 		g.votes[idx] = option - 1;
@@ -824,9 +876,9 @@ void OnDisconnect( CBasePlayer *pl )
 	if( idx < 1 || idx > kMaxVoters )
 		return;
 	g.gone[idx] = true;
-	if( g.votes[idx] >= 0 || g.kindVotes[idx] >= 0 )
+	if( g.votes[idx] >= 0 || g.kindVotes[idx] >= 0 || g.orderVotes[idx] >= 0 )
 	{
-		g.votes[idx] = g.kindVotes[idx] = -1;
+		g.votes[idx] = g.kindVotes[idx] = g.orderVotes[idx] = -1;
 		g.teamOrder[idx] = 0;
 		g.dirty = true;
 	}
@@ -937,9 +989,41 @@ void Cmd_Test_f( void )
 		Report( "dm-kind", t.voted && t.why == KindWhy::Votes && t.kind == 1 && t.counts[1] == 2, "2 Gun game -> Gun game" );
 		Report( "dm-early", !PlayVoterDone( 1, -1, rows ) && PlayVoterDone( 1, 5, rows ) && !PlayVoterDone( 1, 8, rows ) && PlayVoterDone( 0, -1, rows ) && !PlayVoterDone( -1, -1, rows ) && !PlayVoterDone( 4, -1, rows ) && PlayVoterDone( 4, 2, rows ), "a TDM voter with no kind has not voted; a kind in his row, or a play with no row, has" );
 		PlayRows back; std::string name;
-		const std::vector<std::string> opts = { "Default", "Team Deathmatch", "Free For All", "Ghost", "Zombie", "Classic", "Survivor", "Nemesis", "Mix", "Default", "Gun game", "Random", "Default", "Gun game", "Random" };
-		Report( "dm-kind", PlayContext( "Default", rows ) == "Default|5|4:4,1:3,2:3" && ParsePlayRows( PlayContext( "Default", rows ), 15, opts, name, back ) && name == "Default" && back.n == 3 && back.row[2].firstKind == 7 && RowOfKind( back, 8 ) == 2, "the Play context round trip" );
+		const std::vector<std::string> opts = { "Default", "Team Deathmatch", "Free For All", "Ghost", "Zombie", "Classic", "Survivor", "Nemesis", "Mix", "Default", "Gun game", "Random", "Default", "Gun game", "Random", "Sequential", "Random", "Sequential", "Random" };
+		Report( "dm-kind", PlayContext( "Default", rows ) == "Default|5|4:4,1:3,2:3|1:2,2:2" && ParsePlayRows( PlayContext( "Default", rows ), 19, opts, name, back ) && name == "Default" && back.n == 3 && back.row[2].firstKind == 7 && RowOfKind( back, 8 ) == 2, "the Play context round trip" );
 		Report( "dm-kind", PlayKindLabel( GamePlay::TeamDeathmatch, 1 ) == "Team Deathmatch (Gun game)" && PlayKindLabel( GamePlay::FreeForAll, 2 ) == "Free For All (Random)" && PlayKindLabel( GamePlay::Zombie, 1 ) == "Zombie (Survivor)" && PlayKindLabel( GamePlay::Ghost, 0 ).empty(), "the result labels" );
+	}
+	else if( !strcmp( a, "check" ) && CMD_ARGC() > 3 && !strcmp( CMD_ARGV( 2 ), "order" ))
+	{
+		// tf_test_mapvote check order <sequential|random|none>: the weapon order the last vote handed to the next map ("none" = no order voted)
+		const std::string want = CMD_ARGV( 3 );
+		const std::string got = ( g.orderVoted && g.dmTypeVoted && ( g.winnerPlay == GamePlay::TeamDeathmatch || g.winnerPlay == GamePlay::FreeForAll )) ? tf_gungame_order::Word( g.order ) : "none";
+		Report( "order", got == want, UTIL_VarArgs( "expected=%s got=%s why=%s counts=%d,%d", want.c_str(), got.c_str(), g.orderWhy.c_str(), g.orderCounts[0], g.orderCounts[1] ));
+	}
+	else if( !strcmp( a, "gg-order" ))
+	{
+		// P15dc.2 scripted voters (a five-play list: Default 0, TDM 1, FFA 2, Ghost 3, Zombie 4; kind tiles 0-9, order tiles 10-13): the order tally, the early-close rule, the wire packing and the labels
+		const std::vector<GamePlay> plays = { GamePlay::Default, GamePlay::TeamDeathmatch, GamePlay::FreeForAll, GamePlay::Ghost, GamePlay::Zombie };
+		const PlayRows rows = MakePlayRows( plays );
+		Report( "gg-order", rows.orderN == 2 && rows.order[0].playOption == 1 && rows.order[0].firstKind == 10 && rows.order[1].playOption == 2 && rows.order[1].firstKind == 12 && TotalKinds( rows ) == 10, "order rows: TDM 1:2 at tile 10, FFA 2:2 at tile 12" );
+		int pv[4] = { 1, 1, 1, 1 }, kv[4] = { 5, 6, -1, 4 }, ov[4] = { 10, 10, 11, -1 };	// TDM: Gun game + Sequential, Random + Sequential, no kind + Random, Default (ignored)
+		OrderTally t = TallyOrderRow( rows, 0, pv, kv, ov, 4, 0.5f );
+		Report( "gg-order", t.voted && t.why == KindWhy::Votes && t.order == tf_gungame_order::Order::Sequential && t.counts[0] == 2 && t.counts[1] == 1, "2 Sequential vs 1 Random (the no-kind voter counts, the Default voter does not)" );
+		kv[3] = 5;	// the fourth voter is a Gun game voter with no order: counts Random
+		t = TallyOrderRow( rows, 0, pv, kv, ov, 4, 0.5f );
+		Report( "gg-order", t.voted && t.why == KindWhy::TieRandom && t.counts[0] == 2 && t.counts[1] == 2, "a Gun game voter with no order counts Random: 2 / 2 tie" );
+		t = TallyOrderRow( rows, 0, pv, kv, ov, 4, 0.0f );
+		const OrderTally t2 = TallyOrderRow( rows, 0, pv, kv, ov, 4, 0.99f );
+		Report( "gg-order", t.order == tf_gungame_order::Order::Sequential && t2.order == tf_gungame_order::Order::Random, "the tie is broken by the roll" );
+		t = TallyOrderRow( rows, 1, pv, kv, ov, 4, 0.5f );
+		Report( "gg-order", !t.voted && t.why == KindWhy::None, "no Free For All voter: the host's setting" );
+		Report( "gg-order-early", !PlayVoterDone( 1, 5, -1, rows ) && PlayVoterDone( 1, 5, 10, rows ) && PlayVoterDone( 1, 4, -1, rows ) && !PlayVoterDone( 1, 5, 12, rows ) && PlayVoterDone( 0, -1, -1, rows ) && PlayVoterDone( 4, 1, -1, rows ), "a Gun game voter needs an order in his row; a Default kind, another play, a Zombie kind need none" );
+		int p, k, o;
+		UnpackPlayVote( PackPlayVote( 5, 4, 2 ), p, k, o );
+		Report( "gg-order", p == 5 && k == 4 && o == 2 && PackPlayVote( 9, 0, 0 ) == 0, "the Play vote byte round trip, a play above 7 packs as none" );
+		Report( "gg-order", PlayKindOrderLabel( GamePlay::TeamDeathmatch, 1, 0 ) == "Team Deathmatch (Gun game, Sequential)" && PlayKindOrderLabel( GamePlay::FreeForAll, 2, 0 ) == "Free For All (Random, Sequential order)" && PlayKindOrderLabel( GamePlay::FreeForAll, 2, 1 ) == "Free For All (Random, Random order)" && PlayKindOrderLabel( GamePlay::TeamDeathmatch, 0, 1 ) == "Team Deathmatch (Default)" && PlayKindOrderLabel( GamePlay::TeamDeathmatch, 1, -1 ) == "Team Deathmatch (Gun game)", "the result labels" );
+		std::string lab, ctx = SplitPlayLabel( WithPlayLabel( "de_dust2|Dusk|Rain", PlayKindOrderLabel( GamePlay::FreeForAll, 2, 0 )), lab );
+		Report( "gg-order", lab == "Free For All (Random, Sequential order)" && ctx == "de_dust2|Dusk|Rain", "SplitPlayLabel recognises the order labels" );
 	}
 	else if( !strcmp( a, "dm-zombie-both" ))
 	{
@@ -954,18 +1038,20 @@ void Cmd_Test_f( void )
 	}
 	else if( !strcmp( a, "dm-worst" ))
 	{
-		// P15cz.3 (D3.6): the largest Play stage message fits the 192 byte send buffer
+		// P15cz.3 (D3.6), P15dc.2 (D2.6): the largest Play stage message fits the 256 byte send buffer
 		const std::vector<GamePlay> plays = { GamePlay::Default, GamePlay::TeamDeathmatch, GamePlay::FreeForAll, GamePlay::Ghost, GamePlay::Zombie };
 		const PlayRows rows = MakePlayRows( plays );
 		std::vector<std::string> o;
 		for( GamePlay p : plays ) o.push_back( tf_create_server::GamePlayName( p ));
 		for( int r = 0; r < rows.n; r++ )
 			for( int k = 0; k < rows.row[r].kindCount; k++ ) o.push_back( PlayKindName( plays[rows.row[r].playOption], k ));
+		for( int r = 0; r < rows.orderN; r++ )
+			for( int k = 0; k < rows.order[r].kindCount; k++ ) o.push_back( tf_gungame_order::Label( (tf_gungame_order::Order)k ));
 		const std::string ctx = PlayContext( "Team Deathmatch", rows );
 		int counts[kMaxPlayStageOptions] = {};
-		unsigned char buf[192];
+		unsigned char buf[kMaxMessageBytes];
 		const int len = Encode( Stage::Play, 5.0f, 0, 0, counts, (int)o.size(), &ctx, &o, buf, (int)sizeof( buf ));
-		Report( "dm-worst", (int)o.size() == kMaxPlayStageOptions && len > 0 && len <= 192, UTIL_VarArgs( "options=%d bytes=%d (limit 192)", (int)o.size(), len ));
+		Report( "dm-worst", (int)o.size() == kMaxPlayStageOptions && len > 0 && len <= kMaxMessageBytes, UTIL_VarArgs( "options=%d bytes=%d (limit %d)", (int)o.size(), len, kMaxMessageBytes ));
 	}
 	else if( !strcmp( a, "zombie-kind" ))
 	{
@@ -1063,7 +1149,7 @@ void Cmd_Test_f( void )
 		std::string picks;
 		for( const tf_team_vote::Voter &v : g.teamVoters )
 			picks += ( picks.empty() ? "" : "," ) + std::to_string( v.slot ) + ":" + tf_team_vote::PickLogName( v.pick ) + "#" + std::to_string( v.order );
-		ALERT( at_console, "TFMAPVOTETEST status running=%d stage=%s options=%s play=%s map=%s weather=\"%s\" team=%d picks=%s zombieType=%s deathmatchType=%s\n", g.running ? 1 : 0, StageName( g.stage ), Names( g.options ).c_str(), g.result[0].c_str(), g.result[1].c_str(), g.weatherVote.c_str(), g.teamRan ? 1 : 0, picks.c_str(), g.zombieTypeVoted ? tf_zombie_type::Word( g.zombieType ) : "none", g.dmTypeVoted ? tf_deathmatch_type::Word( g.dmType ) : "none" );
+		ALERT( at_console, "TFMAPVOTETEST status running=%d stage=%s options=%s play=%s map=%s weather=\"%s\" team=%d picks=%s zombieType=%s deathmatchType=%s order=%s\n", g.running ? 1 : 0, StageName( g.stage ), Names( g.options ).c_str(), g.result[0].c_str(), g.result[1].c_str(), g.weatherVote.c_str(), g.teamRan ? 1 : 0, picks.c_str(), g.zombieTypeVoted ? tf_zombie_type::Word( g.zombieType ) : "none", g.dmTypeVoted ? tf_deathmatch_type::Word( g.dmType ) : "none", g.orderVoted ? tf_gungame_order::Word( g.order ) : "none" );
 	}
 	else
 		ALERT( at_console, "tf_test_mapvote <start|on_connect s|freeze|release|vote n|vote_as slot n|your_team label|check play|map winner|check team slot pick|check weather t k|options p m|timeline|ties|status>\n" );

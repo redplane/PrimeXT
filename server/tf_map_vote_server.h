@@ -30,6 +30,7 @@ struct Outcome
 	bool setMode;		// the voted game play differs from the current one: set tf_mode to tfMode before the level changes
 	std::string tfMode;	// "", "tdm", "ffa"
 	tf_team_vote_server::Plan teamPlan;	// P15cn.2: the team placement of the humans for the voted map (empty = no Team stage ran)
+	std::string gungameOrderVote;	// P15dc.2: the weapon order voted (sequential, random) for the next map only; empty = none (the host's tf_gungame_order); used only when that map plays Gun game
 	std::string deathmatchTypeVote;	// P15cz.3: the Team Deathmatch / Free For All kind voted (default, gungame, random) for the next map only; empty = none (the host's tf_deathmatch_type)
 	std::string zombieTypeVote;	// P15cr.5: the Zombie type voted (classic, survivor, mix) for the next map only; empty = none (the host's tf_zombie_type)
 	std::string weatherVote;	// P15ck.9: "<time word> <kind word>" for the next map only (a word may be "random"); "" = no weather stage ran (skipped when the host's weather is Off)

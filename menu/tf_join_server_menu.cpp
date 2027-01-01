@@ -332,14 +332,14 @@ void CTFJoinServerMenu::_Init( void )
 	EngFuncs::CvarRegister( tf_team_choice::kUserInfoKey, "0", FCVAR_USERINFO );
 
 	table.SetCharSize( QM_SMALLFONT );
-	table.SetupColumn( COL_LOCK, nullptr, 32.0f, true );
-	table.SetupColumn( COL_FAV, nullptr, 32.0f, true );
-	table.SetupColumn( COL_NAME, "Name", 0.22f );
-	table.SetupColumn( COL_MODE, "Mode", 0.50f );	// P15cz.3: wide enough for "Team Deathmatch (Gun game)" in the list font
-	table.SetupColumn( COL_MAP, "Map", 0.18f );
-	table.SetupColumn( COL_VERSION, "Version", 64.0f, true );
-	table.SetupColumn( COL_PLAYERS, "Players", 72.0f, true );
-	table.SetupColumn( COL_PING, "Ping", 76.0f, true );
+	table.SetupColumn( COL_LOCK, nullptr, 24.0f, true );
+	table.SetupColumn( COL_FAV, nullptr, 24.0f, true );
+	table.SetupColumn( COL_NAME, "Name", 0.18f );
+	table.SetupColumn( COL_MODE, "Mode", 0.68f );	// P15cz.3: wide enough for "Team Deathmatch (Gun game)" in the list font; P15dc.2: and for "Team Deathmatch (Gun game, Sequential)" (the fixed columns are narrower, the list font one size smaller)
+	table.SetupColumn( COL_MAP, "Map", 0.14f );
+	table.SetupColumn( COL_VERSION, "Version", 54.0f, true );
+	table.SetupColumn( COL_PLAYERS, "Players", 54.0f, true );
+	table.SetupColumn( COL_PING, "Ping", 56.0f, true );
 	table.SetModel( &model );
 	table.bFramedHintText = true;
 	table.bAllowSorting = true;
@@ -405,7 +405,7 @@ void CTFJoinServerMenu::_VidInit( void )
 	teamChoice.SetRect( 715, 255, 220, 28 );
 	table.SetRect( 270, 295, 730, 380 );
 	// P15cz.3: the list's own font, a fifth smaller than the menu's small font, so "Team Deathmatch (Gun game)" fits the Mode column (the row height stays)
-	const int tall = (int)( 16 * uiStatic.scaleY );
+	const int tall = (int)( 14 * uiStatic.scaleY );	// P15dc.2: 14 (was 16) for the longer Mode label
 	if( !g_FontMgr->GetIFontFromHandle( m_tableFont ) || m_tableFontTall != tall )
 	{
 		m_tableFont = CFontBuilder( "Trebuchet MS", tall, 500 ).Create();

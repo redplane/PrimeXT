@@ -45,6 +45,7 @@ Answer Ans( Gameplay g, const char *id, tf_version::Version v = { 1, 0, 0 } )
 	memset( &a, 0, sizeof( a ));
 	a.version = v;
 	a.accepts = { { 1, 0, 0 }, { 2, 0, 0 } };
+	a.gungameOrder = -1;	// P15dc.2: no order key (the memset 0 would read Sequential)
 	a.gameplay = g;
 	strncpy( a.id, id, 16 );
 	return a;
@@ -160,6 +161,25 @@ void TestZombieTypeFilter( void )
 	Check( !strcmp( tf_handshake::DisplayLabel( z.answer ), "Zombie (Mix)" ) && !strcmp( tf_handshake::DisplayLabel( y.answer ), "Zombie" ), "the Mode column text: Zombie (Mix) and an older server's Zombie" );
 }
 
+// P15dc.2: a Gun game server shows its order in the Mode column, the Mode filter "Team Deathmatch" still matches it
+void TestGunGameOrderFilter( void )
+{
+	Model m;
+	m.Found( "s:1", Info( "tactical-force" ), false, 1 );
+	m.Found( "r:1", Info( "tactical-force" ), false, 1 );
+	Answer sa = Ans( Gameplay::TeamDeathmatch, "0000000000000e01" );
+	sa.deathmatchType = (int)tf_deathmatch_type::DeathmatchType::GunGame;
+	sa.gungameOrder = (int)tf_gungame_order::Order::Sequential;
+	m.Handshake( "s:1", true, sa, Verdict::Accepted );
+	Answer ra = Ans( Gameplay::FreeForAll, "0000000000000e02" );
+	ra.deathmatchType = (int)tf_deathmatch_type::DeathmatchType::GunGame;
+	ra.gungameOrder = (int)tf_gungame_order::Order::Random;
+	m.Handshake( "r:1", true, ra, Verdict::Accepted );
+	const Row &s = *m.Find( "s:1" ), &r = *m.Find( "r:1" );
+	Check( Model::Passes( s, "Team Deathmatch" ) && Model::Passes( r, "Free for all" ) && !Model::Passes( s, "Team Deathmatch (Gun game, Sequential)" ), "Passes: the Team Deathmatch filter matches a 'Gun game, Sequential' row; the label is not a filter value (P15dc.2)" );
+	Check( !strcmp( tf_handshake::DisplayLabel( s.answer ), "Team Deathmatch (Gun game, Sequential)" ) && !strcmp( tf_handshake::DisplayLabel( r.answer ), "Free for all (Gun game, Random)" ), "the Mode column reads the order (P15dc.2)" );
+}
+
 // P15cz.3: a Gun game server shows its kind in the Mode column, the Mode filter "Team Deathmatch" still matches it
 void TestDeathmatchTypeFilter( void )
 {
@@ -203,9 +223,10 @@ void TestJoin( void )
 	Check( ChangeText( listed, Ans( Gameplay::FreeForAll, "0000000000000b01", { 1, 2, 0 } ), t, sizeof( t )) > 0 && !strcmp( t, "This server now plays Free for all (was Bomb defuse) and runs Tactical Force 1.2.0 (was 1.0.0). Join anyway?" ), "ChangeText: both parts" );
 	Check( ChangeText( listed, same, t, sizeof( t )) == 0 && t[0] == '\0' && ChangeText( listed, same, nullptr, 4 ) == 0, "ChangeText: nothing changed gives an empty text" );
 	const tf_version::Range r = tf_version::BuildRange();
-	Check( VersionReason( "2.0.0", Verdict::TooNew, r, t, sizeof( t )) > 0 && !strcmp( t, "Your version 2.0.0 is too new for this server (it accepts 1.0.0 to below 2.0.0)." ), "VersionReason: the too-new text" );
-	Check( VersionReason( "0.9.0", Verdict::TooOld, r, t, sizeof( t )) > 0 && !strcmp( t, "Your version 0.9.0 is too old for this server (it accepts 1.0.0 to below 2.0.0)." )
-		&& VersionReason( "1.0.0", Verdict::Accepted, r, t, sizeof( t )) == 0 && t[0] == '\0', "VersionReason: the too-old text, an empty text for an accepted verdict" );
+	Check( VersionReason( "2.0.0", Verdict::TooNew, r, t, sizeof( t )) > 0 && !strcmp( t, "Your version 2.0.0 is too new for this server (it accepts 1.1.0 to below 2.0.0)." ), "VersionReason: the too-new text" );
+	Check( VersionReason( "0.9.0", Verdict::TooOld, r, t, sizeof( t )) > 0 && !strcmp( t, "Your version 0.9.0 is too old for this server (it accepts 1.1.0 to below 2.0.0)." )
+		&& VersionReason( "1.1.0", Verdict::Accepted, r, t, sizeof( t )) == 0 && t[0] == '\0', "VersionReason: the too-old text, an empty text for an accepted verdict" );
+	Check( tf_version::Check( "1.0.0", r ) == Verdict::TooOld && VersionReason( "1.0.0", Verdict::TooOld, r, t, sizeof( t )) > 0 && !strcmp( t, "Your version 1.0.0 is too old for this server (it accepts 1.1.0 to below 2.0.0)." ), "VersionReason: a 1.0.0 client (built before P15dc) gets the too-old text (P15dc.2)" );
 }
 
 void TestAddress( void )
@@ -247,6 +268,7 @@ void ServerListSelfTest_f( void )
 	TestPasses();
 	TestZombieTypeFilter();	// P15cr.5
 	TestDeathmatchTypeFilter();	// P15cz.3
+	TestGunGameOrderFilter();	// P15dc.2
 	TestJoin();
 	TestAddress();
 	TestPacing();

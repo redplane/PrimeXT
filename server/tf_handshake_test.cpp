@@ -47,7 +47,7 @@ void Cmd_TestHandshake_f( void )
 	const tf_game_mode::Mode mode = tf_mode::Active() ? tf_mode::Active()->Kind() : tf_game_mode::Mode::Classic;
 	const char *want = tf_handshake::GameplayName( tf_handshake::GameplayFor( mode ));
 	Check( !strcmp( Cv( "sv_tf_handshake" ), "1" ), "sv_tf_handshake is 1" );
-	Check( !strcmp( Cv( "sv_tf_version" ), "1.0.0" ) && !strcmp( Cv( "sv_tf_client_min" ), "1.0.0" ) && !strcmp( Cv( "sv_tf_client_below" ), "2.0.0" ), "version 1.0.0, accepts 1.0.0 to below 2.0.0" );
+	Check( !strcmp( Cv( "sv_tf_version" ), "1.1.0" ) && !strcmp( Cv( "sv_tf_client_min" ), "1.1.0" ) && !strcmp( Cv( "sv_tf_client_below" ), "2.0.0" ), "version 1.1.0, accepts 1.1.0 to below 2.0.0" );
 	Check( !strcmp( Cv( "sv_tf_gameplay" ), want ), "sv_tf_gameplay names the game play really running" );
 	Check( strlen( Cv( "sv_tf_id" )) == 16, "sv_tf_id has 16 characters" );
 	char line[512];
@@ -60,7 +60,7 @@ void Cmd_TestHandshake_f( void )
 	CVAR_SET_STRING( "sv_tf_gameplay", "Free for all" );
 	CVAR_SET_STRING( "sv_tf_version", "9.9.9" );
 	tf_handshake_server::Reassert();
-	Check( !strcmp( Cv( "sv_tf_gameplay" ), want ) && !strcmp( Cv( "sv_tf_version" ), "1.0.0" ), "a hand-set sv_tf_gameplay and sv_tf_version are put back" );
+	Check( !strcmp( Cv( "sv_tf_gameplay" ), want ) && !strcmp( Cv( "sv_tf_version" ), "1.1.0" ), "a hand-set sv_tf_gameplay and sv_tf_version are put back" );
 
 	// 2b. P15cr.5: sv_tf_zombie_type follows the type of the running Zombie match (empty in every other game play) and is put back when changed by hand
 	const char *wantType = mode == tf_game_mode::Mode::Zombie ? tf_zombie_type::Word( tf_zombie_type_server::MatchType()) : "";
@@ -90,11 +90,30 @@ void Cmd_TestHandshake_f( void )
 		Check( tf_handshake::ParseAnswer( lineD, ad ) && !strcmp( tf_handshake::DisplayLabel( ad ), gun ? ( std::string( tf_handshake::DisplayName( ad )) + " (Gun game)" ).c_str() : tf_handshake::DisplayName( ad )), "the published kind gives the server list label" );
 	}
 
+	// 2d. P15dc.2: sv_tf_gungame_order follows the order of a running Gun game match (empty otherwise) and is put back when changed by hand; the server list label names it
+	const bool gunNow = dmMode && tf_gungame_server::MatchType() == tf_deathmatch_type::DeathmatchType::GunGame;
+	const char *wantOrder = gunNow ? tf_gungame_order::Word( tf_gungame_server::MatchOrder()) : "";
+	Check( !strcmp( Cv( "sv_tf_gungame_order" ), wantOrder ), "sv_tf_gungame_order follows tf_gungame_server::MatchOrder() in a Gun game match, empty otherwise" );
+	CVAR_SET_STRING( "sv_tf_gungame_order", "by-hand" );
+	tf_handshake_server::Reassert();
+	Check( !strcmp( Cv( "sv_tf_gungame_order" ), wantOrder ), "a hand-set sv_tf_gungame_order is put back" );
+	{
+		char lineO[700];
+		snprintf( lineO, sizeof( lineO ), "%s", line );
+		if( Cv( "sv_tf_deathmatch_type" )[0] )	// an empty value would break the info string
+			snprintf( lineO + strlen( lineO ), sizeof( lineO ) - strlen( lineO ), "\\sv_tf_deathmatch_type\\%s", Cv( "sv_tf_deathmatch_type" ));
+		if( Cv( "sv_tf_gungame_order" )[0] )
+			snprintf( lineO + strlen( lineO ), sizeof( lineO ) - strlen( lineO ), "\\sv_tf_gungame_order\\%s", Cv( "sv_tf_gungame_order" ));
+		tf_handshake::Answer ao;
+		Check( tf_handshake::ParseAnswer( lineO, ao ) && !strcmp( tf_handshake::DisplayLabel( ao ), gunNow ? ( std::string( tf_handshake::DisplayName( ao )) + " (Gun game, " + tf_gungame_order::Label( tf_gungame_server::MatchOrder()) + ")" ).c_str() : tf_handshake::DisplayName( ao )), "the published order gives the server list label (Gun game, <order>) in a Gun game match, the plain name otherwise" );
+	}
+
 	// 3. the connect check (the pure path): a client with no / bad / old / new version
 	const tf_version::Range r = tf_handshake_server::ServerRange();
 	char reason[128];
-	Check( tf_handshake::CheckClient( "1.0.0", r ) == tf_version::Verdict::Accepted, "1.0.0 is accepted" );
-	Check( tf_handshake::CheckClient( "0.9.0", r ) == tf_version::Verdict::TooOld && tf_handshake::RefuseReason( tf_version::Verdict::TooOld, "0.9.0", r, reason, 128 ) > 0 && strstr( reason, "too old" ) && strstr( reason, "0.9.0" ) && strstr( reason, "1.0.0" ), "0.9.0 is refused as too old, both versions named" );
+	Check( tf_handshake::CheckClient( "1.1.0", r ) == tf_version::Verdict::Accepted, "1.1.0 is accepted" );
+	Check( tf_handshake::CheckClient( "1.0.0", r ) == tf_version::Verdict::TooOld && tf_handshake::RefuseReason( tf_version::Verdict::TooOld, "1.0.0", r, reason, 128 ) > 0 && strstr( reason, "too old" ) && strstr( reason, "1.0.0" ) && strstr( reason, "1.1.0" ), "1.0.0 (a client built before P15dc) is refused as too old, the text names 1.0.0 and 1.1.0 (P15dc.2)" );
+	Check( tf_handshake::CheckClient( "0.9.0", r ) == tf_version::Verdict::TooOld && tf_handshake::RefuseReason( tf_version::Verdict::TooOld, "0.9.0", r, reason, 128 ) > 0 && strstr( reason, "too old" ) && strstr( reason, "0.9.0" ) && strstr( reason, "1.1.0" ), "0.9.0 is refused as too old, both versions named" );
 	Check( tf_handshake::CheckClient( "2.0.0", r ) == tf_version::Verdict::TooNew && tf_handshake::RefuseReason( tf_version::Verdict::TooNew, "2.0.0", r, reason, 128 ) > 0 && strstr( reason, "too new" ) && strstr( reason, "2.0.0" ), "2.0.0 is refused as too new, both versions named" );
 	Check( tf_handshake::CheckClient( "", r ) == tf_version::Verdict::Malformed && tf_handshake::CheckClient( "abc", r ) == tf_version::Verdict::Malformed, "no or malformed version is refused" );
 
