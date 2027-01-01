@@ -11,6 +11,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #pragma once
 #include "tf_loadout_choice.h"
+#include "tf_variant_names.h"
 #include "weapons/tf_map_loadout.h"
 
 class CBasePlayer;
@@ -37,6 +38,11 @@ struct PlayerState
 	bool kicked = false;			// P15bv.5: the kick for an invalid loadout was issued
 	tf_loadout_choice::Loadout given = {};	// P15co.4: the loadout really given at the last Equip (after the map, Ghost, Zombie and VIP rules), for the chat notes
 	bool hasGiven = false;
+	tf_variant_names::Table names;		// P15db.1 (V19): the variant names the client sent beside its wires, by wire (server memory, never saved, cleared at connect, disconnect and map load)
+	char givenNames[2][tf_loadout_choice::kVariantNameMax + 1] = {};	// P15db.1: the names of the Primary / Secondary really given at the last Equip ("" = Default or no attachment given)
+	float namesWindowStart = -1000.0f;	// P15db.1: the tf_loadout_names rate window
+	int namesInWindow = 0;
+	bool namesLimitLogged = false;
 };
 
 // P15bv.5: the server refuses an invalid loadout (tf_loadout_choice::Validate: malformed, a reject, over the 10-point budget): at connect (the engine shows the reason and
@@ -53,6 +59,9 @@ void ApplyArmour( CBasePlayer *pl, tf_loadout_choice::ArmorKind k );			// P15bv.
 void TopUpReserve( CBasePlayer *pl, const char *classname );				// P15ba.3: the reserve of the weapon's ammo type up to its max carry (P15cr.2: a human gets the spare magazines of the gun and the same carry limit, a bot the full carry)
 // P15as.5: the rule of the map being played (fy_ / aim_ -> melee only; the test build cvar tf_dev_melee_only overrides it); logs "TFLOADOUT map-rule" once per map
 tf_map_loadout::MapRule CurrentMapRule( void );
+void ReceiveNames( CBasePlayer *pl, int argc, const char *const *argv );	// P15db.1 (V19): the tf_loadout_names command (argv[0] = the command name); the test stages call it too
+void OnDisconnect( edict_t *e );						// P15db.1: the variant names of the slot go
+void LevelStart( void );							// P15db.1: ServerActivate: the variant names of every player go (the client re-sends them at its InitHUD registration)
 void OnRestore( CBasePlayer *pl );						// level change / save load: no spawn point until the next spawn
 
 // P15aq.3: the B change. The server is the judge: the client only asks (tf_loadout_apply <wire>) and shows the verdict it is sent (user message TFLoadout, 2 bytes: verdict, event).

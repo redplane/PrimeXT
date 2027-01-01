@@ -1,0 +1,377 @@
+/*
+tf_weapon_attach_selftest.cpp - tf_attach_selftest console command (Tactical Force P15db.1)
+Compiled only when TF_DEV_TESTS is defined (never in real builds). Exercises the attachment table, the v6 loadout wire (attachments), the variant name rule and
+the tf_loadout_names request (pure code, the same in single-player and multiplayer).
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#ifdef TF_DEV_TESTS
+
+#include "hud.h"
+#include "utils.h"
+#include "tf_loadout_choice.h"
+#include "tf_variant_names.h"
+#include "weapons/tf_weapon_attach.h"
+#include "weapons/tf_weapon_attach_ids.h"
+#include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_ammo_packs.h"
+#include <string.h>
+#include <stdio.h>
+#include <string>
+
+using namespace tf_loadout_choice;
+namespace wa = tf_weapon_attach;
+
+namespace
+{
+int g_passed, g_failed;
+
+void Check( bool ok, const char *name )
+{
+	if( ok ) { g_passed++; gEngfuncs.Con_Printf( "PASS %s\n", name ); }
+	else { g_failed++; gEngfuncs.Con_Printf( "FAIL %s\n", name ); }
+}
+
+bool Known( const char *classname ) { return tf_weapon_registry::FindByClassname( classname ) != nullptr; }
+
+const Choice *Row( const char *token ) { return FindByToken( token ); }
+
+std::string Wire( const Loadout &l )
+{
+	char buf[128];
+	return BuildWire( l, buf, sizeof( buf )) < 0 ? std::string( "<fail>" ) : std::string( buf );
+}
+
+bool HasReject( const Parsed &p, Slot s, Reject why )
+{
+	for( int i = 0; i < p.rejectCount; i++ )
+		if( p.rejects[i].slot == s && p.rejects[i].why == why )
+			return true;
+	return false;
+}
+
+Loadout Base( const char *primary, const char *secondary )
+{
+	Loadout l = {};
+	l.slot[(int)Slot::Primary] = primary ? Row( primary ) : nullptr;
+	l.slot[(int)Slot::Secondary] = secondary ? Row( secondary ) : nullptr;
+	l.slot[(int)Slot::Melee] = Row( "knife" );
+	for( int s = 0; s < kSlotCount; s++ )
+		l.count[s] = l.slot[s] ? 1 : 0;
+	return l;
+}
+
+void Mount( Loadout &l, int gun, wa::ItemId id ) { l.attach[gun].item[(int)wa::SlotKind::Scope] = id; }
+
+void TestAttachTable( void )
+{
+	bool six = wa::SupportCount() == 6;
+	static const char *const expect[6] = { "weapon_mp5navy", "weapon_mp7", "weapon_tmp", "weapon_galil", "weapon_m4a1", "weapon_sg552" };
+	for( int i = 0; i < 6 && six; i++ )
+	{
+		bool found = false;
+		for( int k = 0; k < wa::SupportCount(); k++ )
+			found = found || ( !strcmp( wa::SupportAt( k ).classname, expect[i] ) && wa::SupportAt( k ).item == wa::ItemId::Acog );
+		six = six && found;
+	}
+	Check( six, "P15db.1 table: exactly the MP5, MP7, TMP, Galil, M4A1 and SG 552 take the ACOG" );
+	bool nothingElse = true;
+	for( int i = 0; i < Count(); i++ )
+	{
+		bool listed = false;
+		for( int k = 0; k < 6; k++ )
+			listed = listed || !strcmp( At( i ).classname, expect[k] );
+		nothingElse = nothingElse && ( wa::Supports( At( i ).classname, wa::ItemId::Acog ) == listed ) && ( wa::TakesAny( At( i ).classname ) == listed );
+	}
+	Check( nothingElse, "P15db.1 table: no other catalogue row (shield, knife, grenades, armour, the other guns) takes an attachment" );
+	Check( !wa::Supports( "weapon_ak47", wa::ItemId::Acog ) && !wa::Supports( "weapon_ballisticshield", wa::ItemId::Acog ) && !wa::Supports( nullptr, wa::ItemId::Acog ) && wa::Supports( "weapon_ak47", wa::ItemId::None ),
+		"P15db.1 table: AK-47 and the shield do not take the ACOG, None is supported by every class" );
+	Check( wa::FindItemByCode( '0' ) == nullptr && wa::FindItem( wa::ItemId::None ) == nullptr && wa::FindItemByCode( 'x' ) == nullptr && wa::FindItemByCode( 'a' ) && wa::FindItemByToken( "acog" ) && !wa::FindItemByToken( "Acog" ) && !wa::FindItemByToken( nullptr ),
+		"P15db.1 table: code 0 and None are no item, code a / token acog find the ACOG" );
+	bool unique = true;
+	for( int i = 0; i < wa::ItemCount(); i++ )
+	{
+		unique = unique && wa::ItemAt( i ).wireCode != '0';
+		for( int k = i + 1; k < wa::ItemCount(); k++ )
+			unique = unique && wa::ItemAt( i ).wireCode != wa::ItemAt( k ).wireCode && strcmp( wa::ItemAt( i ).token, wa::ItemAt( k ).token ) != 0;
+	}
+	Check( unique, "P15db.1 table: wire codes and tokens are unique, no code is 0" );
+	const wa::Item *acog = wa::FindItem( wa::ItemId::Acog );
+	Check( acog && acog->cost == 0 && acog->weightKg == 0.45f && acog->slot == wa::SlotKind::Scope && !strcmp( acog->mountBone, "scope_mount" )
+		&& !strncmp( acog->viewModel, "models/weapons/acog/", 20 ) && !strncmp( acog->playerModel, "models/weapons/acog/", 20 ) && !strcmp( acog->displayName, "ACOG" ),
+		"P15db.1 table: the ACOG costs 0, weighs 0.45 kg, sits in the Scope slot, mounts on scope_mount, models under models/weapons/acog/" );
+	bool inCatalogue = true, inRegistry = true;
+	for( int k = 0; k < wa::SupportCount(); k++ )
+	{
+		const Choice *c = FindByClassname( wa::SupportAt( k ).classname );
+		inCatalogue = inCatalogue && c && ( c->slot == Slot::Primary || c->slot == Slot::Secondary );
+		inRegistry = inRegistry && Known( wa::SupportAt( k ).classname );
+	}
+	Check( inCatalogue && inRegistry, "P15db.1 table: every supported class is a Primary or Secondary catalogue row and a registry weapon (TestAttachSupport)" );
+	int ids[16];
+	const int n = wa::ScopeItemWeaponIds( ids, 16 );
+	bool idsOk = n == 6;
+	for( int i = 0; i < n; i++ )
+		idsOk = idsOk && wa::SupportsById( ids[i], wa::ItemId::Acog );
+	Check( idsOk && !wa::SupportsById( -5, wa::ItemId::Acog ) && wa::ScopeItemWeaponIds( nullptr, 4 ) == 0, "P15db.1 table: ScopeItemWeaponIds lists the six weapon ids, SupportsById agrees" );
+	wa::SlotKind slots[wa::kSlotKinds];
+	wa::ItemId items[4];
+	Check( wa::SlotsFor( "weapon_m4a1", slots ) == 1 && slots[0] == wa::SlotKind::Scope && wa::SlotsFor( "weapon_ak47", slots ) == 0
+		&& wa::ItemsFor( "weapon_tmp", wa::SlotKind::Scope, items, 4 ) == 1 && items[0] == wa::ItemId::Acog && wa::ItemsFor( "weapon_ak47", wa::SlotKind::Scope, items, 4 ) == 0
+		&& !strcmp( wa::SlotLabel( wa::SlotKind::Scope ), "Scope" ) && !strcmp( wa::SlotToken( wa::SlotKind::Scope ), "scope" ),
+		"P15db.1 table: SlotsFor / ItemsFor (the Create page lists)" );
+	wa::Mounted none, withAcog;
+	withAcog.item[0] = wa::ItemId::Acog;
+	Check( wa::IsEmpty( none ) && !wa::IsEmpty( withAcog ) && wa::NameFor( withAcog ) == "ACOG" && wa::NameFor( none ).empty() && wa::Cost( withAcog ) == 0 && wa::WeightKg( withAcog ) == 0.45f && wa::WeightKg( none ) == 0.0f
+		&& wa::Same( none, none ) && !wa::Same( none, withAcog ) && !strcmp( wa::ItemName( wa::ItemId::Acog ), "acog" ) && !strcmp( wa::ItemName( wa::ItemId::None ), "none" ),
+		"P15db.1 table: Mounted helpers (empty, name ACOG, cost 0, weight 0.45, same, item names)" );
+}
+
+void TestWireV6RoundTrip( void )
+{
+	Loadout l = Base( "m4a1", "tmp" );
+	Mount( l, 0, wa::ItemId::Acog );
+	Mount( l, 1, wa::ItemId::Acog );
+	const std::string w = Wire( l );
+	Check( w == "6,m4a1,tmp,knife,,,,,,000000000000,aa", "P15db.1 wire: M4A1 + ACOG, TMP + ACOG builds the v6 text" );
+	Parsed p = ParseWire( w.c_str(), Known );
+	Check( p.malformed == Malformed::None && p.rejectCount == 0 && p.loadout.slot[0] == Row( "m4a1" ) && p.loadout.slot[1] == Row( "tmp" ) && p.loadout.slot[2] == Row( "knife" )
+		&& p.loadout.attach[0].item[0] == wa::ItemId::Acog && p.loadout.attach[1].item[0] == wa::ItemId::Acog && Validate( p ).kind == ValidityKind::Valid, "P15db.1 wire: the v6 text parses back with both attachments, valid" );
+	Loadout only = Base( "m4a1", "glock18" );
+	Mount( only, 0, wa::ItemId::Acog );
+	p = ParseWire( Wire( only ).c_str(), Known );
+	Check( Wire( only ) == "6,m4a1,glock18,knife,,,,,,000000000000,a0" && p.loadout.attach[0].item[0] == wa::ItemId::Acog && wa::IsEmpty( p.loadout.attach[1] ), "P15db.1 wire: only the Primary carries the ACOG (a0)" );
+	Loadout sec = Base( "ak47", "tmp" );
+	Mount( sec, 1, wa::ItemId::Acog );
+	p = ParseWire( Wire( sec ).c_str(), Known );
+	Check( Wire( sec ) == "6,ak47,tmp,knife,,,,,,000000000000,0a" && wa::IsEmpty( p.loadout.attach[0] ) && p.loadout.attach[1].item[0] == wa::ItemId::Acog && Validate( p ).kind == ValidityKind::Valid, "P15db.1 wire: only the Secondary carries the ACOG (0a)" );
+	Loadout packs = Base( "m4a1", "tmp" );
+	packs.packs[2] = 2;
+	Mount( packs, 0, wa::ItemId::Acog );
+	p = ParseWire( Wire( packs ).c_str(), Known );
+	Check( p.malformed == Malformed::None && p.loadout.packs[2] == 2 && p.loadout.attach[0].item[0] == wa::ItemId::Acog && Wire( packs ).find( ",002000000000,a0" ) != std::string::npos, "P15db.1 wire: v6 with bought packs keeps both" );
+	p = ParseWire( "6,m4a1,tmp,knife,,,,,,000000000000,00", Known );
+	Check( p.malformed == Malformed::None && wa::IsEmpty( p.loadout.attach[0] ) && wa::IsEmpty( p.loadout.attach[1] ) && p.loadout.slot[0] == Row( "m4a1" ), "P15db.1 wire: a v6 text with no attachment and empty packs reads" );
+	p = ParseWire( "6,m4a1,tmp,knife,m61,flashbang,kevlar,2,1,001000000000,aa", Known );
+	Check( p.malformed == Malformed::None && p.loadout.count[(int)Slot::Explosive] == 2 && p.loadout.count[(int)Slot::Flash] == 1 && p.loadout.packs[2] == 1 && p.loadout.slot[(int)Slot::Armor] == Row( "kevlar" ), "P15db.1 wire: the grenade counts, armour and packs of v6 are read as in v5" );
+}
+
+void TestWireNoAttachmentUnchanged( void )
+{
+	Loadout l = Base( "ak47", "hkusp" );
+	l.slot[(int)Slot::Explosive] = Row( "m61" ); l.count[(int)Slot::Explosive] = 2;
+	l.slot[(int)Slot::Flash] = Row( "flashbang" ); l.count[(int)Slot::Flash] = 1;
+	l.slot[(int)Slot::Armor] = Row( "kevlar" ); l.count[(int)Slot::Armor] = 1;
+	Check( Wire( l ) == "3,ak47,hkusp,knife,m61,flashbang,kevlar,2,1", "P15db.1 wire: a loadout with no attachment and no pack is the v3 text, byte for byte" );
+	l.packs[2] = 1;
+	Check( Wire( l ) == "5,ak47,hkusp,knife,m61,flashbang,kevlar,2,1,001000000000", "P15db.1 wire: a loadout with a pack and no attachment is the v5 text, byte for byte" );
+	Loadout gun = Base( "m4a1", "tmp" );
+	Check( Wire( gun ) == "3,m4a1,tmp,knife,,,,,", "P15db.1 wire: an M4A1 + TMP with no ACOG is the v3 text" );
+	Check( kBaseWireVersion == 3 && kPacksWireVersion == 5 && kWireVersion == 6, "P15db.1 wire: version constants" );
+}
+
+void TestWireAttachmentRefusals( void )
+{
+	Parsed p = ParseWire( "6,m4a1,tmp,knife,,,,,,000000000000,a", Known );
+	Check( p.malformed == Malformed::Attachments, "P15db.1 refusal: a 1-character attachment field is malformed" );
+	p = ParseWire( "6,m4a1,tmp,knife,,,,,,000000000000,aaa", Known );
+	Check( p.malformed == Malformed::Attachments, "P15db.1 refusal: a 3-character attachment field is malformed" );
+	p = ParseWire( "6,m4a1,tmp,knife,,,,,,000000000000,ax", Known );
+	Check( p.malformed == Malformed::Attachments && !p.loadout.slot[0], "P15db.1 refusal: an unknown item code is malformed (the loadout is empty)" );
+	p = ParseWire( "6,m4a1,tmp,knife,,,,,,000000000000,", Known );
+	Check( p.malformed == Malformed::Attachments, "P15db.1 refusal: an empty attachment field is malformed" );
+	p = ParseWire( "6,m4a1,tmp,knife,,,,,,00000000000,aa", Known );
+	Check( p.malformed == Malformed::Packs, "P15db.1 refusal: a short pack field of a v6 wire is the pack error" );
+	p = ParseWire( "6,m4a1,tmp,knife,,,,,000000000000,aa", Known );
+	Check( p.malformed == Malformed::Fields, "P15db.1 refusal: a v6 wire with 10 fields is malformed (fields)" );
+	p = ParseWire( "6,ak47,tmp,knife,,,,,,000000000000,a0", Known );
+	Validity v = Validate( p );
+	Check( HasReject( p, Slot::Primary, Reject::BadAttachment ) && v.kind == ValidityKind::Rejected && v.reject == Reject::BadAttachment && v.slot == Slot::Primary && !strcmp( v.token, "ak47" ), "P15db.1 refusal: the ACOG on an AK-47 is a BadAttachment reject (slot and token)" );
+	char text[96];
+	ValidityText( v, text, sizeof( text ));
+	Check( !strcmp( text, "Loadout: an attachment does not fit its weapon (ak47)" ), "P15db.1 refusal: the reason text names the gun" );
+	p = ParseWire( "6,,tmp,knife,,,,,,000000000000,a0", Known );
+	v = Validate( p );
+	Check( HasReject( p, Slot::Primary, Reject::BadAttachment ) && !strcmp( v.token, "-" ), "P15db.1 refusal: the ACOG on an empty Primary is refused (token -)" );
+	p = ParseWire( "6,m4a1,serbu,knife,,,,,,000000000000,0a", Known );
+	Check( HasReject( p, Slot::Secondary, Reject::BadAttachment ), "P15db.1 refusal: the ACOG on the Serbu (Secondary) is refused" );
+	p = ParseWire( "6,ballisticshield,tmp,knife,,,,,,000000000000,a0", Known );
+	Check( HasReject( p, Slot::Primary, Reject::BadAttachment ), "P15db.1 refusal: the ACOG on the ballistic shield is refused" );
+	p = ParseWire( "6,m4a1,,knife,,,,,,000000000000,0a", Known );
+	Check( HasReject( p, Slot::Secondary, Reject::BadAttachment ), "P15db.1 refusal: the ACOG on an empty Secondary is refused" );
+	// order: a malformed field wins over a reject, a reject over the budget
+	p = ParseWire( "6,ak47,tmp,knife,,,,,,000000000000,ax", Known );
+	Check( Validate( p ).kind == ValidityKind::Malformed && Validate( p ).malformed == Malformed::Attachments, "P15db.1 refusal order: a malformed field wins over a reject" );
+	ValidityText( Validate( p ), text, sizeof( text ));
+	Check( !strcmp( text, "Loadout could not be read (attachments)" ), "P15db.1 refusal: the malformed text" );
+	p = ParseWire( "6,ak47,coltpython,knife,m61,flashbang,assaultsuit,5,5,000000000000,a0", Known );
+	Check( Validate( p ).kind == ValidityKind::Rejected, "P15db.1 refusal order: a reject wins over the budget" );
+	p = ParseWire( "6,m4a1,tmp,knife,m61,flashbang,assaultsuit,5,5,000000000000,aa", Known );
+	Check( Validate( p ).kind == ValidityKind::OverBudget, "P15db.1 refusal order: a valid attachment field does not hide the budget" );
+	Check( !strcmp( RejectName( Reject::BadAttachment ), "bad-attachment" ) && !strcmp( MalformedName( Malformed::Attachments ), "attachments" ), "P15db.1 refusal: the reason names" );
+}
+
+void TestAttachCost( void )
+{
+	Loadout plain = Base( "m4a1", "tmp" );
+	Loadout acog = plain;
+	Mount( acog, 0, wa::ItemId::Acog );
+	Mount( acog, 1, wa::ItemId::Acog );
+	Check( LoadoutCost( acog ) == LoadoutCost( plain ) && SlotCost( acog, Slot::Primary ) == SlotCost( plain, Slot::Primary ) && SlotCost( acog, Slot::Secondary ) == SlotCost( plain, Slot::Secondary ),
+		"P15db.1 cost: an ACOG gun costs what the plain gun costs" );
+	Loadout ten = Base( "m4a1", "tmp" );	// 4 + 5 = 9
+	ten.packs[0] = 1;			// + 1 = 10
+	Mount( ten, 0, wa::ItemId::Acog );
+	Mount( ten, 1, wa::ItemId::Acog );
+	const Parsed p = ParseWire( Wire( ten ).c_str(), Known );
+	Check( LoadoutCost( ten ) == 10 && Validate( p ).kind == ValidityKind::Valid, "P15db.1 cost: a full 10-point loadout plus two ACOGs is still valid" );
+}
+
+void TestWireV6Longest( void )
+{
+	Loadout l = {};
+	int longest[kSlotCount] = {};
+	const Choice *best[kSlotCount] = {};
+	for( int i = 0; i < Count(); i++ )
+	{
+		const int s = (int)At( i ).slot;
+		const int len = (int)strlen( At( i ).token );
+		if( len > longest[s] ) { longest[s] = len; best[s] = &At( i ); }
+	}
+	for( int s = 0; s < kSlotCount; s++ )
+	{
+		l.slot[s] = best[s];
+		l.count[s] = IsGrenadeSlot( (Slot)s ) ? kMaxGrenadeCount : 1;
+	}
+	for( int i = 0; i < kPackTypes; i++ )
+		l.packs[i] = tf_ammo_packs::kMaxPacksPerType;
+	Mount( l, 0, wa::ItemId::Acog );
+	Mount( l, 1, wa::ItemId::Acog );
+	const std::string w = Wire( l );
+	// the longest wire an ACOG gun can make: the longest Primary and Secondary tokens that take the ACOG (a shield never takes one), the other slots at their longest
+	Loadout g = l;
+	int lp = 0, ls = 0;
+	for( int k = 0; k < wa::SupportCount(); k++ )
+	{
+		const Choice *c = FindByClassname( wa::SupportAt( k ).classname );
+		if( c->slot == Slot::Primary && (int)strlen( c->token ) > lp ) { lp = (int)strlen( c->token ); g.slot[0] = c; }
+		if( c->slot == Slot::Secondary && (int)strlen( c->token ) > ls ) { ls = (int)strlen( c->token ); g.slot[1] = c; }
+	}
+	const std::string gw = Wire( g );
+	Check( gw != "<fail>" && (int)gw.size() <= kMaxWireLength && gw[0] == '6', "P15db.1 wire length: the longest v6 wire (guns that take the ACOG, the longest other slots, 5 grenades, full packs, aa) fits the 79-character limit" );
+	Check( (int)gw.size() <= (int)w.size(), "P15db.1 wire length: the wire with the longest tokens of any slot is not shorter" );
+	const Parsed p = ParseWire( gw.c_str(), Known );
+	Check( p.malformed == Malformed::None && p.loadout.attach[0].item[0] == wa::ItemId::Acog, "P15db.1 wire length: that wire parses" );
+	gEngfuncs.Con_Printf( "P15db.1 info: the longest v6 wire that can be valid is %d of %d characters (%d with the longest tokens of any slot)\n", (int)gw.size(), kMaxWireLength, (int)w.size());
+}
+
+void TestVariantNameRule( void )
+{
+	Check( CheckVariantName( nullptr ) == VariantName::Empty && CheckVariantName( "" ) == VariantName::Empty, "P15db.1 name: empty is refused" );
+	Check( CheckVariantName( "abcdefghijklmnopqrstuvwxy" ) == VariantName::TooLong && CheckVariantName( "abcdefghijklmnopqrstuvwx" ) == VariantName::Ok, "P15db.1 name: 25 bytes is too long, 24 is fine" );
+	Check( CheckVariantName( "a\"b" ) == VariantName::BadChar && CheckVariantName( "a\\b" ) == VariantName::BadChar && CheckVariantName( "a\x80" "b" ) == VariantName::BadChar
+		&& CheckVariantName( "a\x01" "b" ) == VariantName::BadChar && CheckVariantName( "a\x7f" "b" ) == VariantName::BadChar, "P15db.1 name: a double quote, a backslash, a byte 0x80, a control byte and DEL are refused" );
+	Check( CheckVariantName( " abc" ) == VariantName::Spaces && CheckVariantName( "abc " ) == VariantName::Spaces && CheckVariantName( " " ) == VariantName::Spaces && CheckVariantName( "a b" ) == VariantName::Ok, "P15db.1 name: a leading or trailing space is refused, an inner one is fine" );
+	Check( CheckVariantName( "Default" ) == VariantName::Reserved && CheckVariantName( "DEFAULT" ) == VariantName::Reserved && CheckVariantName( "default" ) == VariantName::Reserved && CheckVariantName( "Default range" ) == VariantName::Ok
+		&& CheckVariantName( "Defaults" ) == VariantName::Ok, "P15db.1 name: Default is reserved in every letter case, Default range is fine" );
+	Check( CheckVariantName( "Long range" ) == VariantName::Ok && CheckVariantName( "TMP ACOG" ) == VariantName::Ok && CheckVariantName( "~!@#$%^&*()_+-=" ) == VariantName::Ok, "P15db.1 name: ordinary names pass" );
+	Check( !strcmp( VariantNameWhy( VariantName::Ok ), "ok" ) && !strcmp( VariantNameWhy( VariantName::Empty ), "empty" ) && !strcmp( VariantNameWhy( VariantName::TooLong ), "too-long" )
+		&& !strcmp( VariantNameWhy( VariantName::BadChar ), "bad-char" ) && !strcmp( VariantNameWhy( VariantName::Spaces ), "spaces" ) && !strcmp( VariantNameWhy( VariantName::Reserved ), "reserved" ), "P15db.1 name: the reason texts" );
+	Check( VariantCharAllowed( 'a' ) && VariantCharAllowed( ' ' ) && !VariantCharAllowed( '"' ) && !VariantCharAllowed( '\\' ) && !VariantCharAllowed( 0x1f ) && !VariantCharAllowed( 0x7f ) && !VariantCharAllowed( 0x100 ), "P15db.1 name: the field filter" );
+}
+
+void TestNamesRequest( void )
+{
+	using namespace tf_variant_names;
+	const char *wire = "6,m4a1,tmp,knife,,,,,,000000000000,aa";
+	const char *ok[5] = { "tf_loadout_names", "1", wire, "Long range", "TMP ACOG" };
+	Request r = ParseRequest( 5, ok );
+	Check( r.bad == Bad::None && !strcmp( r.wire, wire ) && !strcmp( r.names.name[0], "Long range" ) && !strcmp( r.names.name[1], "TMP ACOG" ) && r.why[0] == VariantName::Ok, "P15db.1 names: a good request" );
+	Check( ParseRequest( 4, ok ).bad == Bad::Args && ParseRequest( 6, ok ).bad == Bad::Args && ParseRequest( 5, nullptr ).bad == Bad::Args, "P15db.1 names: 4 and 6 arguments are Args" );
+	const char *v0[5] = { "tf_loadout_names", "0", wire, "", "" }, *v2[5] = { "tf_loadout_names", "2", wire, "", "" }, *vt[5] = { "tf_loadout_names", "x", wire, "", "" }, *v11[5] = { "tf_loadout_names", "11", wire, "", "" };
+	Check( ParseRequest( 5, v0 ).bad == Bad::Version && ParseRequest( 5, v2 ).bad == Bad::Version && ParseRequest( 5, vt ).bad == Bad::Version && ParseRequest( 5, v11 ).bad == Bad::Version, "P15db.1 names: version 0, 2, 11 and text are Version" );
+	char longWire[96];
+	memset( longWire, 'a', 80 ); longWire[80] = 0;
+	const char *lw[5] = { "tf_loadout_names", "1", longWire, "", "" }, *ew[5] = { "tf_loadout_names", "1", "", "", "" };
+	Check( ParseRequest( 5, lw ).bad == Bad::Wire && ParseRequest( 5, ew ).bad == Bad::Wire, "P15db.1 names: an 80-character wire and an empty one are Wire" );
+	const char *badP[5] = { "tf_loadout_names", "1", wire, "Default", "TMP ACOG" };
+	r = ParseRequest( 5, badP );
+	Check( r.bad == Bad::None && !r.names.name[0][0] && r.why[0] == VariantName::Reserved && !strcmp( r.names.name[1], "TMP ACOG" ) && r.why[1] == VariantName::Ok, "P15db.1 names: a bad primary name is cleared with its reason while the secondary stays" );
+	const char *noAtt[5] = { "tf_loadout_names", "1", "6,m4a1,tmp,knife,,,,,,000000000000,a0", "Long range", "Fast" };
+	r = ParseRequest( 5, noAtt );
+	Check( !strcmp( r.names.name[0], "Long range" ) && !r.names.name[1][0] && r.noAttachment[1] && !r.noAttachment[0], "P15db.1 names: a name on a slot with no attachment is cleared" );
+	const char *v3[5] = { "tf_loadout_names", "1", "3,m4a1,tmp,knife,,,,,", "Long range", "" };
+	r = ParseRequest( 5, v3 );
+	Check( !r.names.name[0][0] && r.noAttachment[0], "P15db.1 names: a name on a wire with no attachment at all is cleared" );
+	const char *tl[5] = { "tf_loadout_names", "1", wire, "abcdefghijklmnopqrstuvwxy", "" };
+	Check( ParseRequest( 5, tl ).why[0] == VariantName::TooLong, "P15db.1 names: an over-long name is cleared" );
+	// Format then ParseRequest: the quoted text splits back into the same five arguments
+	Names n;
+	snprintf( n.name[0], sizeof( n.name[0] ), "Long range" );
+	snprintf( n.name[1], sizeof( n.name[1] ), "TMP ACOG" );
+	char text[200];
+	const bool fit = Format( text, sizeof( text ), wire, n );
+	std::string parts[5];
+	int np = 0;
+	for( const char *c = text; *c && np < 5; )
+	{
+		while( *c == ' ' ) c++;
+		if( *c == '"' ) { c++; while( *c && *c != '"' ) parts[np] += *c++; if( *c ) c++; np++; }
+		else { while( *c && *c != ' ' ) parts[np] += *c++; np++; }
+	}
+	const char *av[5] = { parts[0].c_str(), parts[1].c_str(), parts[2].c_str(), parts[3].c_str(), parts[4].c_str() };
+	r = ParseRequest( 5, av );
+	Check( fit && np == 5 && r.bad == Bad::None && !strcmp( r.names.name[0], "Long range" ) && !strcmp( r.names.name[1], "TMP ACOG" ) && !strcmp( r.wire, wire ), "P15db.1 names: Format then ParseRequest round trip" );
+	char tiny[20];
+	Check( !Format( tiny, sizeof( tiny ), wire, n ) && !Format( nullptr, 10, wire, n ), "P15db.1 names: Format refuses a buffer that is too small" );
+	Check( strlen( text ) + 1 <= 153 + 1, "P15db.1 names: the command is within the 153 characters of the design" );
+	// the table
+	Table t;
+	Names a;
+	snprintf( a.name[0], sizeof( a.name[0] ), "A" );
+	char w[kMaxWireLength + 1];
+	for( int i = 0; i < 9; i++ )
+	{
+		snprintf( w, sizeof( w ), "6,wire%d", i );
+		t.Put( w, a );
+	}
+	Check( t.Count() == kMaxNameSets && !t.Find( "6,wire0" ) && t.Find( "6,wire1" ) && t.Find( "6,wire8" ), "P15db.1 names: a 9th wire drops the oldest" );
+	Names b;
+	snprintf( b.name[0], sizeof( b.name[0] ), "B" );
+	t.Put( "6,wire1", b );
+	Check( t.Count() == kMaxNameSets && !strcmp( t.Find( "6,wire1" )->name[0], "B" ) && t.Find( "6,wire2" ) && t.Find( "6,wire8" ), "P15db.1 names: the same wire replaces its pair and moves first, nothing else drops" );
+	for( int i = 9; i < 16; i++ )
+	{
+		snprintf( w, sizeof( w ), "6,wire%d", i );
+		t.Put( w, a );
+	}
+	Check( !t.Find( "unknown" ) && !t.Find( nullptr ), "P15db.1 names: Find of an unknown wire is null" );
+	t.Clear();
+	Check( t.Count() == 0 && !t.Find( "6,wire15" ) && AnyName( a ) && !AnyName( Names()), "P15db.1 names: Clear" );
+}
+
+void AttachSelfTest_f( void )
+{
+	g_passed = g_failed = 0;
+	TestAttachTable();
+	TestWireV6RoundTrip();
+	TestWireNoAttachmentUnchanged();
+	TestWireAttachmentRefusals();
+	TestAttachCost();
+	TestWireV6Longest();
+	TestVariantNameRule();
+	TestNamesRequest();
+	gEngfuncs.Con_Printf( "tf_attach_selftest: %d passed, %d failed\n", g_passed, g_failed );
+}
+}
+
+void TF_Attach_RegisterSelfTest( void )
+{
+	gEngfuncs.pfnAddCommand( "tf_attach_selftest", AttachSelfTest_f );
+}
+
+#endif // TF_DEV_TESTS

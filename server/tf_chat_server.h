@@ -28,7 +28,7 @@ void LevelStart( void );	// P15co.4: ServerActivate: a new level begins (the pla
 void LevelEnd( void );		// P15co.4: ServerDeactivate: the level ends (the disconnects that follow are the change, not leaves)
 void Frame( void );		// P15co.4: every Think: a pending join goes out once the player has a team (or after 3 s)
 // P15co.4: a human's loadout change: the note(s) to him and, when applied, to his teammates (never to an enemy); the outcome and the loadout really given come from tf_loadout_server::Apply
-void LoadoutNotes( CBasePlayer *pl, tf_chat_notes::ApplyOutcome outcome, int number, const tf_loadout_choice::Loadout *given );
+void LoadoutNotes( CBasePlayer *pl, tf_chat_notes::ApplyOutcome outcome, int number, const tf_loadout_choice::Loadout *given, const char ( *variantNames )[tf_loadout_choice::kVariantNameMax + 1] = nullptr );	// P15db.1: the names of the given Primary / Secondary for the teammates' note
 // P15da.1: the profile change notes, to him only (MP): ProfileNextSpawn (changes left, the loadout number, whether the loadout in use is already the new one), ProfileRefused (the whole text), ProfileSame
 void ProfileNotes( CBasePlayer *pl, tf_chat_notes::ApplyOutcome outcome, int number, int changesLeft, const char *refusalText, bool inUse );
 unsigned ChatIdOf( CBasePlayer *pl );	// a human: the engine user id; a bot: tf_chat::BotChatId( name ); 0 = none

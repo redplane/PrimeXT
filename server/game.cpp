@@ -77,6 +77,7 @@
 #include "tf_eye_server.h"
 #include "npc/npc_player.h"
 #include "tf_eye_height.h"
+#include "tf_attach_server.h"
 
 cvar_t	displaysoundlist = {"displaysoundlist","0"};
 cvar_t	tf_spread_log = { "tf_spread_log", "0", FCVAR_SERVER | FCVAR_UNLOGGED };	// P10a: one console line per counted shot
@@ -780,7 +781,7 @@ static CBasePlayer *TestClientArg( int argIndex )
 	return (CBasePlayer *)CBaseEntity::Instance( pent );
 }
 
-// tf_test_give <client#> <classname>
+// tf_test_give <client#> <classname> [acog]: P15db.1: with acog the gun is given and the ACOG mounted on it (refused and logged when the class does not take it)
 static void Cmd_TestGive_f( void )
 {
 	if ( CMD_ARGC() < 3 )
@@ -791,6 +792,27 @@ static void Cmd_TestGive_f( void )
 		tf_ghost_server::DevGrantScope devGrant;	// P15cf.6 (D6.6): evidence runs may give a Ghost Rebel anything (test build only)
 		tf_gungame_server::DevGiveScope devGive;	// P15cz.2 (D2.6)
 		pPlayer->GiveNamedItem( CMD_ARGV( 2 ));
+		if ( CMD_ARGC() >= 4 )
+		{
+			const tf_weapon_attach::Item *att = tf_weapon_attach::FindItemByToken( CMD_ARGV( 3 ));
+			if ( !att )
+			{
+				ALERT( at_console, "TFATTACH refuse player=%d weapon=%s item=%s why=unknown-item\n", pPlayer->entindex(), CMD_ARGV( 2 ), CMD_ARGV( 3 ));
+				return;
+			}
+			tf_weapon_attach::Mounted m;
+			m.item[(int)att->slot] = att->id;
+			bool found = false;
+			for ( int t = 0; t < MAX_ITEM_TYPES; t++ )
+				for ( CBasePlayerItem *it = pPlayer->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+					if ( FClassnameIs( it->pev, CMD_ARGV( 2 )))
+					{
+						found = true;
+						tf_attach_server::Mount( pPlayer, it, m, "test" );
+					}
+			if ( !found )
+				ALERT( at_console, "TFATTACH refuse player=%d weapon=%s item=%s why=not-carried\n", pPlayer->entindex(), CMD_ARGV( 2 ), CMD_ARGV( 3 ));
+		}
 	}
 }
 

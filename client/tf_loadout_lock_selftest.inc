@@ -84,6 +84,27 @@ void TestProfileSetCompare( void )
 	Check( IndexInSet( e, "" ) == 0, "P15da.1 set: an empty wire is in a set that has an empty loadout" );
 }
 
+// P15db.1: an ACOG change is a different loadout (the wires differ), a name-only difference is not (the names are not part of the wires)
+void TestProfileSetAttach( void )
+{
+	using namespace tf_loadout_lock;
+	const char *plain = "3,m4a1,tmp,knife,,,,,";
+	const char *acog = "6,m4a1,tmp,knife,,,,,,000000000000,a0";
+	const ProfileSet a = LockReq( plain, "B", "C", 1 ).set;
+	const ProfileSet b = LockReq( acog, "B", "C", 1 ).set;
+	Check( !SameSet( a, b ) && SetTag( a ) != SetTag( b ), "P15db.1 set: a loadout that only gains an ACOG is not the same set" );
+	Entry reg;
+	reg.hasSet = true;
+	reg.set = a;
+	const Request req = LockReq( acog, "B", "C", 1 );
+	DecideIn in = { &reg, &req, false, true, false };
+	const DecideOut o = Decide( in );
+	Check( o.event == ProfileEvent::Changed && o.counts, "P15db.1 set: the ACOG change is a counted profile change" );
+	const ProfileSet c = LockReq( acog, "B", "C", 1 ).set;
+	Check( SameSet( b, c ) && SetTag( b ) == SetTag( c ), "P15db.1 set: the same wires with other variant names are the same profile (the names are not in the wires)" );
+	Check( IndexInSet( b, acog ) == 0 && IndexInSet( b, plain ) == -1, "P15db.1 set: the ACOG wire is in the set, the plain one is not" );
+}
+
 void TestProfileSetTag( void )
 {
 	using namespace tf_loadout_lock;

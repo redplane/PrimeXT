@@ -84,6 +84,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_corpse_support.cpp"
 	"tf_eye_server.cpp"
 	"tf_loadout_server.cpp"
+	"tf_attach_server.cpp"	# P15db.1
 	"tf_loadout_lock_server.cpp"	# P15da.1
 	"tf_loadout_lock_test.cpp"	# P15da.1
 	"tf_magazines_server.cpp"	# P15cr.2
@@ -164,6 +165,7 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_create_server.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_version.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_choice.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_variant_names.cpp"	# P15db.1
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_lock.cpp"	# P15da.1
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_armour.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_damage_kind.cpp"

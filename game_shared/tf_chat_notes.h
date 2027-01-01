@@ -40,9 +40,10 @@ struct LoadoutFacts
 	int changesLeft = 0;		// P15da.1: the profile changes left on this map (ProfileNextSpawn)
 	const char *refusal = nullptr;	// P15da.1: the whole refusal text (ProfileRefused); never a profile name
 	bool inUse = false;		// P15da.1: ProfileNextSpawn: the new profile's loadout is the one he already has
+	const char *variant[2] = { nullptr, nullptr };	// P15db.1 (V19, R7): the variant names of the given Primary / Secondary (null or "" = Default); only the teammates' text shows them
 };
 struct LoadoutNoteTexts { std::string self, mates; };	// an empty text is not sent
 LoadoutNoteTexts LoadoutNotes( const LoadoutFacts &f );
 // "AK-47, Glock 18, 2 x M61, Knife": primary, secondary, explosive, flashbang, melee by display name (a count of 1 is written without "1 x"); primaryAndSecondaryOnly: the first two only, "melee only" when both are empty; at most kMaxNoteText characters
-std::string LoadoutList( const tf_loadout_choice::Loadout &l, bool primaryAndSecondaryOnly );
+std::string LoadoutList( const tf_loadout_choice::Loadout &l, bool primaryAndSecondaryOnly, const char *const *variant = nullptr );	// P15db.1: variant[0] / [1] = the Primary's / Secondary's variant name, written in brackets after the gun ("M4A1 (Long range)")
 }
