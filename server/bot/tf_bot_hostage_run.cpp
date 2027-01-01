@@ -587,6 +587,8 @@ void CTfBot::HostageCoverStep( CBasePlayer *pl, float dt )
 void CTfBot::HostageMoveStep( CBasePlayer *pl, float dt )
 {
 	const float now = gpGlobals->time;
+	if( tf_bot_flank_server::IsRescuer( m_index ) && GhostPaceGate( pl, dt ))
+		return;		// P15cx.11 (H196 G5): the Ghost match group waits for a straggler
 	if( m_role == Role::LeadOut )
 	{
 		HostageLeadStep( pl, dt );

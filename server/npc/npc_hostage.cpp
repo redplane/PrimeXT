@@ -439,6 +439,19 @@ void CNpcHostage::Killed( entvars_t *pevAttacker, int iGib )
 		g_pGameRules->Mode()->OnHostageKilled( this, attacker );
 }
 
+// P15cx.11 (H190): the hostage walks behind `guide` (a Special Force bot of the rescuer's group); who owns it (m_hCtlLeader, the control state) does not change
+void CNpcHostage::SetGuide( CBasePlayer *guide, const char *why )
+{
+	if( !m_bFollowing || pev->deadflag != DEAD_NO )
+		return;
+	CBaseEntity *want = guide ? (CBaseEntity *)guide : (CBaseEntity *)m_hCtlLeader;
+	if( !want || (CBaseEntity *)m_hLeader == want )
+		return;
+	m_hLeader = want;
+	ResetFollowState( want, gpGlobals->time );
+	ALERT( at_console, "TFHOSTAGE guide ent=%d guide=%d ctl=%d why=%s\n", entindex(), want->entindex(), m_hCtlLeader ? ( (CBaseEntity *)m_hCtlLeader )->entindex() : 0, why );
+}
+
 void CNpcHostage::Rescue( void )
 {
 	if( m_bRescued || pev->deadflag != DEAD_NO )
@@ -447,7 +460,7 @@ void CNpcHostage::Rescue( void )
 	const bool alone = m_control.now == tf_hostage_control::Control::EscapingAlone;	// P15cq.6: it ran to the zone by itself
 	EndFollowStats( "rescued" );
 	RaiseControl( tf_hostage_control::Event::Rescued );
-	CBaseEntity *leader = m_hLeader;
+	CBaseEntity *leader = m_hCtlLeader ? (CBaseEntity *)m_hCtlLeader : (CBaseEntity *)m_hLeader;		// P15cx.11: the frag goes to the control leader, not the guide
 	CBasePlayer *player = leader && leader->IsPlayer() ? (CBasePlayer *)leader : nullptr;
 	bool runAhead = false;
 	if( !player && alone )
@@ -1401,7 +1414,8 @@ void CNpcHostage::Call( CBasePlayer *pl, bool fromCrosshair )
 	f.callerIsLeader = m_bFollowing && curLeader && curLeader == pl;
 	{
 		// P15ct.7 (H97): while it follows its living Special Force rescuer, another member's call is Taken (no take-over)
-		CBasePlayer *cl = curLeader && curLeader->IsPlayer() ? (CBasePlayer *)curLeader : nullptr;
+		CBaseEntity *ctlL = m_hCtlLeader;
+		CBasePlayer *cl = ctlL && ctlL->IsPlayer() ? (CBasePlayer *)ctlL : ( curLeader && curLeader->IsPlayer() ? (CBasePlayer *)curLeader : nullptr );		// P15cx.11: the owner, not the guide
 		f.followsOtherSf = StrictRescuer() && cl && cl != pl && cl->IsAlive() && cl->m_tfTeam == tf_teams::Team::SpecialForce;
 	}
 	f.dist = ( centre - eye ).Length();
@@ -1993,7 +2007,7 @@ bool CNpcHostage::TryStartZoneRun( float now )
 	if( fromLed )
 	{
 		// H146: it leaves the Special Force player it follows: no stop voice, no lock for him; the rescue frag goes to him
-		CBaseEntity *l = m_hLeader;
+		CBaseEntity *l = m_hCtlLeader ? (CBaseEntity *)m_hCtlLeader : (CBaseEntity *)m_hLeader;
 		leaderIdx = l ? l->entindex() : 0;
 		StopFollowing( "run-ahead" );
 		m_hRunAheadLeader = l;

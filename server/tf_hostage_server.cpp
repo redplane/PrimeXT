@@ -473,6 +473,12 @@ bool ZoneRunOn( void )
 cvar_t tf_dev_rescue_76 = { "tf_dev_rescue_76", "0", FCVAR_SERVER };	// P15cx.7: 1 = task 76 as merged (the "before" of the before / after evidence)
 #endif
 cvar_t tf_dev_rescue_83 = { "tf_dev_rescue_83", "0", FCVAR_SERVER };	// P15cx.8: 1 = task 83 as merged
+cvar_t tf_dev_rescue_86 = { "tf_dev_rescue_86", "0", FCVAR_SERVER };	// P15cx.11: 1 = task 86 as merged
+bool Rescue86( void )
+{
+	return tf_dev_rescue_86.value != 0.0f;
+}
+
 bool Rescue83( void )
 {
 	return tf_dev_rescue_83.value != 0.0f;
@@ -569,6 +575,15 @@ float SinceFight( const Vector &at, float radius )
 	return best;
 }
 int Handovers( void ) { return g_handovers; }
+
+void SetGuideOf( int leaderIndex, int guideSlot, const char *why )
+{
+	CNpcHostage *sib[32];
+	const int n = FollowersOf( leaderIndex, sib, 32 );
+	CBasePlayer *guide = guideSlot > 0 ? (CBasePlayer *)UTIL_PlayerByIndex( guideSlot ) : nullptr;
+	for( int i = 0; i < n; i++ )
+		sib[i]->SetGuide( guide && guide->IsPlayer() && guide->IsAlive() ? guide : nullptr, why );
+}
 
 int FollowersOf( int leaderIndex, CNpcHostage **out, int cap )
 {

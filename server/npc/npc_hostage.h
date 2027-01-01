@@ -85,7 +85,10 @@ public:
 	int StateOf( void ) const { return (int)m_state; }
 
 	void SetLeader( CBaseEntity *leader );				// a player called it (Follow), or a test sets it: it follows him
-	CBaseEntity *Leader( void ) { return m_hLeader; }
+	CBaseEntity *Leader( void ) { return m_hCtlLeader ? (CBaseEntity *)m_hCtlLeader : (CBaseEntity *)m_hLeader; }	// P15cx.11: who owns it (the control leader); the player it walks behind may be the group's guide (WalkLeader)
+	CBaseEntity *WalkLeader( void ) { return m_hLeader; }
+	void SetGuide( CBasePlayer *guide, const char *why );			// P15cx.11 (H190): the player it walks behind (the group's guide); the control leader (frag, HP bar, ownership) is unchanged; nullptr = back to the control leader
+	CBaseEntity *ControlLeader( void ) { return m_hCtlLeader; }
 	bool Rescued( void ) const { return m_bRescued != 0; }
 	bool Dying( void ) const { return m_bDying != 0; }		// Killed ran: dead for the round count at once (pev->deadflag follows in a later frame)
 	tf_hostage_rules::Trait TraitOf( void ) const { return m_trait; }

@@ -6346,6 +6346,61 @@ void TestDealClearers( void )
 	Check( es::DealClearers( f2, l2, 2, 0, per ) == 0 && per[0] == 0 && per[1] == 0 && es::DealClearers( f2, l2, 0, 3, per ) == 0, "clearers C3: no attacker, or no leader: none dealt" );
 }
 
+void TestGroupEscortP15cx11( void )
+{
+	namespace es = tf_bot_escort;
+	const float m = es::kUnitsPerMeter;
+	// H191: the attackers dealt over the rescuers
+	{
+		int per[8] = {};
+		const int h1[2] = { 3, 1 };
+		Check( es::DealGroupAttackers( h1, 2, 3, per ) == 3 && per[0] == 2 && per[1] == 1, "P15cx.11 DealGroupAttackers: 3 attackers, hostages 3 / 1: 2 and 1 (one each first, then the most hostages per attacker)" );
+		Check( es::DealGroupAttackers( h1, 2, 1, per ) == 1 && per[0] == 1 && per[1] == 0, "P15cx.11 DealGroupAttackers: one attacker goes to the rescuer with the most hostages" );
+		const int h2[2] = { 2, 2 };
+		Check( es::DealGroupAttackers( h2, 2, 4, per ) == 4 && per[0] == 2 && per[1] == 2, "P15cx.11 DealGroupAttackers: equal hostages: split evenly" );
+		Check( es::DealGroupAttackers( h2, 0, 4, per ) == 0 && es::DealGroupAttackers( h2, 2, 0, per ) == 0 && per[0] == 0, "P15cx.11 DealGroupAttackers: no rescuer or no attacker: none" );
+	}
+	// H191: the group state (10 m, min( 2, alive ), 15 s)
+	using es::GroupState;
+	Check( es::GroupStateFor( false, 2, 2, 99.0f ) == GroupState::Gathering, "P15cx.11 GroupState: the collect has not ended: gathering" );
+	Check( es::GroupStateFor( true, 2, 2, 1.0f ) == GroupState::Moving && es::GroupStateFor( true, 1, 2, 1.0f ) == GroupState::Forming, "P15cx.11 GroupState: two of two attackers near: moving; one of two: forming" );
+	Check( es::GroupStateFor( true, 1, 1, 0.0f ) == GroupState::Moving && es::GroupStateFor( true, 0, 1, 0.0f ) == GroupState::Forming, "P15cx.11 GroupState: min( 2, alive ) = 1 with one attacker" );
+	Check( es::GroupStateFor( true, 0, 3, 14.9f ) == GroupState::Forming && es::GroupStateFor( true, 0, 3, 15.0f ) == GroupState::Moving, "P15cx.11 GroupState: forming lasts at most 15 s after the collect" );
+	Check( es::GroupStateFor( true, 0, 0, 0.0f ) == GroupState::Moving && !strcmp( es::GroupStateName( GroupState::Forming ), "forming" ) && !strcmp( es::GroupStateName( GroupState::Moving ), "moving" ) && !strcmp( es::GroupStateName( GroupState::Gathering ), "gathering" ), "P15cx.11 GroupState: no attacker alive: moving at once; the names" );
+	// H190: the guide
+	{
+		const float along[3] = { 30 * m, 12 * m, 5 * m };
+		bool alive[3] = { true, true, true };
+		Check( es::PickGuide( along, alive, 3, 10 * m ) == 1, "P15cx.11 PickGuide: the nearest ahead of the first hostage" );
+		alive[1] = false;
+		Check( es::PickGuide( along, alive, 3, 10 * m ) == 0, "P15cx.11 PickGuide: a dead one is skipped" );
+		alive[0] = false;
+		Check( es::PickGuide( along, alive, 3, 10 * m ) == 2, "P15cx.11 PickGuide: none ahead: the nearest behind" );
+		alive[2] = false;
+		Check( es::PickGuide( along, alive, 3, 10 * m ) == -1 && es::PickGuide( along, alive, 0, 0 ) == -1, "P15cx.11 PickGuide: none alive: -1 (the rescuer guides)" );
+	}
+	// H192: the formation targets
+	Check( fabsf( es::PointTargetAlong( 20 * m ) - 28 * m ) < 0.01f && es::PointTargetAlong( 20 * m ) - 20 * m <= es::kPointCapU, "P15cx.11 PointTargetAlong: guide + 8 m, within 6-10 m and the 15 m cap" );
+	Check( fabsf( es::RearTargetAlong( 20 * m ) - 16 * m ) < 0.01f && es::RearTargetAlong( 2 * m ) == 0.0f, "P15cx.11 RearTargetAlong: last hostage - 4 m (3-5 m), never below 0" );
+	Check( es::RearFacesBack( false ) && !es::RearFacesBack( true ), "P15cx.11 RearFacesBack: back unless an enemy is seen ahead" );
+	// H193: the stops and the stuck ladder
+	using es::GroupStopWhy;
+	Check( es::GroupStopAllowed( GroupStopWhy::None, 5.0f ) && !es::GroupStopAllowed( GroupStopWhy::None, 5.1f ), "P15cx.11 GroupStopAllowed: no reason: at most 5 s" );
+	Check( es::GroupStopAllowed( GroupStopWhy::Call, 60.0f ) && es::GroupStopAllowed( GroupStopWhy::HostageLag, 6.0f ) && es::GroupStopAllowed( GroupStopWhy::InZone, 30.0f ) && es::GroupStopAllowed( GroupStopWhy::Forming, 15.0f ) && !es::GroupStopAllowed( GroupStopWhy::Stuck, 0.1f ), "P15cx.11 GroupStopAllowed: a named reason is allowed, stuck never" );
+	Check( !strcmp( es::GroupStopName( GroupStopWhy::HostageLag ), "lag" ) && !strcmp( es::GroupStopName( GroupStopWhy::None ), "none" ), "P15cx.11 GroupStopName" );
+	using es::StuckAct;
+	Check( es::LeaderStuck( 0.4f * m, 2.9f ) == StuckAct::None && es::LeaderStuck( 0.4f * m, 3.0f ) == StuckAct::Replan && es::LeaderStuck( 0.4f * m, 6.0f ) == StuckAct::Unstuck && es::LeaderStuck( 0.4f * m, 9.0f ) == StuckAct::SkipNode && es::LeaderStuck( 0.5f * m, 20.0f ) == StuckAct::None, "P15cx.11 LeaderStuck: 3 s replan, 6 s unstuck, 9 s skip-node, 0.5 m of progress is none" );
+	// H194: the 30 s check
+	Check( es::At30AtSpawn( 7.9f * m, false ) && !es::At30AtSpawn( 8.1f * m, false ) && !es::At30AtSpawn( 2.0f * m, true ) && !es::At30AtSpawn( -1.0f, false ), "P15cx.11 At30AtSpawn: within 8 m of its start and not forming fails; forming passes; no start passes" );
+	// H196: the Ghost match group
+	Check( es::GhostGroupMode( true, true ) && !es::GhostGroupMode( true, false ) && !es::GhostGroupMode( false, true ), "P15cx.11 GhostGroupMode: a Ghost match and a hostage round" );
+	Check( es::GhostSectorFor( 0, 1, false ) == 0.0f && es::GhostSectorFor( 1, 2, false ) == 180.0f && es::GhostSectorFor( 1, 3, false ) == 135.0f && es::GhostSectorFor( 2, 3, false ) == -135.0f && es::GhostSectorFor( 3, 4, false ) == 180.0f && es::GhostSectorFor( 0, 4, true ) == 180.0f, "P15cx.11 GhostSectorFor: front, rear, the two rear quarters; the leading rescuer takes the rear" );
+	using es::GhostPace;
+	Check( es::GhostGroupPace( 9.0f * m, 0, 0 ) == GhostPace::Walk && es::GhostGroupPace( 11.0f * m, 0, 0 ) == GhostPace::Slow && es::GhostGroupPace( 16.0f * m, 4.9f, 0 ) == GhostPace::Slow && es::GhostGroupPace( 16.0f * m, 5.0f, 0 ) == GhostPace::Hold, "P15cx.11 GhostGroupPace: walk, slow beyond 10 m, hold beyond 15 m for 5 s" );
+	Check( es::GhostGroupPace( 16.0f * m, 9.0f, 9.9f ) == GhostPace::Hold && es::GhostGroupPace( 16.0f * m, 20.0f, 10.0f ) == GhostPace::Slow, "P15cx.11 GhostGroupPace: a hold lasts at most 10 s" );
+	Check( es::GhostMayChase( 7.0f * m ) && !es::GhostMayChase( 7.1f * m ), "P15cx.11 GhostMayChase: within 7 m of the centre" );
+}
+
 void TestKeeperCount( void )
 {
 	using tf_bot_route_ambush::KeeperCount;
@@ -8095,6 +8150,7 @@ void BotSelfTest_f( void )
 	TestDealClearers();
 	TestFrontStalledAt30();
 	TestKeeperCount();
+	TestGroupEscortP15cx11();
 	TestLongHall();
 	TestRouteSide();
 	TestHostageDetour();
