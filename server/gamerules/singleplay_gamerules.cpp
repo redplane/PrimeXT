@@ -149,7 +149,7 @@ int CHalfLifeRules :: IPointsForKill( CBasePlayer *pAttacker, CBasePlayer *pKill
 //=========================================================
 void CHalfLifeRules :: PlayerKilled( CBasePlayer *pVictim, entvars_t *pKiller, entvars_t *pInflictor )
 {
-	Mode()->PlayerKilled( pVictim, pKiller );	// P15b
+	Mode()->PlayerKilled( pVictim, pKiller, pInflictor );	// P15b
 }
 
 //=========================================================

@@ -24,6 +24,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include <math.h>
 #include <string.h>
 #include "tf_locked_server.h"
+#include "tf_gungame_server.h"
+#include "tf_gungame_rules.h"
+#include "tf_kill_mark_server.h"
 
 cvar_t mp_tdm_timelimit_cvar = { "mp_tdm_timelimit", "10", FCVAR_SERVER };	// minutes, clamped 10..30 (P15s D2)
 cvar_t mp_tdm_killlimit_cvar = { "mp_tdm_killlimit", "100", FCVAR_SERVER };	// team kills, clamped 50..150
@@ -86,11 +89,12 @@ public:
 		m_track.OnSpawn( pl, m_phase == Phase::Live && pl->m_tfTeam != Team::Unassigned, ProtectSeconds());
 	}
 
-	void PlayerKilled( CBasePlayer *victim, entvars_t *killer ) override
+	void PlayerKilled( CBasePlayer *victim, entvars_t *killer, entvars_t *inflictor ) override
 	{
 		if( Slot( victim ) < 0 )
 			return;
 		m_track.OnDeath( victim );
+		tf_gungame_server::OnDeath( victim );
 		if( m_phase != Phase::Live )
 		{
 			ALERT( at_console, "TFTDM nokill killer=%d victim=%d why=not-live\n", killer ? ENTINDEX( ENT( killer )) : 0, victim->entindex());
@@ -100,6 +104,27 @@ public:
 		const bool selfOrWorld = !k || k == victim || !k->IsPlayer();
 		const Team kt = tf_team_mode::TeamOf( k );
 		const Team scorer = rules::ScoreFor( kt, victim->m_tfTeam, selfOrWorld );
+		tf_gungame_rules::KillVerdict gg = {};
+		if( tf_gungame_server::MatchOn())
+		{
+			// P15cz.1: Gun game judges the kill with the scorer team's standing; only a knife kill of a team at limit - 1 counts (R1)
+			tf_gungame_rules::KillIn in = {};
+			in.live = true;
+			in.killerIsOtherPlayer = k && k != victim && k->IsPlayer();
+			in.teamKill = in.killerIsOtherPlayer && kt == victim->m_tfTeam && kt != Team::Unassigned;
+			in.scorerAssigned = kt != Team::Unassigned;
+			in.scoreBefore = kt == Team::Rebel ? m_ms.rebel : m_ms.sf;
+			in.limit = m_killLimit;
+			in.knifeKill = in.killerIsOtherPlayer && tf_kill_mark_server::KnifeKillOf( (CBasePlayer *)k, inflictor );
+			gg = tf_gungame_rules::Judge( in );
+			ALERT( at_console, "TFGUNGAME kill killer=%d victim=%d score=%d limit=%d knife=%d counted=%d why=%s\n", k ? k->entindex() : 0, victim->entindex(), in.scoreBefore, m_killLimit,
+				in.knifeKill ? 1 : 0, gg.counts ? 1 : 0, tf_gungame_rules::KillWhyName( gg.why ));
+			if( scorer != Team::Unassigned && !gg.counts )
+			{
+				ALERT( at_console, "TFTDM nokill killer=%d victim=%d why=%s\n", k->entindex(), victim->entindex(), tf_gungame_rules::KillWhyName( gg.why ));
+				return;
+			}
+		}
 		if( scorer == Team::Unassigned )
 		{
 			const char *why = k == victim ? "self" : ( !k || !k->IsPlayer() ? "world" : ( kt == victim->m_tfTeam && kt != Team::Unassigned ? "teammate" : "unassigned" ));
@@ -109,6 +134,8 @@ public:
 		const bool first = m_ms.firstKill == Team::Unassigned;
 		rules::AddKill( m_ms, scorer );
 		SyncScore();
+		if( tf_gungame_server::MatchOn())
+			tf_gungame_server::OnKill( (CBasePlayer *)k, gg );
 		ALERT( at_console, "TFTDM kill match=%d killer=%d victim=%d team=%s score=%d-%d first=%d\n", m_round, k->entindex(), victim->entindex(), tf_team_mode::LogName( scorer ),
 			m_ms.rebel, m_ms.sf, first ? 1 : 0 );
 		SendRound( nullptr );
@@ -138,6 +165,18 @@ public:
 	{
 		return m_track.IsProtected( pl );
 	}
+
+	// P15cz.1: the Gun game standing of a player is his team's kills; a player on no team has none
+	bool GunGameStanding( const CBasePlayer *pl, int &score, int &limit ) const override
+	{
+		if( !pl || pl->m_tfTeam == Team::Unassigned )
+			return false;
+		score = pl->m_tfTeam == Team::Rebel ? m_ms.rebel : m_ms.sf;
+		limit = m_killLimit;
+		return true;
+	}
+
+	bool AllowsLoadoutChange( const CBasePlayer *pl ) const override { return !tf_gungame_server::MatchOn(); }	// P15cz.1: the B apply would give the loadout
 
 	void ClientDisconnected( CBasePlayer *pl ) override
 	{
@@ -269,6 +308,7 @@ private:
 		m_liveStart = now;
 		m_liveEnd = now + m_timeLimitMin * 60.0f;
 
+		tf_gungame_server::OnMatchStart();	// P15cz.1
 		int boxes, armouries, bodies;
 		CleanUpMapCommon( boxes, armouries, bodies );
 		ALERT( at_console, "TFTDM restart removed boxes=%d armouries=%d bodies=%d\n", boxes, armouries, bodies );
@@ -319,6 +359,7 @@ private:
 
 #ifdef TF_DEV_TESTS
 public:
+	void DevGunGameSetScores( int rebel, int sf ) override { DevSetScore( rebel, sf ); }
 	void DevSetScore( int rebel, int sf ) { m_ms.rebel = rebel; m_ms.sf = sf; SyncScore(); SendRound( nullptr ); ALERT( at_console, "TFTDM dev score %d-%d\n", rebel, sf ); }
 
 	// tf_test_tdm (see TACTICAL_FORCE.md): needs TDM, living player 1, a bot on each team

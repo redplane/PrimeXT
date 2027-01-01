@@ -17,6 +17,7 @@ namespace tf_magazines_server
 {
 void ResetLimits( CBasePlayer *pl );			// Spawn: every limit -1, nothing counted (bots stay so)
 void BeginEquip( CBasePlayer *pl );			// Equip of a human: every non-grenade TF ammo type's limit 0, nothing counted; a bot is left alone
+void BeginGunGame( CBasePlayer *pl );			// P15cz.1: a Gun game roll: every limit cleared (guns counted, bought, given types), every non-grenade TF ammo type's limit 0, Limited true for humans AND bots; GiveSpare then sets reserve = limit = the new gun's spare
 struct EquipScope
 {
 	explicit EquipScope( CBasePlayer *pl );		// BeforeNewGun and the TFMAG cap log are silent inside

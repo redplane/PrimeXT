@@ -103,6 +103,11 @@ void Count( CBasePlayer *killer, int victimIndex, bool headshot, bool knife, boo
 }
 }
 
+bool KnifeKillOf( CBasePlayer *killer, entvars_t *inflictor )
+{
+	return killer && KnifeKill( killer, inflictor );
+}
+
 void Send( CBasePlayer *to, Mark m, const char *why )
 {
 	if( !IsHuman( to ) || !tf_kill_mark::IsValid( (int)m ))

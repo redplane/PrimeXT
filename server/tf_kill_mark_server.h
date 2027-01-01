@@ -16,6 +16,7 @@ class CBaseMonster;
 
 namespace tf_kill_mark_server
 {
+bool KnifeKillOf( CBasePlayer *killer, entvars_t *inflictor );	// P15cz.1: the killer's active item is a melee weapon and the inflictor is the killer himself
 void OnPlayerKilled( CBasePlayer *victim, entvars_t *killer, entvars_t *inflictor );	// the end of CHalfLifeMultiplay::PlayerKilled (the scores are updated)
 void OnNpcKilled( CBaseMonster *victim, entvars_t *attacker, entvars_t *inflictor );	// CBaseMonster::Killed (single-player and multiplayer NPCs)
 void OnBombPlanted( CBasePlayer *planter );

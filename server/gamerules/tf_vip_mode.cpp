@@ -152,7 +152,7 @@ public:
 	}
 
 	// the killer goes to the log only; the poll of D4 decides
-	void PlayerKilled( CBasePlayer *victim, entvars_t *killer ) override
+	void PlayerKilled( CBasePlayer *victim, entvars_t *killer, entvars_t *inflictor ) override
 	{
 		if( victim && IsVip( victim ))
 		{
@@ -162,7 +162,7 @@ public:
 			else
 				strcpy( m_killer, k == victim ? "self" : "world" );
 		}
-		CTeamRoundModeBase::PlayerKilled( victim, killer );
+		CTeamRoundModeBase::PlayerKilled( victim, killer, inflictor );
 	}
 
 	void ClientDisconnected( CBasePlayer *pl ) override

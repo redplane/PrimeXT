@@ -80,6 +80,19 @@ void BeginEquip( CBasePlayer *pl )
 	pl->m_tfMagLimited = true;
 }
 
+void BeginGunGame( CBasePlayer *pl )
+{
+	ResetLimits( pl );
+	for( int i = 0; i < tf_ammo::Count(); i++ )
+	{
+		const tf_ammo::AmmoType &a = tf_ammo::At( i );
+		const int idx = CBasePlayer::GetAmmoIndex( a.name );
+		if( !a.isGrenade && idx >= 0 && idx < MAX_AMMO_SLOTS )
+			pl->m_tfAmmoLimit[idx] = 0;
+	}
+	pl->m_tfMagLimited = true;
+}
+
 EquipScope::EquipScope( CBasePlayer *pl ) : m_pl( pl ), m_was( pl ? pl->m_tfMagEquipping : false )
 {
 	if( m_pl )

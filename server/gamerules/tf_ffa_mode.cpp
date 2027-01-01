@@ -27,6 +27,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_teams.h"
 #include "tf_locked_server.h"
 #include "bot/tf_bot_perception.h"
+#include "tf_gungame_server.h"
+#include "tf_gungame_rules.h"
+#include "tf_kill_mark_server.h"
 #include <math.h>
 #include <string.h>
 
@@ -131,11 +134,13 @@ public:
 		m_track.OnSpawn( pl, m_phase == Phase::Live, ProtectSeconds());
 	}
 
-	void PlayerKilled( CBasePlayer *victim, entvars_t *killer ) override
+	void PlayerKilled( CBasePlayer *victim, entvars_t *killer, entvars_t *inflictor ) override
 	{
 		if( Slot( victim ) < 0 )
 			return;
 		m_track.OnDeath( victim );
+		tf_gungame_server::OnDeath( victim );
+		m_ggCounts = true;
 		CBaseEntity *k = killer ? CBaseEntity::Instance( killer ) : nullptr;
 		const bool other = k && k->IsPlayer() && k != victim;
 		if( m_phase != Phase::Live )
@@ -148,6 +153,27 @@ public:
 			ALERT( at_console, "TFFFA nokill killer=%d victim=%d why=%s\n", k ? k->entindex() : 0, victim->entindex(), k == victim ? "self" : "world" );
 			return;
 		}
+		if( tf_gungame_server::MatchOn())
+		{
+			// P15cz.1: Gun game judges the kill with the killer's frags; only a knife kill of a player at limit - 1 counts (R1); FragDelta reads the verdict
+			tf_gungame_rules::KillIn in = {};
+			in.live = true;
+			in.killerIsOtherPlayer = true;
+			in.scorerAssigned = true;
+			in.scoreBefore = (int)k->pev->frags;
+			in.limit = m_fragLimit;
+			in.knifeKill = tf_kill_mark_server::KnifeKillOf( (CBasePlayer *)k, inflictor );
+			const tf_gungame_rules::KillVerdict gg = tf_gungame_rules::Judge( in );
+			ALERT( at_console, "TFGUNGAME kill killer=%d victim=%d score=%d limit=%d knife=%d counted=%d why=%s\n", k->entindex(), victim->entindex(), in.scoreBefore, m_fragLimit,
+				in.knifeKill ? 1 : 0, gg.counts ? 1 : 0, tf_gungame_rules::KillWhyName( gg.why ));
+			m_ggCounts = gg.counts;
+			if( !gg.counts )
+			{
+				ALERT( at_console, "TFFFA nokill killer=%d victim=%d why=%s\n", k->entindex(), victim->entindex(), tf_gungame_rules::KillWhyName( gg.why ));
+				return;
+			}
+			tf_gungame_server::OnKill( (CBasePlayer *)k, gg );
+		}
 		const int ks = Slot( k );
 		if( ks >= 0 )
 			m_reach[ks] = ++m_seq;	// the order in which the scores were reached (the frags themselves are changed by the rules class through FragDelta)
@@ -157,8 +183,23 @@ public:
 
 	int FragDelta( CBasePlayer *victim, CBaseEntity *killer, int defaultDelta ) const override
 	{
-		return rules::FragDelta( m_phase == Phase::Live, killer && killer->IsPlayer() && killer != victim );
+		const bool other = killer && killer->IsPlayer() && killer != victim;
+		if( tf_gungame_server::MatchOn() && other && !m_ggCounts )
+			return 0;	// P15cz.1: a kill the Gun game did not count (a gun kill at limit - 1) adds no frag
+		return rules::FragDelta( m_phase == Phase::Live, other );
 	}
+
+	// P15cz.1: the Gun game standing of a player is his own frags
+	bool GunGameStanding( const CBasePlayer *pl, int &score, int &limit ) const override
+	{
+		if( !pl )
+			return false;
+		score = (int)pl->pev->frags;
+		limit = m_fragLimit;
+		return true;
+	}
+
+	bool AllowsLoadoutChange( const CBasePlayer *pl ) const override { return !tf_gungame_server::MatchOn(); }	// P15cz.1: the B apply would give the loadout
 
 	bool FPlayerCanRespawn( CBasePlayer *pl, bool defaultAnswer ) override { return false; }	// the mode respawns after 7 s, no button does
 
@@ -253,6 +294,7 @@ private:
 	bool m_handedOver = false;	// P15ax.3: the end of the match was handed to the map change
 	unsigned m_reach[33] = {};	// the kill sequence number of each player's last scored kill, 0 = none
 	unsigned m_seq = 0;
+	mutable bool m_ggCounts = true;	// P15cz.1: the Gun game verdict of the kill being scored (PlayerKilled sets it, FragDelta of the same kill reads it)
 	unsigned char m_model[33] = {};	// 0 not picked, 1 terror, 2 sas
 	bool m_spawned[33] = {};	// has spawned since he connected / the map started
 	int m_fragLimit = rules::kDefaultFragLimit;
@@ -388,6 +430,7 @@ private:
 		m_winnerSlot = 0;
 		m_topScore = m_topSlot = 0;
 		m_seq = 0;
+		tf_gungame_server::OnMatchStart();	// P15cz.1
 		memset( m_reach, 0, sizeof( m_reach ));
 		const float now = gpGlobals->time;
 		m_phase = Phase::Live;

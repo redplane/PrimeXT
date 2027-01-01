@@ -285,7 +285,7 @@ void CTeamRoundModeBase::VoidRound( int joiner )
 }
 
 // P15bb.4: where a player died, for the experience of the bot team split (humans count: the team lost them there)
-void CTeamRoundModeBase::PlayerKilled( CBasePlayer *victim, entvars_t *killer )
+void CTeamRoundModeBase::PlayerKilled( CBasePlayer *victim, entvars_t *killer, entvars_t *inflictor )
 {
 	if( victim )
 		tf_bot_team::OnPlayerKilled( (int)victim->m_tfTeam, victim->pev->origin );

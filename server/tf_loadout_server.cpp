@@ -30,6 +30,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_server_switch.h"
 #include "tf_chat_server.h"
 #include "tf_magazines_server.h"
+#include "tf_gungame_server.h"
 #include "weapons/tf_ammo_packs.h"
 #include <string.h>
 #include <stdio.h>
@@ -541,6 +542,11 @@ void PlayerSpawn( CBasePlayer *pl, bool keepCarried )
 		tf_vip_server::EquipKit( pl, g_reason );
 		return;
 	}
+	if( tf_gungame_server::MatchOn() && IsBotPlayer( pl ))
+	{
+		tf_gungame_server::EquipSpawn( pl, g_reason );	// P15cz.1: Gun game: the knife and one random gun
+		return;
+	}
 	if( IsBotPlayer( pl ))
 	{
 		// bots: today's spawn (game_player_equip, then the default loadout unless the bomb-defuse survivor keeps what he carries)
@@ -565,7 +571,9 @@ void PlayerSpawn( CBasePlayer *pl, bool keepCarried )
 	OnUserInfo( pl, info ? g_engfuncs.pfnInfoKeyValue( info, kUserInfoKey ) : "", "spawn" );
 	if( EnforceValid( pl, "spawn" ))	// P15bv.5: a loadout that became invalid before his first spawn (the connect check saw no value yet) never equips: he is told why and kicked
 		return;
-	if( vip )
+	if( tf_gungame_server::MatchOn())
+		tf_gungame_server::EquipSpawn( pl, g_reason );	// P15cz.1: Gun game: the knife and one random gun, never his loadout
+	else if( vip )
 		tf_vip_server::EquipKit( pl, g_reason );	// his own profile is parsed (the log) but not given
 	else
 		Equip( pl, g_reason );
