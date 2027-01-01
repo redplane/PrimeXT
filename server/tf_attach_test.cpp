@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "player.h"
 #include "weapons.h"
 #include "tf_attach_server.h"
+#include "tf_spectate.h"
 #include "weapons/tf_attach_net.h"
 #include "weapons/tf_ground_weapon.h"
 #include <string.h>
@@ -120,6 +121,18 @@ void Run( CBasePlayer *pl, const char *stage )
 		pl->pev->fixangle = TRUE;
 		ALERT( at_console, "TFATTACHTEST stage=look target=%d dist=%.0f side=%.0f height=%.0f\n", ENTINDEX( target ), dist, side, height );
 	}
+	else if( !strcmp( stage, "spectate" ))
+	{
+		// tf_test_attach <spectator#> spectate: the clientdata of a spectator in the in-eye view carries the watched player's hand item (vuser2.z); of anybody else 0
+		clientdata_t cd;
+		memset( &cd, 0, sizeof( cd ));
+		tf_spectate::FillClientData( pl, &cd );
+		const int watched = pl->pev->iuser1 ? pl->pev->iuser2 : 0;
+		CBasePlayer *t = watched > 0 ? (CBasePlayer *)CBaseEntity::Instance( INDEXENT( watched )) : nullptr;
+		const int want = t && cd.viewmodel ? (int)t->TF_HandScopeItem() : 0;
+		const bool pass = (int)cd.vuser2.z == want && ( t == nullptr || want == (int)ItemId::Acog );
+		ALERT( at_console, "TFATTACHTEST stage=spectate player=%d watched=%d vuser2z=%.0f expected=%d pass=%d\n", player, watched, cd.vuser2.z, want, pass ? 1 : 0 );
+	}
 	else if( !strcmp( stage, "use" ))
 	{
 		// tf_test_attach <client#> use <classname>: the client (a bot too) takes that weapon in hand at once
@@ -130,7 +143,7 @@ void Run( CBasePlayer *pl, const char *stage )
 		}
 	}
 	else
-		ALERT( at_console, "TFATTACHTEST stage=%s unknown (hand, back, floor, place, look, use)\n", stage );
+		ALERT( at_console, "TFATTACHTEST stage=%s unknown (hand, back, floor, spectate, place, look, use)\n", stage );
 }
 }
 #endif
