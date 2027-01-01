@@ -220,6 +220,7 @@ list(APPEND CLDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_team_vote.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_version.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_choice.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_lock.cpp"	# P15da.1
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_armour.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_damage_kind.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_knockback.cpp"

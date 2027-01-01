@@ -15,6 +15,10 @@ the Free Software Foundation, either version 3 of the License, or
 #include "utils.h"
 #include "tf_loadout_choice.h"
 #include "tf_loadout_profile.h"
+#include "tf_loadout_lock.h"
+#include "tf_chat_notes.h"
+#include "tf_loadout_lock.h"
+#include "tf_chat_notes.h"
 #include "weapons/tf_map_loadout.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_ammo.h"
@@ -1654,6 +1658,8 @@ void TestGunRowSpare( void )
 	Check( n == 7 && s[7] == 0, "P15cz.7 row: a small buffer is cut and terminated" );
 }
 
+#include "tf_loadout_lock_selftest.inc"
+
 void LoadoutSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1709,6 +1715,12 @@ void LoadoutSelfTest_f( void )
 	TestLoadoutPackCost();
 	TestLoadoutPackProfile();
 	TestPackCardRules();
+	TestProfileRequestParse();
+	TestProfileDecideOrder();
+	TestProfileSetCompare();
+	TestProfileSetTag();
+	TestProfileIdentity();
+	TestProfileNoteTexts();
 	gEngfuncs.Con_Printf( "tf_loadout_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

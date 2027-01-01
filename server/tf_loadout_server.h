@@ -42,7 +42,8 @@ struct PlayerState
 // P15bv.5: the server refuses an invalid loadout (tf_loadout_choice::Validate: malformed, a reject, over the 10-point budget): at connect (the engine shows the reason and
 // disconnects), and later (a changed userinfo or an apply: he is told the reason and kicked). Bots are never checked.
 bool CheckConnect( edict_t *e, char reason[128] );
-void OnUserInfo( CBasePlayer *pl, const char *wire, const char *source );	// re-parses only when the raw value changed
+void OnUserInfo( CBasePlayer *pl, const char *wire, const char *source );	// re-parses only when the raw value changed; P15da.1: a connected player with a registered profile ignores a value that is not one of its three loadouts
+void SetFromProfile( CBasePlayer *pl, const char *wire );	// P15da.1: the loadout of an accepted profile (a registration or a change): stored as his value, bypassing the lock
 void PlayerSpawn( CBasePlayer *pl, bool keepCarried );				// both rules classes; bots take today's path
 void Equip( CBasePlayer *pl, const char *why );					// Strip, game_player_equip (humans), Give, select, log, notices
 int Strip( CBasePlayer *pl, const char *why );					// everything but the C4; never a weapon box
@@ -59,6 +60,7 @@ void NoteWeaponAction( CBasePlayer *pl, int pressedButtons );			// first thing i
 tf_loadout_choice::Verdict CurrentVerdict( CBasePlayer *pl, float *distance = nullptr );	// the rule applied to the facts of this player now
 void ThinkStatus( CBasePlayer *pl );						// PostThink (humans): pushes the verdict when it changed, at most every kStatusInterval
 void SendStatus( CBasePlayer *pl, tf_loadout_choice::Event e );			// a TFLoadout message to this player
+void ApplyCommand( CBasePlayer *pl, const char *wire, int loadoutNumber );	// P15da.1: tf_loadout_apply: the lock first, then Apply (the test stages call it)
 bool ClientCommand( CBasePlayer *pl, const char *cmd );				// tf_loadout_apply <wire> / tf_loadout_status; true = handled
 // the core of tf_loadout_apply (the command reads its argument and calls this; the self-tests call it directly):
 // Ignored = a bot, no player, or inside the kApplyCooldown of the last apply; Applied = the player was re-equipped (or already had this loadout: nothing done);

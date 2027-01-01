@@ -29,7 +29,7 @@ struct LeaveFacts { bool bot; bool removedByManager; };	// removedByManager: the
 bool AnnounceLeave( const LeaveFacts &f );	// a human always; a bot only when the manager removed it
 bool JoinDue( bool hasTeam, bool modeHasTeams, float secondsWaiting );	// a team now, a mode without teams, or kJoinTeamWait seconds without a team
 
-enum class ApplyOutcome : unsigned char { Applied, Same, Ignored, Refused };
+enum class ApplyOutcome : unsigned char { Applied, Same, Ignored, Refused, ProfileNextSpawn, ProfileRefused, ProfileSame };	// P15da.1: the last three are the profile change notes (him only)
 struct LoadoutFacts
 {
 	ApplyOutcome outcome;
@@ -37,6 +37,9 @@ struct LoadoutFacts
 	bool modeHasTeams, onTeam;	// teammates are told only in a mode with teams and when he is on a team
 	const char *name;		// his name
 	const tf_loadout_choice::Loadout *given;	// the loadout really given (after the map, Ghost, Zombie and VIP rules)
+	int changesLeft = 0;		// P15da.1: the profile changes left on this map (ProfileNextSpawn)
+	const char *refusal = nullptr;	// P15da.1: the whole refusal text (ProfileRefused); never a profile name
+	bool inUse = false;		// P15da.1: ProfileNextSpawn: the new profile's loadout is the one he already has
 };
 struct LoadoutNoteTexts { std::string self, mates; };	// an empty text is not sent
 LoadoutNoteTexts LoadoutNotes( const LoadoutFacts &f );

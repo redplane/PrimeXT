@@ -93,6 +93,7 @@ namespace tf_hitbox_debug { void Frame( void ); }	// server/tf_hitbox_debug.cpp 
 #include "tf_team_vote_server.h"
 #include "tf_weather_server.h"	// P15ck.7: the thunderstorm frame
 #include "tf_chat_server.h"	// P15co.1
+#include "tf_loadout_lock_server.h"	// P15da.1
 #include "weapons/tf_weapon_pose.h"
 #include <locale>
 
@@ -138,6 +139,7 @@ BOOL ClientConnect( edict_t *pEntity, const char *pszName, const char *pszAddres
 	tf_hitbox_pose::ClientConnected( ENTINDEX( pEntity ));	// P15ct.9: a new client in this slot has received nothing yet
 	if( !tf_loadout_server::CheckConnect( pEntity, szRejectReason ))	// P15bv.5: an invalid loadout (over the 10-point budget, a bad item or count, a damaged value) is refused with the reason; bots pass
 		return FALSE;
+	tf_loadout_lock_server::OnConnect( pEntity, pszAddress );	// P15da.1: the address of this slot for his profile entry
 #ifdef TF_DEV_TESTS
 	tf_intermission_server::OnClientConnect( pEntity );	// P15bi.2: tf_dev_intermission_on_connect
 	tf_map_vote_server::DevOnConnect( pEntity );	// P15ca.17: tf_test_mapvote on_connect
@@ -160,6 +162,7 @@ GLOBALS ASSUMED SET:  g_fGameOver
 */
 void ClientDisconnect( edict_t *pEdict )
 {
+	tf_loadout_lock_server::OnDisconnect( pEdict );	// P15da.1: his profile entry stays for a reconnect
 	{ CBaseEntity *pCh = CBaseEntity::Instance( pEdict ); if( pCh && pCh->IsPlayer()) tf_chat_server::OnDisconnect( (CBasePlayer *)pCh ); }	// P15co.3, P15co.4: the chat roster and the "left the game" note; before the bot's controller goes (tf_bot_manager::Kicking)
 	tf_ghost_server::OnDisconnect( ENTINDEX( pEdict ));	// P15cu.4: his sniper-ban note flag goes
 	tf_bot_manager::OnDisconnect( pEdict );	// P15o: the controller of a bot goes first
@@ -914,6 +917,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 #endif
 	tf_nav_world::LevelInit();	// P14b: load maps/<map>.pwf (one TFNAV line)
 	tf_chat_server::LevelStart();	// P15co.4
+	tf_loadout_lock_server::LevelStart();	// P15da.1: every map load: 2 profile changes for everyone, the joining profile free
 	tf_bot_manager::LevelStart();	// P15o: forget the controllers, load the names, re-add the quota in 2 s
 
 	// P11a: one line per map, developer 1 and up (the per-entity lines are at developer 2)

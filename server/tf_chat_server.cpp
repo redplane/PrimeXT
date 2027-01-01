@@ -447,6 +447,23 @@ void LoadoutNotes( CBasePlayer *pl, tf_chat_notes::ApplyOutcome outcome, int num
 		Note( tf_chat::Audience::OfTeam( pl->m_tfTeam, slot ), t.mates.c_str(), slot, ChatIdOf( pl ));
 }
 
+void ProfileNotes( CBasePlayer *pl, tf_chat_notes::ApplyOutcome outcome, int number, int changesLeft, const char *refusalText, bool inUse )
+{
+	if( !pl || IsBot( pl ) || !g_pGameRules || !g_pGameRules->IsMultiplayer())
+		return;
+	tf_chat_notes::LoadoutFacts f = {};
+	f.outcome = outcome;
+	f.number = number;
+	f.changesLeft = changesLeft;
+	f.refusal = refusalText;
+	f.inUse = inUse;
+	f.given = nullptr;
+	const tf_chat_notes::LoadoutNoteTexts t = tf_chat_notes::LoadoutNotes( f );
+	const int slot = pl->entindex();
+	if( !t.self.empty())
+		Note( tf_chat::Audience::One( slot ), t.self.c_str(), slot, ChatIdOf( pl ));
+}
+
 namespace
 {
 // tf_say <text>: the host's line for everyone, as a grey-green note ("<hostname>: <text>")
