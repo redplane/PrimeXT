@@ -22,6 +22,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_steer.h"
+#include "bot/tf_bot_team.h"
+#include "tf_hostage_server.h"
 #include <math.h>
 
 using namespace tf_bot;
@@ -199,6 +201,8 @@ static bool BuildBoard( CBasePlayer *pl, int round, tf_nav::EdgeBlacklist *bl, f
 		const int total = gr.Count();
 		const int stride = total > 4 * kMaxSpots ? total / ( 4 * kMaxSpots ) : 1;
 		const float lo = kAmbushMinM * kUnitsPerMeter, hi = kAmbushMaxM * kUnitsPerMeter;
+		float hostStarts[32][3];
+		const int nStarts = tf_hostage_server::RecordOrigins( hostStarts, 32 );		// P15cx.4 (H142): no spot within 15 m of a hostage start position
 		for( int node = 0; node < total && b.nSpots < kMaxSpots; node += stride )
 		{
 			const Vector fl = tf_nav_world::ToVector( gr.At( node ).floor );
@@ -206,6 +210,11 @@ static bool BuildBoard( CBasePlayer *pl, int round, tf_nav::EdgeBlacklist *bl, f
 			int rt;
 			const float d = DistToRoute( fl, ri, rt );
 			if( ri < 0 || d < lo || d > hi )
+				continue;
+			float toStart = 1e30f;
+			for( int h = 0; h < nStarts; h++ )
+				toStart = fminf( toStart, ( fl - Vector( hostStarts[h][0], hostStarts[h][1], hostStarts[h][2] )).Length());
+			if( toStart < kGhostKeepAwayM * kUnitsPerMeter )
 				continue;
 			// the passers walk from the Special Force spawn: a spot is seen when the route 8, 12 or 15 m before it has a clear line to it inside the 50 degree view along the route
 			const float backs[3] = { kBackM1 * kUnitsPerMeter, kBackM2 * kUnitsPerMeter, kBackM3 * kUnitsPerMeter };
@@ -255,6 +264,7 @@ void CTfBot::GhostSpotUpdate( CBasePlayer *pl, float now, bool active )
 		g.spotKind = 0;
 		g.spotNode = -1;
 		g.spotArrived = false;
+		g.spotRoute = false;
 		return;
 	}
 	MissionFacts f = { false, Phase::NoMission, 0, 0.0f, 0, 0.0f };
@@ -273,7 +283,9 @@ void CTfBot::GhostSpotUpdate( CBasePlayer *pl, float now, bool active )
 		g.spotNode = -1;
 		g.spotArrived = false;
 	}
-	const int want = ( g.mission == GhostMission::None && !HasC4( pl )) ? 1 : ( g.sneakWhy == GhostTargetWhy::PlantCover || g.spotWant == 2 ? 2 : 0 );
+	// P15cx.4 (H142): in a Ghost hostage match every ghost bot holds a spot: its route spot (tf_bot_team) or, with none, the no-mission spots
+	const bool hostageAmbush = g.mission == GhostMission::Hostage && tf_bot_team::HostageGhostMatch() && tf_bot_team::HostageAmbushMode();
+	const int want = ( g.mission == GhostMission::None && !HasC4( pl )) || hostageAmbush ? 1 : ( g.sneakWhy == GhostTargetWhy::PlantCover || g.spotWant == 2 ? 2 : 0 );
 	if( want != g.spotKind )
 	{
 		if( g.spotKind != 0 && me > 0 && me < 33 )
@@ -285,7 +297,7 @@ void CTfBot::GhostSpotUpdate( CBasePlayer *pl, float now, bool active )
 	if( want == 0 )
 		return;
 	// an ambusher leaves a spot where nobody came in 45 s, or when a player sees it
-	if( g.spotKind == 1 && g.spotArrived && ( now - g.spotArrivedAt > kAmbushRepickS || g.viewCount > 0 ))
+	if( g.spotKind == 1 && g.spotArrived && !g.spotRoute && ( now - g.spotArrivedAt > kAmbushRepickS || g.viewCount > 0 ))
 	{
 		ALERT( at_console, "TFBOT ghost-ambush slot=%d spot=%d leaves why=%s\n", m_index, g.spotNode, g.viewCount > 0 ? "seen" : "no-passer" );
 		if( me > 0 && me < 33 )
@@ -295,12 +307,25 @@ void CTfBot::GhostSpotUpdate( CBasePlayer *pl, float now, bool active )
 		g.spotArrived = false;
 		g.spotNode = -1;
 	}
+	if( g.spotKind == want && g.spotRoute && !g.spotArrived && now - g.spotSince > 50.0f )
+		g.spotSince = now;		// a route spot is the team's: the walk goes on
 	if( g.spotKind == want && now - g.spotSince > 50.0f && !g.spotArrived )
 	{
 		// it did not get there: another spot
 		ALERT( at_console, "TFBOT ghost-ambush slot=%d spot=%d unreachable\n", m_index, g.spotNode );
 		g.spotKind = 0;
 		g.spotNode = -1;
+	}
+	if( hostageAmbush && g.spotKind == 1 && !g.spotRoute )
+	{
+		Vector rp, rl;
+		int rr;
+		if( tf_bot_team::HostageAmbushSpot( m_index, rp, rl, rr ))
+		{
+			if( me > 0 && me < 33 )
+				g_board.claimed[me] = false;
+			g.spotKind = 0;		// the team gave this ghost a route spot after it took a board spot (the freeze): the route spot wins
+		}
 	}
 	if( g.spotKind == want )
 		return;
@@ -333,6 +358,23 @@ void CTfBot::GhostSpotUpdate( CBasePlayer *pl, float now, bool active )
 		g.spotArrived = false;
 		ALERT( at_console, "TFBOT ghost-target slot=%d target=0 why=plant-cover spot=%d dist-site=%.1f\n", m_index, best, ( g.spotPos - centre ).Length2D() / kUnitsPerMeter );
 		return;
+	}
+	g.spotRoute = false;
+	if( hostageAmbush )
+	{
+		Vector rp, rl;
+		int rr;
+		if( tf_bot_team::HostageAmbushSpot( m_index, rp, rl, rr ))
+		{
+			g.spotKind = 1;
+			g.spotNode = -2 - rr;
+			g.spotPos = rp;
+			g.spotLook = rl;
+			g.spotSince = now;
+			g.spotArrived = false;
+			g.spotRoute = true;
+			return;
+		}
 	}
 	if( !tf_bot_nav::Available())
 		return;

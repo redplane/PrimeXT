@@ -93,6 +93,13 @@ struct Board
 	bool alarmOn[tf_bot_escort_routes::kMaxZones];
 	int alarmCount = 0, answerCount = 0;
 	float ambushWaitFrom = -1.0f;
+	// P15cx.4: a Ghost match on a hostage map: every ghost bot ambushes an escort route (H142); the near-hostage counters of the round (H157)
+	bool ghostMatch = false;
+	bool ghostFree[33];			// a ghost bot with no route spot: it takes the no-mission spots (15 m from every hostage start) and never hunts
+	float ghostLiveAt = -1.0f;
+	bool at30Done = false;
+	float minStart[33];			// the closest each ghost bot came to a hostage start position since Live
+	int gNear = 0, gWent = 0, gSwings = 0, gKilled = 0, gHeldThrow = 0, gHeldFlee = 0;
 };
 Board g;
 tf_bot::TargetExperience g_exp;
@@ -134,6 +141,8 @@ void ResetBoard( int round )
 		g.ambushPos[i] = g.ambushLook[i] = Vector( 0, 0, 0 );
 		g.ambushRoute[i] = -1;
 		g.answerZone[i] = -1;
+		g.ghostFree[i] = false;
+		g.minStart[i] = 1e30f;
 	}
 	for( int z = 0; z < tf_bot_escort_routes::kMaxZones; z++ )
 	{
@@ -275,6 +284,20 @@ bool tf_bot_team::HostageAmbushSpot( int idx, Vector &pos, Vector &look, int &ro
 	return true;
 }
 bool tf_bot_team::HostageAmbushMode( void ) { return g.ambushMode; }
+bool tf_bot_team::HostageGhostMatch( void ) { return g.ghostMatch; }
+bool tf_bot_team::HostageGhostFree( int idx ) { return idx > 0 && idx < 33 && g.ghostFree[idx]; }
+void tf_bot_team::GhostNote( int what )
+{
+	switch( what )
+	{
+	case 0: g.gNear++; break;
+	case 1: g.gWent++; break;
+	case 2: g.gSwings++; break;
+	case 3: g.gKilled++; break;
+	case 4: g.gHeldThrow++; break;
+	case 5: g.gHeldFlee++; break;
+	}
+}
 int tf_bot_team::HostageAnswerZone( int idx ) { return idx > 0 && idx < 33 ? g.answerZone[idx] : -1; }
 #ifdef TF_DEV_TESTS
 void tf_bot_team::DevSetAmbushSpot( int idx, const Vector &pos, const Vector &look )
@@ -712,7 +735,7 @@ int AmbushRouteForJoin( void )
 		bool app;
 		int grp, cand;
 		float w, len;
-		if( !tf_bot_route_ambush_server::RouteInfo( r, app, grp, cand, w, len ) || tf_bot_route_ambush_server::UsableSpots( r ) <= 0 )
+		if( !tf_bot_route_ambush_server::RouteInfo( r, app, grp, cand, w, len ) || tf_bot_route_ambush_server::UsableSpots( r ) <= 0 || ( g.ghostMatch && app ))
 			continue;
 		const float key = (float)( tf_bot_route_ambush_server::AmbushersOn( r ) + 1 ) / ( w > tf_bot_route_ambush::kMinWeight ? w : tf_bot_route_ambush::kMinWeight );
 		if( key < bk )
@@ -763,6 +786,8 @@ bool GiveSpot( CBasePlayer *bot, int route, const char *why )
 			int grp, cand;
 			float w, len;
 			tf_bot_route_ambush_server::RouteInfo( q, app, grp, cand, w, len );
+			if( g.ghostMatch && app )
+				continue;		// P15cx.4 (H142): a ghost ambushes the hostage-to-zone routes only
 			const float key = (float)( tf_bot_route_ambush_server::AmbushersOn( q ) + 1 ) / ( w > tf_bot_route_ambush::kMinWeight ? w : tf_bot_route_ambush::kMinWeight );
 			if( key < bk )
 			{
@@ -807,7 +832,7 @@ void AmbushSplit( CBasePlayer **rebels, int nr, const tf_bot::HostageView *views
 		int grp, cand;
 		float len;
 		tf_bot_route_ambush_server::RouteInfo( r, ap, grp, cand, weight[r], len );
-		hasSpot[r] = tf_bot_route_ambush_server::UsableSpots( r ) > 0;
+		hasSpot[r] = tf_bot_route_ambush_server::UsableSpots( r ) > 0 && !( g.ghostMatch && ap );
 		( ap ? app : esc )++;
 	}
 	const int dealt = tf_bot_route_ambush::DealAmbushers( weight, hasSpot, routes < tf_bot_route_ambush_server::kMaxRoutes ? routes : tf_bot_route_ambush_server::kMaxRoutes, nr, perRoute );
@@ -858,6 +883,12 @@ void AmbushSplit( CBasePlayer **rebels, int nr, const tf_bot::HostageView *views
 		if( GiveSpot( rebels[i], AmbushRouteForJoin(), "leftover" ))
 		{
 			given++;
+			continue;
+		}
+		if( g.ghostMatch )
+		{
+			g.ghostFree[idx] = true;		// P15cx.4 (H142): a ghost never hunts: it takes the no-mission spots, 15 m from every hostage start
+			ALERT( at_console, "TFBOTH ambush slot=%d none why=no-spot ghost-free=1\n", idx );
 			continue;
 		}
 		g.hunter[idx] = true;		// no spot anywhere: this bot hunts as the P15cv.5 hunters do
@@ -985,6 +1016,38 @@ void HostageUpdate( const tf_bot::MissionFacts &f )
 			rebels[nr++] = p;		// P15cv.5 (H127): the ghost bots join the split
 	if( nr == 0 )
 		return;
+	// P15cx.4 (AC7): how close each ghost bot comes to a hostage start position in the first 30 s of the round
+	if( g.ghostMatch )
+	{
+		if( g.ghostLiveAt < 0.0f )
+			g.ghostLiveAt = gpGlobals->time;
+		float starts[32][3];
+		const int ns = tf_hostage_server::RecordOrigins( starts, 32 );
+		if( !g.at30Done )
+			for( int i = 0; i < nr; i++ )
+			{
+				const int idx = rebels[i]->entindex();
+				for( int s = 0; s < ns; s++ )
+				{
+					const float d = ( rebels[i]->pev->origin - Vector( starts[s][0], starts[s][1], starts[s][2] )).Length();
+					if( d < g.minStart[idx] )
+						g.minStart[idx] = d;
+				}
+			}
+		if( !g.at30Done && gpGlobals->time - g.ghostLiveAt >= 30.0f )
+		{
+			g.at30Done = true;
+			float closest = 1e30f;
+			for( int i = 0; i < nr; i++ )
+			{
+				const int idx = rebels[i]->entindex();
+				ALERT( at_console, "TFGHOST at30 slot=%d dist-hostage-start=%.1f ambusher=%d\n", idx, g.minStart[idx] > 1e29f ? -1.0f : g.minStart[idx] / 39.37f, g.ambusher[idx] ? 1 : 0 );
+				if( g.minStart[idx] < closest )
+					closest = g.minStart[idx];
+			}
+			ALERT( at_console, "TFGHOST at30-closest round=%d dist-hostage-start=%.1f ghosts=%d\n", g.round, closest > 1e29f ? -1.0f : closest / 39.37f, nr );
+		}
+	}
 	if( !g.rebelDecided )
 	{
 		if( !tf_bot_escort_routes::Ready())
@@ -993,15 +1056,26 @@ void HostageUpdate( const tf_bot::MissionFacts &f )
 		for( int i = 0; i < nr; i++ )
 			if( tf_ghost_server::IsGhost( rebels[i] ))
 				ghostMatch = true;
-		if( ghostMatch || RebelSplitOld())
+		g.ghostMatch = ghostMatch && !RebelSplitOld();		// P15cx.4: a Ghost match ambushes too (H142); tf_dev_rebel_split 1 keeps the P15cv.5 holders and hunters for the before run
+		if( RebelSplitOld())
 		{
-			HostageSplit( rebels, nr, views, nh );		// a Ghost match (task 72) and tf_dev_rebel_split 1 keep the P15cv.5 holders and hunters
+			HostageSplit( rebels, nr, views, nh );		// tf_dev_rebel_split 1 keeps the P15cv.5 holders and hunters
 			return;
 		}
 		if( g.ambushWaitFrom < 0.0f )
 			g.ambushWaitFrom = gpGlobals->time;
 		if( !tf_bot_route_ambush_server::Build() && gpGlobals->time - g.ambushWaitFrom < 6.0f )
 			return;		// the spots are built a few routes per tick (at most 6 s)
+		if( tf_bot_route_ambush_server::RouteCount() == 0 && g.ghostMatch )
+		{
+			// P15cx.4: no route at all: the ghosts take the no-mission spots (never the hostage start area), the alarm still runs
+			ALERT( at_console, "TFBOTH ambush none why=no-route ghost-free=1\n" );
+			g.rebelDecided = true;
+			g.ambushMode = true;
+			for( int i = 0; i < nr; i++ )
+				g.ghostFree[rebels[i]->entindex()] = true;
+			return;
+		}
 		if( tf_bot_route_ambush_server::RouteCount() == 0 )
 		{
 			ALERT( at_console, "TFBOTH ambush none why=no-route\n" );
@@ -1017,10 +1091,16 @@ void HostageUpdate( const tf_bot::MissionFacts &f )
 		for( int i = 0; i < nr; i++ )
 		{
 			const int idx = rebels[i]->entindex();
-			if( HasHostageRole( idx ))
+			if( HasHostageRole( idx ) || g.ghostFree[idx] )
 				continue;
 			if( !GiveSpot( rebels[i], AmbushRouteForJoin(), "join" ))
 			{
+				if( g.ghostMatch )
+				{
+					g.ghostFree[idx] = true;
+					ALERT( at_console, "TFBOTH ambush slot=%d none why=no-spot ghost-free=1\n", idx );
+					continue;
+				}
 				g.hunter[idx] = true;
 				g.huntGroup[idx] = 0;
 				ALERT( at_console, "TFBOTH ambush slot=%d none why=no-spot hunter=1\n", idx );
@@ -1582,6 +1662,8 @@ void tf_bot_team::OnPlayerKilled( int victimTeam, const Vector &where )
 
 void tf_bot_team::OnRoundEnd( const tf_round_rules::Decision &d )
 {
+	if( g.ghostMatch )
+		ALERT( at_console, "TFGHOST hostage-stats round=%d near-events=%d went=%d swings=%d killed=%d held-throw=%d held-flee=%d\n", g.round, g.gNear, g.gWent, g.gSwings, g.gKilled, g.gHeldThrow, g.gHeldFlee );
 	if( g.ambushMode )
 	{
 		int ambushers = 0;

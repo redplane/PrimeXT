@@ -771,7 +771,7 @@ void Cmd_TestGhostRebel_f( void )
 		rb->ClearKnowledge();
 		rb->TestRebelReset();
 		rb->SetPaused( false );
-		rb->SetStand( false );
+		rb->SetStand( !strcmp( how, "far" ));		// P15cx.4: far = the ghost stands still, so the hostage stays out of its reach
 		sb->ClearKnowledge();
 		sb->SetPaused( true );
 		sb->SetStand( true );
@@ -796,14 +796,15 @@ void Cmd_TestGhostRebel_f( void )
 		if( !strcmp( how, "last" ))
 			for( int i = 1; i < n; i++ )
 				ents[i]->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 1000.0f, DMG_BULLET );
-		UTIL_SetOrigin( sf, org );
+		const bool farHost = !strcmp( how, "far" ), sfNear = !strcmp( how, "sfnear" );		// P15cx.4: far = the hostage 12.5 m away (not near); sfnear = the Special Force dummy 2 m from the ghost (H157: it still goes for the hostage first)
+		UTIL_SetOrigin( sf, sfNear ? reb->pev->origin + Vector( -dir.y, dir.x, 0.0f ) * ( 2.0f * kUnitsPerMeter ) : org );		// sfnear: 2 m to the side, not in the line of the swing
 		sf->pev->velocity = g_vecZero;
 		sf->pev->flags |= FL_FROZEN;
 		sb->SetView( yaw );		// the dummy leads away from the Rebel bot: his back is to it
 		sf->pev->angles = Vector( 0, yaw, 0 );
 		sf->pev->v_angle = sf->pev->angles;
 		sf->pev->fixangle = 1;
-		UTIL_SetOrigin( h, org - dir * ( 3.0f * kUnitsPerMeter ) + Vector( 0, 0, 2.0f ));
+		UTIL_SetOrigin( h, ( farHost ? org + dir * ( 0.5f * kUnitsPerMeter ) : org - dir * ( 3.0f * kUnitsPerMeter )) + Vector( 0, 0, 2.0f ));
 		h->pev->velocity = g_vecZero;
 		h->pev->health = 100.0f;
 		h->DevResetCall();
@@ -861,7 +862,7 @@ void Cmd_TestGhostRebel_f( void )
 			const float low = hp < g_hostTest.minHp ? hp : g_hostTest.minHp;
 			const bool wantHit = !strcmp( CMD_ARGV( 5 ), "hit" );
 			const bool hit = low < g_hostTest.hp0;
-			const bool noHunt = !strcmp( CMD_ARGV( 5 ), "nohunt" );		// escort: the leader is the target, the hostage is never hunted (a swing at the leader may still touch a led hostage in the way)
+			const bool noHunt = !strcmp( CMD_ARGV( 5 ), "nohunt" );		// P15cx.4: with H157 a near hostage is hit even while the leader is the other target; nohunt now means a hostage out of reach (far)		// escort: the leader is the target, the hostage is never hunted (a swing at the leader may still touch a led hostage in the way)
 			Line( "hostage-check", noHunt ? ( g_hostTest.huntsMax == 0 && sf->pev->health < g_t.sfHealth ) : ( wantHit ? ( hit && g_hostTest.huntsMax > 0 && g_hostTest.hitsMax > 0 ) : !hit ), "%s: hostage-health %.0f->%.0f hunts=%d knife-swings=%d control=%s", CMD_ARGV( 5 ), g_hostTest.hp0, low, g_hostTest.huntsMax, g_hostTest.hitsMax, he ? tf_hostage_control::ControlName( tf_hostage_server::ControlOf( he )) : "gone" );
 			return;
 		}

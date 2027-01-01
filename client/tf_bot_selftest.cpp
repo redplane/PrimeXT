@@ -4682,6 +4682,73 @@ void TestGhostAmbushScore( void )
 	Check( AmbushScore( a ) < 0.0f, "ambush: NaN -> refused" );
 }
 
+void TestHostageIsNear( void )
+{
+	const float M = tf_bot::kUnitsPerMeter;
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	NearHostageIn in = { 9.99f * M, true, 12.0f * M, true };
+	Check( HostageIsNear( in ), "near hostage: 9.99 m, clear, route 12 m -> near" );
+	in.distU = 10.0f * M;
+	Check( HostageIsNear( in ), "near hostage: 10.00 m is the edge, kept" );
+	in.distU = 10.01f * M;
+	Check( !HostageIsNear( in ), "near hostage: 10.01 m -> not near" );
+	in = { 5.0f * M, false, 6.0f * M, true };
+	Check( !HostageIsNear( in ), "near hostage: no clear line (a wall) -> not near" );
+	in = { 5.0f * M, true, 15.0f * M, true };
+	Check( HostageIsNear( in ), "near hostage: route 15.00 m is the edge, kept" );
+	in.routeU = 15.01f * M;
+	Check( !HostageIsNear( in ), "near hostage: route 15.01 m -> not near" );
+	in.routeU = -1.0f;
+	Check( !HostageIsNear( in ), "near hostage: no route (-1) -> not near" );
+	in = { 5.0f * M, true, 6.0f * M, false };
+	Check( !HostageIsNear( in ), "near hostage: rescued or dead -> not near" );
+	in = { nan, true, 6.0f * M, true };
+	Check( !HostageIsNear( in ), "near hostage: NaN distance -> not near" );
+	in = { 5.0f * M, true, nan, true };
+	Check( !HostageIsNear( in ), "near hostage: NaN route -> not near" );
+	in = { 0.0f, true, 0.0f, true };
+	Check( HostageIsNear( in ), "near hostage: distance 0 -> near" );
+}
+
+void TestGhostFirstTarget( void )
+{
+	Check( GhostFirstTarget( true, true ) == GhostFirst::Hostage, "first target: a near hostage beats a Special Force target (H157)" );
+	Check( GhostFirstTarget( true, false ) == GhostFirst::Hostage, "first target: a near hostage alone -> the hostage" );
+	Check( GhostFirstTarget( false, true ) == GhostFirst::SfPlayer, "first target: no near hostage -> the Special Force target" );
+	Check( GhostFirstTarget( false, false ) == GhostFirst::None, "first target: none" );
+}
+
+void TestNearHostageMayGo( void )
+{
+	Check( NearHostageMayGo( false ), "near hostage go: free when no throw is in progress (no ghost-wait, no sf-near, no hit gate)" );
+	Check( !NearHostageMayGo( true ), "near hostage go: held only while a grenade throw is in progress" );
+}
+
+void TestHostageDash( void )
+{
+	const float M = tf_bot::kUnitsPerMeter;
+	Check( HostageDash( 3.0f * M, false ), "hostage pace: 3.00 m unseen -> dash (edge)" );
+	Check( !HostageDash( 3.01f * M, false ), "hostage pace: 3.01 m unseen -> sneak walk" );
+	Check( HostageDash( 9.0f * M, true ), "hostage pace: seen by Special Force at 9 m -> dash" );
+	Check( !HostageDash( 9.0f * M, false ), "hostage pace: unseen at 9 m -> sneak walk" );
+	Check( HostageDash( std::numeric_limits<float>::quiet_NaN(), false ), "hostage pace: NaN -> dash" );
+}
+
+void TestGhostRouteSpotScore( void )
+{
+	const float M = tf_bot::kUnitsPerMeter;
+	const AmbushCand c = { 6.0f * M, false, false, 20.0f * M };
+	Check( GhostRouteSpotScore( c, 30.0f * M, false, true ) == AmbushScore( c ), "ghost spot: an escort-route spot 30 m from a hostage start equals AmbushScore" );
+	Check( GhostRouteSpotScore( c, 30.0f * M, false, false ) < 0.0f, "ghost spot: an approach route is refused" );
+	Check( GhostRouteSpotScore( c, 14.9f * M, false, true ) < 0.0f, "ghost spot: 14.9 m from a hostage start is refused" );
+	Check( GhostRouteSpotScore( c, 15.0f * M, false, true ) > 0.0f, "ghost spot: 15.0 m from a hostage start is kept (edge)" );
+	Check( GhostRouteSpotScore( c, 30.0f * M, true, true ) < 0.0f, "ghost spot: inside a zone is refused" );
+	AmbushCand seen = c;
+	seen.seenFromRoute = true;
+	Check( GhostRouteSpotScore( seen, 30.0f * M, false, true ) < 0.0f, "ghost spot: a spot the route sees is refused (AmbushScore)" );
+	Check( GhostRouteSpotScore( c, std::numeric_limits<float>::quiet_NaN(), false, true ) < 0.0f, "ghost spot: NaN distance to a hostage start is refused" );
+}
+
 void TestGhostFrozen( void )
 {
 	const float M = tf_bot::kUnitsPerMeter;
@@ -7502,6 +7569,11 @@ void BotSelfTest_f( void )
 	TestGhostPace();
 	TestGhostHeldAndFlank();
 	TestGhostAmbushScore();
+	TestHostageIsNear();
+	TestGhostFirstTarget();
+	TestNearHostageMayGo();
+	TestHostageDash();
+	TestGhostRouteSpotScore();
 	TestGhostFrozen();
 	TestGhostHostageHunt();		// P15cu.6b
 	{

@@ -240,4 +240,35 @@ bool InStrikeArc( AttackSide s, float off )
 		return fabsf( off ) >= 180.0f - kStrikeBackHalfDeg;
 	return InSideArc( s, off );
 }
+
+bool HostageIsNear( const NearHostageIn &in )
+{
+	if( !in.living || !in.clearLine || Nan( in.distU ) || Nan( in.routeU ) || in.routeU < 0.0f )
+		return false;
+	return in.distU <= kNearHostageM * 39.37f && in.routeU <= kNearHostageRouteM * 39.37f;
+}
+
+GhostFirst GhostFirstTarget( bool nearHostage, bool sfTarget )
+{
+	return nearHostage ? GhostFirst::Hostage : ( sfTarget ? GhostFirst::SfPlayer : GhostFirst::None );
+}
+
+bool NearHostageMayGo( bool throwing )
+{
+	return !throwing;
+}
+
+bool HostageDash( float distU, bool anySfSeesGhost )
+{
+	if( Nan( distU ) )
+		return true;
+	return anySfSeesGhost || distU <= kHostageDashM * 39.37f;
+}
+
+float GhostRouteSpotScore( const AmbushCand &c, float toHostageStartU, bool insideZone, bool escortRoute )
+{
+	if( !escortRoute || insideZone || Nan( toHostageStartU ) || toHostageStartU < kGhostKeepAwayM * 39.37f )
+		return -1.0f;
+	return AmbushScore( c );
+}
 }

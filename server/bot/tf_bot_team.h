@@ -35,6 +35,9 @@ int HostageHuntGroup( int idx );	// P15ct.4: the escort route (0 based, -1 none)
 // P15cx.3 (H141, H143, H155, H158): a Default hostage round: every Rebel bot is an ambusher on a route Special Force take, and a Rebel sighting of a leader near a zone raises an alarm
 bool HostageAmbusher( int idx );		// the bot has an ambush spot this round
 bool HostageAmbushSpot( int idx, Vector &pos, Vector &look, int &route );	// its spot (feet), the point it watches (10 m down the route toward where Special Force come from) and the route index of tf_bot_route_ambush_server
+bool HostageGhostMatch( void );			// P15cx.4: this round's Rebel bots are ghosts and ambush (H142)
+bool HostageGhostFree( int idx );		// P15cx.4: a ghost bot with no route spot (it takes the no-mission spots, never hunts)
+void GhostNote( int what );			// P15cx.4 (AC7): 0 near-event, 1 went, 2 swing, 3 hostage killed, 4 held by a throw, 5 held by the flee
 bool HostageAmbushMode( void );			// this round's Rebel bots ambush (false: the P15cv.5 holders and hunters: a Ghost match, no route, tf_dev_rebel_split 1)
 int HostageAnswerZone( int idx );
 #ifdef TF_DEV_TESTS

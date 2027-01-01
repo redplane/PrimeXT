@@ -184,7 +184,7 @@ void CTfBot::HostageMissionStep( CBasePlayer *pl, float now, const MissionFacts 
 		}
 		tf_bot_hostage_intel::Update( pl, now );
 		// until the team has made the split (the escort routes are searched first, a second or two) a Rebel bot stands where it spawned, it does not roam
-		if( !tf_bot_team::HostageSplitDone() && f.hostagesAlive > 0 && now - m_hostageLiveAt < 8.0f && !tf_ghost_server::IsGhost( pl ))
+		if( !tf_bot_team::HostageSplitDone() && f.hostagesAlive > 0 && now - m_hostageLiveAt < 8.0f )
 		{
 			if( m_role != Role::None )
 				m_role = Role::None;

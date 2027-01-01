@@ -79,4 +79,23 @@ constexpr float kStrikeBackHalfDeg = 30.0f;
 bool InStrikeArc( AttackSide s, float offFacingDeg );
 // D7.4: the swing at a blind (blinded for blindLeftS more seconds) or busy (planting, defusing) target comes from his back arc; blind for less than kBlindArcMinS or reloading: the nearest way. NaN -> false
 bool WantsBackArc( float blindLeftS, bool planting );
+
+// ---- P15cx.4 (H157, H142, H158): a near hostage first; the ghost's route spots ----
+constexpr float kNearHostageM = 10.0f;		// straight line, the ghost's eye to the hostage's centre (= kSneakM)
+constexpr float kNearHostageKeepM = 12.0f;	// a hostage already hunted stays the target up to this (no flip at the edge)
+constexpr float kNearHostageRouteM = 15.0f;	// the walk to it (a hostage across a rail or a drop is not near)
+constexpr float kHostageDashM = 3.0f;		// within this the ghost dashes
+constexpr float kGhostKeepAwayM = 15.0f;	// a ghost spot is at least this far from every hostage start position
+struct NearHostageIn { float distU; bool clearLine; float routeU; bool living; };	// living = not rescued, not dead
+// living && clear line && distU <= 10 m && 0 <= routeU <= 15 m (a NaN or a negative route = no route: false)
+bool HostageIsNear( const NearHostageIn &in );
+enum class GhostFirst : unsigned char { None = 0, Hostage, SfPlayer };
+// H157, then H142: a near hostage first, else the Special Force target (the leader of hostages first), else None
+GhostFirst GhostFirstTarget( bool nearHostage, bool sfTarget );
+// the go for a near hostage is held by nothing but a grenade throw in progress (not the ghost-wait, a Special Force player near, a recent hit, the ambush hold or an alarm answer)
+bool NearHostageMayGo( bool throwing );
+// the pace: the dash (run) within kHostageDashM or while any Special Force player sees the ghost; else the sneak walk
+bool HostageDash( float distU, bool anySfSeesGhost );
+// H142: a ghost spot on a hostage map: on an escort route only, outside every zone, at least kGhostKeepAwayM from every hostage start; else AmbushScore( c ). < 0 refused
+float GhostRouteSpotScore( const AmbushCand &c, float toHostageStartU, bool insideZone, bool escortRoute );
 }
