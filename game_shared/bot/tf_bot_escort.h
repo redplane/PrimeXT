@@ -130,6 +130,29 @@ constexpr float kAt30NearU = 15.0f * kUnitsPerMeter, kAt30GainU = 5.0f * kUnitsP
 enum class At30State : unsigned char { AtGroup = 0, Walking, Strayed };
 At30State RescuerAt30( float groupDistU, float gainedLast5sU, bool strayedSinceLive );
 const char *At30StateName( At30State s );		// "at-group" "walking" "strayed"
+// ================= P15cx.8 (H182): the attackers clear the route, the rescuer follows behind them =================
+constexpr float kFrontKeepS = 20.0f, kFrontLateralU = 8.0f * kUnitsPerMeter;		// C1
+constexpr float kBehindFrontU = 8.0f * kUnitsPerMeter;					// C2: the rescuer stays this far behind the front
+constexpr float kFrontHoldAheadU = 30.0f * kUnitsPerMeter, kFrontResumeU = 20.0f * kUnitsPerMeter;	// C2: a clearer holds beyond 30 m ahead of the rescuer and goes on within 20 m
+constexpr float kGuardClearAheadU = 15.0f * kUnitsPerMeter;				// C4
+constexpr float kStallS = 10.0f, kHumanOnlyWaitS = 20.0f;				// C5
+struct FrontMark { float along; float ageS; bool alive; bool clearing; float lateralU; };
+// C1: the greatest `along` of the marks that are alive, clearing, within kFrontLateralU of the route and younger than kFrontKeepS; -1 none
+float FrontAlong( const FrontMark *m, int n );
+enum class FollowMove : unsigned char { Walk = 0, Hold, GoAlone };
+enum class GoAloneWhy : unsigned char { None = 0, LastAlive, NoBotTeammate };
+struct FollowIn { float myAlong; float frontAlong; bool lastAlive; bool onlyHumansLeft; float humansAbsentS; };
+// C2, C5: Walk while frontAlong - myAlong > kBehindFrontU; else Hold; GoAlone only for the two exceptions (last alive; only humans left and none within the band for kHumanOnlyWaitS)
+FollowMove RescuerFollow( const FollowIn &in, GoAloneWhy *why = nullptr );
+float FollowTargetAlong( float frontAlong );			// frontAlong - kBehindFrontU, never < 0
+const char *GoAloneWhyName( GoAloneWhy w );			// "" "last-alive" "no-bot-teammate"
+bool ClearerHolds( float aheadOfRescuerU, bool holding );	// holds beyond kFrontHoldAheadU ahead, goes on within kFrontResumeU (hysteresis: holding = the last state)
+// C3: the attackers dealt over the leading rescuers: more followers first (tie: longer route), at least one each while attackers last; returns the count dealt
+int DealClearers( const int *followers, const float *routeLenU, int leaders, int attackers, int *outPerLeader );
+bool FrontStalled( float sinceFrontGainS );			// >= kStallS
+enum class At30State2 : unsigned char { AtGroup = 0, Walking, Held, Strayed };
+At30State2 RescuerAt30H182( float groupDistU, float gainedLast5sU, bool strayedSinceLive, bool heldBehindFront );
+const char *At30State2Name( At30State2 s );		// "at-group" "walking" "held" "strayed"
 constexpr float kGuardRingU = 8.0f * kUnitsPerMeter, kGuardAheadU = 5.0f * kUnitsPerMeter, kGuardFightU = 20.0f * kUnitsPerMeter, kGuardChaseU = 8.0f * kUnitsPerMeter, kGuardHitS = 2.0f;
 enum class GuardMove : unsigned char { Cover = 0, Ahead, Return };
 // collecting (leader not leading): Cover (a spot 4 to 8 m from the group toward the threat); leading: Ahead (kGuardAheadU ahead on his route); beyond kGuardRingU + kGuardChaseU from the group: Return

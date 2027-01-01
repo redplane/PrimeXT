@@ -703,6 +703,7 @@ void CTfBot::WeaponStep( CBasePlayer *pl, float now, bool enemyKnown, float dist
 // ---- the task being run this frame ----
 void CTfBot::RunTask( CBasePlayer *pl, float dt )
 {
+	RescuerTaskGate();		// P15cx.8
 	if( m_crouchOn && m_tasks.Current().id != TaskId::FightEnemy )
 		CrouchSet( false, "fight-end" );		// P15cf.5
 	// P15cv.5 (H127): a Rebel holder or hunter that sees a hostage (and has no Special Force player on it) shoots the hostage before any other task

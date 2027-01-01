@@ -118,6 +118,8 @@ bool CTfBot::FightWhileLeading( void ) const
 	if( tf_bot_flank_server::SfOld())
 		return false;
 #endif
+	if( m_role == Role::Rescue && m_rescueLeash && tf_bot_flank_server::FollowOn())
+		return true;		// P15cx.8 (C7): a rescuer on his way to the hostages shoots while he keeps walking
 	return m_role == Role::LeadOut && m_followers > 0;
 }
 
@@ -169,7 +171,10 @@ void CTfBot::LeadFightMove( CBasePlayer *pl, const tf_bot::Entry &te, unsigned s
 	m_face.pos = target;
 	if( fire )
 		m_extraButtons |= buttons;
-	HostageLeadStep( pl, dt );
+	if( m_role == Role::LeadOut )
+		HostageLeadStep( pl, dt );
+	else
+		HostageMoveStep( pl, dt );		// P15cx.8 (C7): the approach
 	m_face = saved;
 }
 

@@ -6101,6 +6101,78 @@ void TestRescuerAt30( void )
 	Check( !strcmp( es::At30StateName( es::At30State::AtGroup ), "at-group" ) && !strcmp( es::At30StateName( es::At30State::Walking ), "walking" ) && !strcmp( es::At30StateName( es::At30State::Strayed ), "strayed" ), "at30 H181: the names" );
 }
 
+// ---- P15cx.8 (H182) ----
+void TestFrontAlong( void )
+{
+	namespace es = tf_bot_escort;
+	const float m = es::kUnitsPerMeter;
+	es::FrontMark a[5] = { { 40 * m, 1, true, true, 2 * m }, { 90 * m, 1, false, true, 2 * m }, { 80 * m, 1, true, false, 2 * m }, { 70 * m, 1, true, true, 8.1f * m }, { 60 * m, 20.0f, true, true, 1 * m } };
+	Check( fabsf( es::FrontAlong( a, 5 ) - 40 * m ) < 0.01f, "front C1: dead, not clearing, beyond 8 m of the route and 20 s old marks are ignored" );
+	a[3].lateralU = 8.0f * m;
+	Check( fabsf( es::FrontAlong( a, 5 ) - 70 * m ) < 0.01f, "front C1: exactly 8 m off the route counts; the greatest along wins" );
+	a[4].ageS = 19.9f;
+	Check( fabsf( es::FrontAlong( a, 5 ) - 70 * m ) < 0.01f && es::FrontAlong( nullptr, 3 ) == -1.0f && es::FrontAlong( a, 0 ) == -1.0f, "front C1: 19.9 s old still counts (60 m < 70 m); no marks -> -1" );
+}
+
+void TestRescuerFollow( void )
+{
+	namespace es = tf_bot_escort;
+	const float m = es::kUnitsPerMeter;
+	es::GoAloneWhy w;
+	es::FollowIn in = { 10 * m, 18.1f * m, false, false, 0.0f };
+	Check( es::RescuerFollow( in, &w ) == es::FollowMove::Walk && w == es::GoAloneWhy::None, "follow C2: the front more than 8 m ahead: walk" );
+	in.frontAlong = 18.0f * m;
+	Check( es::RescuerFollow( in, &w ) == es::FollowMove::Hold, "follow C2: the front exactly 8 m ahead: hold" );
+	in.frontAlong = -1.0f;
+	Check( es::RescuerFollow( in, &w ) == es::FollowMove::Hold, "follow C5: no cleared front: hold (never alone)" );
+	Check( fabsf( es::FollowTargetAlong( 30 * m ) - 22 * m ) < 0.01f && es::FollowTargetAlong( 3 * m ) == 0.0f, "follow C2: the walk target is 8 m behind the front, never below 0" );
+	in.lastAlive = true;
+	Check( es::RescuerFollow( in, &w ) == es::FollowMove::GoAlone && w == es::GoAloneWhy::LastAlive && !strcmp( es::GoAloneWhyName( w ), "last-alive" ), "follow C5 a: the last living Special Force player goes alone" );
+	in.lastAlive = false;
+	in.onlyHumansLeft = true;
+	in.humansAbsentS = 19.9f;
+	Check( es::RescuerFollow( in, &w ) == es::FollowMove::Hold, "follow C5 b: only humans left, 19.9 s: still holds" );
+	in.humansAbsentS = 20.0f;
+	Check( es::RescuerFollow( in, &w ) == es::FollowMove::GoAlone && w == es::GoAloneWhy::NoBotTeammate, "follow C5 b: 20 s with no human within the band: goes" );
+	in.onlyHumansLeft = false;
+	in.frontAlong = 60 * m;
+	Check( es::RescuerFollow( in, &w ) == es::FollowMove::Walk, "follow: with teammates and a front he walks" );
+}
+
+void TestClearerHolds( void )
+{
+	namespace es = tf_bot_escort;
+	const float m = es::kUnitsPerMeter;
+	Check( !es::ClearerHolds( 30.0f * m, false ) && es::ClearerHolds( 30.1f * m, false ), "clearer C2: holds beyond 30 m ahead (30.0 goes on)" );
+	Check( es::ClearerHolds( 25.0f * m, true ) && es::ClearerHolds( 20.1f * m, true ) && !es::ClearerHolds( 20.0f * m, true ), "clearer C2: a holding clearer goes on only within 20 m (hysteresis)" );
+	Check( !es::ClearerHolds( 25.0f * m, false ) && !es::ClearerHolds( -5.0f * m, true ), "clearer C2: 25 m ahead does not start a hold; behind the rescuer never holds" );
+}
+
+void TestDealClearers( void )
+{
+	namespace es = tf_bot_escort;
+	int per[4] = {};
+	const int f1[1] = { 2 };
+	const float l1[1] = { 100.0f };
+	Check( es::DealClearers( f1, l1, 1, 3, per ) == 3 && per[0] == 3, "clearers C3: one leader takes all the attackers" );
+	const int f2[2] = { 1, 3 };
+	const float l2[2] = { 100.0f, 90.0f };
+	Check( es::DealClearers( f2, l2, 2, 3, per ) == 3 && per[0] == 1 && per[1] == 2, "clearers C3: two leaders, 3 attackers: 2 to the one with more followers, 1 to the other" );
+	const int f3[2] = { 2, 2 };
+	Check( es::DealClearers( f3, l2, 2, 3, per ) == 3 && per[0] == 2 && per[1] == 1, "clearers C3: a tie of followers goes to the longer route" );
+	Check( es::DealClearers( f2, l2, 2, 1, per ) == 1 && per[0] == 0 && per[1] == 1, "clearers C3: one attacker, two leaders: the one with more followers" );
+	Check( es::DealClearers( f2, l2, 2, 0, per ) == 0 && per[0] == 0 && per[1] == 0 && es::DealClearers( f2, l2, 0, 3, per ) == 0, "clearers C3: no attacker, or no leader: none dealt" );
+}
+
+void TestFrontStalledAt30( void )
+{
+	namespace es = tf_bot_escort;
+	const float m = es::kUnitsPerMeter;
+	Check( !es::FrontStalled( 9.9f ) && es::FrontStalled( 10.0f ), "stall C5: the front stalls after 10 s" );
+	Check( es::RescuerAt30H182( 10 * m, 0, false, false ) == es::At30State2::AtGroup && es::RescuerAt30H182( 40 * m, 5 * m, false, false ) == es::At30State2::Walking && es::RescuerAt30H182( 40 * m, 0, false, true ) == es::At30State2::Held && es::RescuerAt30H182( 40 * m, 0, false, false ) == es::At30State2::Strayed, "at30 C6: at-group, walking, held (behind the front), strayed" );
+	Check( !strcmp( es::At30State2Name( es::At30State2::Held ), "held" ) && !strcmp( es::At30State2Name( es::At30State2::Strayed ), "strayed" ), "at30 C6: the names" );
+}
+
 void TestHostageLineOfFire( void )
 {
 	{
@@ -7824,6 +7896,11 @@ void BotSelfTest_f( void )
 	TestLeaderNoStop();
 	TestNextGroup();
 	TestRescuerAt30();
+	TestFrontAlong();		// P15cx.8
+	TestRescuerFollow();
+	TestClearerHolds();
+	TestDealClearers();
+	TestFrontStalledAt30();
 	TestLongHall();
 	TestRouteSide();
 	TestHostageDetour();

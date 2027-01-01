@@ -131,6 +131,11 @@ struct State
 	bool wasAlive[33] = {};
 	Vector lastPos[33];
 	float rescuerSince[33] = {};
+	int clearFor[33] = {};		// P15cx.8: the rescuer an attacker or guard clears the route for
+	float frontAlong[33], frontGainAt[33], heldAt[33], markAlong[33][33], markAt[33][33];
+	int markRoute[33];
+	float clearNextAt = 0.0f, stallLogAt[33];
+	bool held[33] = {};
 	float coverNextAt = 0.0f, coverSwitchAt = -100.0f, tripAt[33] = {}, at25[33];		// P15cx.7
 	int coverAssigned = 0;
 	bool at25Done = false;
@@ -160,6 +165,11 @@ struct State
 			rWaitSince[i] = -1.0f;
 			guardGapAt[i] = -1.0f;
 			at25[i] = -1.0f;
+			frontAlong[i] = -1.0f;
+			frontGainAt[i] = heldAt[i] = stallLogAt[i] = -100.0f;
+			markRoute[i] = -1;
+			for( int j = 0; j < 33; j++ )
+				markAlong[i][j] = markAt[i][j] = -1.0f;
 			rWaited[i] = rWaitLogAt[i] = 0.0f;
 			lastPos[i] = Vector( 0, 0, 0 );
 		}
@@ -917,6 +927,7 @@ void MakeAttacker( CBasePlayer *pl, int ri, const int *rg, const int *rc, int nr
 	g.isRescuer[slot] = false;
 	g.isGuard[slot] = false;
 	g.guardFor[slot] = 0;
+	g.clearFor[slot] = 0;
 	g.longRifle[slot] = false;
 	g.rChosen[slot] = -2;
 	g.fetchEnt[slot] = 0;
@@ -956,6 +967,7 @@ void MakeGuard( CBasePlayer *pl, int rescuerSlot, bool human, const HInfo *hs, i
 	const int slot = pl->entindex();
 	g.role[slot] = Role::Guard;
 	g.isRescuer[slot] = false;
+	g.clearFor[slot] = 0;
 	g.isGuard[slot] = true;
 	g.guardFor[slot] = rescuerSlot;
 	g.guardForHuman[slot] = human;
@@ -1583,6 +1595,7 @@ void PromoteRescuer( CBasePlayer *pl, int group, float now, const char *why )
 	const int slot = pl->entindex();
 	g.role[slot] = Role::Rescuer;
 	g.isRescuer[slot] = true;
+	g.clearFor[slot] = 0;
 	g.isGuard[slot] = false;
 	g.guardFor[slot] = 0;
 	g.rGroup[slot] = group;
@@ -1716,6 +1729,184 @@ void UpdateGuards( CBasePlayer **bots, int nb, const HInfo *hs, int nh, const bo
 		have++;
 	}
 	(void)present;
+}
+
+// ---- P15cx.8 (H182): fronts and clearers ----
+void SendClearer( CBasePlayer *att, int leader, const char *why )
+{
+	const int s = att->entindex();
+	g.clearFor[s] = leader;
+	g.rGroup[s] = g.rGroup[leader];
+	g.groupOf[s] = g.rGroup[leader];
+	g.attRoute[s] = g.rChosen[leader];
+	g.toZone[s] = true;
+	g.longRifle[s] = false;
+	(void)why;
+}
+
+void UpdateFronts( CBasePlayer **bots, int nb, const HInfo *hs, int nh, const int *rg, const int *rc, int nr, float now )
+{
+	namespace rs2 = tf_bot_escort;
+	int leaders[8], followers[8], nl = 0;
+	float lens[8];
+	for( int i = 0; i < nb && nl < 8; i++ )
+	{
+		const int s = bots[i]->entindex();
+		if( g.role[s] != Role::Rescuer )
+			continue;
+		const int k = g.rGroup[s], c = g.rChosen[s];
+		if( k < 0 || k >= kMaxG || c < 0 )
+		{
+			g.frontAlong[s] = -1.0f;
+			continue;
+		}
+		if( g.markRoute[s] != k * 8 + c )
+		{
+			g.markRoute[s] = k * 8 + c;
+			for( int j = 0; j < 33; j++ )
+				g.markAlong[s][j] = g.markAt[s][j] = -1.0f;
+			g.frontAlong[s] = -1.0f;
+		}
+		float pts[tf_bot_escort_routes::kMaxRoutePoints][3];
+		int n = 0;
+		if( !RoutePts( k, c, pts, n ))
+			continue;
+		// the marks of the living teammates that clear: attackers, guards that clear, humans
+		rs2::FrontMark marks[33];
+		int nm = 0;
+		for( int j = 1; j <= gpGlobals->maxClients && nm < 33; j++ )
+		{
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( j );
+			if( !p || !p->IsPlayer() || !p->IsAlive() || p->m_tfTeam != tf_teams::Team::SpecialForce || j == s )
+				continue;
+			const bool bot = FBitSet( p->pev->flags, FL_FAKECLIENT ) != 0;
+			const bool clearing = !bot || ( g.role[j] == Role::Attacker ) || ( g.role[j] == Role::Guard && g.clearFor[j] == s );
+			if( !clearing )
+				continue;
+			const Vector f = Feet( p );
+			const float at[3] = { f.x, f.y, f.z };
+			const float lat = rs2::DistToPolyline( pts, n, at ), along = rs2::AlongPolyline( pts, n, at );
+			if( lat <= rs2::kFrontLateralU )
+			{
+				if( along >= g.markAlong[s][j] || now - g.markAt[s][j] > rs2::kFrontKeepS || g.markAlong[s][j] < 0.0f )
+				{
+					g.markAlong[s][j] = along;
+					g.markAt[s][j] = now;
+				}
+			}
+			if( g.markAlong[s][j] < 0.0f )
+				continue;
+			marks[nm].along = g.markAlong[s][j];
+			marks[nm].ageS = now - g.markAt[s][j];
+			marks[nm].alive = true;
+			marks[nm].clearing = true;
+			marks[nm].lateralU = 0.0f;
+			nm++;
+		}
+		const float front = rs2::FrontAlong( marks, nm );
+		if( front > g.frontAlong[s] + 39.37f || g.frontAlong[s] < 0.0f )
+			g.frontGainAt[s] = now;
+		g.frontAlong[s] = front;
+		if( CountLeadBy( hs, nh, s, -1 ) > 0 )
+		{
+			leaders[nl] = s;
+			followers[nl] = CountLeadBy( hs, nh, s, -1 );
+			lens[nl] = g.cand[k][c].len;
+			nl++;
+		}
+	}
+	if( now < g.clearNextAt )
+		return;
+	g.clearNextAt = now + 2.0f;
+	// the attackers that clear for a rescuer who no longer leads are released
+	for( int i = 0; i < nb; i++ )
+	{
+		const int s = bots[i]->entindex();
+		if( g.clearFor[s] <= 0 )
+			continue;
+		bool still = false;
+		for( int l = 0; l < nl; l++ )
+			still = still || leaders[l] == g.clearFor[s];
+		if( still )
+			continue;
+		const int was = g.clearFor[s];
+		g.clearFor[s] = 0;
+		if( g.role[s] == Role::Attacker )
+		{
+			MakeAttacker( bots[i], nr > 0 ? LeastCrowdedRoute( rg, rc, nr, bots, nb ) : -1, rg, rc, nr, "clear-end" );
+			ALERT( at_console, "TFBOTH clearers release slot=%d rescuer=%d\n", s, was );
+		}
+	}
+	if( nl == 0 )
+		return;
+	int attackers[33], na = 0;
+	for( int i = 0; i < nb; i++ )
+		if( g.role[bots[i]->entindex()] == Role::Attacker )
+			attackers[na++] = i;
+	int per[8] = {};
+	tf_bot_escort::DealClearers( followers, lens, nl, na, per );
+	for( int l = 0; l < nl; l++ )
+	{
+		const int L = leaders[l];
+		int have = 0;
+		for( int a = 0; a < na; a++ )
+			if( g.clearFor[bots[attackers[a]]->entindex()] == L )
+				have++;
+		char list[96] = "";
+		bool sent = false;
+		while( have < per[l] )
+		{
+			int pick = -1;
+			float bd = 1e30f;
+			CBasePlayer *lp = (CBasePlayer *)UTIL_PlayerByIndex( L );
+			for( int a = 0; a < na; a++ )
+			{
+				CBasePlayer *ap = bots[attackers[a]];
+				if( g.clearFor[ap->entindex()] > 0 )
+					continue;
+				const float d = lp ? ( ap->pev->origin - lp->pev->origin ).Length() : 0.0f;
+				if( d < bd )
+				{
+					bd = d;
+					pick = a;
+				}
+			}
+			if( pick < 0 )
+				break;
+			CBasePlayer *ap = bots[attackers[pick]];
+			SendClearer( ap, L, "lead-start" );
+			snprintf( list + strlen( list ), sizeof( list ) - strlen( list ), "%s%d", list[0] ? "," : "", ap->entindex());
+			have++;
+			sent = true;
+		}
+		if( sent )
+			ALERT( at_console, "TFBOTH clearers rescuer=%d route=%d slots=%s why=lead-start\n", L, g.rChosen[L], list );
+		// C4: no attacker for him: his guard clears 15 m ahead of him
+		int clearers = 0, guardSlot = 0;
+		for( int i = 0; i < nb; i++ )
+		{
+			const int s = bots[i]->entindex();
+			if( g.clearFor[s] == L )
+				clearers++;
+			if( g.role[s] == Role::Guard && g.guardFor[s] == L )
+				guardSlot = s;
+		}
+		if( clearers == 0 && guardSlot > 0 && g.clearFor[guardSlot] != L )
+		{
+			g.clearFor[guardSlot] = L;
+			ALERT( at_console, "TFBOTH clearers rescuer=%d route=%d slots=%d why=guard\n", L, g.rChosen[L], guardSlot );
+		}
+		else if( clearers > 1 && guardSlot > 0 && g.clearFor[guardSlot] == L )
+			g.clearFor[guardSlot] = 0;
+		// C5: the front stalled for 10 s: the guard joins the clearers
+		if( rs2::FrontStalled( now - g.frontGainAt[L] ) && now - g.stallLogAt[L] > 10.0f )
+		{
+			g.stallLogAt[L] = now;
+			if( guardSlot > 0 && g.clearFor[guardSlot] != L )
+				g.clearFor[guardSlot] = L;
+			ALERT( at_console, "TFBOTH clearers rescuer=%d route=%d slots=%d why=stall front=%.1f\n", L, g.rChosen[L], guardSlot, g.frontAlong[L] / 39.37f );
+		}
+	}
 }
 
 // the 0.5 s upkeep of the rescue plan
@@ -2033,6 +2224,8 @@ void UpdateRescue( const tf_bot::MissionFacts &f, float now )
 			}
 		}
 	}
+	if( FollowOn())
+		UpdateFronts( bots, nb, hs, nh, rg, rc, nr, now );
 	UpdateGuards( bots, nb, hs, nh, present, players, humansLeading, rg, rc, nr, now );
 	// the rescuers' routes (H138)
 	for( int i = 0; i < nb; i++ )
@@ -2102,9 +2295,9 @@ void At30( float now )
 				// P15cx.7 (H181): at the group, or walking to it without a hunt (a path gain of 5 m in the last 5 s)
 				CTfBot *rb = tf_bot_manager::Find( s );
 				const float gain = g.at25[s] >= 0.0f && groupDist >= 0.0f ? g.at25[s] - groupDist : 0.0f;
-				const rs::At30State st = rs::RescuerAt30( groupDist, gain, rb && rb->RescuerStrayed());
-				state = rs::At30StateName( st );
-				if( st == rs::At30State::Strayed )
+				const rs::At30State2 st = rs::RescuerAt30H182( groupDist, gain, rb && rb->RescuerStrayed(), HeldBehind( s ));
+				state = rs::At30State2Name( st );
+				if( st == rs::At30State2::Strayed )
 					strayedN++;
 			}
 			else
@@ -2656,6 +2849,45 @@ bool RescuerAnchor( int slot, Vector &out )
 		return false;
 	out = sum * ( 1.0f / (float)n );
 	return true;
+}
+bool FollowOn( void ) { return GuardsOn() && !tf_hostage_server::Rescue83() && !tf_hostage_server::Rescue76(); }
+float FrontOf( int s ) { return FollowOn() && s > 0 && s < 33 ? g.frontAlong[s] : -1.0f; }
+int ClearForOf( int s ) { return FollowOn() && s > 0 && s < 33 ? g.clearFor[s] : 0; }
+void NoteHeld( int s, bool held, float now )
+{
+	if( s <= 0 || s >= 33 )
+		return;
+	g.held[s] = held;
+	if( held )
+		g.heldAt[s] = now;
+}
+bool HeldBehind( int s ) { return s > 0 && s < 33 && g.held[s] && gpGlobals->time - g.heldAt[s] < 2.0f; }
+int ClearerCount( int slot )
+{
+	int n = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !p || !p->IsPlayer() || !p->IsAlive() || p->m_tfTeam != tf_teams::Team::SpecialForce || i == slot )
+			continue;
+		if( !FBitSet( p->pev->flags, FL_FAKECLIENT ) || g.role[i] == Role::Attacker || g.role[i] == Role::Guard )
+			n++;
+	}
+	return n;
+}
+void SfCounts( int slot, int &otherBots, int &humans )
+{
+	otherBots = humans = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !p || !p->IsPlayer() || !p->IsAlive() || p->m_tfTeam != tf_teams::Team::SpecialForce || i == slot )
+			continue;
+		if( FBitSet( p->pev->flags, FL_FAKECLIENT ))
+			otherBots++;
+		else
+			humans++;
+	}
 }
 bool RescuerGroupDist( int slot, const Vector &feet, float &dist )
 {

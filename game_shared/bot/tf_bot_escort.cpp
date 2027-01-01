@@ -526,6 +526,125 @@ const char *At30StateName( At30State s )
 	return "?";
 }
 
+// ---- P15cx.8 ----
+float FrontAlong( const FrontMark *m, int n )
+{
+	float best = -1.0f;
+	for( int i = 0; m && i < n; i++ )
+		if( m[i].alive && m[i].clearing && m[i].lateralU <= kFrontLateralU && m[i].ageS < kFrontKeepS && m[i].along > best )
+			best = m[i].along;
+	return best;
+}
+
+float FollowTargetAlong( float frontAlong )
+{
+	const float t = frontAlong - kBehindFrontU;
+	return t > 0.0f ? t : 0.0f;
+}
+
+FollowMove RescuerFollow( const FollowIn &in, GoAloneWhy *why )
+{
+	if( why )
+		*why = GoAloneWhy::None;
+	if( in.lastAlive )
+	{
+		if( why )
+			*why = GoAloneWhy::LastAlive;
+		return FollowMove::GoAlone;
+	}
+	if( in.frontAlong < 0.0f )
+	{
+		if( in.onlyHumansLeft && in.humansAbsentS >= kHumanOnlyWaitS )
+		{
+			if( why )
+				*why = GoAloneWhy::NoBotTeammate;
+			return FollowMove::GoAlone;
+		}
+		return FollowMove::Hold;
+	}
+	if( in.onlyHumansLeft && in.humansAbsentS >= kHumanOnlyWaitS && in.frontAlong - in.myAlong <= kBehindFrontU )
+	{
+		if( why )
+			*why = GoAloneWhy::NoBotTeammate;
+		return FollowMove::GoAlone;
+	}
+	return in.frontAlong - in.myAlong > kBehindFrontU ? FollowMove::Walk : FollowMove::Hold;
+}
+
+const char *GoAloneWhyName( GoAloneWhy w )
+{
+	return w == GoAloneWhy::LastAlive ? "last-alive" : ( w == GoAloneWhy::NoBotTeammate ? "no-bot-teammate" : "" );
+}
+
+bool ClearerHolds( float aheadOfRescuerU, bool holding )
+{
+	return holding ? aheadOfRescuerU > kFrontResumeU : aheadOfRescuerU > kFrontHoldAheadU;
+}
+
+int DealClearers( const int *followers, const float *routeLenU, int leaders, int attackers, int *out )
+{
+	if( !out || leaders <= 0 )
+		return 0;
+	for( int i = 0; i < leaders; i++ )
+		out[i] = 0;
+	if( attackers <= 0 || !followers )
+		return 0;
+	// the order: more followers first, the longer route on a tie
+	int order[8];
+	const int n = leaders < 8 ? leaders : 8;
+	for( int i = 0; i < n; i++ )
+		order[i] = i;
+	for( int a = 0; a < n; a++ )
+		for( int b = a + 1; b < n; b++ )
+		{
+			const int ia = order[a], ib = order[b];
+			const float la = routeLenU ? routeLenU[ia] : 0.0f, lb = routeLenU ? routeLenU[ib] : 0.0f;
+			if( followers[ib] > followers[ia] || ( followers[ib] == followers[ia] && lb > la ))
+			{
+				order[a] = ib;
+				order[b] = ia;
+			}
+		}
+	int dealt = 0;
+	for( int k = 0; k < n && dealt < attackers; k++ )
+	{
+		out[order[k]] = 1;
+		dealt++;
+	}
+	// the rest goes round by followers, starting with the first
+	for( int k = 0; dealt < attackers; k = ( k + 1 ) % n )
+	{
+		out[order[k]]++;
+		dealt++;
+	}
+	return dealt;
+}
+
+bool FrontStalled( float sinceFrontGainS )
+{
+	return sinceFrontGainS >= kStallS;
+}
+
+At30State2 RescuerAt30H182( float groupDistU, float gainedLast5sU, bool strayedSinceLive, bool heldBehindFront )
+{
+	if( heldBehindFront )
+		return At30State2::Held;
+	const At30State s = RescuerAt30( groupDistU, gainedLast5sU, strayedSinceLive );
+	return s == At30State::AtGroup ? At30State2::AtGroup : ( s == At30State::Walking ? At30State2::Walking : At30State2::Strayed );
+}
+
+const char *At30State2Name( At30State2 s )
+{
+	switch( s )
+	{
+	case At30State2::AtGroup: return "at-group";
+	case At30State2::Walking: return "walking";
+	case At30State2::Held: return "held";
+	case At30State2::Strayed: return "strayed";
+	}
+	return "?";
+}
+
 GuardMove GuardAction( bool leaderLeading, float distToGroupU )
 {
 	if( distToGroupU > kGuardRingU + kGuardChaseU )

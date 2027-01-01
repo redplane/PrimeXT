@@ -468,6 +468,12 @@ bool ZoneRunOn( void )
 #ifdef TF_DEV_TESTS
 cvar_t tf_dev_rescue_76 = { "tf_dev_rescue_76", "0", FCVAR_SERVER };	// P15cx.7: 1 = task 76 as merged (the "before" of the before / after evidence)
 #endif
+cvar_t tf_dev_rescue_83 = { "tf_dev_rescue_83", "0", FCVAR_SERVER };	// P15cx.8: 1 = task 83 as merged
+bool Rescue83( void )
+{
+	return tf_dev_rescue_83.value != 0.0f;
+}
+
 bool Rescue76( void )
 {
 #ifdef TF_DEV_TESTS
