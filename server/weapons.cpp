@@ -26,6 +26,8 @@
 #include "player.h"
 #include "monsters.h"
 #include "weapons.h"
+#include "tf_attach_server.h"
+#include "weapons/tf_weapon_attach_ids.h"
 #include "nodes.h"
 #include "soundent.h"
 #include "decals.h"
@@ -506,6 +508,29 @@ BEGIN_DATADESC( CBasePlayerWeapon )
 		if( CBasePlayerGun *gun = p->m_pWeaponContext->AsGun())
 			gun->ApplyRateOfFireState(v);
 	}),
+	// P15db.1: the Scope item mounted on the gun instance (the ACOG). An old save has no such field: 0 = none. An unknown code is restored as none and logged.
+	DEFINE_CUSTOM_FIELD( m_tfAttachScope, FIELD_INTEGER, [](CBaseEntity *pEntity, void *pData, size_t dataSize) {
+		CBasePlayerWeapon *p = reinterpret_cast<CBasePlayerWeapon*>(pEntity);
+		const CBasePlayerGun *gun = p->m_pWeaponContext->AsGun();
+		const int v = gun ? (int)gun->ScopeItem() : 0;
+		std::memcpy(pData, &v, dataSize);
+	},
+	[](CBaseEntity *pEntity, const void *pData, size_t dataSize) {
+		CBasePlayerWeapon *p = reinterpret_cast<CBasePlayerWeapon*>(pEntity);
+		int v = 0;
+		std::memcpy(&v, pData, dataSize);
+		CBasePlayerGun *gun = p->m_pWeaponContext->AsGun();
+		if( !gun || v == 0 )
+			return;
+		const tf_weapon_attach::ItemId id = (tf_weapon_attach::ItemId)v;
+		if( v < 0 || v > tf_weapon_attach::kMaxItemCode || !tf_weapon_attach::FindItem( id ) || !tf_weapon_attach::SupportsById( p->m_pWeaponContext->m_iId, id ))
+		{
+			ALERT( at_console, "TFATTACH restore-bad weapon=%s code=%d\n", p->m_pWeaponContext->WeaponLogName(), v );
+			return;
+		}
+		gun->m_attach.item[(int)tf_weapon_attach::SlotKind::Scope] = id;
+		ALERT( at_aiconsole, "TFATTACH restore weapon=%s item=%s\n", p->m_pWeaponContext->WeaponLogName(), tf_weapon_attach::ItemName( id ));
+	}),
 	// P15ac: the throw state of a grenade (its state and the queued-switch bit, through the net extra); the pin stays out across a save. Other weapons save 0 and ignore it. The phase time is not saved (a restored phase ends at once).
 	DEFINE_CUSTOM_FIELD( m_iTfGrenadeState, FIELD_INTEGER, [](CBaseEntity *pEntity, void *pData, size_t dataSize) {
 		CBasePlayerWeapon *p = reinterpret_cast<CBasePlayerWeapon*>(pEntity);
@@ -821,6 +846,7 @@ int CBasePlayerWeapon::AddToPlayer( CBasePlayer *pPlayer )
 	// and is NOT cleared here: a weapon dropped after its first draw (it travels in the weaponbox, same entity) does not play draw_initial again,
 	// whoever picks it up. A duplicate pick-up only takes ammo and destroys the dropped instance; the carried weapon keeps its own flag.
 	TF_EnsureRateOfFire( "give" );	// P15x: every way a player gets a weapon ends here (a re-picked dropped instance keeps its RPM)
+	tf_attach_server::LogPickup( pPlayer, this );	// P15db.1: a gun that carries an item keeps it through a drop and a pick-up (same entity)
 	pPlayer->AddWeapon( m_pWeaponContext->m_iId );
 	if ( CBasePlayerGun *gun = m_pWeaponContext->AsGun() )
 		tf_accuracy::MarkRested( gun->m_accuracy );	// P12g A10: a newly obtained weapon is fully settled

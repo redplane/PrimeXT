@@ -19,6 +19,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules/gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "tf_loadout_server.h"
+#include "tf_attach_server.h"
+#include "tf_chat_notes.h"
+#include "weapons/tf_weapon_attach.h"
 #include "tf_loadout_lock_test.h"
 #include "tf_server_switch.h"
 #include "tf_vip_server.h"
@@ -640,12 +643,260 @@ bool RunFloorsStage( CBasePlayer *pl, const char *stage, Result &r )
 }
 
 
+// ---- P15db.1: the attachment stages (the wire, the server check, the gun instance that keeps its ACOG, the teammates' note) ----
+
+CBasePlayerItem *ItemOf( CBasePlayer *pl, const char *classname )
+{
+	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+		for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+			if( FClassnameIs( it->pev, classname ))
+				return it;
+	return nullptr;
+}
+
+bool HasAcog( CBasePlayerItem *it )
+{
+	return it && tf_attach_server::MountedOn( it ).item[0] == tf_weapon_attach::ItemId::Acog;
+}
+
+// a weaponbox that holds a gun of this class: the gun instance, or nullptr
+CBasePlayerItem *BoxedGun( const char *classname )
+{
+	CBaseEntity *e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, "weaponbox" )))
+	{
+		CWeaponBox *box = dynamic_cast<CWeaponBox *>( e );
+		if( !box )
+			continue;
+		for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+			if( box->m_rgpPlayerItems[t] && FClassnameIs( box->m_rgpPlayerItems[t]->pev, classname ))
+				return box->m_rgpPlayerItems[t];
+	}
+	return nullptr;
+}
+
+CWeaponBox *BoxOf( const char *classname )
+{
+	CBaseEntity *e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, "weaponbox" )))
+	{
+		CWeaponBox *box = dynamic_cast<CWeaponBox *>( e );
+		if( !box )
+			continue;
+		for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+			if( box->m_rgpPlayerItems[t] && FClassnameIs( box->m_rgpPlayerItems[t]->pev, classname ))
+				return box;
+	}
+	return nullptr;
+}
+
+void SendNames( CBasePlayer *pl, const char *wire, const char *p, const char *s )
+{
+	const char *argv[5] = { "tf_loadout_names", "1", wire, p, s };
+	tf_loadout_server::ReceiveNames( pl, 5, argv );
+}
+
+const char *kAcog2 = "6,m4a1,tmp,knife,,,,,,000000000000,aa";	// M4A1 + TMP, both with the ACOG (9 points)
+
+bool RunAttachStage( CBasePlayer *pl, const char *stage, Result &r )
+{
+	using namespace tf_loadout_server;
+	if( strncmp( stage, "attach-", 7 ))
+		return false;
+	if( !strcmp( stage, "attach-equip" ))	// AC2, AC4, AC7, AC15: SP and MP
+	{
+		Fresh( pl, kAcog2 );
+		CBasePlayerItem *m4 = ItemOf( pl, "weapon_m4a1" ), *tmp = ItemOf( pl, "weapon_tmp" );
+		r.Check( HasAcog( m4 ) && HasAcog( tmp ), "the M4A1 and the TMP of the ACOG loadout do not both carry the ACOG" );
+		r.Check( pl->m_tfLoadout.hasGiven && pl->m_tfLoadout.given.attach[0].item[0] == tf_weapon_attach::ItemId::Acog && pl->m_tfLoadout.given.attach[1].item[0] == tf_weapon_attach::ItemId::Acog, "given does not carry both attachments" );
+		r.Check( !pl->m_tfLoadout.kicked && tf_loadout_choice::LoadoutCost( TestParsed( pl ).loadout ) == 9, UTIL_VarArgs( "the ACOG loadout costs %d, not the 9 of the plain guns", tf_loadout_choice::LoadoutCost( TestParsed( pl ).loadout )));
+		Fresh( pl, "3,m4a1,tmp,knife,,,,," );
+		r.Check( !HasAcog( ItemOf( pl, "weapon_m4a1" )) && !HasAcog( ItemOf( pl, "weapon_tmp" )) && tf_weapon_attach::IsEmpty( pl->m_tfLoadout.given.attach[0] ), "a plain loadout of the same guns carries an ACOG" );
+		Fresh( pl, "6,m4a1,tmp,knife,,,,,,000000000000,a0" );
+		r.Check( HasAcog( ItemOf( pl, "weapon_m4a1" )) && !HasAcog( ItemOf( pl, "weapon_tmp" )), "only the Primary should carry the ACOG (a0)" );
+		Fresh( pl, "6,ak47,tmp,knife,,,,,,000000000000,0a" );
+		r.Check( !HasAcog( ItemOf( pl, "weapon_ak47" )) && HasAcog( ItemOf( pl, "weapon_tmp" )), "only the Secondary should carry the ACOG (0a)" );
+		Fresh( pl, kAcog2 );	// the evidence runs save here: both guns carry the ACOG
+		ALERT( at_console, "TFATTACHTEST stage=attach-equip pass=%d\n", r.ok ? 1 : 0 );
+	}
+	else if( !strcmp( stage, "attach-drop" ))	// AC8: the Drop key path, a death drop, the infection-drop helper; a bot picks one up
+	{
+		Fresh( pl, kAcog2 );
+		r.Check( ActiveIs( pl, "weapon_m4a1" ) && HasAcog( ItemOf( pl, "weapon_m4a1" )), "setup: the ACOG M4A1 is not in hand" );
+		pl->DropPlayerItem( nullptr );
+		r.Check( !Has( pl, "weapon_m4a1" ) && HasAcog( BoxedGun( "weapon_m4a1" )), "the dropped M4A1 lost its ACOG (or was not dropped)" );
+		r.Check( HasAcog( ItemOf( pl, "weapon_tmp" )), "the TMP lost its ACOG when the M4A1 was dropped" );
+		r.Check( ActiveIs( pl, "weapon_tmp" ) && HasAcog( pl->m_pActiveItem ), UTIL_VarArgs( "after dropping the ACOG primary %s is in hand, not the ACOG TMP", pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "nothing" ));
+		CBasePlayer *bot = FirstBot();
+		CWeaponBox *box = BoxOf( "weapon_m4a1" );
+		if( bot && box )
+		{
+			bot->RemoveAllItems( FALSE );
+			box->m_flDropperNoTakeUntil = 0.0f;
+			box->pev->flags |= FL_ONGROUND;	// the box has not landed yet in this frame
+			DispatchTouch( box->edict(), bot->edict());
+			r.Check( HasAcog( ItemOf( bot, "weapon_m4a1" )), "the bot that picked the ACOG M4A1 up does not carry its ACOG" );
+			bot->Spawn();	// back to his own loadout
+		}
+		else if( box )
+		{
+			box->m_flDropperNoTakeUntil = 0.0f;
+			box->pev->owner = nullptr;
+			box->pev->flags |= FL_ONGROUND;	// the box has not landed yet in this frame
+			DispatchTouch( box->edict(), pl->edict());
+			r.Check( HasAcog( ItemOf( pl, "weapon_m4a1" )), "the player who picked his ACOG M4A1 up again does not carry its ACOG" );
+		}
+		else
+			r.Fail( "the dropped M4A1 box was not found" );
+		// the death drop and the infection-drop helper drop both guns with their ACOGs
+		Fresh( pl, kAcog2 );
+		const int dropped = pl->TF_DropLoadoutWeapons( "test" );
+		r.Check( dropped >= 2 && HasAcog( BoxedGun( "weapon_m4a1" )) && HasAcog( BoxedGun( "weapon_tmp" )), UTIL_VarArgs( "the helper dropped %d guns; the boxed guns lost an ACOG", dropped ));
+		Fresh( pl, "3,ak47,hkusp,knife,,,,," );
+		ALERT( at_console, "TFATTACHTEST stage=attach-drop bot=%d pass=%d\n", bot ? 1 : 0, r.ok ? 1 : 0 );
+	}
+	else if( !strcmp( stage, "attach-report" ))	// AC9: after a save + load or a level change: the guns of the last ACOG loadout still carry it
+	{
+		CBasePlayerItem *m4 = ItemOf( pl, "weapon_m4a1" ), *tmp = ItemOf( pl, "weapon_tmp" );
+		ALERT( at_console, "TFATTACHTEST stage=attach-report m4a1=%d tmp=%d\n", m4 ? ( HasAcog( m4 ) ? 1 : 0 ) : -1, tmp ? ( HasAcog( tmp ) ? 1 : 0 ) : -1 );
+		r.Check( HasAcog( m4 ) && HasAcog( tmp ), "the M4A1 and the TMP do not both carry the ACOG" );
+	}
+	else if( !strcmp( stage, "attach-note" ))	// AC10, AC3, AC15: the names, then the teammates' note text
+	{
+		Fresh( pl, "3,m4a1,tmp,knife,,,,," );
+		SendNames( pl, kAcog2, "Long range", "" );
+		r.Check( pl->m_tfLoadout.names.Find( kAcog2 ) && !strcmp( pl->m_tfLoadout.names.Find( kAcog2 )->name[0], "Long range" ), "the names table did not take the request" );
+		r.Check( Do( pl, kAcog2, nullptr ) == ApplyResult::Applied, "apply was not accepted" );
+		r.Check( !strcmp( pl->m_tfLoadout.givenNames[0], "Long range" ) && !pl->m_tfLoadout.givenNames[1][0], UTIL_VarArgs( "the given names are \"%s\" / \"%s\"", pl->m_tfLoadout.givenNames[0], pl->m_tfLoadout.givenNames[1] ));
+		tf_chat_notes::LoadoutFacts f;
+		f.outcome = tf_chat_notes::ApplyOutcome::Applied;
+		f.number = 1; f.modeHasTeams = true; f.onTeam = true; f.name = "Hawk"; f.given = &pl->m_tfLoadout.given;
+		f.variant[0] = pl->m_tfLoadout.givenNames[0]; f.variant[1] = pl->m_tfLoadout.givenNames[1];
+		const tf_chat_notes::LoadoutNoteTexts t = tf_chat_notes::LoadoutNotes( f );
+		r.Check( t.mates == "Hawk changed loadout: M4A1 (Long range), TMP", UTIL_VarArgs( "the mates note reads \"%s\"", t.mates.c_str()));
+		// the wire without names: gun names only; a name sent for a wire that is not applied does not leak into it
+		SendNames( pl, "6,m4a1,tmp,knife,,,,,,000000000000,a0", "Other", "" );
+		pl->m_flTfLastApply = -1000.0f;
+		r.Check( Do( pl, "3,m4a1,tmp,knife,,,,,", nullptr ) == ApplyResult::Applied && !pl->m_tfLoadout.givenNames[0][0], "a wire with no names still shows a name" );
+		// a name-only difference: the same wire, other names: the table takes them (the wire is not a different loadout)
+		SendNames( pl, kAcog2, "Short range", "Fast" );
+		r.Check( !strcmp( pl->m_tfLoadout.names.Find( kAcog2 )->name[0], "Short range" ) && pl->m_tfLoadout.names.Count() == 2, "the same wire with new names was not replaced in the table" );
+		ALERT( at_console, "TFATTACHTEST stage=attach-note mates=\"%s\" pass=%d\n", t.mates.c_str(), r.ok ? 1 : 0 );
+		Fresh( pl, "3,ak47,hkusp,knife,,,,," );
+	}
+	else if( !strcmp( stage, "attach-names-bad" ))	// AC6: every bad name is ignored and logged, nobody is kicked, the gun is still given
+	{
+		Fresh( pl, kAcog2 );
+		pl->m_tfLoadout.names.Clear();
+		const char *bad[] = { "Default", "default", " lead", "trail ", "quo\"te", "back\\slash", "abcdefghijklmnopqrstuvwxy" };
+		int n = 0;
+		for( const char *b : bad )
+		{
+			pl->m_tfLoadout.namesWindowStart = -1000.0f;	// a fresh rate window: this stage tests the rule, not the limit
+			SendNames( pl, kAcog2, b, "" );
+			const tf_variant_names::Names *k = pl->m_tfLoadout.names.Find( kAcog2 );
+			r.Check( k && !k->name[0][0], UTIL_VarArgs( "the bad name \"%s\" was kept", b ));
+			n++;
+		}
+		pl->m_tfLoadout.namesWindowStart = -1000.0f;
+		SendNames( pl, kAcog2, "Good", "TMP ACOG" );
+		r.Check( pl->m_tfLoadout.names.Find( kAcog2 ) && !strcmp( pl->m_tfLoadout.names.Find( kAcog2 )->name[1], "TMP ACOG" ), "a good secondary name beside a bad primary was lost" );
+		pl->m_tfLoadout.namesWindowStart = -1000.0f;
+		SendNames( pl, "3,m4a1,tmp,knife,,,,,", "Named", "" );	// a name on a wire with no attachment
+		r.Check( pl->m_tfLoadout.names.Find( "3,m4a1,tmp,knife,,,,," ) && !pl->m_tfLoadout.names.Find( "3,m4a1,tmp,knife,,,,," )->name[0][0], "a name on a plain wire was kept" );
+		const char *argv4[4] = { "tf_loadout_names", "1", kAcog2, "x" };
+		const char *argvV[5] = { "tf_loadout_names", "2", kAcog2, "x", "y" };
+		const int tableBefore = pl->m_tfLoadout.names.Count();
+		pl->m_tfLoadout.namesWindowStart = -1000.0f;
+		ReceiveNames( pl, 4, argv4 );
+		ReceiveNames( pl, 5, argvV );
+		r.Check( pl->m_tfLoadout.names.Count() == tableBefore, "a bad command changed the table" );
+		// the rate limit: 8 per second, the rest dropped
+		pl->m_tfLoadout.names.Clear();
+		pl->m_tfLoadout.namesWindowStart = -1000.0f;
+		char w[96];
+		for( int i = 0; i < 10; i++ )
+		{
+			snprintf( w, sizeof( w ), "6,m4a1,tmp,knife,,,,,,00000000000%d,a0", i );
+			SendNames( pl, w, "Fast", "" );
+		}
+		r.Check( pl->m_tfLoadout.names.Count() == tf_variant_names::kMaxNameSets && pl->m_tfLoadout.namesInWindow == tf_variant_names::kNamesPerSecond, UTIL_VarArgs( "rate limit: table %d, accepted %d in the window (want 8 and 8)", pl->m_tfLoadout.names.Count(), pl->m_tfLoadout.namesInWindow ));
+		pl->m_tfLoadout.namesWindowStart = -1000.0f;
+		r.Check( !pl->m_tfLoadout.kicked && HasAcog( ItemOf( pl, "weapon_m4a1" )) && Has( pl, "weapon_tmp" ), "a bad name kicked the player or removed a gun" );
+		ALERT( at_console, "TFATTACHTEST stage=attach-names-bad tried=%d pass=%d\n", n, r.ok ? 1 : 0 );
+		Fresh( pl, "3,ak47,hkusp,knife,,,,," );
+	}
+	else if( !strcmp( stage, "attach-refuse" ))	// AC5, AC13: the hand-made wires are refused at connect and, set later, kick (would-kick here: the host is the one client)
+	{
+		const char *wires[] = { "6,ak47,tmp,knife,,,,,,000000000000,a0", "6,m4a1,serbu,knife,,,,,,000000000000,0a", "6,,tmp,knife,,,,,,000000000000,a0", "6,ballisticshield,tmp,knife,,,,,,000000000000,a0",
+			"6,m4a1,tmp,knife,,,,,,000000000000,a", "6,m4a1,tmp,knife,,,,,,000000000000,ax" };
+		bool allRefused = true;
+		char reason[128];
+		for( const char *wr : wires )
+		{
+			SetWire( pl, wr );
+			const bool ok = CheckConnect( pl->edict(), reason );
+			allRefused = allRefused && !ok && strstr( reason, "your loadout is not valid" );
+			ALERT( at_console, "TFATTACHTEST connect wire=%s ok=%d reason=%s\n", wr, ok ? 1 : 0, reason );
+		}
+		r.Check( allRefused, "a hand-made attachment wire was accepted at connect" );
+		SetWire( pl, kAcog2 );
+		r.Check( CheckConnect( pl->edict(), reason ) && !reason[0], "the valid ACOG wire was refused at connect" );
+		CVAR_SET_FLOAT( "tf_dev_loadout_kick", 0.0f );
+		Fresh( pl, "3,ak47,hkusp,knife,,,,," );
+		const int before = TestKickLines();
+		TestResetLogLimit( pl );
+		OnUserInfo( pl, "6,ak47,tmp,knife,,,,,,000000000000,a0", "userinfo" );
+		r.Check( TestKickLines() == before + 1, UTIL_VarArgs( "an ACOG on an AK-47 set later: kick lines %d -> %d (want +1)", before, TestKickLines()));
+		OnUserInfo( pl, "6,m4a1,tmp,knife,,,,,,000000000000,ax", "userinfo" );
+		r.Check( TestKickLines() == before + 2, "a malformed attachment field set later was not refused" );
+		Fresh( pl, "3,ak47,hkusp,knife,,,,," );
+		ALERT( at_console, "TFATTACHTEST stage=attach-refuse refused=%d pass=%d\n", allRefused ? 1 : 0, r.ok ? 1 : 0 );
+	}
+	else if( !strcmp( stage, "attach-rules" ))	// AC11, AC12: the weapon-class rules treat an ACOG gun as the plain gun; plain give / armoury give a plain gun
+	{
+		CVAR_SET_FLOAT( "tf_dev_melee_only", 1 );	// the fy_ / aim_ rule
+		Fresh( pl, kAcog2 );
+		r.Check( ItemCount( pl ) == 0 && KnifeCount( pl ) == 1 && tf_weapon_attach::IsEmpty( pl->m_tfLoadout.given.attach[0] ) && tf_weapon_attach::IsEmpty( pl->m_tfLoadout.given.attach[1] ), "the melee-only rule kept a gun or its attachment" );
+		CVAR_SET_FLOAT( "tf_dev_melee_only", -1 );
+		Fresh( pl, "3,,hkusp,knife,,,,," );	// a free Primary slot for the gift
+		pl->GiveNamedItem( "weapon_m4a1" );	// give: a plain gun
+		r.Check( Has( pl, "weapon_m4a1" ) && !HasAcog( ItemOf( pl, "weapon_m4a1" )), "give weapon_m4a1 gave no gun or an ACOG" );
+		Fresh( pl, "3,ak47,hkusp,knife,,,,," );
+		CBasePlayerItem *ak = ItemOf( pl, "weapon_ak47" );
+		tf_weapon_attach::Mounted acog;
+		acog.item[0] = tf_weapon_attach::ItemId::Acog;
+		r.Check( !tf_attach_server::Mount( pl, ak, acog, "test" ) && !HasAcog( ak ), "the ACOG was mounted on an AK-47" );
+		CBasePlayerItem *knife = ItemOf( pl, "weapon_knife" );
+		r.Check( !tf_attach_server::Mount( pl, knife, acog, "test" ) && !HasAcog( knife ), "the ACOG was mounted on the knife" );
+		Fresh( pl, "3,m4a1,hkusp,knife,,,,," );
+		CBasePlayerItem *m4 = ItemOf( pl, "weapon_m4a1" );
+		r.Check( tf_attach_server::Mount( pl, m4, acog, "test" ) && HasAcog( m4 ), "the test mount on an M4A1 failed" );
+		// a rule that removes the gun removes its attachment: the VIP / hostage / Ghost bans are exercised in their own games (the same path as the melee-only rule above)
+		Fresh( pl, "3,ak47,hkusp,knife,,,,," );
+		ALERT( at_console, "TFATTACHTEST stage=attach-rules pass=%d\n", r.ok ? 1 : 0 );
+	}
+	else if( !strcmp( stage, "attach-oldclient" ))	// AC2, AC13: a v5 wire (packs) and a v3 wire equip exactly as before, no names needed
+	{
+		pl->m_tfLoadout.names.Clear();
+		Fresh( pl, PackWire( "m4a1", "tmp", "knife", 2, 1 ));
+		r.Check( Has( pl, "weapon_m4a1" ) && Has( pl, "weapon_tmp" ) && !HasAcog( ItemOf( pl, "weapon_m4a1" )) && !pl->m_tfLoadout.kicked && pl->m_tfLoadout.names.Count() == 0, "the v5 wire did not equip plain guns" );
+		Fresh( pl, "3,m4a1,tmp,knife,,,,," );
+		r.Check( Has( pl, "weapon_m4a1" ) && Has( pl, "weapon_tmp" ) && !pl->m_tfLoadout.kicked, "the v3 wire did not equip" );
+		ALERT( at_console, "TFATTACHTEST stage=attach-oldclient pass=%d\n", r.ok ? 1 : 0 );
+		Fresh( pl, "3,ak47,hkusp,knife,,,,," );
+	}
+	else
+		return false;
+	return true;
+}
+
 void Cmd_f( void )
 {
 	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_loadout <client#> <full|beretta|p228|partial|empty|strip|shared|serbu|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots|gren-count|gren-max|gren-old-wire|gren-bad-count|gren-pickup-human|gren-melee-map|gren-vip|gren-bot|budget-ok|budget-over-kick|budget-connect-refuse|budget-bot|draw-after-last-grenade|draw-after-retire-pending|draw-after-drop|no-force-own-switch|no-force-spawn|scope-nesting|change-during-draw|change-same-primary|change-to-knife-only|change-refused|change-same|mags-spawn|mags-shared|mags-limit|mags-pickup|mags-bot|mags-cleared|mags-vip|mags-wide|mags-hud-ak|mags-hud-shared|mags-hud-wide|packs-spawn|packs-shared|packs-nogun|packs-cleared-melee|packs-cleared-ban|packs-death|packs-old-wire|packs-budget|packs-apply|packs-vip|packs-bots|packs-hud-bought|packs-hud-wide|floors|profile-register|profile-change|profile-same|profile-limit|profile-invalid|profile-malformed|profile-lock-userinfo|profile-lock-apply|profile-now|profile-next-spawn|profile-reconnect|profile-clash|profile-mapchange|profile-gungame|profile-legacy|profile-bot|profile-rounds|profile-notes>\n" );
+		ALERT( at_console, "usage: tf_test_loadout <client#> <full|beretta|p228|partial|empty|strip|shared|serbu|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots|gren-count|gren-max|gren-old-wire|gren-bad-count|gren-pickup-human|gren-melee-map|gren-vip|gren-bot|budget-ok|budget-over-kick|budget-connect-refuse|budget-bot|draw-after-last-grenade|draw-after-retire-pending|draw-after-drop|no-force-own-switch|no-force-spawn|scope-nesting|change-during-draw|change-same-primary|change-to-knife-only|change-refused|change-same|mags-spawn|mags-shared|mags-limit|mags-pickup|mags-bot|mags-cleared|mags-vip|mags-wide|mags-hud-ak|mags-hud-shared|mags-hud-wide|packs-spawn|packs-shared|packs-nogun|packs-cleared-melee|packs-cleared-ban|packs-death|packs-old-wire|packs-budget|packs-apply|packs-vip|packs-bots|packs-hud-bought|packs-hud-wide|floors|profile-register|profile-change|profile-same|profile-limit|profile-invalid|profile-malformed|profile-lock-userinfo|profile-lock-apply|profile-now|profile-next-spawn|profile-reconnect|profile-clash|profile-mapchange|profile-gungame|profile-legacy|profile-bot|profile-rounds|profile-notes|attach-equip|attach-drop|attach-report|attach-note|attach-names-bad|attach-refuse|attach-rules|attach-oldclient>\n" );
 		return;
 	}
 	CBasePlayer *pl = Client( 1 );
@@ -2162,6 +2413,9 @@ void Cmd_f( void )
 		r.Check( ItemCount( pl ) == 4 && Has( pl, "weapon_ak47" ) && Has( pl, "weapon_glock18" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ) && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_ak47" ), UTIL_VarArgs( "carries %d items + %d knives (want the 4 of the loadout + the knife)", ItemCount( pl ), KnifeCount( pl )));
 	}
 	else if( RunPackStage( pl, stage, r ))
+	{
+	}
+	else if( RunAttachStage( pl, stage, r ))	// P15db.1
 	{
 	}
 	else if( RunFloorsStage( pl, stage, r ))

@@ -70,7 +70,7 @@ bool JoinDue( bool hasTeam, bool modeHasTeams, float secondsWaiting )
 	return hasTeam || !modeHasTeams || secondsWaiting >= kJoinTeamWait;
 }
 
-std::string LoadoutList( const tf_loadout_choice::Loadout &l, bool primaryAndSecondaryOnly )
+std::string LoadoutList( const tf_loadout_choice::Loadout &l, bool primaryAndSecondaryOnly, const char *const *variant )
 {
 	using tf_loadout_choice::Slot;
 	static const Slot order[] = { Slot::Primary, Slot::Secondary, Slot::Explosive, Slot::Flash, Slot::Melee };
@@ -93,6 +93,8 @@ std::string LoadoutList( const tf_loadout_choice::Loadout &l, bool primaryAndSec
 			out += pre;
 		}
 		out += c->displayName;
+		if( variant && i < 2 && variant[i] && variant[i][0] )	// P15db.1: the variant name after the gun, never a format string
+			out += std::string( " (" ) + variant[i] + ")";
 	}
 	if( out.empty() && primaryAndSecondaryOnly )
 		out = "melee only";
@@ -148,7 +150,7 @@ LoadoutNoteTexts LoadoutNotes( const LoadoutFacts &f )
 	const std::string full = f.given ? LoadoutList( *f.given, false ) : std::string();
 	t.self = known ? std::string( "You now use " ) + which + ": " + full : std::string( "You now use your loadout: " ) + full;
 	if( f.modeHasTeams && f.onTeam && f.given )
-		t.mates = std::string( f.name ? f.name : "" ) + " changed loadout: " + LoadoutList( *f.given, true );
+		t.mates = std::string( f.name ? f.name : "" ) + " changed loadout: " + LoadoutList( *f.given, true, f.variant );
 	if( (int)t.self.size() > tf_chat::kMaxNoteText )
 		t.self.resize( tf_chat::kMaxNoteText );
 	if( (int)t.mates.size() > tf_chat::kMaxNoteText )

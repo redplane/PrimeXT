@@ -13,3 +13,4 @@ void TF_Loadout_VidInit( void );	// P15aq.3: a new level or connection: the verd
 void TF_Loadout_OnInitHUD( void );	// P15da.2: the first InitHUD of a map sends the selected profile to the server (once per map)
 void TF_Loadout_Frame( double time );	// P15da.2: the answer timeouts
 void TF_Loadout_Reload( void );		// read the profile file again and send the selected loadout
+void TF_Loadout_SendNames( const char *wire, const char *primaryName, const char *secondaryName );	// P15db.1 (V19): tf_loadout_names 1 "<wire>" "<p>" "<s>" just before a wire that has a variant name is sent (task 94 calls it; "" = Default)

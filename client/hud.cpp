@@ -31,6 +31,7 @@ extern void TF_Corpse_RegisterSelfTest( void );	// P15o B
 extern void TF_Gore_RegisterSelfTest( void );	// P15bp.1
 extern void TF_Npc_RegisterSelfTest( void );	// P14c
 extern void TF_Loadout_RegisterSelfTest( void );	// P15aq.1
+extern void TF_Attach_RegisterSelfTest( void );	// P15db.1
 extern void TF_Armour_RegisterSelfTest( void );	// P15bv.3
 extern void TF_Hitbox_RegisterSelfTest( void );	// P15ct.9
 extern void TF_DamageKind_RegisterSelfTest( void );	// P15cd.2 / P15cd.3
@@ -130,6 +131,7 @@ void CHud :: Init( void )
 	TF_Gore_RegisterSelfTest();	// P15bp.1
 	TF_Npc_RegisterSelfTest();	// P14c
 	TF_Loadout_RegisterSelfTest();	// P15aq.1
+	TF_Attach_RegisterSelfTest();	// P15db.1
 	TF_Armour_RegisterSelfTest();	// P15bv.3
 	TF_Hitbox_RegisterSelfTest();	// P15ct.9
 	tf_hitbox_drawn::Register();	// P15ct.9: tf_dev_hitbox_shotlog, tf_dev_hitbox_drawncheck

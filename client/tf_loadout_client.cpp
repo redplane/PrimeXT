@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_loadout_profile.h"
 #include "tf_loadout_ui.h"
 #include "tf_vip_rules.h"
+#include "tf_variant_names.h"
 #include <string>
 #include <stdlib.h>
 #include <string.h>
@@ -474,6 +475,16 @@ void ProfileSend_f( void )
 	TF_Loadout_OnInitHUD();
 }
 
+// tf_dev_loadout_names "<wire>" "<primary name>" "<secondary name>": P15db.1, sends the tf_loadout_names command raw (a "." in the wire stands for ",")
+void Names_f( void )
+{
+	std::string w = gEngfuncs.Cmd_Argc() > 1 ? gEngfuncs.Cmd_Argv( 1 ) : "";
+	for( char &c : w )
+		if( c == '.' )
+			c = ',';
+	TF_Loadout_SendNames( w.c_str(), gEngfuncs.Cmd_Argc() > 2 ? gEngfuncs.Cmd_Argv( 2 ) : "", gEngfuncs.Cmd_Argc() > 3 ? gEngfuncs.Cmd_Argv( 3 ) : "" );
+}
+
 void Wire_f( void )
 {
 	std::string w = gEngfuncs.Cmd_Argc() > 1 ? gEngfuncs.Cmd_Argv( 1 ) : "";
@@ -484,6 +495,22 @@ void Wire_f( void )
 }
 }
 #endif
+
+void TF_Loadout_SendNames( const char *wire, const char *primaryName, const char *secondaryName )
+{
+	tf_variant_names::Names n;
+	snprintf( n.name[0], sizeof( n.name[0] ), "%s", primaryName ? primaryName : "" );
+	snprintf( n.name[1], sizeof( n.name[1] ), "%s", secondaryName ? secondaryName : "" );
+	char cmd[192];
+	if( !wire || !tf_variant_names::Format( cmd, sizeof( cmd ) - 1, wire, n ))
+	{
+		gEngfuncs.Con_DPrintf( "TFLOADOUT client names not-sent\n" );
+		return;
+	}
+	strcat( cmd, "\n" );
+	gEngfuncs.pfnServerCmd( cmd );
+	gEngfuncs.Con_DPrintf( "TFLOADOUT client names wire=%s p=\"%s\" s=\"%s\"\n", wire, n.name[0], n.name[1] );
+}
 
 void TF_Loadout_Init( void )
 {
@@ -510,6 +537,7 @@ void TF_Loadout_Init( void )
 	gEngfuncs.pfnAddCommand( "tf_dev_loadout_select", Select_f );
 	gEngfuncs.pfnAddCommand( "tf_dev_loadout_set", Set_f );
 	gEngfuncs.pfnAddCommand( "tf_dev_loadout_wire", Wire_f );
+	gEngfuncs.pfnAddCommand( "tf_dev_loadout_names", Names_f );
 	gEngfuncs.pfnRegisterVariable( "tf_dev_loadout_profile_noanswer", "0", 0 );	// P15da.2: 1 drops every TFLoadProf (the old-server and lost-answer paths)
 	gEngfuncs.pfnAddCommand( "tf_dev_loadout_profile_state", ProfileState_f );
 	gEngfuncs.pfnAddCommand( "tf_dev_loadout_profile_send", ProfileSend_f );

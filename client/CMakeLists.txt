@@ -52,6 +52,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_grenade_selftest.cpp"
 	"tf_loadout_client.cpp"
 	"tf_loadout_selftest.cpp"
+	"tf_weapon_attach_selftest.cpp"	# P15db.1
 	"tf_armour_selftest.cpp"
 	"tf_damage_kind_selftest.cpp"
 	"tf_flashbang_selftest.cpp"
@@ -221,6 +222,7 @@ list(APPEND CLDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_team_vote.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_version.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_choice.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_variant_names.cpp"	# P15db.1
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_lock.cpp"	# P15da.1
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_ui.cpp"	# P15da.2
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_armour.cpp"

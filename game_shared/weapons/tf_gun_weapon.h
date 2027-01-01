@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_accuracy.h"
 #include "weapons/tf_reload.h"
 #include "weapons/tf_rate_of_fire.h"
+#include "weapons/tf_weapon_attach.h"
 #include "weapons/tf_shells.h"
 #include "weapons/tf_reload_gate.h"
 #include <memory>
@@ -84,6 +85,13 @@ public:
 	bool PickRateOfFire( int roll, const char *why, bool forced );	// NeedsPick -> m_iRateOfFire = Pick( roll ), logs TFROF pick; returns true when it picked
 	void ApplyRateOfFireState( int raw );	// tf_rate_of_fire::FromState (client net read, save restore); logs TFROF net on the client when it changes
 	float ShotInterval( float fallbackCycle ) const { return tf_rate_of_fire::ShotInterval( m_iRateOfFire, fallbackCycle ); }
+
+	// ---- P15db.1 attachments: the items mounted on this gun INSTANCE (the ACOG). Per instance like the rate of fire: it travels with the entity into a weaponbox and to whoever
+	// picks the gun up, and is saved in a single-player save. Not networked yet (task 96 adds the carriers). Callers check SupportsById first. ----
+	tf_weapon_attach::Mounted m_attach;
+	const tf_weapon_attach::Mounted &Attachments() const { return m_attach; }
+	void SetAttachments( const tf_weapon_attach::Mounted &m ) { m_attach = m; }
+	tf_weapon_attach::ItemId ScopeItem() const { return m_attach.item[(int)tf_weapon_attach::SlotKind::Scope]; }
 
 	// ---- Tactical Force P12o burst (A-2). Rounds 2..n run from ItemPostFrame on both sides; the weapon fires each one in FireBurstRound(). ----
 	int m_iBurstLeft = 0;			// rounds still to fire in the running burst, 0 = none (weapon_data_t.m_iWeaponState bits 4-5)

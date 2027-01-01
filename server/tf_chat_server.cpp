@@ -427,7 +427,7 @@ void OnDisconnect( CBasePlayer *pl )
 	Note( tf_chat::Audience::All(), tf_chat_notes::LeaveText( NameOf( pl ).c_str()).c_str(), slot, id );
 }
 
-void LoadoutNotes( CBasePlayer *pl, tf_chat_notes::ApplyOutcome outcome, int number, const tf_loadout_choice::Loadout *given )
+void LoadoutNotes( CBasePlayer *pl, tf_chat_notes::ApplyOutcome outcome, int number, const tf_loadout_choice::Loadout *given, const char ( *variantNames )[tf_loadout_choice::kVariantNameMax + 1] )
 {
 	if( !pl || IsBot( pl ) || !g_pGameRules || !g_pGameRules->IsMultiplayer())
 		return;
@@ -439,6 +439,9 @@ void LoadoutNotes( CBasePlayer *pl, tf_chat_notes::ApplyOutcome outcome, int num
 	const std::string name = NameOf( pl );
 	f.name = name.c_str();
 	f.given = given;
+	if( variantNames )
+		for( int v = 0; v < 2; v++ )
+			f.variant[v] = variantNames[v];
 	const tf_chat_notes::LoadoutNoteTexts t = tf_chat_notes::LoadoutNotes( f );
 	const int slot = pl->entindex();
 	if( !t.self.empty())

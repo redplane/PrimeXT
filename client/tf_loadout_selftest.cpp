@@ -164,8 +164,8 @@ void TestLoadoutWireParse( void )
 	Check( p.malformed == Malformed::TooLong && !p.loadout.slot[0], "P15aq wire: 80 characters is too long (the whole loadout is empty)" );
 	Check( ParseWire( "1,ak47,glock18,,m61", Known ).malformed == Malformed::Fields && ParseWire( "1,ak47,glock18,,m61,flashbang,x", Known ).malformed == Malformed::Fields,
 		"P15aq wire: 5 or 7 fields is malformed" );
-	p = ParseWire( "6,ak47,,,,,,,,,", Known );
-	Check( p.malformed == Malformed::Version && !p.loadout.slot[0], "P15aq wire: version 6 is malformed (P15bv.2: version 2 is the armour wire; P15bv.4: version 3 has the grenade counts; P15cr.3: version 4 has the extra magazines; P15cu.7: version 5 has the ammo packs)" );
+	p = ParseWire( "7,ak47,,,,,,,,,,", Known );	// P15db.1 (V-TEST): was "6,..."; version 6 is the attachment wire now
+	Check( p.malformed == Malformed::Version && !p.loadout.slot[0], "P15aq wire: version 7 is malformed (P15db.1: version 6 is the attachment wire; P15bv.2: version 2 is the armour wire; P15bv.4: version 3 has the grenade counts; P15cr.3: version 4 has the extra magazines; P15cu.7: version 5 has the ammo packs)" );
 	p = ParseWire( "1,a\x01z\xff,,,,", Known );
 	bool clean = p.rejectCount == 1;
 	for( const char *c = p.rejects[0].token; *c; c++ )
@@ -832,7 +832,7 @@ void TestLoadoutArmorWire( void )
 	Check( p.malformed == Malformed::None && ArmorOf( p.loadout ) == ArmorKind::None && p.loadout.slot[0], "P15bv.2 wire: a v1 wire (6 fields) still parses, no armour" );
 	Check( ParseWire( "2,ak47,hkusp,knife,m61,flashbang", Known ).malformed == Malformed::Fields && ParseWire( "1,ak47,hkusp,knife,m61,flashbang,kevlar", Known ).malformed == Malformed::Fields, "P15bv.2 wire: v2 with 6 fields and v1 with 7 fields are Fields" );
 	Check( ParseWire( "2,,,,,,,", Known ).malformed == Malformed::Fields, "P15bv.2 wire: 8 fields are Fields" );
-	Check( ParseWire( "6,,,,,,", Known ).malformed == Malformed::Version && ParseWire( "0,,,,,", Known ).malformed == Malformed::Version, "P15bv.2 wire: version 6 and 0 are Version (P15cu.7: 5 is the pack wire)" );
+	Check( ParseWire( "7,,,,,,", Known ).malformed == Malformed::Version && ParseWire( "0,,,,,", Known ).malformed == Malformed::Version, "P15bv.2 wire: version 7 and 0 are Version (P15cu.7: 5 is the pack wire; P15db.1: 6 is the attachment wire)" );	// P15db.1 (V-TEST): was version 6
 	p = ParseWire( "2,,,knife,,,ak47", Known );
 	Check( HasReject( p, Slot::Armor, Reject::WrongSlot ) && ArmorOf( p.loadout ) == ArmorKind::None, "P15bv.2 wire: a weapon in the armour field is WrongSlot" );
 	p = ParseWire( "2,,,knife,,,xyz", Known );
@@ -855,7 +855,7 @@ void TestLoadoutArmorWire( void )
 	char longest[kMaxWireLength + 1];
 	const int n = BuildWire( big, longest, sizeof( longest ));
 	Check( n == 64 && n <= kMaxWireLength && !strcmp( longest, "3,ballisticshield,coltpython,knife,m61,flashbang,assaultsuit,1,1" ), "P15bv.2 wire: the longest wire is 64 characters with the P15bv.4 counts (limit 79)" );
-	Check( WireFieldCount( 1 ) == 6 && WireFieldCount( 2 ) == 7 && WireFieldCount( 0 ) == 0 && WireFieldCount( 3 ) == 9 && WireFieldCount( 4 ) == 11 && WireFieldCount( 5 ) == 10 && WireFieldCount( 6 ) == 0 && kWireVersion == 5 && kBaseWireVersion == 3 && kMinWireVersion == 1, "P15bv.2 wire: WireFieldCount (P15cu.7: version 5 has 10 fields)" );
+	Check( WireFieldCount( 1 ) == 6 && WireFieldCount( 2 ) == 7 && WireFieldCount( 0 ) == 0 && WireFieldCount( 3 ) == 9 && WireFieldCount( 4 ) == 11 && WireFieldCount( 5 ) == 10 && WireFieldCount( 6 ) == 11 && WireFieldCount( 7 ) == 0 && kWireVersion == 6 && kBaseWireVersion == 3 && kMinWireVersion == 1, "P15bv.2 wire: WireFieldCount (P15cu.7: version 5 has 10 fields; P15db.1: version 6 has 11)" );	// P15db.1 (V-TEST)
 }
 
 void TestLoadoutArmorProfile( void )
@@ -1421,7 +1421,7 @@ void TestLoadoutPackWire( void )
 	Check( n > 0 && !strcmp( buf, "5,m4a1,hkusp,,,,,,,00300000000a" ), "P15cu.7 wire: packs are written as v5" );
 	r = ParseWire( buf, Known );
 	Check( r.malformed == Malformed::None && r.rejectCount == 0 && r.loadout.packs[2] == 3 && r.loadout.packs[11] == 10 && r.loadout.slot[0] && r.loadout.slot[1], "P15cu.7 wire: the v5 text round-trips" );
-	Check( WireFieldCount( 5 ) == 10 && WireFieldCount( 4 ) == 11 && WireFieldCount( 6 ) == 0 && kWireVersion == 5 && kBaseWireVersion == 3 && kPackTypes == 12 && kMaxExtraMags == kBudget, "P15cu.7 wire: v5 has 10 fields, v4 still 11, the constants" );
+	Check( WireFieldCount( 5 ) == 10 && WireFieldCount( 4 ) == 11 && WireFieldCount( 6 ) == 11 && WireFieldCount( 7 ) == 0 && kWireVersion == 6 && kBaseWireVersion == 3 && kPackTypes == 12 && kMaxExtraMags == kBudget, "P15cu.7 wire: v5 has 10 fields, v4 still 11, the constants" );
 	Loadout bigPacks = l;
 	bigPacks.packs[0] = 11;
 	Check( BuildWire( bigPacks, buf, sizeof( buf )) == -1 && BuildWire( l, buf, 10 ) == -1, "P15cu.7 wire: a count above 10 and a small buffer have no wire form" );
@@ -1889,6 +1889,7 @@ void LoadoutSelfTest_f( void )
 	TestProfileRequestParse();
 	TestProfileDecideOrder();
 	TestProfileSetCompare();
+	TestProfileSetAttach();	// P15db.1
 	TestProfileSetTag();
 	TestProfileIdentity();
 	TestProfileNoteTexts();

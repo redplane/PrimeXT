@@ -139,6 +139,7 @@ BOOL ClientConnect( edict_t *pEntity, const char *pszName, const char *pszAddres
 	tf_hitbox_pose::ClientConnected( ENTINDEX( pEntity ));	// P15ct.9: a new client in this slot has received nothing yet
 	if( !tf_loadout_server::CheckConnect( pEntity, szRejectReason ))	// P15bv.5: an invalid loadout (over the 10-point budget, a bad item or count, a damaged value) is refused with the reason; bots pass
 		return FALSE;
+	tf_loadout_server::OnDisconnect( pEntity );	// P15db.1: a new connection starts with no variant names
 	tf_loadout_lock_server::OnConnect( pEntity, pszAddress );	// P15da.1: the address of this slot for his profile entry
 #ifdef TF_DEV_TESTS
 	tf_intermission_server::OnClientConnect( pEntity );	// P15bi.2: tf_dev_intermission_on_connect
@@ -162,6 +163,7 @@ GLOBALS ASSUMED SET:  g_fGameOver
 */
 void ClientDisconnect( edict_t *pEdict )
 {
+	tf_loadout_server::OnDisconnect( pEdict );	// P15db.1: the variant names of the slot go
 	tf_loadout_lock_server::OnDisconnect( pEdict );	// P15da.1: his profile entry stays for a reconnect
 	{ CBaseEntity *pCh = CBaseEntity::Instance( pEdict ); if( pCh && pCh->IsPlayer()) tf_chat_server::OnDisconnect( (CBasePlayer *)pCh ); }	// P15co.3, P15co.4: the chat roster and the "left the game" note; before the bot's controller goes (tf_bot_manager::Kicking)
 	tf_ghost_server::OnDisconnect( ENTINDEX( pEdict ));	// P15cu.4: his sniper-ban note flag goes
@@ -917,6 +919,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 #endif
 	tf_nav_world::LevelInit();	// P14b: load maps/<map>.pwf (one TFNAV line)
 	tf_chat_server::LevelStart();	// P15co.4
+	tf_loadout_server::LevelStart();	// P15db.1: the variant names of every player go
 	tf_loadout_lock_server::LevelStart();	// P15da.1: every map load: 2 profile changes for everyone, the joining profile free
 	tf_bot_manager::LevelStart();	// P15o: forget the controllers, load the names, re-add the quota in 2 s
 
