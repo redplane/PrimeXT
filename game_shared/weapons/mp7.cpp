@@ -45,6 +45,7 @@ CMP7WeaponContext::CMP7WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
 {
 	m_iDefaultAmmo = MP7_DEFAULT_GIVE;
 	m_iId = WEAPON_MP7;
+	PrecacheMountZoom();	// P15db.5: the ACOG's zoom click event
 	// sustained-fire accuracy: the defaults (drop 1 %, min 70 %, stable 1.5 s), no override named by the human (design D13)
 	m_usFireMP7 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "mp7" ));
 }

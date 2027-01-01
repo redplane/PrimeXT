@@ -327,9 +327,9 @@ BodyPose PuppetBodyPose( const Sample &s, bool viewYawCompat )
 	return bp;
 }
 
-bool ReplayScoped( int weaponId, int fov )
+bool ReplayScoped( int weaponId, int fov, int attachItem )
 {
-	return tf_scope::GetScope( weaponId ) != nullptr && tf_scope::IsZoomedFov( (float)fov );
+	return tf_scope::ScopeFor( weaponId, (tf_weapon_attach::ItemId)attachItem ) != nullptr && tf_scope::IsZoomedFov( (float)fov );
 }
 
 int ReplayFov( int recordedFov, int watcherDefaultFov )

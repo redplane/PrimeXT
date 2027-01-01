@@ -186,6 +186,7 @@ list(APPEND CLDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_zombie_type.cpp"	# P15cr.4
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_deathmatch_type.cpp"	# P15cz.1
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_gungame_rules.cpp"	# P15cz.1
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_variant_pool.cpp"	# P15db.5
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_gungame_order.cpp"	# P15dc.1
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_survivor_rules.cpp"	# P15cr.4
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_nemesis_rules.cpp"	# P15cs.1

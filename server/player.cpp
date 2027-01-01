@@ -2650,7 +2650,8 @@ void CBasePlayer::PostThink()
 		if ( maxspeed != pev->maxspeed )
 		{
 			g_engfuncs.pfnSetClientMaxspeed( edict(), maxspeed );
-			if ( tf_scope::GetScope( weaponId ))
+			CBasePlayerGun *speedGun = ( pWeapon != NULL && pWeapon->m_pWeaponContext ) ? pWeapon->m_pWeaponContext->AsGun() : NULL;
+			if ( tf_scope::GetScope( weaponId ) || ( speedGun && speedGun->MountedScope()))	// P15db.5: an ACOG gun logs its zoom too
 				ALERT( at_aiconsole, "TFSPEED max=%g penalty=%g weapon=%d zoomed=%d\n", maxspeed, penalty, weaponId, tf_scope::IsZoomedFov( pev->fov ) ? 1 : 0 );	// P11o
 			else
 				ALERT( at_aiconsole, "TFSPEED max=%g penalty=%g weapon=%d\n", maxspeed, penalty, weaponId );

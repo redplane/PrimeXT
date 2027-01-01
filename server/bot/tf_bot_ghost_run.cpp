@@ -256,7 +256,8 @@ bool CTfBot::GhostAttackFire( CBasePlayer *pl, float dt, float now )
 	in.friendInLine = tf_bot_perception::FriendInLine( pl, view, dist );
 	in.frozen = tf_mode::RoundFrozen();
 	in.semi = wclass == kClassPistol || wclass == kClassShotgun || wclass == kClassMarksman || wclass == kClassSniper;
-	in.scoped = wclass == kClassSniper || wclass == kClassMarksman;
+	const bool mountScope = gunCtx && gunCtx->MountedScope() != nullptr;	// P15db.5 (R5): a gun with an ACOG zooms like the AUG A3
+	in.scoped = wclass == kClassSniper || wclass == kClassMarksman || mountScope;
 	in.zoomed = pl->m_iFOV > 0 && pl->m_iFOV < 90;
 	in.dist = dist;
 	in.weaponAccuracy = gunCtx ? gunCtx->m_accuracy.sustained : 100.0f;
@@ -269,7 +270,7 @@ bool CTfBot::GhostAttackFire( CBasePlayer *pl, float dt, float now )
 		in.burst = gunCtx->GetTriggerMode() == tf_trigger::kBurst;
 		modeOk = WantTriggerMode( pl, want.mode, now, in.canAim );
 	}
-	in.zoomWant = (signed char)ZoomWant( kind, m_band );
+	in.zoomWant = (signed char)ZoomWant( mountScope ? WeaponKind::Marksman : kind, m_band );
 	FireOutput out = DecideFire( in );
 	if( !modeOk || gp.burstLeft <= 0 )
 		out.attack = false;		// P15cl.3: between two bursts the bot only turns to the next guess

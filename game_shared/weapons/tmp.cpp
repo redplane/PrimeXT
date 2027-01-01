@@ -45,6 +45,7 @@ CTMPWeaponContext::CTMPWeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
 {
 	m_iDefaultAmmo = TMP_DEFAULT_GIVE;
 	m_iId = WEAPON_TMP;
+	PrecacheMountZoom();	// P15db.5: the ACOG's zoom click event
 	// sustained-fire accuracy: the defaults (drop 1 %, min 70 %, stable 1.5 s), no override named by the human: no SetSustainedAccuracy, no SustainedFor row
 	m_usFireTMP = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "tmp" ));
 }

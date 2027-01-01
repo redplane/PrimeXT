@@ -19,6 +19,10 @@ the Free Software Foundation, either version 3 of the License, or
 #include "player.h"
 #include "weapons.h"
 #include "tf_attach_server.h"
+#include "tf_variant_pool_server.h"
+#include "gamerules.h"
+#include "weapons/tf_scope.h"
+#include "weapons/tf_weapon_attach_ids.h"
 #include "tf_spectate.h"
 #include "entity_state.h"
 #include "weapons/tf_attach_net.h"
@@ -144,7 +148,69 @@ void Run( CBasePlayer *pl, const char *stage )
 		}
 	}
 	else
-		ALERT( at_console, "TFATTACHTEST stage=%s unknown (hand, back, floor, spectate, place, look, use)\n", stage );
+		{
+		if( !strcmp( stage, "zoom" ))
+		{
+			// P15db.5: tf_test_attach <client#> zoom [off]: the gun in hand carries the ACOG and the player's FOV is the AUG A3's scope FOV (run after the right button was pressed); `off` wants FOV 0
+			CBasePlayerWeapon *aw = pl->m_pActiveItem ? (CBasePlayerWeapon *)pl->m_pActiveItem->GetWeaponPtr() : nullptr;
+			const CBasePlayerGun *gun = ( aw && aw->m_pWeaponContext ) ? aw->m_pWeaponContext->AsGun() : nullptr;
+			const tf_scope::ScopeDef *row = gun ? gun->MountedScope() : nullptr;
+			const bool off = CMD_ARGC() > 3 && !strcmp( CMD_ARGV( 3 ), "off" );
+			const float want = off ? 0.0f : ( row ? (float)row->zoomFov : -1.0f );
+			const bool pass = gun && pl->pev->fov == want && gun->IsMountZoomed() == !off && ( off || ( row && row == tf_scope::GetScope( tf_weapon_attach::ScopeLikeWeaponId( ItemId::Acog ))));
+			ALERT( at_console, "TFATTACHTEST stage=zoom player=%d weapon=%s item=%d fov=%g want=%g mountZoomed=%d aimingScoped=%d pass=%d\n", player, pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none", (int)tf_attach_server::ScopeOf( pl->m_pActiveItem ),
+				pl->pev->fov, want, gun && gun->IsMountZoomed() ? 1 : 0, gun && gun->IsAimingScoped() ? 1 : 0, pass ? 1 : 0 );
+		}
+		else if( !strcmp( stage, "weight" ))
+		{
+			// P15db.5: the move speed with the gun in hand: maxspeed, the gun's speed penalty and its attachment weight
+			CBasePlayerWeapon *aw = pl->m_pActiveItem ? (CBasePlayerWeapon *)pl->m_pActiveItem->GetWeaponPtr() : nullptr;
+			const CBasePlayerGun *gun = ( aw && aw->m_pWeaponContext ) ? aw->m_pWeaponContext->AsGun() : nullptr;
+			ALERT( at_console, "TFATTACHTEST stage=weight player=%d weapon=%s item=%d maxspeed=%.3f penalty=%.3f weightKg=%.2f attachKg=%.2f\n", player, pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none",
+				(int)tf_attach_server::ScopeOf( pl->m_pActiveItem ), pl->pev->maxspeed, gun ? gun->GetSpeedPenalty() : 0.0f, gun ? gun->WeightKg() : 0.0f, gun ? gun->AttachmentWeightKg() : 0.0f );
+		}
+		else if( !strcmp( stage, "pool" ))
+		{
+			const int want = g_pGameRules && g_pGameRules->IsMultiplayer() ? 6 : 0;
+			ALERT( at_console, "TFATTACHTEST stage=pool n=%d map=%s want=%d pass=%d\n", tf_variant_pool_server::PoolSize(), STRING( gpGlobals->mapname ), want, tf_variant_pool_server::PoolSize() == want ? 1 : 0 );
+		}
+		else if( !strcmp( stage, "bots" ))
+		{
+			// P15db.5: every bot's guns and what each carries (the evidence of the pool draw: some plain, some ACOG; the HK USP never)
+			int guns = 0, acog = 0, usp = 0, uspAcog = 0;
+			for( int i = 1; i <= gpGlobals->maxClients; i++ )
+			{
+				CBasePlayer *b = (CBasePlayer *)UTIL_PlayerByIndex( i );
+				if( !b || !b->IsPlayer() || !FBitSet( b->pev->flags, FL_FAKECLIENT ))
+					continue;
+				for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+					for( CBasePlayerItem *it = b->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+					{
+						CBasePlayerWeapon *w = dynamic_cast<CBasePlayerWeapon *>( it );
+						if( !w || !w->m_pWeaponContext || !w->m_pWeaponContext->AsGun())
+							continue;
+						const bool has = tf_attach_server::ScopeOf( it ) != ItemId::None;
+						guns++;
+						acog += has ? 1 : 0;
+						if( !strcmp( STRING( it->pev->classname ), "weapon_hkusp" ))
+						{
+							usp++;
+							uspAcog += has ? 1 : 0;
+						}
+						ALERT( at_console, "TFATTACHTEST stage=bots bot=%d gun=%s item=%s active=%d fov=%g\n", i, STRING( it->pev->classname ), tf_weapon_attach::ItemName( tf_attach_server::ScopeOf( it )), b->m_pActiveItem == it ? 1 : 0, b->pev->fov );
+					}
+			}
+			ALERT( at_console, "TFATTACHTEST stage=bots guns=%d acog=%d hkusp=%d hkuspAcog=%d pass=%d\n", guns, acog, usp, uspAcog, uspAcog == 0 ? 1 : 0 );
+		}
+		else if( !strcmp( stage, "roll" ))
+		{
+			// P15db.5: tf_test_attach <client#> roll <0..1>: the next draws use that roll (an ACOG needs >= 0.5 today); no value = random again
+			tf_variant_pool_server::DevSetRoll( CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : -1.0f );
+			ALERT( at_console, "TFATTACHTEST stage=roll value=%s\n", CMD_ARGC() > 3 ? CMD_ARGV( 3 ) : "random" );
+		}
+		else
+			ALERT( at_console, "TFATTACHTEST stage=%s unknown (hand, back, floor, spectate, place, look, use, zoom, weight, pool, bots, roll)\n", stage );
+	}
 }
 }
 #endif

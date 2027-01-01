@@ -524,6 +524,7 @@ bool CurrentZoom( ReplayZoom &out )
 	out.weaponId = s.weaponId;
 	out.ducking = s.ducking;
 	out.onGround = s.onGround;
+	out.attach = s.attach;	// P15db.5: the killer's Scope item (an ACOG gun zooms like the AUG A3)
 	out.speed2D = 0.0f;
 	const std::vector<Sample> &tr = g_tr[g_hdr.killer].samples;	// the speed from the two recorded samples around t
 	for( size_t i = 0; i + 1 < tr.size(); i++ )
@@ -537,7 +538,7 @@ bool CurrentZoom( ReplayZoom &out )
 		}
 		break;
 	}
-	const int scoped = ReplayScoped( s.weaponId, s.fov ) ? 1 : 0;
+	const int scoped = ReplayScoped( s.weaponId, s.fov, s.attach ) ? 1 : 0;
 	if( scoped != s_lastScoped )
 	{
 		s_lastScoped = scoped;
@@ -1084,7 +1085,7 @@ void DrawNpcBars( void )
 	if( !Active() || g_nNt <= 0 ) return;
 	const float t = PlayTime();
 	Sample ks;
-	if( KillerSample( t, ks ) && ReplayScoped( ks.weaponId, ks.fov )) return;
+	if( KillerSample( t, ks ) && ReplayScoped( ks.weaponId, ks.fov, ks.attach )) return;
 	const Vector eye = GetVieworg();
 	for( int i = 0; i < g_nNt; i++ )
 	{

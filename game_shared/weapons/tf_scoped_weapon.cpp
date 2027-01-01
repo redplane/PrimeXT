@@ -33,7 +33,7 @@ CScopedWeaponContext::CScopedWeaponContext( std::unique_ptr<IWeaponLayer> &&laye
 	m_usScopeZoom = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "scopezoom" ));
 }
 
-void CScopedWeaponContext::ScopeLog( bool runs, const char *what, float fov )
+void tf_scope_zoom::Log( bool runs, const char *what, float fov )
 {
 	if( !runs )
 		return;
@@ -42,6 +42,47 @@ void CScopedWeaponContext::ScopeLog( bool runs, const char *what, float fov )
 #else
 	ALERT( at_aiconsole, "TFSCOPE %s fov=%g side=server\n", what, fov );
 #endif
+}
+
+bool tf_scope_zoom::IsZoomed( const CBaseWeaponContext &w )
+{
+	return tf_scope::IsZoomedFov( w.m_pLayer->GetPlayerFOV());
+}
+
+float tf_scope_zoom::Toggle( CBaseWeaponContext &w, const tf_scope::ScopeDef &scope, unsigned short zoomEvent, int itemCode )
+{
+	const float fov = tf_scope::ToggleFov( w.m_pLayer->GetPlayerFOV(), scope.zoomFov );
+	w.m_pLayer->SetPlayerFOV( fov );
+	Log( w.m_pLayer->ShouldRunFuncs(), fov > 0.0f ? "zoom=1" : "zoom=0", fov );
+
+	WeaponEventParams params;
+	params.flags = WeaponEventFlags::NotHost;
+	params.eventindex = zoomEvent;
+	params.delay = 0.0f;
+	params.origin = w.m_pLayer->GetGunPosition();
+	params.angles = w.m_pLayer->GetCameraOrientation().GetAngles();
+	params.fparam1 = 0.0f;
+	params.fparam2 = 0.0f;
+	params.iparam1 = w.m_iId;	// P12q: the click sound comes from this weapon's row (P15db.5: a mounted scope's row through iparam2)
+	params.iparam2 = itemCode;
+	params.bparam1 = fov > 0.0f ? 1 : 0;
+	params.bparam2 = 0;	// not a fire event: no shell flag
+	if( w.m_pLayer->ShouldRunFuncs())
+		w.m_pLayer->PlaybackWeaponEvent( params );
+
+	w.m_flNextSecondaryAttack = w.m_pLayer->GetWeaponTimeBase( w.UsePredicting()) + tf_scope::kToggleDelay;	// [RGD] wpn_awp.cpp:92
+	return fov;
+}
+
+void tf_scope_zoom::Drop( CBaseWeaponContext &w, const char *why )
+{
+	if( IsZoomed( w ))
+	{
+		char what[48];
+		snprintf( what, sizeof( what ), "zoom=0 (%s)", why );
+		Log( w.m_pLayer->ShouldRunFuncs(), what, 0.0f );
+	}
+	w.m_pLayer->SetPlayerFOV( 0.0f );
 }
 
 const tf_scope::ScopeDef *CScopedWeaponContext::Scope() const
@@ -157,25 +198,6 @@ void CScopedWeaponContext::SecondaryAttack()
 	if( !scope )
 		return;
 
-	const float fov = tf_scope::ToggleFov( m_pLayer->GetPlayerFOV(), scope->zoomFov );
-	m_pLayer->SetPlayerFOV( fov );
 	m_fResumeZoom = 0;	// a manual toggle cancels a pending resume
-	ScopeLog( m_pLayer->ShouldRunFuncs(), fov > 0.0f ? "zoom=1" : "zoom=0", fov );
-
-	WeaponEventParams params;
-	params.flags = WeaponEventFlags::NotHost;
-	params.eventindex = m_usScopeZoom;
-	params.delay = 0.0f;
-	params.origin = m_pLayer->GetGunPosition();
-	params.angles = m_pLayer->GetCameraOrientation().GetAngles();
-	params.fparam1 = 0.0f;
-	params.fparam2 = 0.0f;
-	params.iparam1 = m_iId;	// P12q: the click sound comes from this weapon's row
-	params.iparam2 = 0;
-	params.bparam1 = fov > 0.0f ? 1 : 0;
-	params.bparam2 = 0;	// not a fire event: no shell flag
-	if( m_pLayer->ShouldRunFuncs())
-		m_pLayer->PlaybackWeaponEvent( params );
-
-	m_flNextSecondaryAttack = m_pLayer->GetWeaponTimeBase( UsePredicting()) + tf_scope::kToggleDelay;	// [RGD] wpn_awp.cpp:92
+	tf_scope_zoom::Toggle( *this, *scope, m_usScopeZoom, 0 );
 }

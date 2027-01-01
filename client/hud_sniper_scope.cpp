@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_killcam_client.h"
 #include "tf_killcam.h"
 #include "weapons/tf_scope.h"
+#include "tf_attach_draw.h"
 #include "weapons/tf_weapon_registry.h"
 #include "render/gl_local.h"
 #include "tf_owned_texture.h"
@@ -311,12 +312,12 @@ void CHudSniperScope::Think( void )
 	const bool replay = tf_killcam_client::CurrentZoom( rz );	// P15cc.4: a kill cam shows the scope state of its killer
 	if( replay )
 	{
-		g_s.scope = tf_scope::GetScope( rz.weaponId );
-		g_s.active = tf_killcam::ReplayScoped( rz.weaponId, rz.fov );
+		g_s.scope = tf_scope::ScopeFor( rz.weaponId, (tf_weapon_attach::ItemId)rz.attach );	// P15db.5: an ACOG gun shows the AUG A3's scope
+		g_s.active = tf_killcam::ReplayScoped( rz.weaponId, rz.fov, rz.attach );
 	}
 	else
 	{
-		g_s.scope = tf_scope::GetScope( gHUD.m_iCurWeaponId );
+		g_s.scope = tf_scope::ScopeFor( gHUD.m_iCurWeaponId, tf_attach_client::ViewItem());
 		g_s.active = g_s.scope && gHUD.m_zoomMode && !observing && !CL_IsDead() && !gHUD.m_iIntermission;
 	}
 

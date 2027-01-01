@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapon_predicting_context.h"
 #include "crosshair_math.h"
 #include "weapons/tf_scope.h"
+#include "tf_attach_draw.h"
 #include "weapons/tf_weapon_registry.h"
 #include "hud_sniper_scope.h"
 #include "render/gl_local.h"
@@ -141,7 +142,7 @@ void CHudCrosshair::UpdateStock( void )
 	}
 	vs.zoomed = gHUD.m_zoomMode;
 	vs.hasZoomSprite = p->hZoom != 0;
-	const tf_scope::ScopeDef *scope = tf_scope::GetScope( gHUD.m_iCurWeaponId );
+	const tf_scope::ScopeDef *scope = tf_scope::ScopeFor( gHUD.m_iCurWeaponId, tf_attach_client::ViewItem());	// P15db.5
 	vs.hipHidden = scope && scope->hideHipCrosshair;
 	vs.scopeActive = TF_ScopeOverlayActive();
 

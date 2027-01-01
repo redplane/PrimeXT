@@ -8,6 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #include "tf_gungame_rules.h"
 #include <string.h>
+#include <stdio.h>
 #include <initializer_list>
 
 namespace tf_gungame_rules
@@ -222,6 +223,15 @@ static int Format( const char *prefix, const char *name, const char *suffix, cha
 }
 
 int RollText( const char *displayName, char *out, int size ) { return Format( "New weapon: ", displayName, "", out, size ); }
+
+int RollTextWithVariant( const char *displayName, const char *variantName, char *out, int size )
+{
+	if( !variantName || !*variantName )
+		return RollText( displayName, out, size );
+	char name[96];
+	snprintf( name, sizeof( name ), "%s (%s)", displayName ? displayName : "", variantName );
+	return Format( "New weapon: ", name, "", out, size );
+}
 
 const char *KnifeText( void ) { return "Knife only: one kill to win"; }
 

@@ -84,7 +84,7 @@ public:
 	bool Deploy() override;
 	const char *PlayerWeaponModel() const override { return GALIL_P_MODEL; }
 	void PrimaryAttack() override;
-	void SecondaryAttack() override {}	// none; the mode is switched with T (Semi / Full-Auto)
+	void SecondaryAttack() override { MountedScopeSecondary(); }	// P15db.5: an ACOG zooms like the AUG A3's scope; a plain gun does nothing
 	void Reload() override;
 	void WeaponIdle() override;
 	float FallbackAnimLength( tf_weapon_anim::Role r ) const override;	// used when the model cannot be read

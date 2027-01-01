@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_magazines.h"
 #include "bot/tf_bot_manager.h"	// P15cz.4: OnGunGameReequip
+#include "tf_variant_pool_server.h"	// P15db.5: the variant of a rolled gun
 #ifdef TF_DEV_TESTS
 #include "bot/tf_bot.h"
 #endif
@@ -54,6 +55,7 @@ int g_announceCount = 0;	// P15cz.3: announcements sent this map (tf_test_gungam
 int g_pool[tf_gungame_rules::kMaxPool];
 int g_poolN = 0;
 int g_last[33] = {};		// the weapon id of the player's last draw = the kept gun (P15dc.1: a respawn gives it back; 0 = none yet)
+int g_lastVar[33] = {};		// P15db.5 (R6): the pool index + 1 of the variant of the player's current gun (0 = Default); a respawn that keeps the gun keeps it
 int g_step[33];			// P15dc.1: Sequential: the player's 0-based step in the list, -1 = none yet (set to -1 by ClearPlayers)
 tf_gungame_order::Order g_order = tf_gungame_order::kDefaultOrder;		// the order this map's Gun game match plays (Random outside a match)
 tf_gungame_order::Order g_requestedOrder = tf_gungame_order::kDefaultOrder;	// the order asked for this map (vote or host)
@@ -136,6 +138,7 @@ int DrawOne( int lastId )
 void ClearPlayers( void )
 {
 	memset( g_last, 0, sizeof( g_last ));
+	memset( g_lastVar, 0, sizeof( g_lastVar ));
 	memset( g_pending, 0, sizeof( g_pending ));
 	memset( g_inKnife, 0, sizeof( g_inKnife ));
 	for( int i = 0; i < 33; i++ )
@@ -246,13 +249,13 @@ void CentreLine( CBasePlayer *pl, const char *text )
 	ClientPrint( pl->pev, HUD_PRINTCENTER, text );
 }
 
-void ShowRoll( CBasePlayer *pl, const char *classname )	// D5.1
+void ShowRoll( CBasePlayer *pl, const char *classname, const char *variantName = "" )	// D5.1; P15db.5: "New weapon: M4A1 (ACOG)"
 {
 	const tf_loadout_choice::Choice *c = classname ? tf_loadout_choice::FindByClassname( classname ) : nullptr;
 	if( !c )
 		return;
 	char text[64];
-	if( tf_gungame_rules::RollText( c->displayName, text, sizeof( text )) > 0 )
+	if( tf_gungame_rules::RollTextWithVariant( c->displayName, variantName, text, sizeof( text )) > 0 )
 		CentreLine( pl, text );
 }
 
@@ -299,7 +302,7 @@ void NoteKnifeEntry( CBasePlayer *pl )
 }
 
 // the one re-equip: strip, the knife, and (gun stage) the gun with its spare; the gun or the knife in hand at once
-void Reequip( CBasePlayer *pl, const char *why, bool knifeOnly, int weaponId )
+void Reequip( CBasePlayer *pl, const char *why, bool knifeOnly, int weaponId, int variant = tf_variant_pool_server::kDraw )
 {
 	const int s = Slot( pl );
 	if( s < 0 )
@@ -319,6 +322,10 @@ void Reequip( CBasePlayer *pl, const char *why, bool knifeOnly, int weaponId )
 			if( e && tf_loadout_server::TF_GiveLoadoutItem( pl, e->classname ))
 			{
 				gun = e->classname;
+				if( CBasePlayerItem *given = tf_variant_pool_server::FindGiven( pl, e->classname ))
+					g_lastVar[s] = tf_variant_pool_server::DrawAndMount( pl, given, "gungame", variant ) + 1;	// P15db.5 (V18): Default or the pool's variant, per roll; a kept gun keeps its own
+				else
+					g_lastVar[s] = 0;
 				tf_magazines_server::GiveSpare( pl, e->classname );
 			}
 		}
@@ -522,6 +529,7 @@ void EquipSpawn( CBasePlayer *pl, const char *why )
 			Advance( s, g_pending[s], g_last[s] );	// the knife is handed, the counted kills still move his memory (as Frame does)
 	}
 	int id = 0;
+	int variant = tf_variant_pool_server::kDraw;
 	const int pending = g_pending[s];
 	g_pending[s] = 0;	// a knife-stage spawn drops them (the standing never goes down)
 	if( !knife )
@@ -545,18 +553,20 @@ void EquipSpawn( CBasePlayer *pl, const char *why )
 			ALERT( at_console, "TFGUNGAME spawn-apply player=%d pending=%d\n", s, pending );
 			id = Advance( s, pending, id );
 		}
+		if( !first && pending <= 0 )
+			variant = g_lastVar[s] - 1;	// P15db.5 (R6): the kept gun comes back with the variant it had
 		reason = first ? "spawn-first" : ( pending > 0 ? "spawn-next" : "spawn-kept" );
 		if( !first && pending <= 0 )
 			ALERT( at_console, "TFGUNGAME keep player=%d weapon=%s order=%s step=%d\n", s, ClassOf( id ), tf_gungame_order::Word( g_order ), g_step[s] );
 	}
-	Reequip( pl, reason, knife, id );
+	Reequip( pl, reason, knife, id, variant );	// P15db.5 (R6): the kept gun comes back with its variant
 	if( KnifeStage( pl ))
 	{
 		ShowKnife( pl );	// D-GG5: every knife-stage spawn
 		NoteKnifeEntry( pl );
 	}
 	else if( !knife )
-		ShowRoll( pl, ClassOf( g_last[s] ));
+		ShowRoll( pl, ClassOf( g_last[s] ), tf_variant_pool_server::NameOf( g_lastVar[s] - 1 ));
 }
 
 void OnKill( CBasePlayer *killer, const tf_gungame_rules::KillVerdict &v )
@@ -608,6 +618,7 @@ void OnDisconnect( CBasePlayer *pl )
 	if( s < 0 )
 		return;
 	g_last[s] = 0;
+	g_lastVar[s] = 0;
 	g_step[s] = -1;
 	g_pending[s] = 0;
 	g_inKnife[s] = false;
@@ -654,7 +665,7 @@ void Frame( void )
 		else
 		{
 			Reequip( pl, "roll", false, id );
-			ShowRoll( pl, ClassOf( id ));	// a multi-kill shows only the last gun
+			ShowRoll( pl, ClassOf( id ), tf_variant_pool_server::NameOf( g_lastVar[i] - 1 ));	// a multi-kill shows only the last gun
 		}
 	}
 }
@@ -1097,7 +1108,7 @@ void StageNotes( CBasePlayer *h )
 	g_pending[h->entindex()] = 3;	// a multi-kill: one line, the last gun
 	Frame();
 	const tf_loadout_choice::Choice *c = tf_loadout_choice::FindByClassname( ClassOf( LastGun( h->entindex())));
-	tf_gungame_rules::RollText( c ? c->displayName : "", want, sizeof( want ));
+	tf_gungame_rules::RollTextWithVariant( c ? c->displayName : "", tf_variant_pool_server::NameOf( g_lastVar[h->entindex()] - 1 ), want, sizeof( want ));	// P15db.5: a pool variant shows "(ACOG)"
 	Check( g_lineCount == 1 && !strcmp( g_lastLine, want ) && c, "three queued rolls: one line, 'New weapon: <display name of the last gun>'" );
 	Revive( h );
 	Check( g_lineCount == 2 && !strncmp( g_lastLine, "New weapon: ", 12 ), "a spawn shows the roll line" );

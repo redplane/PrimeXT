@@ -143,7 +143,8 @@ public:
 	// (a zoomed sniper scope). A weapon overrides WeightKg() (and ExtraSpeedPenalty()), never GetSpeedPenalty().
 	virtual float WeightKg() const { return 0.0f; }
 	virtual float ExtraSpeedPenalty() const { return 0.0f; }
-	float GetSpeedPenalty() const { return tf_speed::PenaltyFromWeight( WeightKg()) + ExtraSpeedPenalty(); }
+	virtual float AttachmentWeightKg() const { return 0.0f; }	// P15db.5 (V10): what the mounted attachments add (the ACOG 0.45 kg); only a gun carries any
+	float GetSpeedPenalty() const { return tf_speed::PenaltyFromWeight( WeightKg() + AttachmentWeightKg()) + ExtraSpeedPenalty(); }
 	virtual void WriteNetExtra( WeaponNetExtra &out ) const {}	// P12q: default, nothing to network (out stays zero)
 	virtual void ReadNetExtra( const WeaponNetExtra &in ) {}
 	bool PlayEmptySound();

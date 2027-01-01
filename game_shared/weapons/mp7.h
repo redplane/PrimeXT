@@ -78,7 +78,7 @@ public:
 	bool Deploy() override;
 	const char *PlayerWeaponModel() const override { return MP7_P_MODEL; }	// P13m
 	void PrimaryAttack() override;
-	void SecondaryAttack() override {}	// none: the mode is switched with switch_fire_mode (T)
+	void SecondaryAttack() override { MountedScopeSecondary(); }	// P15db.5: an ACOG zooms like the AUG A3's scope; a plain gun does nothing
 	void Reload() override;
 	void WeaponIdle() override;
 	float FallbackAnimLength( tf_weapon_anim::Role r ) const override;	// P15ah: used when the model cannot be read

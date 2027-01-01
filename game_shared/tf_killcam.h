@@ -46,7 +46,7 @@ int PackRenderAmt( int renderAmt );
 int UnpackRenderAmt( int code );
 struct Shot { float time; unsigned char weaponId; };
 // P15cc.4: the scope picture of a replay: shown when the killer's weapon has a scope row and his recorded fov is a zoomed one (tf_scope::IsZoomedFov)
-bool ReplayScoped( int weaponId, int fov );
+bool ReplayScoped( int weaponId, int fov, int attachItem = 0 );	// P15db.5: attachItem = the recorded Scope item (tf_weapon_attach::ItemId as an int): an ACOG gun is scoped like the AUG A3
 int ReplayFov( int recordedFov, int watcherDefaultFov );	// recorded 0 (not zoomed) -> the watcher's default fov; else the recorded one
 struct Interval { float from, to; };
 

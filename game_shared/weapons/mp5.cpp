@@ -45,6 +45,7 @@ CMP5WeaponContext::CMP5WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
 {
 	m_iDefaultAmmo = MP5_DEFAULT_GIVE;
 	m_iId = WEAPON_MP5NAVY;
+	PrecacheMountZoom();	// P15db.5: the ACOG's zoom click event
 	// sustained-fire accuracy: the defaults (1 % per round, 70 %, 1.5 s), no override named, so no SetSustainedAccuracy call
 	m_usFireMP5 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "mp5" ));
 }

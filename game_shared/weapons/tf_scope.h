@@ -11,6 +11,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #pragma once
 #include "weapons/tf_accuracy.h"
+#include "weapons/tf_weapon_attach.h"
 
 namespace tf_scope
 {
@@ -48,6 +49,9 @@ constexpr float kToggleDelay = 0.3f;	// [RGD] wpn_awp.cpp:92
 const ScopeDef *GetScope( int weaponId );		// nullptr = the weapon has no scope
 bool IsZoomedFov( float fov );				// true when 0 < fov < 90 (0 = default FOV); NaN -> false
 float ToggleFov( float currentFov, int zoomFov );	// zoomed -> 0; otherwise -> zoomFov (one level, no second step)
+// P15db.5 (V9): the scope row of the weapon in hand with its Scope item: the weapon's own row when it has one, else the row of the weapon the item zooms like (the ACOG: the AUG A3's)
+const ScopeDef *ScopeFor( int weaponId, tf_weapon_attach::ItemId item );
+tf_accuracy::FireMode AccuracyModeFor( int weaponId, tf_weapon_attach::ItemId item, bool secondaryHeld, bool zoomed );
 int Count( void );					// P12q: rows
 const ScopeDef &At( int index );			// P12q: 0 <= index < Count()
 bool IsValidRow( const ScopeDef &s );			// 0 < zoomFov < 90, blurTapPx > 0, hideViewModelZoomed, reticleSprite and zoomSound non-empty

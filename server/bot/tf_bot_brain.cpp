@@ -932,10 +932,11 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	in.frozen = tf_mode::RoundFrozen();
 	in.semi = wclass == kClassPistol || wclass == kClassShotgun || wclass == kClassMarksman || wclass == kClassSniper;
 	in.burst = false;
-	in.scoped = wclass == kClassSniper || wclass == kClassMarksman;
+	const CBasePlayerGun *gunCtx = ( w && w->m_pWeaponContext ) ? w->m_pWeaponContext->AsGun() : nullptr;
+	const bool mountScope = gunCtx && gunCtx->MountedScope() != nullptr;	// P15db.5 (R5): a gun with an ACOG zooms like the AUG A3
+	in.scoped = wclass == kClassSniper || wclass == kClassMarksman || mountScope;
 	in.zoomed = pl->m_iFOV > 0 && pl->m_iFOV < 90;
-	in.dist = dist;
-	const CBasePlayerGun *gunCtx = ( w && w->m_pWeaponContext ) ? w->m_pWeaponContext->AsGun() : nullptr;	// P15az.4: a non-gun keeps its accuracy (100)
+	in.dist = dist;	// P15az.4: a non-gun keeps its accuracy (100)
 	in.weaponAccuracy = gunCtx ? gunCtx->m_accuracy.sustained : 100.0f;
 	in.tapAccuracy = row.tapAccuracy;
 	in.triggerWasDown = m_triggerDown;
@@ -982,7 +983,7 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	}
 	else if( m_modeSw.active )
 		WantTriggerMode( pl, 0, now, in.canAim );		// not a rifle any more: a switch in progress ends
-	in.zoomWant = (signed char)ZoomWant( kind, m_band );
+	in.zoomWant = (signed char)ZoomWant( mountScope ? WeaponKind::Marksman : kind, m_band );	// P15db.5: the AUG A3's (marksman) zoom band rule for an ACOG gun; every other choice keeps the gun's own kind
 	m_tac.zoomWant = in.zoomWant;
 	// close in: a shotgun / SMG bot on a Seen target (the shield tactics, the VIP, a follower and the mission roles that must stand keep their own movement)
 	const bool closeEligible = ( kind == WeaponKind::Shotgun || kind == WeaponKind::Smg ) && vsTactic == ShieldTactic::None && !m_isVip && !m_followHolder && !m_stand && !ZombieHuman()
