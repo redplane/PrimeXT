@@ -136,7 +136,8 @@ void Run( CBasePlayer *pl, const char *stage )
 		CBasePlayer *t = watched > 0 ? (CBasePlayer *)CBaseEntity::Instance( INDEXENT( watched )) : nullptr;
 		const int want = t && cd.viewmodel ? (int)t->TF_HandScopeItem() : 0;
 		const bool pass = (int)cd.vuser2.z == want && ( t == nullptr || want == (int)ItemId::Acog );
-		ALERT( at_console, "TFATTACHTEST stage=spectate player=%d watched=%d vuser2z=%.0f expected=%d pass=%d\n", player, watched, cd.vuser2.z, want, pass ? 1 : 0 );
+		ALERT( at_console, "TFATTACHTEST stage=spectate player=%d watched=%d vuser2z=%.0f expected=%d viewmodel=%d hand=%d active=%s pass=%d\n", player, watched, cd.vuser2.z, want, cd.viewmodel,
+			t ? (int)t->TF_HandScopeItem() : -1, t && t->m_pActiveItem ? STRING( t->m_pActiveItem->pev->classname ) : "-", pass ? 1 : 0 );
 	}
 	else if( !strcmp( stage, "use" ))
 	{

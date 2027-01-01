@@ -821,6 +821,7 @@ void CTFLoadoutMenu::RefreshState( void )
 	m_stateLine.SetVisibility( in );
 	m_btnUse.SetVisibility( show );
 	m_btnUse.SetGrayed( !UseNowEnabled());
+	m_btnUse.colorBase = UseNowEnabled() ? st::Text() : st::Dim();	// P15db.6: a greyed button stays readable
 	m_useHint.SetVisibility( show );
 }
 
@@ -1605,6 +1606,7 @@ void CTFLoadoutMenu::RefreshChange( void )
 	snprintf( m_changeLabel, sizeof( m_changeLabel ), "%s", b.label );
 	m_btnChange.SetVisibility( in );
 	m_btnChange.SetGrayed( b.why != tf_loadout_lock::ButtonWhy::Enabled );
+	m_btnChange.colorBase = b.why == tf_loadout_lock::ButtonWhy::Enabled ? st::Text() : st::Dim();
 	const char *hint = b.hint[0] ? b.hint : m_changeNote;
 	snprintf( m_changeHintText, sizeof( m_changeHintText ), "%s", hint );
 	m_changeHint.colorBase = b.hint[0] || m_changeNoteWarn ? st::Warn() : st::Good();

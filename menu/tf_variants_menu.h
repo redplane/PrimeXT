@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #pragma once
 #include "Framework.h"
 #include "Action.h"
+#include "tf_menu_action.h"
 #include "YesNoMessageBox.h"
 #include "Field.h"
 #include "tf_loadout_profile.h"
@@ -116,16 +117,18 @@ private:
 	int m_rowFontTall = 0;
 
 	// widgets
-	CMenuAction m_title, m_btnBack, m_statusLine, m_panelBg, m_btnCreate, m_createHint, m_countLine, m_hintLine;
+	CMenuAction m_title, m_btnBack, m_statusLine, m_panelBg, m_createHint, m_countLine, m_hintLine;
 	CMenuAction m_renLabel, m_renOk, m_renCancel, m_renMsg;
 	CTFVariantNameField m_renameField;
 	CMenuAction m_card[kMaxCards], m_cardName[kMaxCards], m_cardPts[kMaxCards], m_cardMark[kMaxCards], m_btnEquip[kMaxCards], m_btnRename[kMaxCards], m_btnDelete[kMaxCards];
 	CMenuAction m_cpLeft, m_cpLeftHdr, m_slotBtn[tf_weapon_attach::kSlotKinds], m_cpMid, m_cpMidHdr, m_cpMidHint, m_itemBtn[kMaxItems];
-	CMenuAction m_cpRight, m_nameLabel, m_nameMsg, m_nameHint, m_cpOk, m_cpCancel;
+	CMenuAction m_cpRight, m_nameLabel, m_nameMsg, m_nameHint, m_cpCancel;
+	CTFReadableAction m_btnCreate, m_cpOk;	// P15db.6: a greyed button stays readable
 	CTFVariantNameField m_nameField;
 	CMenuYesNoMessageBox m_confirm;
 
 	// text buffers (the items keep pointers)
+	std::string m_lastNameText;			// P15db.6: the name field as last drawn; a change clears the name error
 	char m_titleText[96] = "", m_statusBuf[200] = "", m_createHintText[64] = "", m_countText[40] = "", m_hintText[160] = "", m_renMsgText[80] = "", m_nameMsgText[80] = "",
 		m_confirmText[120] = "", m_slotText[tf_weapon_attach::kSlotKinds][40] = {}, m_midHdrText[40] = "", m_itemText[kMaxItems][24] = {};
 	char m_nameTxt[kMaxCards][40] = {}, m_ptsTxt[kMaxCards][24] = {}, m_markTxt[kMaxCards][40] = {};

@@ -329,7 +329,21 @@ void CTFVariantsMenu::RefreshCreateEnabled( void )
 void CTFVariantsMenu::Draw()
 {
 	if( m_panel == Panel::Create )
+	{
+		// P15db.6: an error about the name ("Default" is reserved, a duplicate) goes away as soon as the name is edited
+		const std::string now = const_cast<CTFVariantNameField &>( m_nameField ).GetBuffer();
+		if( now != m_lastNameText )
+		{
+			m_lastNameText = now;
+			if( m_nameMsgText[0] )
+			{
+				m_nameMsgText[0] = 0;
+				if( m_statusWarn )
+					SetStatus( "" );
+			}
+		}
 		RefreshCreateEnabled();
+	}
 	CMenuFramework::Draw();
 }
 
@@ -681,6 +695,7 @@ bool CTFVariantsMenu::OnCreateOpen( void )
 		m_chosen[i] = tf_weapon_attach::ItemId::None;
 	m_nameMsgText[0] = 0;
 	m_nameField.SetBuffer( "" );
+	m_lastNameText.clear();
 	SetStatus( "" );
 	Refresh();
 	SetCursorToItem( m_nameField, false );	// the keyboard types into it at once
@@ -740,6 +755,7 @@ bool CTFVariantsMenu::OnCreateOk( const char *name )
 	if( c != VariantCheck::Ok )
 	{
 		snprintf( m_nameMsgText, sizeof( m_nameMsgText ), "%s", VariantCheckText( c ));
+		m_lastNameText = m_nameField.GetBuffer();	// P15db.6: the error belongs to this text; editing it clears the error
 		SetStatus( VariantCheckText( c ), true );
 		Refresh();
 		return false;
