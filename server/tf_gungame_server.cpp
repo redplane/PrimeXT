@@ -36,6 +36,8 @@ namespace
 {
 cvar_t tf_deathmatch_type_cvar = { "tf_deathmatch_type", "default", FCVAR_SERVER };	// default | gungame | random (P15cz.3: Random is drawn at every map load)
 cvar_t tf_deathmatch_type_vote_cvar = { "tf_deathmatch_type_vote", "", FCVAR_UNLOGGED };	// P15cz.3: internal, the vote's kind for the next map only (read and cleared by BeginMap)
+cvar_t tf_gungame_order_cvar = { "tf_gungame_order", "random", FCVAR_SERVER };	// P15dc.1: random | sequential (read once per map load; used when the map plays Gun game)
+cvar_t tf_gungame_order_vote_cvar = { "tf_gungame_order_vote", "", FCVAR_UNLOGGED };	// P15dc.1: internal, the vote's order for the next map only (read and cleared by BeginMap; task 100 writes it)
 #ifdef TF_DEV_TESTS
 cvar_t tf_dev_gungame_force_cvar = { "tf_dev_gungame_force", "", 0 };	// a weapon class: every draw returns it when it is in the pool
 cvar_t tf_dev_gungame_hold_cvar = { "tf_dev_gungame_hold", "0", 0 };	// P15cz.4: 1 = a kill queues no roll (the tf_test_gungame botguns check)
@@ -51,7 +53,12 @@ bool g_announced = false;	// P15cz.3: a Random match announced its pick at its f
 int g_announceCount = 0;	// P15cz.3: announcements sent this map (tf_test_gungame random)
 int g_pool[tf_gungame_rules::kMaxPool];
 int g_poolN = 0;
-int g_last[33] = {};		// the weapon id of the player's last draw
+int g_last[33] = {};		// the weapon id of the player's last draw = the kept gun (P15dc.1: a respawn gives it back; 0 = none yet)
+int g_step[33];			// P15dc.1: Sequential: the player's 0-based step in the list, -1 = none yet (set to -1 by ClearPlayers)
+tf_gungame_order::Order g_order = tf_gungame_order::kDefaultOrder;		// the order this map's Gun game match plays (Random outside a match)
+tf_gungame_order::Order g_requestedOrder = tf_gungame_order::kDefaultOrder;	// the order asked for this map (vote or host)
+tf_gungame_rules::Sequence g_seq;	// P15dc.1: the map's Sequential list, one for every player (O7)
+bool g_seqFullNoted = false;
 #ifdef TF_DEV_TESTS
 int g_rollTrace[16] = {};		// test build: the weapon ids of the last Frame's chained draws
 int g_rollTraceN = 0;
@@ -97,9 +104,9 @@ bool HasPoolGun( CBasePlayer *pl )
 	return false;
 }
 
-int DrawOne( int lastId )
+// the test build's forced gun (tf_dev_gungame_force, when it is in the pool), else 0
+int ForcedId( void )
 {
-	bool forced = false;
 #ifdef TF_DEV_TESTS
 	if( tf_dev_gungame_force_cvar.string && *tf_dev_gungame_force_cvar.string )
 	{
@@ -110,11 +117,112 @@ int DrawOne( int lastId )
 					return e->weaponId;
 	}
 #endif
+	return 0;
+}
+
+int DrawOne( int lastId )
+{
+	bool forced = false;
+	if( const int f = ForcedId())
+		return f;
 	const int id = tf_gungame_rules::Draw( g_pool, g_poolN, lastId, RANDOM_FLOAT( 0.0f, 0.999999f ), forced );
 	if( forced )
 		ALERT( at_console, "TFGUNGAME repeat-forced weapon=%s\n", ClassOf( id ));
 	if( id < 0 )
 		ALERT( at_console, "TFGUNGAME pool-empty\n" );
+	return id;
+}
+
+void ClearPlayers( void )
+{
+	memset( g_last, 0, sizeof( g_last ));
+	memset( g_pending, 0, sizeof( g_pending ));
+	memset( g_inKnife, 0, sizeof( g_inKnife ));
+	for( int i = 0; i < 33; i++ )
+		g_step[i] = -1;
+}
+
+// P15dc.1 (O6, R1): the server appends the next shuffled pass once, the first time anybody needs it; every player reads the same entries
+bool AppendNextPass( void )
+{
+	bool repeatForced = false;
+	const int prevLast = g_seq.n > 0 ? g_seq.ids[g_seq.n - 1] : 0;
+	const unsigned seed = (unsigned)RANDOM_LONG( 1, 0x7fffffff );
+	if( tf_gungame_rules::AppendPass( g_seq, g_pool, g_poolN, seed, repeatForced ) <= 0 )
+	{
+		if( g_seq.full && !g_seqFullNoted )
+		{
+			g_seqFullNoted = true;
+			ALERT( at_console, "TFGUNGAME seq-full n=%d\n", g_seq.n );
+		}
+		return false;
+	}
+	char list[1400] = "";
+	for( int i = g_seq.n - g_seq.passLen; i < g_seq.n; i++ )
+	{
+		strncat( list, i > g_seq.n - g_seq.passLen ? "," : "", sizeof( list ) - strlen( list ) - 1 );
+		strncat( list, ClassOf( g_seq.ids[i] ), sizeof( list ) - strlen( list ) - 1 );
+	}
+	ALERT( at_console, "TFGUNGAME seq pass=%d n=%d seed=%u first=%s prev-last=%s list=%s\n", g_seq.passes, g_seq.passLen, seed, ClassOf( g_seq.ids[g_seq.n - g_seq.passLen] ),
+		prevLast ? ClassOf( prevLast ) : "none", list );
+	if( repeatForced )
+		ALERT( at_console, "TFGUNGAME repeat-forced weapon=%s\n", ClassOf( prevLast ));
+	return true;
+}
+
+// Sequential: the gun at a step of the list (extending the list when the step is past it); the test build's forced gun wins
+int SeqAt( int step )
+{
+	while( tf_gungame_rules::NeedsPass( g_seq, step ) && AppendNextPass())
+	{
+	}
+	if( g_seq.full && step >= g_seq.n && !g_seqFullNoted )
+	{
+		g_seqFullNoted = true;
+		ALERT( at_console, "TFGUNGAME seq-full step=%d\n", step );
+	}
+	const int id = tf_gungame_rules::IdAt( g_seq, step );
+	if( id < 0 )
+		ALERT( at_console, "TFGUNGAME pool-empty\n" );
+	if( const int f = ForcedId())
+		return f;
+	return id;
+}
+
+// P15dc.1 (O8, O15): the player's n counting kills, applied: Random n chained draws (each never the one before, the last kept; startId is the gun before the first); Sequential n steps along the list
+// (a multi-kill lands on the last); returns the gun he gets and remembers the step
+int Advance( int s, int n, int startId )
+{
+	if( n <= 0 )
+		return startId;
+	if( g_order == tf_gungame_order::Order::Random )
+	{
+		int id = startId;
+#ifdef TF_DEV_TESTS
+		g_rollTraceN = 0;
+#endif
+		for( int k = 1; k <= n; k++ )
+		{
+			const int prev = id;
+			id = DrawOne( id );
+#ifdef TF_DEV_TESTS
+			if( g_rollTraceN < 16 )
+				g_rollTrace[g_rollTraceN++] = id;
+#endif
+			ALERT( at_console, "TFGUNGAME roll player=%d n=%d/%d weapon=%s last=%s\n", s, k, n, ClassOf( id ), ClassOf( prev ));
+		}
+		return id;
+	}
+	const int prev = startId;
+	if( g_step[s] < 0 )
+		g_step[s] = 0;
+	g_step[s] += n;
+	const int id = SeqAt( g_step[s] );
+#ifdef TF_DEV_TESTS
+	g_rollTraceN = 1;
+	g_rollTrace[0] = id;
+#endif
+	ALERT( at_console, "TFGUNGAME step player=%d n=%d step=%d pass=%d weapon=%s last=%s\n", s, n, g_step[s], tf_gungame_rules::PassOf( g_seq, g_step[s] ), ClassOf( id ), ClassOf( prev ));
 	return id;
 }
 
@@ -224,8 +332,11 @@ void Reequip( CBasePlayer *pl, const char *why, bool knifeOnly, int weaponId )
 	tf_mode::Active()->GunGameStanding( pl, score, limit );
 	const int idx = AmmoIndexOf( gun ? weaponId : 0 );
 	const char *type = idx >= 0 ? CBaseWeaponContext::AmmoInfoArray[idx].pszName : "none";
-	ALERT( at_console, "TFGUNGAME equip player=%d why=%s stage=%s weapon=%s last=%s score=%d limit=%d reserve=%d carry=%d\n", pl->entindex(), why, gun ? "gun" : "knife", hand,
-		ClassOf( g_last[s] ), score, limit, idx >= 0 ? pl->m_rgAmmo[idx] : 0, idx >= 0 ? pl->m_tfAmmoLimit[idx] : 0 );
+	char stepText[12] = "-";
+	if( g_order == tf_gungame_order::Order::Sequential && g_step[s] >= 0 )
+		snprintf( stepText, sizeof( stepText ), "%d", g_step[s] );
+	ALERT( at_console, "TFGUNGAME equip player=%d why=%s stage=%s weapon=%s last=%s score=%d limit=%d reserve=%d carry=%d order=%s step=%s\n", pl->entindex(), why, gun ? "gun" : "knife", hand,
+		ClassOf( g_last[s] ), score, limit, idx >= 0 ? pl->m_rgAmmo[idx] : 0, idx >= 0 ? pl->m_tfAmmoLimit[idx] : 0, tf_gungame_order::Word( g_order ), stepText );
 	if( gun && idx >= 0 )
 		ALERT( at_console, "TFGUNGAME carry weapon=%s type=%s limit=%d reserve=%d\n", gun, type, pl->m_tfAmmoLimit[idx], pl->m_rgAmmo[idx] );
 	if( IsBot( pl ))
@@ -237,6 +348,8 @@ void RegisterCvars( void )
 {
 	CVAR_REGISTER( &tf_deathmatch_type_cvar );
 	CVAR_REGISTER( &tf_deathmatch_type_vote_cvar );
+	CVAR_REGISTER( &tf_gungame_order_cvar );
+	CVAR_REGISTER( &tf_gungame_order_vote_cvar );
 #ifdef TF_DEV_TESTS
 	CVAR_REGISTER( &tf_dev_gungame_force_cvar );
 	CVAR_REGISTER( &tf_dev_gungame_hold_cvar );
@@ -246,9 +359,11 @@ void RegisterCvars( void )
 
 void BeginMap( const tf_game_mode::Resolution &res )
 {
-	memset( g_last, 0, sizeof( g_last ));
-	memset( g_pending, 0, sizeof( g_pending ));
-	memset( g_inKnife, 0, sizeof( g_inKnife ));
+	ClearPlayers();
+	tf_gungame_rules::ClearSequence( g_seq );
+	g_seqFullNoted = false;
+	g_order = tf_gungame_order::kDefaultOrder;
+	g_requestedOrder = tf_gungame_order::kDefaultOrder;
 	memset( g_noted, 0, sizeof( g_noted ));
 	memset( g_knifeNoted, 0, sizeof( g_knifeNoted ));
 	memset( g_knifeNotedTeam, 0, sizeof( g_knifeNotedTeam ));
@@ -303,6 +418,27 @@ void BeginMap( const tf_game_mode::Resolution &res )
 	}
 	ALERT( at_console, "TFGUNGAME type=%s requested=%s why=%s roll=%s match=%s mode=%s\n", tf_deathmatch_type::Word( g_match ? g_type : tf_deathmatch_type::kDefaultType ), tf_deathmatch_type::Word( t ), why, rollText, g_match ? "on" : "off",
 		tf_game_mode::Name( res.mode ));
+	// P15dc.1 (O10): the weapon order: the vote's one-shot first (cleared at once, used or not), else the host's setting; an unknown text plays Random; used only when the map plays Gun game
+	{
+		const char *oVote = tf_gungame_order_vote_cvar.string ? tf_gungame_order_vote_cvar.string : "";
+		const char *oHost = tf_gungame_order_cvar.string ? tf_gungame_order_cvar.string : "";
+		tf_gungame_order::Order o = tf_gungame_order::kDefaultOrder;
+		const char *oWhy = "host";
+		if( *oVote && tf_gungame_order::FromWord( oVote, o ))
+			oWhy = "voted";
+		else if( !tf_gungame_order::FromWord( oHost, o ) && *oHost )
+		{
+			oWhy = "bad-host";
+			ALERT( at_console, "TFGUNGAME order-bad value=\"%s\"\n", oHost );
+		}
+		if( *oVote )
+			CVAR_SET_STRING( kOrderVoteCvar, "" );
+		g_requestedOrder = o;
+		g_order = g_match ? o : tf_gungame_order::kDefaultOrder;
+		ALERT( at_console, "TFGUNGAME order=%s requested=%s why=%s match=%s\n", tf_gungame_order::Word( g_order ), tf_gungame_order::Word( o ), oWhy, g_match ? "on" : "off" );
+		if( g_match && g_order == tf_gungame_order::Order::Sequential )
+			AppendNextPass();	// pass 1 (O5): every pool gun once, shuffled
+	}
 }
 
 bool MatchOn( void ) { return g_match; }
@@ -310,6 +446,14 @@ bool MatchOn( void ) { return g_match; }
 tf_deathmatch_type::DeathmatchType MatchType( void ) { return g_match ? g_type : tf_deathmatch_type::kDefaultType; }
 
 tf_deathmatch_type::DeathmatchType RequestedType( void ) { return g_requested; }
+
+tf_gungame_order::Order MatchOrder( void ) { return g_match ? g_order : tf_gungame_order::kDefaultOrder; }
+
+tf_gungame_order::Order RequestedOrder( void ) { return g_requestedOrder; }
+
+int Step( int slot ) { return slot > 0 && slot < 33 ? g_step[slot] : -1; }
+
+const tf_gungame_rules::Sequence &List( void ) { return g_seq; }
 
 namespace
 {
@@ -363,7 +507,6 @@ void EquipSpawn( CBasePlayer *pl, const char *why )
 	const int s = Slot( pl );
 	if( s < 0 )
 		return;
-	g_pending[s] = 0;
 	AnnounceToLateJoiner( pl );	// P15cz.3
 	NoteLoadoutUnused( pl );
 	bool knife = KnifeStage( pl );
@@ -372,8 +515,38 @@ void EquipSpawn( CBasePlayer *pl, const char *why )
 	{
 		knife = true;
 		reason = "melee-only-map";
+		if( g_pending[s] > 0 )
+			Advance( s, g_pending[s], g_last[s] );	// the knife is handed, the counted kills still move his memory (as Frame does)
 	}
-	Reequip( pl, reason, knife, knife ? 0 : DrawOne( g_last[s] ));
+	int id = 0;
+	const int pending = g_pending[s];
+	g_pending[s] = 0;	// a knife-stage spawn drops them (the standing never goes down)
+	if( !knife )
+	{
+		// P15dc.1 (O1, O2, D1.4): the first spawn of the match gets a new gun; a later spawn gets the kept gun, after the kills made at or after his death moved him on
+		const bool first = g_last[s] == 0 && g_step[s] < 0;
+		if( first )
+		{
+			if( g_order == tf_gungame_order::Order::Sequential )
+			{
+				g_step[s] = 0;
+				id = SeqAt( 0 );	// O9: the first gun of the list
+			}
+			else
+				id = DrawOne( 0 );	// R9
+		}
+		else
+			id = g_last[s];
+		if( pending > 0 )
+		{
+			ALERT( at_console, "TFGUNGAME spawn-apply player=%d pending=%d\n", s, pending );
+			id = Advance( s, pending, id );
+		}
+		reason = first ? "spawn-first" : ( pending > 0 ? "spawn-next" : "spawn-kept" );
+		if( !first && pending <= 0 )
+			ALERT( at_console, "TFGUNGAME keep player=%d weapon=%s order=%s step=%d\n", s, ClassOf( id ), tf_gungame_order::Word( g_order ), g_step[s] );
+	}
+	Reequip( pl, reason, knife, id );
 	if( KnifeStage( pl ))
 	{
 		ShowKnife( pl );	// D-GG5: every knife-stage spawn
@@ -399,15 +572,15 @@ void OnKill( CBasePlayer *killer, const tf_gungame_rules::KillVerdict &v )
 
 void OnDeath( CBasePlayer *victim )
 {
-	const int s = Slot( victim );
-	if( s >= 0 )
-		g_pending[s] = 0;
+	// P15dc.1 (O1, O2): a death changes nothing: the gun is kept and the kills queued (made in the same moment or by a grenade after his death) still count at his respawn
+	(void)victim;
 }
 
 void OnMatchStart( void )
 {
-	memset( g_pending, 0, sizeof( g_pending ));
-	memset( g_inKnife, 0, sizeof( g_inKnife ));
+	ClearPlayers();	// O4: everybody starts over; the Sequential list is kept (the same list, step 0 for all)
+	if( g_match )
+		ALERT( at_console, "TFGUNGAME restart order=%s first=%s\n", tf_gungame_order::Word( g_order ), g_order == tf_gungame_order::Order::Sequential && g_seq.n > 0 ? ClassOf( g_seq.ids[0] ) : "-" );
 	memset( g_knifeNoted, 0, sizeof( g_knifeNoted ));
 	memset( g_knifeNotedTeam, 0, sizeof( g_knifeNotedTeam ));
 	// P15cz.3 (D3.3): a Random match tells every human which kind it drew, once per map load. The first match start opens the announcement; a human is told as soon as his HUD runs
@@ -432,6 +605,7 @@ void OnDisconnect( CBasePlayer *pl )
 	if( s < 0 )
 		return;
 	g_last[s] = 0;
+	g_step[s] = -1;
 	g_pending[s] = 0;
 	g_inKnife[s] = false;
 	g_knifeNoted[s] = false;
@@ -471,20 +645,7 @@ void Frame( void )
 			continue;
 		const int n = g_pending[i];
 		g_pending[i] = 0;
-		int id = g_last[i];
-#ifdef TF_DEV_TESTS
-		g_rollTraceN = 0;
-#endif
-		for( int k = 1; k <= n; k++ )
-		{
-			const int prev = id;
-			id = DrawOne( id );
-#ifdef TF_DEV_TESTS
-			if( g_rollTraceN < 16 )
-				g_rollTrace[g_rollTraceN++] = id;
-#endif
-			ALERT( at_console, "TFGUNGAME roll player=%d n=%d/%d weapon=%s last=%s\n", i, k, n, ClassOf( id ), ClassOf( prev ));
-		}
+		const int id = Advance( i, n, g_last[i] );
 		if( tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::MeleeOnly )
 			Reequip( pl, "melee-only-map", true, 0 );
 		else
@@ -783,8 +944,14 @@ void StageMultiKill( CBasePlayer *h )
 {
 	ToGunStage( h );
 	const int before = ActiveId( h );
+	const int step0 = g_step[h->entindex()];
 	g_pending[h->entindex()] = 3;
 	Frame();
+	if( g_order == tf_gungame_order::Order::Sequential )
+	{
+		Check( g_step[h->entindex()] == step0 + 3 && ActiveId( h ) == tf_gungame_rules::IdAt( g_seq, step0 + 3 ) && CountPoolGuns( h ) == 1, "three queued kills: three steps, he gets the gun he lands on" );
+		return;
+	}
 	bool chain = g_rollTraceN == 3 && g_rollTrace[0] != before && g_rollTrace[1] != g_rollTrace[0] && g_rollTrace[2] != g_rollTrace[1];
 	Check( chain, "three queued rolls: three draws, none equal to its predecessor" );
 	Check( ActiveId( h ) == g_rollTrace[2] && LastGun( h->entindex()) == g_rollTrace[2] && CountPoolGuns( h ) == 1, "the last roll is kept and in hand" );
@@ -1559,6 +1726,312 @@ void StageBotRushCheck( CBasePlayer *h )
 	Check( knives == n && rushing == n, "every living knife-stage bot holds only the knife and rushes a target" );
 }
 
+// ---- P15dc.1: the gun is kept on respawn, the Sequential order ----
+int ClipNow( CBasePlayer *p ) { return ClipOf( p->m_pActiveItem ); }
+
+// the human and a bot: a gun rolled (M4A1 forced), the clip and the reserve spent, killed by the world (no counting kill), respawned -> the same gun, loaded, fresh spare (O1, R8)
+void StageKept( CBasePlayer *h )
+{
+	CBasePlayer *targets[2] = { h, Bot( 0, -1, true, h ) };
+	const int a556 = CBasePlayer::GetAmmoIndex( "556nato" );
+	for( int t = 0; t < 2; t++ )
+	{
+		CBasePlayer *p = targets[t];
+		if( !p ) { Check( false, "needs a living bot" ); continue; }
+		const char *who = t ? "bot" : "human";
+		char name[128];
+		ToGunStage( p );
+		SetScore( p, 0 );
+		CVAR_SET_STRING( "tf_dev_gungame_force", "weapon_m4a1" );
+		g_pending[p->entindex()] = 1;
+		Frame();
+		CVAR_SET_STRING( "tf_dev_gungame_force", "" );
+		const int gun = ActiveId( p ), clip0 = ClipNow( p ), step0 = g_step[p->entindex()];
+		const tf_weapon_registry::WeaponEntry *m4 = tf_weapon_registry::FindByClassname( "weapon_m4a1" );
+		Check( m4 && gun == m4->weaponId && clip0 > 0, "the M4A1 was rolled (forced) and is loaded" );
+		CBasePlayerWeapon *w = p->m_pActiveItem ? (CBasePlayerWeapon *)p->m_pActiveItem->GetWeaponPtr() : nullptr;
+		if( w && w->m_pWeaponContext )
+			w->m_pWeaponContext->m_iClip = 3;
+		p->m_rgAmmo[a556] = 10;
+		const int lines = g_lineCount;
+		Kill( nullptr, p );	// the world: no counting kill
+		Revive( p );
+		snprintf( name, sizeof( name ), "%s: killed by the world, respawned: the same gun in hand (%s), one gun and the knife", who, ClassOf( ActiveId( p )));
+		Check( ActiveId( p ) == gun && CountPoolGuns( p ) == 1 && p->HasNamedPlayerItem( "weapon_knife" ) && LastGun( p->entindex()) == gun, name );
+		snprintf( name, sizeof( name ), "%s: the kept gun comes fully loaded (clip %d, was %d) with fresh spare %d / limit %d (M4A1 90)", who, ClipNow( p ), clip0, p->m_rgAmmo[a556], p->m_tfAmmoLimit[a556] );
+		Check( ClipNow( p ) == clip0 && p->m_rgAmmo[a556] == 90 && p->m_tfAmmoLimit[a556] == 90, name );
+		Check( g_step[p->entindex()] == step0 && ( g_order != tf_gungame_order::Order::Sequential || step0 >= 0 ), "a respawn moves no step" );
+		if( !t )
+			Check( g_lineCount == lines + 1 && !strncmp( g_lastLine, "New weapon: ", 12 ), "Q-DC1: the 'New weapon' line still shows on a kept respawn" );
+		else
+			Check( g_lineCount == lines, "a bot gets no line" );
+		// two more deaths: still the same gun
+		Kill( nullptr, p );
+		Revive( p );
+		Kill( nullptr, p );
+		Revive( p );
+		Check( ActiveId( p ) == gun, "three deaths with no counting kill: still the same gun" );
+	}
+}
+
+// O2: a counting kill made while the killer is dead counts; at his respawn he gets the next gun
+void StagePosthumous( CBasePlayer *h )
+{
+	CBasePlayer *v = Bot( 0, FfaMode() ? -1 : (int)h->m_tfTeam, false, h );
+	if( !v ) { Check( false, "needs a living bot (enemy)" ); return; }
+	OnMatchStart();
+	ToGunStage( h );
+	SetScore( h, 0 );
+	const int before = LastGun( h->entindex()), step0 = g_step[h->entindex()];
+	Kill( nullptr, h );
+	Check( !h->IsAlive(), "player 1 is dead" );
+	const int lines = g_lineCount;
+	Kill( h, v );	// his grenade, or a shot in the same moment as his death
+	Check( Score( h ) == 1 && g_pending[h->entindex()] == 1, "a kill made while he is dead counts: score 1, one kill queued" );
+	Frame();
+	Check( !h->IsAlive() && g_lineCount == lines && LastGun( h->entindex()) == before, "no re-equip while dead" );
+	Revive( h );
+	char name[128];
+	snprintf( name, sizeof( name ), "at his respawn the next gun: %s (was %s)", ClassOf( ActiveId( h )), ClassOf( before ));
+	Check( ActiveId( h ) != before && IsPoolId( ActiveId( h )) && CountPoolGuns( h ) == 1 && g_pending[h->entindex()] == 0, name );
+	if( g_order == tf_gungame_order::Order::Sequential )
+		Check( g_step[h->entindex()] == step0 + 1 && ActiveId( h ) == tf_gungame_rules::IdAt( g_seq, step0 + 1 ), "Sequential: exactly one step on, the gun of that step" );
+	Check( g_lineCount == lines + 1, "one 'New weapon' line at the respawn" );
+	SetScore( h, 0 );
+}
+
+void StagePosthumousKnife( CBasePlayer *h )
+{
+	CBasePlayer *v = Bot( 0, FfaMode() ? -1 : (int)h->m_tfTeam, false, h );
+	if( !v ) { Check( false, "needs a living bot (enemy)" ); return; }
+	ToGunStage( h );
+	const int lim = Limit( h );
+	SetScore( h, lim - 2 );
+	Kill( nullptr, h );
+	Kill( h, v );
+	Check( Score( h ) == lim - 1, "a kill made while he is dead takes him to limit - 1" );
+	Revive( h );
+	Check( KnifeOnly( h ) && g_pending[h->entindex()] == 0, "at respawn: the knife only, nothing queued" );
+	SetScore( h, 0 );
+	Revive( h );
+}
+
+// the order of this map (run on a map loaded with tf_gungame_order sequential): one list of the pool, every player's first gun is its first entry
+void StageOrder( CBasePlayer *h )
+{
+	Check( MatchOrder() == tf_gungame_order::Order::Sequential && RequestedOrder() == tf_gungame_order::Order::Sequential, "the map plays the Sequential order (map loaded with tf_gungame_order sequential)" );
+	Check( g_seq.n >= g_poolN && g_seq.passes >= 1 && g_seq.passLen == g_poolN && g_poolN > 1, "the list holds a pass of the whole pool" );
+	char name[96];
+	snprintf( name, sizeof( name ), "pass 1 is a permutation of the pool (%d guns)", g_poolN );
+	bool perm = true;
+	for( int i = 0; i < g_poolN && perm; i++ )
+	{
+		int c = 0;
+		for( int k = 0; k < g_poolN; k++ )
+			if( g_seq.ids[k] == g_pool[i] )
+				c++;
+		perm = c == 1;
+	}
+	Check( perm, name );
+	SetScore( h, 0 );
+	OnMatchStart();
+	int living = 0;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = Player( i );
+		if( !p || !( p->m_tfTeam == tf_teams::Team::Rebel || p->m_tfTeam == tf_teams::Team::SpecialForce || FfaMode()) )
+			continue;
+		Revive( p );
+		living++;
+		snprintf( name, sizeof( name ), "player %d (%s): first spawn = step 0 = %s", i, IsBot( p ) ? "bot" : "human", ClassOf( tf_gungame_rules::IdAt( g_seq, 0 )));
+		Check( ActiveId( p ) == tf_gungame_rules::IdAt( g_seq, 0 ) && g_step[i] == 0, name );
+	}
+	Check( living >= 2, "at least two players checked (a human and a bot)" );
+}
+
+void OneBotKills( CBasePlayer *h, CBasePlayer *&killer, CBasePlayer *&victim )
+{
+	killer = Bot( 0, -1, true, h );
+	victim = killer ? Bot( 0, FfaMode() ? -1 : (int)killer->m_tfTeam, FfaMode(), killer ) : nullptr;
+}
+
+void StageSeqSteps( CBasePlayer *h )
+{
+	if( g_order != tf_gungame_order::Order::Sequential ) { Check( false, "needs tf_gungame_order sequential" ); return; }
+	CBasePlayer *a, *b;
+	OneBotKills( h, a, b );
+	CBasePlayer *v = Bot( 0, FfaMode() ? -1 : (int)h->m_tfTeam, false, h );
+	if( !a || !b || !v ) { Check( false, "needs two living bots" ); return; }
+	OnMatchStart();
+	SetScore( h, 0 );
+	Revive( h );
+	Revive( a );
+	Revive( b );
+	Revive( v );
+	const int hs = h->entindex();
+	Check( g_step[hs] == 0 && ActiveId( h ) == tf_gungame_rules::IdAt( g_seq, 0 ), "start: step 0, the first gun" );
+	Kill( h, v );
+	Frame();
+	Check( g_step[hs] == 1 && ActiveId( h ) == tf_gungame_rules::IdAt( g_seq, 1 ), "one counting kill: step 1, the gun of step 1 in hand" );
+	const int lines = g_lineCount;
+	g_pending[hs] = 3;	// tf_dev_gungame_roll 1 3
+	Frame();
+	Check( g_step[hs] == 4 && ActiveId( h ) == tf_gungame_rules::IdAt( g_seq, 4 ) && g_lineCount == lines + 1, "a multi-kill of 3: step 4, the gun he lands on, one 'New weapon' line" );
+	Revive( a );	// the bot killed by h above may be a: its kill must come from a living bot
+	Revive( b );
+	const int before = g_step[hs], sa = g_step[a->entindex()];
+	Kill( a, b );
+	Revive( b );
+	Frame();
+	Check( g_step[a->entindex()] == sa + 1 && ActiveId( a ) == tf_gungame_rules::IdAt( g_seq, sa + 1 ) && g_step[hs] == before, "a bot's kill moves only the bot's step, and it walks the same list" );
+	if( !FfaMode())
+	{
+		CBasePlayer *mate = Bot( 0, (int)h->m_tfTeam, true, h );
+		CBasePlayer *enemy = Bot( 0, (int)h->m_tfTeam, false, h );
+		if( mate && enemy )
+		{
+			Revive( mate );
+			Revive( enemy );
+			const int ms = g_step[mate->entindex()];
+			Kill( mate, enemy );
+			Frame();
+			Check( g_step[hs] == before && g_step[mate->entindex()] == ms + 1, "TDM: a teammate's kill never moves player 1's step (O8)" );
+		}
+	}
+	SetScore( h, 0 );
+}
+
+void StageSeqPass( CBasePlayer *h )
+{
+	if( g_order != tf_gungame_order::Order::Sequential ) { Check( false, "needs tf_gungame_order sequential" ); return; }
+	CBasePlayer *a, *b;
+	OneBotKills( h, a, b );
+	CBasePlayer *v = Bot( 0, FfaMode() ? -1 : (int)h->m_tfTeam, false, h );
+	if( !a || !b || !v ) { Check( false, "needs two living bots" ); return; }
+	OnMatchStart();
+	SetScore( h, 0 );
+	Revive( h );
+	Revive( a );
+	Revive( b );
+	Revive( v );
+	const int n = g_seq.n, passes = g_seq.passes, hs = h->entindex();
+	g_step[hs] = n - 1;
+	g_step[a->entindex()] = n - 1;
+	Kill( h, v );
+	Frame();
+	char name[128];
+	snprintf( name, sizeof( name ), "one kill at the end of the list: a new pass is appended once (passes %d -> %d)", passes, g_seq.passes );
+	Check( g_seq.passes == passes + 1 && g_seq.n == n + g_seq.passLen, name );
+	snprintf( name, sizeof( name ), "his gun %s is the first of pass %d and differs from the last gun %s", ClassOf( ActiveId( h )), g_seq.passes, ClassOf( g_seq.ids[n - 1] ));
+	Check( g_step[hs] == n && ActiveId( h ) == tf_gungame_rules::IdAt( g_seq, n ) && ActiveId( h ) != g_seq.ids[n - 1], name );
+	Revive( a );
+	Revive( b );
+	Kill( a, b );
+	Frame();
+	Check( g_step[a->entindex()] == n && ActiveId( a ) == ActiveId( h ) && g_seq.passes == passes + 1, "a bot stepping past the same end gets the same gun and no third pass is built (R1)" );
+	SetScore( h, 0 );
+}
+
+void StageSeqLate( CBasePlayer *h )
+{
+	if( g_order != tf_gungame_order::Order::Sequential ) { Check( false, "needs tf_gungame_order sequential" ); return; }
+	CBasePlayer *a = Bot( 0, -1, true, h );
+	if( !a ) { Check( false, "needs a living bot" ); return; }
+	Revive( h );
+	g_pending[h->entindex()] = 2;
+	g_pending[a->entindex()] = 2;
+	Frame();
+	const int hs = h->entindex(), as = a->entindex();
+	const int hstep = g_step[hs];
+	Check( g_step[as] > 0 && hstep > 0, "both players are past step 0" );
+	OnDisconnect( a );	// what a kick does to the slot; the bot added again takes a fresh slot
+	Revive( a );
+	Check( g_step[as] == 0 && ActiveId( a ) == tf_gungame_rules::IdAt( g_seq, 0 ), "a player new to the match starts at step 0 (the first gun, O9)" );
+	Check( g_step[hs] == hstep, "player 1's step is unchanged" );
+}
+
+void StageSeqTeam( CBasePlayer *h )
+{
+	if( FfaMode()) { Check( false, "needs Team Deathmatch" ); return; }
+	CBasePlayer *b = Bot( 0, (int)h->m_tfTeam, false, h );
+	if( !b ) { Check( false, "needs a bot on the other team" ); return; }
+	const bool seq = g_order == tf_gungame_order::Order::Sequential;
+	OnMatchStart();
+	SetScore( h, 0 );
+	Revive( h );
+	Revive( b );
+	const int hs = h->entindex(), bs = b->entindex();
+	g_pending[hs] = 3;
+	g_pending[bs] = 2;
+	Frame();
+	const int hg = ActiveId( h ), bg = ActiveId( b ), hstep = g_step[hs], bstep = g_step[bs];
+	const tf_teams::Team hhome = h->m_tfTeam, bhome = b->m_tfTeam;
+	tf_mode::Active()->RequestTeam( h, (int)bhome, "human" );
+	Revive( h );
+	Check( h->m_tfTeam == bhome && ActiveId( h ) == hg && g_step[hs] == hstep && ( !seq || hstep == 3 ), "a team change: he keeps his gun and his step" );
+	tf_mode::Active()->RequestTeam( h, (int)hhome, "human" );
+	Revive( h );
+	Check( h->m_tfTeam == hhome && ActiveId( h ) == hg && g_step[hs] == hstep, "and back: the same gun and step" );
+	// R2: a team at limit - 1 spawns him knife only; leaving it gives back the kept gun
+	const int lim = Limit( h );
+	SetScore( h, lim - 1 );
+	tf_mode::Active()->RequestTeam( b, (int)hhome, "bot" );
+	Revive( b );
+	Check( b->m_tfTeam == hhome && KnifeOnly( b ) && g_step[bs] == bstep && LastGun( bs ) == bg, "a bot moved to a team at limit - 1 spawns knife only and keeps his memory" );
+	tf_mode::Active()->RequestTeam( b, (int)bhome, "bot" );
+	SetScore( h, 0 );
+	Revive( b );
+	Check( b->m_tfTeam == bhome && ActiveId( b ) == bg && g_step[bs] == bstep, "moved back, he gets his kept gun" );
+}
+
+// a match restart: every slot starts over, the Sequential list is kept
+void StageRestart( CBasePlayer *h )
+{
+	const bool seq = g_order == tf_gungame_order::Order::Sequential;
+	g_pending[h->entindex()] = 2;
+	Frame();
+	int first5[5] = {};
+	for( int i = 0; i < 5; i++ )
+		first5[i] = g_seq.n > i ? g_seq.ids[i] : 0;
+	const int n = g_seq.n, passes = g_seq.passes;
+	OnMatchStart();	// what the mode's StartMatch does before it respawns every player
+	Check( g_step[h->entindex()] == -1 && LastGun( h->entindex()) == 0 && g_pending[h->entindex()] == 0, "the match start clears every slot's gun, step and queue" );
+	bool same = true;
+	for( int i = 0; i < 5; i++ )
+		same = same && ( !seq || g_seq.ids[i] == first5[i] );
+	Check( same && g_seq.n == n && g_seq.passes == passes, "the list is the same (the restart never rebuilds it)" );
+	SetScore( h, 0 );
+	int ok = 0, total = 0;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = Player( i );
+		if( !p )
+			continue;
+		Revive( p );
+		total++;
+		if( seq ? ( g_step[i] == 0 && ActiveId( p ) == tf_gungame_rules::IdAt( g_seq, 0 )) : ( LastGun( i ) == ActiveId( p ) && IsPoolId( ActiveId( p ))))
+			ok++;
+	}
+	char name[96];
+	snprintf( name, sizeof( name ), "after the restart every player (%d) starts over: %s", total, seq ? "step 0, the first gun of the same list" : "a new random gun" );
+	Check( total >= 2 && ok == total, name );
+}
+
+// a map loaded with tf_gungame_order_vote sequential: why=voted, the cvar cleared, the next load asks the host again (the reload is the evidence run's; this checks the state)
+void StageOrderVote( CBasePlayer *h )
+{
+	(void)h;
+	Check( MatchOrder() == tf_gungame_order::Order::Sequential && RequestedOrder() == tf_gungame_order::Order::Sequential, "the voted order is played" );
+	const char *v = CVAR_GET_STRING( kOrderVoteCvar );
+	Check( !v || !*v, "the one-shot cvar tf_gungame_order_vote is empty after the map load" );
+}
+
+void StageOrderBad( CBasePlayer *h )
+{
+	(void)h;
+	Check( MatchOrder() == tf_gungame_order::Order::Random && RequestedOrder() == tf_gungame_order::Order::Random, "an unknown tf_gungame_order plays Random (see the TFGUNGAME order-bad line)" );
+}
+
 void Cmd_Test_f( void )
 {
 	g_pass = g_fail = 0;
@@ -1571,7 +2044,7 @@ void Cmd_Test_f( void )
 		ALERT( at_console, "tf_test_gungame <spawn|roll|nocount|multikill|knife-ffa|knife-tdm|carry|join|default|noloadout>: needs a living player 1\n" );
 		return;
 	}
-	if( strcmp( g_stage, "default" ) && strcmp( g_stage, "noloadout" ) && strcmp( g_stage, "noextras" ) && strcmp( g_stage, "random" ) && !MatchOn())
+	if( strcmp( g_stage, "default" ) && strcmp( g_stage, "noloadout" ) && strcmp( g_stage, "noextras" ) && strcmp( g_stage, "random" ) && strcmp( g_stage, "order-bad" ) && !MatchOn())
 	{
 		ALERT( at_console, "tf_test_gungame: needs tf_mode tdm|ffa with tf_deathmatch_type gungame\n" );
 		return;
@@ -1604,6 +2077,17 @@ void Cmd_Test_f( void )
 	else if( !strcmp( g_stage, "bot-reroll-check" )) StageBotRerollCheck( h );
 	else if( !strcmp( g_stage, "bot-rush" )) StageBotRush( h );
 	else if( !strcmp( g_stage, "bot-rush-check" )) StageBotRushCheck( h );
+	else if( !strcmp( g_stage, "kept" )) StageKept( h );
+	else if( !strcmp( g_stage, "posthumous" )) StagePosthumous( h );
+	else if( !strcmp( g_stage, "posthumous-knife" )) StagePosthumousKnife( h );
+	else if( !strcmp( g_stage, "order" )) StageOrder( h );
+	else if( !strcmp( g_stage, "seq-steps" )) StageSeqSteps( h );
+	else if( !strcmp( g_stage, "seq-pass" )) StageSeqPass( h );
+	else if( !strcmp( g_stage, "seq-late" )) StageSeqLate( h );
+	else if( !strcmp( g_stage, "seq-team" )) StageSeqTeam( h );
+	else if( !strcmp( g_stage, "restart" )) StageRestart( h );
+	else if( !strcmp( g_stage, "order-vote" )) StageOrderVote( h );
+	else if( !strcmp( g_stage, "order-bad" )) StageOrderBad( h );
 	else { ALERT( at_console, "tf_test_gungame: unknown stage\n" ); return; }
 	ALERT( at_console, "tf_test_gungame %s: %d passed, %d failed\n", g_stage, g_pass, g_fail );
 }

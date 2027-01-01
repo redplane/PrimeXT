@@ -24,6 +24,17 @@ int BuildPool( int *outWeaponIds, int max );
 // D1.3: uniform over the pool without lastId; lastId not in the pool: uniform over all n; n == 1 and it is lastId: that gun, repeatForced; n <= 0: -1. roll in [0, 1), NaN and out of range clamped
 int Draw( const int *poolIds, int n, int lastId, float roll, bool &repeatForced );
 
+// P15dc.1 (O5-O8): the Sequential list: one shuffled pass of the whole pool per pass, the passes one after the other; one list per map for every player
+constexpr int kMaxSequence = 256;
+struct Sequence { int ids[kMaxSequence]; int n = 0; int passes = 0; int passLen = 0; bool full = false; };
+void ClearSequence( Sequence &s );
+// appends one pass: every pool id once, shuffled by seed (a xorshift32 Fisher-Yates; seed 0 is replaced by a fixed value); its first id differs from the last id of the list so far when poolN > 1;
+// returns the entries appended (0 for an empty pool, or a list that would pass kMaxSequence: s.full = true); repeatForced when a one-gun pool repeats the last id
+int AppendPass( Sequence &s, const int *poolIds, int poolN, unsigned seed, bool &repeatForced );
+bool NeedsPass( const Sequence &s, int step );	// step >= s.n and the list is not full
+int IdAt( const Sequence &s, int step );		// the entry at step (0-based); past a full list it wraps inside the last pass (D1.3); -1 for an empty list, step < 0, or a step past a list that is not full
+int PassOf( const Sequence &s, int step );		// 1-based pass number of a step (0 for an empty list or step < 0)
+
 int KnifeStageScore( int limit );		// max( 2, limit ) - 1
 bool InKnifeStage( int score, int limit );	// score >= KnifeStageScore( limit )
 
