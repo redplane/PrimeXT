@@ -311,7 +311,7 @@ int CHudChat::VidInit( void )
 int CHudChat::Draw( float flTime )
 {
 	tf_chat_client::Frame();
-	if( !tf_chat_client::InGame() || gEngfuncs.pfnGetCvarFloat( "tf_chat_open" ) != 0.0f )
+	if( !tf_chat_client::InGame() || gEngfuncs.pfnGetCvarFloat( "tf_chat_open" ) != 0.0f || gEngfuncs.pfnGetCvarFloat( "tf_loadout_screen_open" ) != 0.0f )	// P15da.3
 		return 1;
 	const tf_chat_history::Entry *f[tf_chat::kFloatLines];
 	const int n = tf_chat_client::Floating( flTime, f, tf_chat::kFloatLines );

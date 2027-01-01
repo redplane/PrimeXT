@@ -107,7 +107,7 @@ static void DrawScorePanel( tf_score_panel::Panel panel )
 
 int CHudRoundClock::Draw( float flTime )
 {
-	if( gHUD.m_iHideHUDDisplay & HIDEHUD_ALL )
+	if( gHUD.m_iHideHUDDisplay & HIDEHUD_ALL || gEngfuncs.pfnGetCvarFloat( "tf_loadout_screen_open" ) != 0.0f )	// P15da.3: not under the in-game loadout screen
 		return 1;
 	const int phase = gHUD.m_tfRoundPhase;
 	const double now = gEngfuncs.GetClientTime();

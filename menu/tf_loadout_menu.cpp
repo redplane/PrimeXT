@@ -558,6 +558,7 @@ void CTFLoadoutMenu::Show()
 		snprintf( m_renderWorldSaved, sizeof( m_renderWorldSaved ), "%s", EngFuncs::GetCvarString( "ui_renderworld" ));
 		EngFuncs::CvarSetString( "ui_renderworld", "1" );
 		m_renderWorldOwned = true;
+		EngFuncs::CvarSetString( "tf_loadout_screen_open", "1" );	// P15da.3: the HUD scoreboard and the floating chat lines stay hidden behind the screen
 	}
 	ApplyLook();
 	CMenuFramework::Show();
@@ -578,6 +579,7 @@ void CTFLoadoutMenu::RestoreRenderWorld( void )
 	if( !m_renderWorldOwned )
 		return;
 	EngFuncs::CvarSetString( "ui_renderworld", m_renderWorldSaved );
+	EngFuncs::CvarSetString( "tf_loadout_screen_open", "0" );
 	m_renderWorldOwned = false;
 	m_closeOnAppliedSeq = -1;
 }
