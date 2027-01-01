@@ -899,6 +899,7 @@ private:
 	bool m_rescuerStrayed = false;
 	float m_stkRefX = 0.0f, m_stkRefY = 0.0f, m_stkRefAt = -1.0f, m_stkLastAt = -100.0f, m_grpDirectUntil = 0.0f, m_stopSince = -1.0f, m_skipU = 0.0f, m_skipFrom = 0.0f;	// P15cx.11: the stuck watchdog of a group walk
 	int m_stkAct = 0;
+	float m_ghostEscortAt = -100.0f;
 	bool m_clearHolding = false;				// P15cx.8: a clearer holds (more than 30 m ahead of the rescuer)
 	float m_followHoldSince = -1.0f, m_followLogAt = 0.0f, m_clearLogAt = 0.0f, m_gateCoverSince = -1.0f, m_gateLogAt = 0.0f;
 	int m_followMove = -1;

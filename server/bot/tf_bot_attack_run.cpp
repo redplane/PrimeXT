@@ -435,6 +435,7 @@ void CTfBot::GroupStuckTick( CBasePlayer *pl, const Vector &feet, float myAlong 
 			m_follower.Clear();
 			m_lastWalkGoal = -1;
 			m_replanAt = 0.0f;
+			m_grpDirectUntil = now + 4.0f;		// the graph gives no way out of this spot (a pocket of the spawn): a straight walk for 4 s
 			if( sa != StuckAct::Replan )
 			{
 				m_grpDirectUntil = now + 4.0f;		// the graph gives no way out of this spot: a straight walk for 4 s
@@ -491,7 +492,7 @@ void CTfBot::GroupWalkAlong( CBasePlayer *pl, const float ( *pts )[3], int n, fl
 		}
 	}
 	GroupStuckTick( pl, feet, myAlong );
-	WalkTo( pl, Vector( target[0], target[1], target[2] ), dt, gpGlobals->time < m_grpDirectUntil, true );
+	WalkTo( pl, Vector( target[0], target[1], target[2] ), dt, gpGlobals->time < m_grpDirectUntil || gpGlobals->time < m_replanAt, true );
 }
 
 // H196 G5: a Ghost match group: the guide or rescuer holds while a member is beyond 15 m for 5 s (at most 10 s), walks at half pace while one is beyond 10 m; true = hold this tick
@@ -528,8 +529,9 @@ bool CTfBot::GroupAttackerStep( CBasePlayer *pl, float dt )
 	const Vector feet = FeetOf( pl ), rf = FeetOf( rp );
 	if( tf_ghost_server::MatchOn())
 	{
-		if( GhostPaceGate( pl, dt ))
-			return true;
+		m_moveCap = 0.0f;		// the pace (slow, hold) is the rescuer's: an escort always catches up
+		m_ghostEscortAt = now;
+		m_hostageCentre = rf;
 		// H196 G4: the ring round the rescuer: this member's sector of the view; the rescuer's own sector is the rear
 		const float yaw = rp->pev->v_angle.y * 3.14159265f / 180.0f;
 		const float off = GhostSectorFor( gi.memberIdx, gi.members, false ) * 3.14159265f / 180.0f;
@@ -538,7 +540,7 @@ bool CTfBot::GroupAttackerStep( CBasePlayer *pl, float dt )
 		if(( spot - feet ).Length2D() > 1.5f * tf_bot_escort::kUnitsPerMeter )
 		{
 			GroupStuckTick( pl, feet, 0.0f );
-			WalkTo( pl, spot, dt, now < m_grpDirectUntil, true );
+			WalkTo( pl, spot, dt, now < m_grpDirectUntil || now < m_replanAt, true );
 			return true;
 		}
 		Look( pl, Vector( feet.x + dx * 20.0f * tf_bot_escort::kUnitsPerMeter, feet.y + dy * 20.0f * tf_bot_escort::kUnitsPerMeter, feet.z + 40.0f ), dt, 1.0f );
@@ -579,7 +581,7 @@ bool CTfBot::GroupAttackerStep( CBasePlayer *pl, float dt )
 					tgt = Vector( q[0], q[1], q[2] );
 				}
 			}
-			WalkTo( pl, tgt, dt, now < m_grpDirectUntil, true );
+			WalkTo( pl, tgt, dt, now < m_grpDirectUntil || now < m_replanAt, true );
 			return true;
 		}
 		m_skipU = 0.0f;
@@ -765,12 +767,13 @@ void CTfBot::GuardStep( CBasePlayer *pl, float dt )
 // H173 / H175: may this leashed rescuer or guard engage an enemy at that place (false: he is watched, not engaged)
 bool CTfBot::RoleAllowsTarget( const Vector &enemyPos, float distToMe )
 {
-	if( !m_rescueLeash && m_role != Role::GuardRescue )
+	const bool ghostEscort = gpGlobals->time - m_ghostEscortAt < 0.6f;		// P15cx.11 (H196 G4): a Ghost match escort never leaves the group to chase: the guard's leash (20 m of the group, or one that hit him)
+	if( !m_rescueLeash && m_role != Role::GuardRescue && !ghostEscort )
 		return true;
 	const float now = gpGlobals->time;
 	const float toGroup = ( enemyPos - m_hostageCentre ).Length();
 	const float sinceHit = now - m_hitAt;
-	const bool guard = m_role == Role::GuardRescue;
+	const bool guard = m_role == Role::GuardRescue || ghostEscort;
 	const bool ok = guard ? tf_bot_escort::GuardMayFight( toGroup, sinceHit >= 0.0f && sinceHit <= tf_bot_escort::kGuardHitS ) : tf_bot_escort::RescuerMayFight( distToMe, toGroup, sinceHit, false );
 	if( now >= m_guardFightLogAt )
 	{

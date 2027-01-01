@@ -214,7 +214,7 @@ constexpr float kAtSpawnU = 8.0f * kUnitsPerMeter;
 bool At30AtSpawn( float distToStartU, bool forming );		// true = a failure: within 8 m of its start and not forming
 // H196 (Ghost match, section 4b)
 constexpr float kGhostRingU = 7.0f * kUnitsPerMeter, kGhostMinGapU = 1.5f * kUnitsPerMeter;
-constexpr float kGhostSlowU = 10.0f * kUnitsPerMeter, kGhostStopU = 15.0f * kUnitsPerMeter, kGhostStopAfterS = 5.0f, kGhostHoldMaxS = 10.0f, kGhostFormS = 5.0f;
+constexpr float kGhostSlowU = 12.0f * kUnitsPerMeter, kGhostStopU = 18.0f * kUnitsPerMeter, kGhostStopAfterS = 4.0f, kGhostHoldMaxS = 6.0f, kGhostFormS = 5.0f;		// H197 tuning step 2 (design: 10 / 15 m, 5 s, 10 s)
 bool GhostGroupMode( bool ghostMatch, bool hostageRound );
 float GhostSectorFor( int memberIdx, int members, bool isRescuerLeading );	// offset in degrees from the travel direction (0 front, 180 rear)
 enum class GhostPace : unsigned char { Walk = 0, Slow, Hold };
