@@ -41,7 +41,7 @@ public:
 	virtual bool RequestTeam( CBasePlayer *pl, int arg, const char *why ) { return false; }
 	virtual void InitHUD( CBasePlayer *pl );		// sends TFMode
 	virtual void PlayerSpawn( CBasePlayer *pl ) {}
-	virtual void PlayerKilled( CBasePlayer *victim, entvars_t *killer ) {}
+	virtual void PlayerKilled( CBasePlayer *victim, entvars_t *killer, entvars_t *inflictor ) {}	// P15cz.1: the inflictor (a knife kill needs it)
 	virtual void ClientDisconnected( CBasePlayer *pl ) {}
 	virtual bool FPlayerCanRespawn( CBasePlayer *pl, bool defaultAnswer ) { return defaultAnswer; }
 	virtual bool FPlayerCanTakeDamage( CBasePlayer *pl, CBaseEntity *attacker, bool defaultAnswer ) { return defaultAnswer; }
@@ -80,7 +80,10 @@ public:
 	// P15ca.6: the kill mark. KillMarkEpoch changes when a new round (match) starts: the next counted kill is a "first kill" again. IsMatchWinningKill: this kill reached the team deathmatch kill limit or the free-for-all frag limit (asked at the end of PlayerKilled, the scores are updated).
 	virtual int KillMarkEpoch() const { return 0; }
 	virtual bool IsMatchWinningKill( CBasePlayer *killer ) const { return false; }
+	// P15cz.1: the Gun game standing of a player: his score (FFA: frags; TDM: his team's kills) and the limit (frag / kill limit); false when the mode has none (or an unassigned TDM player)
+	virtual bool GunGameStanding( const CBasePlayer *pl, int &score, int &limit ) const { return false; }
 #ifdef TF_DEV_TESTS
+	virtual void DevGunGameSetScores( int rebel, int sf ) {}	// P15cz.1: the TDM kill counts of the two teams (tf_test_gungame)
 	virtual int DevRoundWinner() const { return -1; }	// P15cl.1: tf_round_rules::Winner of the round that ran last (-1 = no rounds)
 #endif
 };

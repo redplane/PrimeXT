@@ -1,0 +1,37 @@
+/*
+tf_gungame_server.h - Tactical Force P15cz.1: the Gun game on the server (Team Deathmatch / Free For All with the host setting tf_deathmatch_type gungame)
+Rules: game_shared/tf_gungame_rules.h. Every spawn gives the knife and one random gun of the pool (the loadout is never given); a counting kill queues a roll that Frame() applies
+(the gun is swapped, never inside PlayerKilled); a player (FFA) or team (TDM) at limit - 1 keeps only the knife. See TACTICAL_FORCE.md "Gun game (P15cz.1)".
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+#include "tf_game_mode.h"
+#include "tf_deathmatch_type.h"
+#include "tf_gungame_rules.h"
+
+class CBasePlayer;
+
+namespace tf_gungame_server
+{
+constexpr const char *kHostCvar = "tf_deathmatch_type";
+void RegisterCvars( void );				// server/game.cpp GameDLLInit; the test build adds tf_dev_gungame_force, tf_dev_gungame_roll, tf_test_gungame
+// InstallGameRules, once per map load: reads the host setting; logs "TFGUNGAME type=<word> why=<host|bad-host> match=<on|off> mode=<name>" and "TFGUNGAME pool n= list="
+void BeginMap( const tf_game_mode::Resolution &res );
+bool MatchOn( void );					// a Gun game match is running on this map
+tf_deathmatch_type::DeathmatchType MatchType( void );	// Default outside Team Deathmatch / Free For All
+void EquipSpawn( CBasePlayer *pl, const char *why );	// humans and bots: the knife and one random gun (knife only in the knife stage and on a fy_ / aim_ map)
+bool KnifeStage( const CBasePlayer *pl );		// his standing (player in FFA, team in TDM) is at limit - 1
+void OnKill( CBasePlayer *killer, const tf_gungame_rules::KillVerdict &v );	// a counted kill queues a roll (at most kMaxPendingRolls)
+void OnDeath( CBasePlayer *victim );			// pending rolls cleared
+void OnMatchStart( void );				// the modes' StartMatch
+void OnDisconnect( CBasePlayer *pl );			// the slot's memory cleared
+void Frame( void );					// CHalfLifeMultiplay::Think after Mode()->Think(): knife-stage strips and pending rolls
+int LastGun( int slot );				// the weapon id of his last draw, 0 = none
+#ifdef TF_DEV_TESTS
+void RegisterDevCommands( void );			// tf_dev_gungame_roll <player index> [n], tf_test_gungame <stage>
+#endif
+}

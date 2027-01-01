@@ -37,6 +37,7 @@
 #include "tf_ghost_server.h"
 #include "tf_zombie_server.h"
 #include "tf_zombie_type_server.h"
+#include "tf_gungame_server.h"
 #include "tf_weather_server.h"
 #include "tf_chat_server.h"	// P15co.1
 #include "nav/tf_nav_world.h"
@@ -2924,6 +2925,7 @@ void GameDLLInit( void )
 	CVAR_REGISTER (&tf_hl_allow);
 	tf_mode::RegisterCvars();	// P15b: tf_mode
 	tf_weather_server::RegisterCvars();	// P15ck.2: tf_weather, tf_weather_time
+	tf_gungame_server::RegisterCvars();	// P15cz.1: tf_deathmatch_type (the test build adds tf_dev_gungame_*, tf_test_gungame)
 	tf_zombie_type_server::RegisterCvars();	// P15cr.4: tf_zombie_type, tf_zombie_type_vote
 	tf_spectate::RegisterCvars();	// P15ca.15: tf_spectate_mode (the test build adds tf_test_spectate)
 	tf_map_vote_server::RegisterCvars();	// P15ca.17: tf_map_vote

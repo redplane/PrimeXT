@@ -34,6 +34,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_ghost_rules.h"
 #include "weapons/ballistic_shield.h"
 #include "tf_loadout_server.h"
+#include "tf_gungame_server.h"
 #include "tf_vip_server.h"
 #include "tf_ghost_server.h"
 #include "tf_zombie_server.h"
@@ -212,6 +213,11 @@ void GiveBotArmour( CTfBot *b, CBasePlayer *pl, const char *why )
 
 void GiveBotKit( CTfBot *b, CBasePlayer *pl, const char *why )
 {
+	if( tf_gungame_server::MatchOn())
+	{
+		ALERT( at_console, "TFBOT kit skipped slot=%d why=gungame\n", pl->entindex());	// P15cz.1: the Gun game gives the knife and one random gun (task 80: the behaviour)
+		return;
+	}
 	GiveBotArmour( b, pl, why );
 	b->GiveRoundGrenades( pl, why );
 	b->GiveRolledSecondary( pl, why );		// P15bn.1: the HK USP or, one in four, the TMP; before the shield / primary branch so a shield carrier is covered too
@@ -1444,7 +1450,8 @@ void tf_bot_manager::Frame( void )
 		{
 			g_bots[i]->Frame();
 			if( !tf_intermission_server::IsHeld( (CBasePlayer *)e ))	// P15bi.2 (D4): a held bot carries nothing
-				g_bots[i]->RefillReserve( tf_bot_unlimited_ammo.value != 0.0f );		// P15t: after the weapon frame of pfnRunPlayerMove
+				if( !tf_gungame_server::MatchOn())	// P15cz.1: a Gun game bot keeps the reserve of his roll
+					g_bots[i]->RefillReserve( tf_bot_unlimited_ammo.value != 0.0f );		// P15t: after the weapon frame of pfnRunPlayerMove
 		}
 	}
 	if( gpGlobals->time >= g_shieldCheckAt )		// P15bc.1 (D5): a join, leave or team change that moves a respawn-mode group into another row redraws its count now

@@ -17,6 +17,7 @@
 //
 #include "tf_intermission_server.h"
 #include "tf_killcam_server.h"
+#include "tf_gungame_server.h"
 #include <algorithm>
 #include	"extdll.h"
 #include	"util.h"
@@ -176,6 +177,7 @@ extern cvar_t mp_chattime;
 void CHalfLifeMultiplay :: Think ( void )
 {
 	Mode()->Think();	// P15b
+	tf_gungame_server::Frame();	// P15cz.1: the Gun game's knife-stage strips and pending rolls
 	tf_team_vote_server::Frame();	// P15cn.2: the end of the voter reservation window
 	tf_chat_server::Frame();	// P15co.4: the pending "joined" notes
 
@@ -386,6 +388,7 @@ void CHalfLifeMultiplay :: ClientDisconnected( edict_t *pClient )
 				GETPLAYERUSERID( pPlayer->edict() ) );
 
 			Mode()->ClientDisconnected( pPlayer );	// P15b
+			tf_gungame_server::OnDisconnect( pPlayer );	// P15cz.1
 			pPlayer->RemoveAllItems( TRUE );// destroy all of the players weapons and items
 		}
 	}
@@ -468,7 +471,7 @@ int CHalfLifeMultiplay :: IPointsForKill( CBasePlayer *pAttacker, CBasePlayer *p
 //=========================================================
 void CHalfLifeMultiplay :: PlayerKilled( CBasePlayer *pVictim, entvars_t *pKiller, entvars_t *pInflictor )
 {
-	Mode()->PlayerKilled( pVictim, pKiller );	// P15b
+	Mode()->PlayerKilled( pVictim, pKiller, pInflictor );	// P15b (P15cz.1: and the inflictor)
 
 	DeathNotice( pVictim, pKiller, pInflictor );
 

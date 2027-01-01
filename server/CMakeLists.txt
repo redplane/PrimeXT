@@ -102,6 +102,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_survivor_test.cpp"	# P15cr.4
 	"tf_nemesis_test.cpp"	# P15cs.1
 	"tf_zombie_type_server.cpp"	# P15cr.4
+	"tf_gungame_server.cpp"	# P15cz.1
 	"tf_weather_server.cpp"	# P15ck.2
 	"tf_weather_test.cpp"
 	"tf_map_vote_server.cpp"
@@ -127,6 +128,8 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_ghost_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_zombie_rules.cpp"	# P15ci.1
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_zombie_type.cpp"	# P15cr.4
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_deathmatch_type.cpp"	# P15cz.1
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_gungame_rules.cpp"	# P15cz.1
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_survivor_rules.cpp"	# P15cr.4
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_nemesis_rules.cpp"	# P15cs.1
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_drawn_pose.cpp"	# P15ct.9
