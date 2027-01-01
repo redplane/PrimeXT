@@ -91,26 +91,26 @@ int SpareRounds( const char *classname )
 	return r ? SpareAtSpawn( r->kind ) * r->magazine : 0;
 }
 
-int SpareFloor( Context c, const char *ammo )
+int SpareFloor( const char *ammo )
 {
-	if( c != Context::Zombie || !ammo )
+	if( !ammo )
 		return 0;
 	if( !strcmp( ammo, "556nato" ) || !strcmp( ammo, "762x39" ) || !strcmp( ammo, "762nato" ))
-		return kZombieRifleAmmoSpare;
+		return kRifleAmmoSpareFloor;
 	if( !strcmp( ammo, "9mm" ))
-		return kZombie9mmSpare;
+		return k9mmSpareFloor;
 	if( !strcmp( ammo, "12gauge" ))
-		return kZombie12GaugeSpare;
+		return k12GaugeSpareFloor;
 	return 0;
 }
 
-int TypeSpareAfter( Context c, int fromGunsSoFar, const char *classname )
+int TypeSpareAfter( int fromGunsSoFar, const char *classname )
 {
 	const Row *r = Find( classname );
 	if( !r )
 		return fromGunsSoFar;
 	int spare = fromGunsSoFar + SpareAtSpawn( r->kind ) * r->magazine;
-	const int floor = SpareFloor( c, r->ammo );
+	const int floor = SpareFloor( r->ammo );
 	if( spare < floor )
 		spare = floor;
 	return spare > kMaxReserve ? kMaxReserve : spare;

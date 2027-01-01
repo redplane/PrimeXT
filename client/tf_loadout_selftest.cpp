@@ -1575,52 +1575,91 @@ void TestPackCardRules( void )
 	Check( !strcmp( t, "M4A1 - 2 spare magazines" ), "P15cu.8 cards: no packs of its type: \"M4A1 - 2 spare magazines\"" );
 }
 
-// ---- P15cw.2: the spare rounds of a human in a Zombie match ----
+// ---- P15cz.7 (was P15cw.2): the spare-round floors of a human in every game play ----
 
-void TestZombieSpareRounds( void )
+void TestSpareRoundFloors( void )
 {
 	using namespace tf_magazines;
-	const Context Z = Context::Zombie, N = Context::Normal;
-	Check( SpareFloor( Z, "556nato" ) == 90 && SpareFloor( Z, "762x39" ) == 90 && SpareFloor( Z, "762nato" ) == 90 && SpareFloor( Z, "9mm" ) == 120 && SpareFloor( Z, "12gauge" ) == 56,
-		"P15cw.2 floors: Zombie 5.56 / 7.62x39 / 7.62 NATO 90, 9x19 120, 12-gauge 56" );
+	Check( SpareFloor( "556nato" ) == 90 && SpareFloor( "762x39" ) == 90 && SpareFloor( "762nato" ) == 90 && SpareFloor( "9mm" ) == 120 && SpareFloor( "12gauge" ) == 56,
+		"P15cz.7 floors: 5.56 / 7.62x39 / 7.62 NATO 90, 9x19 120, 12-gauge 56 (no context any more)" );
 	const char *others[] = { "45acp", "57mm", "46x30", "338mag", "357sig", "50ae", "357mag" };
 	bool zero = true;
 	for( const char *o : others )
-		zero = zero && SpareFloor( Z, o ) == 0;
-	Check( zero && SpareFloor( Z, nullptr ) == 0 && SpareFloor( Z, "" ) == 0, "P15cw.2 floors: every other ammo type and null have no floor" );
-	const char *types[] = { "556nato", "762x39", "762nato", "9mm", "12gauge", "45acp", "338mag" };
-	zero = true;
-	for( const char *o : types )
-		zero = zero && SpareFloor( N, o ) == 0;
-	Check( zero && SpareFloor( N, nullptr ) == 0, "P15cw.2 floors: the Normal context has no floor" );
+		zero = zero && SpareFloor( o ) == 0;
+	Check( zero && SpareFloor( nullptr ) == 0 && SpareFloor( "" ) == 0, "P15cz.7 floors: every other ammo type, null and \"\" have no floor" );
 	const char *r90[] = { "weapon_m4a1", "weapon_famasg2", "weapon_sg552", "weapon_galil", "weapon_aug", "weapon_ar10", "weapon_ak47", "weapon_scout", "weapon_dragunov" };
 	bool ok = true;
 	for( const char *c : r90 )
-		ok = ok && TypeSpareAfter( Z, 0, c ) == 90;
-	Check( ok, "P15cw.2 spare: every 5.56, 7.62x39 and 7.62 NATO gun gets 90 (the Galil 90, not 70 or 105)" );
+		ok = ok && TypeSpareAfter( 0, c ) == 90;
+	Check( ok, "P15cz.7 spare: every 5.56, 7.62x39 and 7.62 NATO gun gets 90 (the Galil 90, not 70 or 105)" );
 	const char *r120[] = { "weapon_glock18", "weapon_elite", "weapon_mp5navy", "weapon_tmp" };
 	ok = true;
 	for( const char *c : r120 )
-		ok = ok && TypeSpareAfter( Z, 0, c ) == 120;
-	Check( ok, "P15cw.2 spare: every 9x19 gun gets 120" );
-	Check( TypeSpareAfter( Z, 0, "weapon_m3" ) == 56 && TypeSpareAfter( Z, 0, "weapon_xm1014" ) == 56 && TypeSpareAfter( Z, 0, "weapon_serbu" ) == 56
-		&& TypeSpareAfter( Z, 24, "weapon_serbu" ) == 56, "P15cw.2 spare: every 12-gauge gun gets 56 (M3 then Serbu 24 + 15 = 39 < 56)" );
-	Check( TypeSpareAfter( Z, 0, "weapon_hkusp" ) == 60 && TypeSpareAfter( Z, 0, "weapon_p90" ) == 150 && TypeSpareAfter( Z, 0, "weapon_mp7" ) == 90 && TypeSpareAfter( Z, 0, "weapon_awp" ) == 20,
-		"P15cw.2 spare: USP 60, P90 150, MP7 90, AWP 20 unchanged" );
-	Check( TypeSpareAfter( Z, 100, "weapon_mp5navy" ) == 190 && TypeSpareAfter( Z, 90, "weapon_glock18" ) == 190, "P15cw.2 spare: Glock then MP5 and MP5 then Glock keep 190 (the sum is above the floor)" );
+		ok = ok && TypeSpareAfter( 0, c ) == 120;
+	Check( ok, "P15cz.7 spare: every 9x19 gun gets 120" );
+	Check( TypeSpareAfter( 0, "weapon_m3" ) == 56 && TypeSpareAfter( 0, "weapon_xm1014" ) == 56 && TypeSpareAfter( 0, "weapon_serbu" ) == 56
+		&& TypeSpareAfter( 24, "weapon_serbu" ) == 56, "P15cz.7 spare: every 12-gauge gun gets 56 (M3 then Serbu 24 + 15 = 39 < 56)" );
+	Check( TypeSpareAfter( 0, "weapon_hkusp" ) == 60 && TypeSpareAfter( 0, "weapon_p90" ) == 150 && TypeSpareAfter( 0, "weapon_mp7" ) == 90 && TypeSpareAfter( 0, "weapon_awp" ) == 20
+		&& TypeSpareAfter( 0, "weapon_deagle" ) == 35 && TypeSpareAfter( 0, "weapon_ump45" ) == 75,
+		"P15cz.7 spare: USP 60, P90 150, MP7 90, AWP 20, Deagle 35, UMP-45 75 unchanged (no floor for their types)" );
+	Check( TypeSpareAfter( 100, "weapon_mp5navy" ) == 190 && TypeSpareAfter( 90, "weapon_glock18" ) == 190, "P15cz.7 spare: Glock then MP5 and MP5 then Glock keep 190 (the sum is above the floor)" );
 	ok = true;
 	for( int i = 0; i < RowCount(); i++ )
-		ok = ok && TypeSpareAfter( N, 0, RowAt( i ).classname ) == SpareRounds( RowAt( i ).classname );
-	Check( ok && TypeSpareAfter( N, SpareRounds( "weapon_hkusp" ), "weapon_ump45" ) == 135, "P15cw.2 spare: Normal equals SpareRounds for every row and USP + UMP-45 = 135" );
-	Check( TypeSpareAfter( Z, 950, "weapon_m4a1" ) == kMaxReserve && TypeSpareAfter( N, 990, "weapon_ak47" ) == kMaxReserve, "P15cw.2 spare: clamped at 999" );
-	Check( TypeSpareAfter( Z, 7, "weapon_knife" ) == 7 && TypeSpareAfter( N, 7, nullptr ) == 7 && TypeSpareAfter( Z, 0, "weapon_nothere" ) == 0, "P15cw.2 spare: a class not in the table returns what the guns gave" );
+	{
+		const int want = SpareRounds( RowAt( i ).classname ) > SpareFloor( RowAt( i ).ammo ) ? SpareRounds( RowAt( i ).classname ) : SpareFloor( RowAt( i ).ammo );
+		ok = ok && TypeSpareAfter( 0, RowAt( i ).classname ) == want;
+	}
+	Check( ok && TypeSpareAfter( SpareRounds( "weapon_hkusp" ), "weapon_ump45" ) == 135, "P15cz.7 spare: every row is max( SpareRounds, floor ) and USP + UMP-45 = 135" );
+	Check( TypeSpareAfter( 950, "weapon_m4a1" ) == kMaxReserve && TypeSpareAfter( 990, "weapon_ak47" ) == kMaxReserve, "P15cz.7 spare: clamped at 999" );
+	Check( TypeSpareAfter( 7, "weapon_knife" ) == 7 && TypeSpareAfter( 7, nullptr ) == 7 && TypeSpareAfter( 0, "weapon_nothere" ) == 0, "P15cz.7 spare: a class not in the table returns what the guns gave" );
+}
+
+void TestGunRowSpare( void )
+{
+	using namespace tf_ammo_packs;
+	char t[96];
+	GunRowSpareInfo a = GunRowSpare( "weapon_m4a1", "weapon_hkusp" );
+	GunRowSpareText( "M4A1", a, 0, t, sizeof( t ));
+	Check( a.rounds == 90 && a.raised && !a.shared && !strcmp( t, "M4A1 - 90 spare rounds" ), "P15cz.7 row: M4A1 (USP) 90 spare rounds, raised, not shared" );
+	GunRowSpareText( "M4A1", a, RoundsFor( IndexOf( "556nato" ), 2 ), t, sizeof( t ));
+	Check( !strcmp( t, "M4A1 - 90 spare rounds + 60 rounds" ), "P15cz.7 row: M4A1 with 2 packs \"M4A1 - 90 spare rounds + 60 rounds\"" );
+	Check( GunRowSpare( "weapon_galil", "" ).rounds == 90 && GunRowSpare( "weapon_scout", nullptr ).raised && GunRowSpare( "weapon_scout", nullptr ).rounds == 90, "P15cz.7 row: Galil and Scout alone 90 raised" );
+	a = GunRowSpare( "weapon_glock18", nullptr );
+	GunRowSpareText( "Glock 18", a, 0, t, sizeof( t ));
+	Check( !strcmp( t, "Glock 18 - 120 spare rounds" ), "P15cz.7 row: Glock alone 120 spare rounds" );
+	GunRowSpareInfo mp = GunRowSpare( "weapon_mp5navy", "weapon_glock18" ), gl = GunRowSpare( "weapon_glock18", "weapon_mp5navy" );
+	char t2[96];
+	GunRowSpareText( "MP5", mp, 0, t, sizeof( t ));
+	GunRowSpareText( "Glock 18", gl, 0, t2, sizeof( t2 ));
+	Check( mp.rounds == 190 && gl.rounds == 190 && !mp.raised && !gl.raised && mp.shared && gl.shared && !strcmp( t, "MP5 - 3 spare magazines" ) && !strcmp( t2, "Glock 18 - 5 spare magazines" ),
+		"P15cz.7 row: MP5 + Glock both 190, not raised, shared, today's magazines text" );
+	GunRowSpareInfo m3 = GunRowSpare( "weapon_m3", "weapon_serbu" ), sb = GunRowSpare( "weapon_serbu", "weapon_m3" );
+	GunRowSpareText( "M3", m3, 0, t, sizeof( t ));
+	GunRowSpareText( "Serbu Super-Shorty", sb, RoundsFor( IndexOf( "12gauge" ), 1 ), t2, sizeof( t2 ));
+	Check( m3.rounds == 56 && sb.rounds == 56 && m3.raised && sb.raised && m3.shared && sb.shared && !strcmp( t, "M3 - 56 spare rounds (shared)" )
+		&& !strcmp( t2, "Serbu Super-Shorty - 56 spare rounds (shared) + 8 rounds" ), "P15cz.7 row: M3 + Serbu both 56 rounds, raised, shared, with the pack rounds" );
+	GunRowSpareText( "XM1014", GunRowSpare( "weapon_xm1014", "weapon_hkusp" ), 0, t, sizeof( t ));
+	Check( !strcmp( t, "XM1014 - 56 spare rounds" ), "P15cz.7 row: XM1014 alone 56 spare rounds" );
+	GunRowSpareText( "HK USP", GunRowSpare( "weapon_hkusp", nullptr ), 0, t, sizeof( t ));
+	GunRowSpareText( "AWP", GunRowSpare( "weapon_awp", "weapon_hkusp" ), 0, t2, sizeof( t2 ));
+	Check( !strcmp( t, "HK USP - 5 spare magazines" ) && !strcmp( t2, "AWP - 2 spare magazines" ), "P15cz.7 row: USP and AWP keep the magazines text" );
+	GunRowSpareInfo p9 = GunRowSpare( "weapon_p90", "weapon_fiveseven" );
+	Check( !p9.raised && p9.shared && p9.rounds == 250, "P15cz.7 row: P90 + Five Seven (5.7x28, no floor) not raised, shared, 250" );
+	Check( !GunRowSpare( "weapon_mp7", "weapon_glock18" ).shared, "P15cz.7 row: MP7 + Glock (different types) not shared" );
+	GunRowSpareInfo z = GunRowSpare( nullptr, nullptr ), z2 = GunRowSpare( "", "weapon_m4a1" ), z3 = GunRowSpare( "weapon_knife", "weapon_m4a1" );
+	bool zero = !z.magazines && !z.rounds && !z.raised && !z.shared && !z2.rounds && !z3.rounds && !z3.shared;
+	Check( zero && GunRowSpareText( nullptr, z, 0, t, sizeof( t )) > 0 && GunRowSpareText( "x", a, 0, nullptr, 0 ) == 0, "P15cz.7 row: null, \"\" and the knife give all zero; the text is null safe" );
+	char s[8];
+	const int n = GunRowSpareText( "Glock 18", GunRowSpare( "weapon_glock18", nullptr ), 0, s, sizeof( s ));
+	Check( n == 7 && s[7] == 0, "P15cz.7 row: a small buffer is cut and terminated" );
 }
 
 void LoadoutSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
 	TestMagazineTable();
-	TestZombieSpareRounds();
+	TestSpareRoundFloors();
+	TestGunRowSpare();
 	TestMagazineTableCoversGuns();
 	TestMagazineSizesAgree();
 	TestAmmoCap();

@@ -117,6 +117,50 @@ int GunRowText( const char *displayName, int spare, int packRounds, char *out, i
 	return n;
 }
 
+GunRowSpareInfo GunRowSpare( const char *gunClass, const char *otherGunClass )
+{
+	GunRowSpareInfo r = { 0, 0, false, false };
+	const tf_magazines::Row *g = tf_magazines::Find( gunClass );
+	if( !g )
+		return r;
+	r.magazines = tf_magazines::SpareAtSpawn( g->kind );
+	int plain = tf_magazines::SpareRounds( gunClass );
+	const tf_magazines::Row *o = tf_magazines::Find( otherGunClass );
+	if( o && g->ammo && o->ammo && !strcmp( g->ammo, o->ammo ))
+	{
+		r.shared = true;
+		plain += tf_magazines::SpareRounds( otherGunClass );
+	}
+	int rounds = plain;
+	const int floor = tf_magazines::SpareFloor( g->ammo );
+	if( rounds < floor )
+		rounds = floor;
+	if( rounds > tf_magazines::kMaxReserve )
+		rounds = tf_magazines::kMaxReserve;
+	r.rounds = rounds;
+	r.raised = rounds > plain;
+	return r;
+}
+
+int GunRowSpareText( const char *displayName, const GunRowSpareInfo &s, int packRounds, char *out, int size )
+{
+	if( !s.raised )
+		return GunRowText( displayName, s.magazines, packRounds, out, size );
+	if( !out || size <= 0 )
+		return 0;
+	const char *name = displayName ? displayName : "";
+	const char *sh = s.shared ? " (shared)" : "";
+	int n;
+	if( packRounds > 0 )
+		n = snprintf( out, size, "%s - %d spare rounds%s + %d rounds", name, s.rounds, sh, packRounds );
+	else
+		n = snprintf( out, size, "%s - %d spare rounds%s", name, s.rounds, sh );
+	if( n < 0 ) { out[0] = 0; return 0; }
+	if( n >= size ) n = size - 1;
+	out[n] = 0;
+	return n;
+}
+
 bool GivenAtSpawn( bool meleeOnlyMap, bool vip )
 {
 	( void )meleeOnlyMap;	// human 2026-12-30 "1. Yes": a melee-only map still gives the bought rounds
