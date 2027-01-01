@@ -599,6 +599,50 @@ void TestCreateServerBotChat( void )
 	Check( PlanGame( f, true, p2 ) == StartCheck::NoMap, "BotChat: a plan with no map is still NoMap" );
 }
 
+// P15cz.3: the Sub game play row (Default / Gun game / Random)
+void TestDeathmatchTypeRow( void )
+{
+	using tf_deathmatch_type::DeathmatchType;
+	Check( DeathmatchTypeRowShown( GamePlay::TeamDeathmatch ) && DeathmatchTypeRowShown( GamePlay::FreeForAll ) && !DeathmatchTypeRowShown( GamePlay::Default ) && !DeathmatchTypeRowShown( GamePlay::Ghost ) && !DeathmatchTypeRowShown( GamePlay::Zombie ), "DeathmatchTypeRow: shown only for Team Deathmatch and Free For All" );
+	Check( tf_deathmatch_type::FromSaved( "" ) == DeathmatchType::Default && tf_deathmatch_type::FromSaved( nullptr ) == DeathmatchType::Default && tf_deathmatch_type::FromSaved( "bogus" ) == DeathmatchType::Default, "DeathmatchTypeRow: nothing saved or an unknown word is Default" );
+	Check( tf_deathmatch_type::FromSaved( "gungame" ) == DeathmatchType::GunGame && tf_deathmatch_type::FromSaved( "random" ) == DeathmatchType::Random, "DeathmatchTypeRow: the saved words" );
+	GameForm f = { "T", GamePlay::TeamDeathmatch, "de_dust2_cz", 5, 8, "", "3:00", 100, 10, true, 1 };
+	Check( f.deathmatchType == DeathmatchType::Default, "DeathmatchTypeRow: a form built without the row is Default" );
+	GamePlan base;
+	Check( PlanGame( f, true, base ) == StartCheck::Ok && base.deathmatchType.name == "tf_deathmatch_type" && base.deathmatchType.value == "default", "DeathmatchTypeRow: the default Team Deathmatch form sends tf_deathmatch_type default" );
+	f.deathmatchType = DeathmatchType::GunGame;
+	GamePlan p;
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && p.deathmatchType.value == "gungame", "DeathmatchTypeRow: Team Deathmatch with Gun game sends gungame" );
+	f.play = GamePlay::FreeForAll; f.deathmatchType = DeathmatchType::Random;
+	GamePlan pf;
+	Check( PlanGame( f, true, pf ) == StartCheck::Ok && pf.deathmatchType.value == "random", "DeathmatchTypeRow: Free For All with Random sends random" );
+	bool ok = true;
+	for( int g = 0; g < (int)GamePlay::Count; g++ )
+	{
+		f.play = (GamePlay)g;
+		f.deathmatchType = DeathmatchType::GunGame;
+		GamePlan q;
+		const bool shown = f.play == GamePlay::TeamDeathmatch || f.play == GamePlay::FreeForAll;
+		if( PlanGame( f, true, q ) != StartCheck::Ok || q.deathmatchType.value != ( shown ? "gungame" : "default" )) ok = false;
+	}
+	Check( ok, "DeathmatchTypeRow: Default, Ghost and Zombie forms send default whatever the row holds (kept while hidden)" );
+	f.play = GamePlay::TeamDeathmatch;
+	f.deathmatchType = (DeathmatchType)77;
+	GamePlan bad;
+	Check( PlanGame( f, true, bad ) == StartCheck::Ok && bad.deathmatchType.value == "default", "DeathmatchTypeRow: an out-of-range kind is Default" );
+	f.deathmatchType = DeathmatchType::Random;
+	GamePlan r1;
+	f.play = GamePlay::TeamDeathmatch;
+	PlanGame( f, true, r1 );
+	f.deathmatchType = DeathmatchType::Default;
+	GamePlan r2;
+	PlanGame( f, true, r2 );
+	ok = r1.settings.size() == r2.settings.size() && r1.settings.size() == 8 && r1.settings.back().name == "tf_spectate_mode" && r1.weather.size() == 2 && r1.zombieType.value == "classic";
+	for( size_t k = 0; ok && k < r1.settings.size(); k++ )
+		if( r1.settings[k].name != r2.settings[k].name || r1.settings[k].value != r2.settings[k].value ) ok = false;
+	Check( ok, "DeathmatchTypeRow: the kind leaves `settings` (8 names, spectate last), `weather` and the Zombie type unchanged" );
+}
+
 // P15cr.5: the Zombie type row
 void TestZombieTypeRow( void )
 {
@@ -647,6 +691,7 @@ void CreateServerSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
 	TestZombieTypeRow();	// P15cr.5
+	TestDeathmatchTypeRow();	// P15cz.3
 	TestModes();
 	TestDefaultPlay();
 	TestSaved();

@@ -64,6 +64,25 @@ void TestDeathmatchTypeWords( void )
 	Check( applies, "AppliesTo: Team Deathmatch and Free For All only" );
 }
 
+// P15cz.3: Random
+void TestDeathmatchTypeRandom( void )
+{
+	DeathmatchType t;
+	Check( !strcmp( dt::Word( DeathmatchType::Random ), "random" ) && !strcmp( dt::Label( DeathmatchType::Random ), "Random" ) && (int)DeathmatchType::Random == 2 && (int)DeathmatchType::Count == 3, "Random: the word, the label, value 2" );
+	Check( dt::FromWord( "random", t ) && t == DeathmatchType::Random && dt::FromWord( " RANDOM ", t ) && t == DeathmatchType::Random && dt::FromSaved( "Random" ) == DeathmatchType::Random, "Random: FromWord and FromSaved" );
+	Check( dt::Resolve( DeathmatchType::Random, 0.0f ) == DeathmatchType::Default && dt::Resolve( DeathmatchType::Random, 0.49f ) == DeathmatchType::Default && dt::Resolve( DeathmatchType::Random, 0.5f ) == DeathmatchType::GunGame && dt::Resolve( DeathmatchType::Random, 0.99f ) == DeathmatchType::GunGame, "Resolve( Random ): below 0.5 Default, from 0.5 Gun game" );
+	Check( dt::Resolve( DeathmatchType::Random, std::numeric_limits<float>::quiet_NaN()) == DeathmatchType::Default, "Resolve( Random ): a NaN roll is Default" );
+	Check( dt::Resolve( DeathmatchType::Default, 0.9f ) == DeathmatchType::Default && dt::Resolve( DeathmatchType::GunGame, 0.1f ) == DeathmatchType::GunGame && dt::Resolve( DeathmatchType::Count, 0.9f ) == DeathmatchType::Default, "Resolve: Default and Gun game resolve to themselves, Count to Default" );
+	int n[2] = { 0, 0 };
+	for( int i = 0; i < 2000; i++ )
+		n[(int)dt::Resolve( DeathmatchType::Random, ( i * 0.6180339887f ) - (int)( i * 0.6180339887f ))]++;
+	Check( n[0] >= 900 && n[0] <= 1100 && n[1] >= 900 && n[1] <= 1100, "Resolve( Random ): 2000 rolls of a fixed sequence give 45 to 55 percent each" );
+	char buf[48];
+	Check( dt::DisplayLabel( "Team Deathmatch", DeathmatchType::GunGame, buf, sizeof( buf )) == 26 && !strcmp( buf, "Team Deathmatch (Gun game)" ), "DisplayLabel: Team Deathmatch (Gun game)" );
+	Check( dt::DisplayLabel( "Free for all", DeathmatchType::Random, buf, sizeof( buf )) > 0 && !strcmp( buf, "Free for all (Random)" ), "DisplayLabel: Free for all (Random)" );
+	Check( dt::DisplayLabel( "x", DeathmatchType::Count, buf, sizeof( buf )) == 0 && !buf[0] && dt::DisplayLabel( nullptr, DeathmatchType::Default, buf, sizeof( buf )) == 0 && dt::DisplayLabel( "x", DeathmatchType::Default, nullptr, 0 ) == 0 && dt::DisplayLabel( "Team Deathmatch", DeathmatchType::GunGame, buf, 8 ) == 0 && !buf[0], "DisplayLabel: Count, a null name, a null or small buffer give nothing" );
+}
+
 void TestGunGamePoolCoversCatalogue( void )
 {
 	int pool[gg::kMaxPool];
@@ -246,6 +265,7 @@ void GunGameSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
 	TestDeathmatchTypeWords();
+	TestDeathmatchTypeRandom();	// P15cz.3
 	TestGunGamePoolCoversCatalogue();
 	TestGunGameDraw();
 	TestGunGameJudge();

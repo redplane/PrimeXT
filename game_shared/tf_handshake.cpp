@@ -71,6 +71,15 @@ const char *DisplayLabel( const Answer &a )
 			tf_zombie_type::DisplayLabel( (tf_zombie_type::ZombieType)a.zombieType, l, 32 );
 		return l;
 	}
+	// P15cz.3: a Gun game Team Deathmatch / Free For All (not a Ghost or Zombie match, whatever the key says)
+	if( !a.ghost && !a.zombie && a.deathmatchType == (int)tf_deathmatch_type::DeathmatchType::GunGame && ( a.gameplay == Gameplay::TeamDeathmatch || a.gameplay == Gameplay::FreeForAll ))
+	{
+		static char gun[2][40];
+		char *l = gun[a.gameplay == Gameplay::TeamDeathmatch ? 0 : 1];
+		if( !l[0] )
+			tf_deathmatch_type::DisplayLabel( GameplayName( a.gameplay ), tf_deathmatch_type::DeathmatchType::GunGame, l, 40 );
+		return l;
+	}
 	return DisplayName( a );
 }
 
@@ -152,6 +161,9 @@ bool ParseAnswer( const char *info, Answer &out )
 	char zt[16];
 	tf_zombie_type::ZombieType zty;
 	a.zombieType = a.zombie && InfoValue( info, kZombieTypeKey, zt, sizeof( zt )) && tf_zombie_type::FromWord( zt, zty ) ? (int)zty : -1;	// P15cr.5: optional
+	char dm[16];
+	tf_deathmatch_type::DeathmatchType dmt;
+	a.deathmatchType = InfoValue( info, kDeathmatchTypeKey, dm, sizeof( dm )) && tf_deathmatch_type::FromWord( dm, dmt ) && dmt != tf_deathmatch_type::DeathmatchType::Random ? (int)dmt : -1;	// P15cz.3: optional; never "random" (the server publishes the resolved kind)
 	memcpy( a.id, id, 16 );
 	a.id[16] = '\0';
 	out = a;

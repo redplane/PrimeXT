@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_create_server.h"
 #include "tf_team_vote.h"
 #include "tf_zombie_type.h"
+#include "tf_deathmatch_type.h"
 #include <string>
 #include <vector>
 
@@ -24,9 +25,12 @@ constexpr float kResultSeconds = 4.0f, kPlaySeconds = 10.0f, kMapSeconds = 12.0f
 constexpr int kMaxMapOptions = 6, kMaxPlayOptions = 5, kMaxVoters = 32;
 constexpr int kMaxOptions = kMaxMapOptions;	// the most options of the Map and Show stages
 constexpr int kZombieKinds = (int)tf_zombie_type::ZombieType::Count;	// P15cr.5: Classic, Survivor, Nemesis (P15cs.1), Mix (tf_zombie_type order), the second row of the Play stage under the Zombie tile
-constexpr int kMaxPlayStageOptions = kMaxPlayOptions + kZombieKinds;	// P15cr.5: the most options of the Play stage (5 plays + the kinds)
+constexpr int kDeathmatchKinds = (int)tf_deathmatch_type::DeathmatchType::Count;	// P15cz.3: Default, Gun game, Random (tf_deathmatch_type order), the kind row under the Team Deathmatch and the Free For All tiles
+constexpr int kMaxKindRows = 3;	// P15cz.3: the Zombie row, the Team Deathmatch row, the Free For All row
+constexpr int kMaxPlayStageOptions = kMaxPlayOptions + kZombieKinds + 2 * kDeathmatchKinds;	// P15cr.5, P15cz.3: the most options of the Play stage (5 plays + 4 Zombie kinds + 2 x 3 deathmatch kinds = 15)
 constexpr int kMaxWeatherTimes = 5, kMaxWeatherKinds = 6;	// P15ck.9: Random, Original, Dawn, Dusk, Night; Random, Clear, Rain, Snow, Fog, Thunderstorm
 constexpr int kMaxWeatherOptions = kMaxWeatherTimes + kMaxWeatherKinds;	// the most options of the Weather stage (the two rows in one list)
+constexpr int kMaxStageOptions = kMaxPlayStageOptions > kMaxWeatherOptions ? kMaxPlayStageOptions : kMaxWeatherOptions;	// P15cz.3: the most options (counts) of any stage: fixed arrays that hold a stage's counts use this
 constexpr float kWeatherSeconds = 10.0f;	// P15ck.9
 constexpr float kTeamSeconds = 10.0f;	// P15cn.1
 constexpr int kMaxNameChars = 23;	// a map name longer than this is not offered (the message holds at most 192 bytes: 6 names, the context and the counts fit)
@@ -80,10 +84,33 @@ struct ZombieKindTally { bool voted; tf_zombie_type::ZombieType type; ZombieKind
 // playVotes[i] / kindVotes[i] = the 0-based pick of voter i (-1 none); only the voters whose play pick is zombieOption count; the most votes wins, a tie at random among the tied kinds (roll in [0, 1))
 ZombieKindTally TallyZombieKind( const int *playVotes, const int *kindVotes, int voters, int zombieOption, float roll );
 const char *ZombieKindWhyName( ZombieKindWhy w );	// "votes", "tie-random", "none"
+
+// ---- P15cz.3: the kind rows of the Play stage (Zombie, Team Deathmatch, Free For All), D3.5 ----
+// the options of the Play stage are the plays, then one kind row per offered play that has kinds, in this order: Zombie (4 kinds), Team Deathmatch (3), Free For All (3). A pick n <= playCount is the
+// play pick, n > playCount the kind pick at the global kind position n - playCount - 1. The context is "<current play name>|<playCount>|<rows>", <rows> = "<play option index>:<kind count>" per row
+// in kind order (Zombie, Team Deathmatch, Free For All), comma separated ("Default|5|4:4,1:3,2:3"); no row: the plain play name.
+struct PlayRow { int playOption; int kindCount; int firstKind; };	// firstKind: the global kind position of the row's first tile (0-based, after the plays)
+struct PlayRows { int playCount = -1; int n = 0; PlayRow row[kMaxKindRows] = { { -1, 0, 0 }, { -1, 0, 0 }, { -1, 0, 0 } }; };
+int KindCountFor( tf_create_server::GamePlay g );	// Zombie 4, Team Deathmatch 3, Free For All 3, else 0
+PlayRows MakePlayRows( const std::vector<tf_create_server::GamePlay> &plays );	// the rows of the offered plays, in the order above
+std::string PlayContext( const std::string &currentPlayName, const PlayRows &rows );	// the three-part context; the plain name when there is no row
+// the context of a Play stage with optionCount options (`options` = the option texts, used to find the Zombie tile of an old two-part context): false for a bad context (the outputs are cleared)
+// also accepts the P15cr.5 two-part context (one Zombie row, kind count from the option count, as PlayKindCount) and a context with no '|' (no row, playCount -1)
+bool ParsePlayRows( const std::string &ctx, int optionCount, const std::vector<std::string> &options, std::string &currentPlayName, PlayRows &rows );
+int RowOfPlay( const PlayRows &rows, int playPick );	// the row index of a 0-based play pick, -1 none
+int RowOfKind( const PlayRows &rows, int kindPos );	// the row index a global kind position lies in, -1 none
+bool PlayVoterDone( int playPick, int kindPos, const PlayRows &rows );	// a play pick, and a kind pick in its row when the play has a row (0-based picks, -1 none; D3.7)
+enum class KindWhy : unsigned char { Votes = 0, TieRandom, None };
+struct KindTally { bool voted; int kind; KindWhy why; int counts[kZombieKinds]; };	// kind: the index within the row
+// the kinds of the voters whose play pick is the row's play; a kind pick outside the row (or none) counts for noPickKind (an index within the row); most votes wins, a tie at random (roll in [0, 1)); voted false with no voter
+KindTally TallyKindRow( const PlayRow &row, const int *playVotes, const int *kindPos, int voters, int noPickKind, float roll );
+const char *KindWhyName( KindWhy w );	// "votes", "tie-random", "none"
+const char *PlayKindName( tf_create_server::GamePlay g, int kind );	// the tile text of a kind (Zombie: Classic ..., Team Deathmatch / Free For All: Default, Gun game, Random); "" when g has no row or kind is out of range
+std::string PlayKindLabel( tf_create_server::GamePlay g, int kind );	// "Team Deathmatch (Gun game)", "Free For All (Random)", "Zombie (Survivor)"; "" when g has no row or kind is out of range
 std::string PlayLabel( tf_create_server::GamePlay g, bool typeVoted, tf_zombie_type::ZombieType t );	// "Zombie (Survivor)" for a Zombie result with a voted type, else the game play name
 // the Show context of a weather result may carry the game play label: "<context>~<play label>" (only a Zombie label with a type, "Zombie (Survivor)"); an empty label leaves the context alone
 std::string WithPlayLabel( const std::string &ctx, const std::string &label );
-std::string SplitPlayLabel( const std::string &ctx, std::string &label );	// the context without the suffix; label "" when there is no known Zombie label after the last '~'
+std::string SplitPlayLabel( const std::string &ctx, std::string &label );	// the context without the suffix; label "" when there is no known Zombie, Team Deathmatch or Free For All label after the last '~'
 
 // ---- P15ck.9: the Weather stage (after the map): two rows of tiles, Time of day and Weather, each with Random ----
 // the offered choices, Random first: times Random, Original, Dawn, Dusk, Night (Ghost and Zombie: Random, Dusk, Night); kinds Random, Clear, Rain, Snow, Fog, Thunderstorm

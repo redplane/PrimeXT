@@ -36,7 +36,7 @@ using tf_map_vote::Stage;
 namespace
 {
 constexpr int kTiles = tf_map_vote::kMaxMapOptions;	// the tiles of the game play and map stages
-constexpr int kSlots = tf_map_vote::kMaxWeatherOptions;	// P15ck.9: the Weather stage has two rows (up to 5 + 6 tiles); the widgets are made for the most
+constexpr int kSlots = tf_map_vote::kMaxStageOptions;	// P15ck.9: the Weather stage has two rows (up to 5 + 6 tiles); P15cz.3: the Play stage up to 5 plays + 10 kind tiles; the widgets are made for the most
 constexpr int kPlayW = 280, kPlayH = 290, kPlayGap = 22, kPlayY = 296, kPlayWNarrow = 232, kPlayGapNarrow = 18, kPlayWFive = 196, kPlayGapFive = 8;	// below the intermission scoreboard (the top 150 units)
 constexpr int kMapW = 280, kMapH = 206, kMapGapX = 22, kMapGapY = 14, kMapY = 296;
 constexpr int kWeatherW = 152, kWeatherH = 138, kWeatherGap = 10, kWeatherRowY0 = 312, kWeatherRowY1 = 506;	// P15ck.9: two rows of tiles, each under its label
@@ -97,7 +97,7 @@ private:
 	void _VidInit() override;
 	void Layout( void );				// tiles for the current stage and options
 	void Refresh( void );				// texts, frames, bar
-	int KindStart( void ) const;			// P15cr.5: the Play stage with the Zombie type row: the number of play tiles (the kind tiles follow), else -1
+	int KindStart( void ) const;			// P15cr.5, P15cz.3: the Play stage with kind rows (Zombie, Team Deathmatch, Free For All): the number of play tiles (the kind tiles follow), else -1
 	void PlayPicks( int &playPick, int &kindPick ) const;	// P15cr.5: this voter's picks (1-based, 0 none) in the Play stage with kinds
 	void RefreshWeather( int timeCount );		// P15ck.9: the tiles of the Weather stage (the first timeCount are the Time of day row)
 	CMenuAction &Mk( CMenuAction &a, const char *text, int x, int y, int w, int h, unsigned int color = 0, unsigned int focus = 0, bool inactive = true, EFontSizes font = QM_SMALLFONT );
@@ -113,13 +113,15 @@ private:
 	std::string m_optionsText;
 	std::string m_ctx;
 	std::vector<std::string> m_options;
+	tf_map_vote::PlayRows m_rows;			// P15cz.3: the kind rows of the Play stage (parsed from the context)
+	std::string m_playName;				// the current game play named by the context
 	int m_shown = 0;				// tiles in use
 	bool m_renderWorldOwned = false;
 	char m_renderWorldSaved[16] = "";
 	int m_shift = 0;
 	HFont m_nameFont = 0, m_nameFontSmall = 0;	// P15ci.1: the small one names the tiles when five game plays are offered
 	int m_nameFontTall = 0, m_nameFontSmallTall = 0;
-	char m_titleText[96] = "", m_ctxText[96] = "", m_barLabel[32] = "", m_hintText[96] = "";
+	char m_titleText[96] = "", m_ctxText[128] = "", m_barLabel[32] = "", m_hintText[96] = "";
 	char m_nameText[kSlots][40] = {}, m_lineText[kSlots][64] = {}, m_countText[kSlots][24] = {};
 	char m_picPath[kSlots][96] = {};
 	bool m_hasPic[kSlots] = {};
@@ -151,7 +153,7 @@ void CTFVoteMenu::_Init()
 {
 	Mk( m_title, m_titleText, 112, 152, 800, 48, 0, 0, true, QM_BIGFONT );
 	m_title.colorBase = st::Amber();
-	Mk( m_context, m_ctxText, 112, 202, 800, 30, 0, 0, true );
+	Mk( m_context, m_ctxText, 12, 202, 1000, 30, 0, 0, true );	// P15cz.3: wide enough for "Team Deathmatch (Gun game)   Time of day: Random   Weather: Random   Your team: Special Force"
 	m_context.colorBase = st::Dim();
 	Mk( m_barTrack, "", kBarX, kBarY, kBarW, kBarH, st::Graphite(), st::Graphite());
 	Mk( m_barFill, "", kBarX, kBarY, kBarW, kBarH, st::TabOn(), st::TabOn());
@@ -299,6 +301,8 @@ void CTFVoteMenu::Poll( void )
 		std::vector<std::string> all = tf_map_vote::SplitOptions( opts );
 		m_ctx = all.empty() ? "" : all[0];
 		m_options.assign( all.begin() + ( all.empty() ? 0 : 1 ), all.end());
+		if( !tf_map_vote::ParsePlayRows( m_ctx, (int)m_options.size(), m_options, m_playName, m_rows ))
+			m_rows = tf_map_vote::PlayRows();	// a bad context: no kind row
 	}
 	Layout();
 	Refresh();
@@ -308,11 +312,7 @@ int CTFVoteMenu::KindStart( void ) const
 {
 	if( m_state.stage != Stage::Play )
 		return -1;
-	std::string name;
-	int count = -1;
-	if( !tf_map_vote::ParsePlayContext( m_ctx, name, count ) || count < 0 || tf_map_vote::PlayKindCount( count, (int)m_options.size()) == 0)
-		return -1;
-	return count;
+	return m_rows.n > 0 && m_rows.playCount >= 0 && m_rows.playCount <= (int)m_options.size() ? m_rows.playCount : -1;
 }
 
 void CTFVoteMenu::PlayPicks( int &playPick, int &kindPick ) const
@@ -327,15 +327,9 @@ void CTFVoteMenu::Layout( void )
 	const bool kinds = kindStart >= 0;
 	const int n = std::min( (int)m_options.size(), weather || kinds ? kSlots : kTiles );
 	const int np = kinds ? kindStart : n;	// the big tiles of the Play stage (the kind tiles are small)
-	int zombieTile = -1, playPick = 0, kindPick = 0;
+	int playPick = 0, kindPick = 0;
 	if( kinds )
-	{
-		for( int i = 0; i < kindStart; i++ )
-			if( m_options[i] == tf_create_server::GamePlayName( tf_create_server::GamePlay::Zombie ))
-				zombieTile = i;
 		PlayPicks( playPick, kindPick );
-	}
-	const bool zombiePicked = kinds && zombieTile >= 0 && playPick == zombieTile + 1;
 	m_shown = n;
 	const bool team = m_state.stage == Stage::Team;	// P15cn.1: three big tiles, laid out like the game play stage
 	const bool play = m_state.stage == Stage::Play || team;
@@ -359,18 +353,20 @@ void CTFVoteMenu::Layout( void )
 		const bool on = i < n;
 		int x = 0, y = 0, w = 0, h = 0;
 		const bool kindTile = kinds && i >= np;	// P15cr.5
+		const int kindRow = kindTile ? tf_map_vote::RowOfKind( m_rows, i - np ) : -1;	// P15cz.3: the row this kind tile belongs to
+		const tf_map_vote::PlayRow row = kindRow >= 0 ? m_rows.row[kindRow] : tf_map_vote::PlayRow{ -1, 1, 0 };
 		if( kindTile )
 		{
-			// the second row, centred under the Zombie tile (kept inside the screen), shown once this voter picked Zombie
+			// the second row, centred under its play's tile (Zombie, Team Deathmatch or Free For All; kept inside the screen), shown once this voter picked that play
 			const int pw = np > 4 ? kPlayWFive : ( np > 3 ? kPlayWNarrow : kPlayW );
 			const int gap = np > 4 ? kPlayGapFive : ( np > 3 ? kPlayGapNarrow : kPlayGap );
 			const int totalPlay = np * pw + ( np - 1 ) * gap;
-			const int zx = ( 1024 - totalPlay ) / 2 + std::max( zombieTile, 0 ) * ( pw + gap ) + pw / 2;
-			const int nk = std::max( 1, (int)m_options.size() - np );	// P15cs.5: the kinds the server sent
+			const int zx = ( 1024 - totalPlay ) / 2 + std::max( row.playOption, 0 ) * ( pw + gap ) + pw / 2;
+			const int nk = std::max( 1, row.kindCount );	// P15cs.5, P15cz.3: the kinds of this row
 			const int rowW = nk * kKindW + ( nk - 1 ) * kKindGap;
 			const int x0 = std::max( 6, std::min( zx - rowW / 2, 1024 - rowW - 6 ));
 			w = kKindW; h = kKindH;
-			x = x0 + ( i - np ) * ( kKindW + kKindGap );
+			x = x0 + ( i - np - row.firstKind ) * ( kKindW + kKindGap );
 			y = kKindY;
 		}
 		else if( weather )
@@ -407,7 +403,7 @@ void CTFVoteMenu::Layout( void )
 			x = ( 1024 - total ) / 2 + ( i % 3 ) * ( kMapW + kMapGapX );
 			y = kMapY + ( i / 3 ) * ( kMapH + kMapGapY );
 		}
-		const bool visible = on && ( !show || i == m_state.winner - 1 ) && ( !kindTile || zombiePicked );
+		const bool visible = on && ( !show || i == m_state.winner - 1 ) && ( !kindTile || ( kindRow >= 0 && playPick == row.playOption + 1 ));
 		const int picH = ( play || weather ) ? 0 : ( show ? 190 : 90 );
 		const int nameY = kindTile ? y + 8 : y + ( weather ? 40 : play ? 56 : ( show ? 206 : 100 ));
 		const int lineY = nameY + ( play ? 66 : ( show ? 46 : 40 ));
@@ -472,9 +468,12 @@ void CTFVoteMenu::Refresh( void )
 		if( kindStart >= 0 && kindPick == 0 )
 		{
 			for( int i = 0; i < kindStart; i++ )
-				if( m_options[i] == tf_create_server::GamePlayName( tf_create_server::GamePlay::Zombie ) && playPick == i + 1 )
+				if( playPick == i + 1 && tf_map_vote::RowOfPlay( m_rows, i ) >= 0 )
 				{
-					snprintf( m_hintText, sizeof( m_hintText ), "Zombie: pick Classic, Survivor, Nemesis or Mix (no pick counts for Mix)." );
+					if( m_options[i] == tf_create_server::GamePlayName( tf_create_server::GamePlay::Zombie ))
+						snprintf( m_hintText, sizeof( m_hintText ), "Zombie: pick Classic, Survivor, Nemesis or Mix (no pick counts for Mix)." );
+					else	// P15cz.3: Team Deathmatch and Free For All
+						snprintf( m_hintText, sizeof( m_hintText ), "%s: pick Default, Gun game or Random (no pick counts for Random).", m_options[i].c_str());
 					m_hint.szName = m_hintText;
 				}
 		}
@@ -506,7 +505,7 @@ void CTFVoteMenu::Refresh( void )
 			snprintf( m_lineText[i], sizeof( m_lineText[i] ), "%s", TeamLine( i, teamPlay ));
 		else if( play )
 		{
-			const int p = PlayIndex( m_options[i] );
+			const int p = kindStart >= 0 && i >= kindStart ? -1 : PlayIndex( m_options[i] );	// P15cz.3: a kind tile called "Default" is not the Default play: no description
 			snprintf( m_lineText[i], sizeof( m_lineText[i] ), "%s", p >= 0 ? Describe( p ) : "" );
 		}
 		else

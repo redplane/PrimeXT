@@ -13,6 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <vector>
 #include "tf_weather_choice.h"
 #include "tf_zombie_type.h"
+#include "tf_deathmatch_type.h"
 
 namespace tf_create_server
 {
@@ -112,18 +113,22 @@ struct GameForm { std::string room; GamePlay play; std::string map; int target; 
 	tf_weather_choice::HostKind weather = tf_weather_choice::HostKind::Random;	// P15ck.8: the Weather row
 	tf_weather_choice::HostTime weatherTime = tf_weather_choice::HostTime::Random;	// P15ck.8: the Time of day row
 	BotChat botChat = kDefaultBotChat;	// P15co.5: the Bot chat row
-	tf_zombie_type::ZombieType zombieType = tf_zombie_type::kDefaultType; };	// P15cr.5: the Zombie type row (only meaningful for the Zombie game play)
+	tf_zombie_type::ZombieType zombieType = tf_zombie_type::kDefaultType;	// P15cr.5: the Zombie type row (only meaningful for the Zombie game play)
+	tf_deathmatch_type::DeathmatchType deathmatchType = tf_deathmatch_type::kDefaultType; };	// P15cz.3: the Sub game play row (only meaningful for Team Deathmatch and Free For All)
 struct Setting { std::string name, value; };
 struct GamePlan { StartPlan base; GamePlay play; int roundSeconds; int kills; int matchMinutes; bool fillBots; int botDifficulty; Spectate spectate; std::vector<Setting> settings;
 	bool autoKickBots;	// P15ca.21: true whenever fillBots is false (the setting is always sent)
 	std::vector<Setting> weather;	// P15ck.8: tf_weather and tf_weather_time (always both; Off still sends both), executed after `settings`; kept apart so `settings` (8 names, spectate last) is unchanged
 	Setting botChat;	// P15co.5: tf_bot_chat <on|plans|off>, executed with the weather (kept apart from `settings` like `weather`)
-	Setting zombieType; };	// P15cr.5: tf_zombie_type <classic|survivor|mix>, always filled (classic for a non-Zombie form), executed with the weather
+	Setting zombieType;	// P15cr.5: tf_zombie_type <classic|survivor|mix>, always filled (classic for a non-Zombie form), executed with the weather
+	Setting deathmatchType; };	// P15cz.3: tf_deathmatch_type <default|gungame|random>, always filled (default for a game play that has no Sub game play row), executed with the weather
 // NoMap, MapNotForPlay, BadPassword, BadRoundTime (round game plays only); Ok fills `out`: `base` (as Plan) and `settings`, the server cvars to set, in order, after the listen-server config
 StartCheck PlanGame( const GameForm &f, bool mapInstalled, GamePlan &out );
 
 // P15cr.5: the Zombie type row (Classic / Survivor / Mix, the host setting tf_zombie_type) is shown only when the game play is Zombie
 bool ZombieTypeRowShown( GamePlay g );
+// P15cz.3: the Sub game play row (Default / Gun game / Random, the host setting tf_deathmatch_type) is shown only for Team Deathmatch and Free For All (it takes the slot of the Zombie type row, the two are never shown together)
+bool DeathmatchTypeRowShown( GamePlay g );
 
 // ---- P15ck.8: the Weather and Time of day rows ----
 // the ordered lists the rows offer: every choice, except Ghost and Zombie (the dark family) which never offer Snow, Original or Dawn (tf_weather_choice::OfferedInDark)

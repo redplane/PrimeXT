@@ -21,6 +21,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "DropDown.h"
 #include "Switch.h"
 #include "Table.h"
+#include "FontManager.h"
+#include "FontRenderer.h"
 #include "PicButton.h"
 #include "YesNoMessageBox.h"
 #include "ModHooks.h"
@@ -138,6 +140,8 @@ public:
 private:
 	void _Init() override;
 	void _VidInit() override;
+	HFont m_tableFont = 0;	// P15cz.3
+	int m_tableFontTall = 0;
 
 	void Rebuild( void );
 	void LoadLists( void );
@@ -330,9 +334,9 @@ void CTFJoinServerMenu::_Init( void )
 	table.SetCharSize( QM_SMALLFONT );
 	table.SetupColumn( COL_LOCK, nullptr, 32.0f, true );
 	table.SetupColumn( COL_FAV, nullptr, 32.0f, true );
-	table.SetupColumn( COL_NAME, "Name", 0.29f );
-	table.SetupColumn( COL_MODE, "Mode", 0.385f );
-	table.SetupColumn( COL_MAP, "Map", 0.22f );
+	table.SetupColumn( COL_NAME, "Name", 0.22f );
+	table.SetupColumn( COL_MODE, "Mode", 0.50f );	// P15cz.3: wide enough for "Team Deathmatch (Gun game)" in the list font
+	table.SetupColumn( COL_MAP, "Map", 0.18f );
 	table.SetupColumn( COL_VERSION, "Version", 64.0f, true );
 	table.SetupColumn( COL_PLAYERS, "Players", 72.0f, true );
 	table.SetupColumn( COL_PING, "Ping", 76.0f, true );
@@ -400,6 +404,14 @@ void CTFJoinServerMenu::_VidInit( void )
 	teamLabel.SetRect( 640, 255, 70, 28 );
 	teamChoice.SetRect( 715, 255, 220, 28 );
 	table.SetRect( 270, 295, 730, 380 );
+	// P15cz.3: the list's own font, a fifth smaller than the menu's small font, so "Team Deathmatch (Gun game)" fits the Mode column (the row height stays)
+	const int tall = (int)( 16 * uiStatic.scaleY );
+	if( !g_FontMgr->GetIFontFromHandle( m_tableFont ) || m_tableFontTall != tall )
+	{
+		m_tableFont = CFontBuilder( "Trebuchet MS", tall, 500 ).Create();
+		m_tableFontTall = tall;
+	}
+	table.font = m_tableFont;
 	note.SetRect( 270, 685, 730, 28 );
 }
 
