@@ -16,7 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_bot_flank_server
 {
-enum class Role : unsigned char { None = 0, Route, Wave1, Wave2, Leader, Escort, Flanker, Rescuer, Attacker };	// P15ct.5: Leader, Escort and Flanker are the roles of the escort plan of a hostage round
+enum class Role : unsigned char { None = 0, Route, Wave1, Wave2, Leader, Escort, Flanker, Rescuer, Attacker, Guard };	// P15ct.5: Leader, Escort and Flanker are the roles of the escort plan of a hostage round
 const char *RoleName( Role r );
 enum class Objective : unsigned char { None = 0, Hostages, Bomb, Escort };	// P15ct.5: Escort = a hostage round (the plan goes from the hostages to the zone); Hostages = the P15cq.10 routes to the hostages (only with tf_dev_rebel_old / tf_dev_sf_old)
 
@@ -64,12 +64,21 @@ tf_bot_escort::RouteState RouteStateOf( int group, int route );
 float RescuerToZone( int group );	// the nearest rescuer with followers of that group: his straight distance to the zone (-1 none)
 bool RescuerAlong( int group, int route, float &along );		// a rescuer with followers within 10 m of that route: his progress along it (u from the hostage end)
 const char *RoleNameOf( int slot );	// "rescuer" "attacker" "leader" ... for the log lines
+// ---- P15cx.6 (H173 to H175): guards, the rescuers' anchor, the old mode ----
+bool RescueOld( void );			// tf_dev_rescue_old 1 (test build only): tasks 69 to 72 as merged (no guards, no leash, the 20 s wait, the old collect); the real game is always false
+bool GuardsOn( void );			// Rescuing() and not RescueOld(): the new rescue rules (fixes 1 to 3, H173, H174, H175) are on
+bool IsGuard( int slot );
+int GuardOf( int slot );		// the rescuer (player slot) this guard covers, 0 none
+bool RescuerGroupDist( int slot, const Vector &feet, float &dist );	// the distance to the nearest hostage of his group that nobody leads or that he leads (false: none)
+bool RescuerAnchor( int slot, Vector &out );	// the place a rescuer stays near before he leads: the centre of the living hostages of his group that nobody leads (false: none)
+bool GuardAnchor( int guardSlot, Vector &out, bool &leading, int &rescuerSlot );	// the group the guard covers: the rescuer's place while he leads, else the centre of his group's hostages
 #ifdef TF_DEV_TESTS
 bool SfOld( void );			// tf_dev_sf_old 1: the Special Force bots of a hostage round play as before P15ct.5 (the "before" of the before / after evidence)
 #endif
 #ifdef TF_DEV_TESTS
 void DevForcePush( tf_bot_flank::PushWhy why );	// tf_test_bot_flank
 void DevForgetPlan( void );
+void DevForceRouteState( int state );	// P15cx.6 (tf_test_bot_hostage route-force): every route on the board takes this tf_bot_escort::RouteState (-1 = the real facts)
 void DevSeedRecord( int group, int cand, float used, float rescued, float lost );	// tf_dev_route_learn_seed: the record of a candidate route (the plan of the next round reads it)
 void DevPrintRecords( void );		// tf_dev_route_learn_print: every candidate's record, value and score
 bool DevRoute( int slot, int &group, int &cand );				// the next Frame makes a new plan

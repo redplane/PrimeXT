@@ -828,6 +828,8 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 			m_oppKey = -1;
 		return;
 	}
+	if( !RoleMayThrowAt( o.pos ))
+		return;		// P15cx.6 (H173, H175): a rescuer before he leads throws nothing; a guard only at an enemy within 20 m of the group
 	// P15cj.1 (D9, D11): a living ghost's flashbang is for the approach (the forced GhostCharge throw), never spent on a hunt or a route; a flashbang at a target that is immune to it (a living ghost) is wasted
 	const bool ghostThrower = tf_ghost_server::IsGhost( pl );
 	const bool forced = ghostThrower && o.kind == Opportunity::GhostCharge;

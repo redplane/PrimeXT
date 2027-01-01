@@ -370,6 +370,13 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 	for( int i = 0; i < m_pc.seenCount && n < 8; i++ )
 	{
 		const SeenInfo &s = m_pc.seen[i];
+		if( m_rescueLeash || m_role == Role::GuardRescue )
+		{
+			// P15cx.6 (H173, H175): a rescuer before he leads and a guard fight only what is near them or the hostages (or what just hit them)
+			const Entry *le = m_mem.LastKnown( s.ent );
+			if( le && !RoleAllowsTarget( Vector( le->pos.x, le->pos.y, le->pos.z ), s.dist ))
+				continue;
+		}
 		ti[n] = TargetInfo{ s.ent, s.dist, s.facingMe, s.shooting, s.carriesC4, false, vipEnt > 0 && s.ent == vipEnt };
 		if( s.shieldCarry != 0 )
 		{
@@ -519,7 +526,7 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 		if( m_tasks.Has( TaskId::FightEnemy ) && now - m_targetLostAt > fmaxf( row.reaction * 3.0f, LastSeenWindow( m_difficulty )))
 		{
 			m_tasks.Remove( TaskId::FightEnemy );		// lost for 3 x reaction: hunt the last known position
-			if( m_huntUntil > now && !ZombieHolder())		// P15ci.5: a holder returns to its spot
+			if( m_huntUntil > now && !ZombieHolder() && !RescueNoHunt())		// P15ci.5: a holder returns to its spot; P15cx.6: a leashed rescuer or a guard never hunts
 				m_tasks.Push( TaskStack::Make( TaskId::HuntEnemy ));
 		}
 		// a bot on a mission task does not wander off after every noise (the carrier, the escort, the defuser, the searcher)
