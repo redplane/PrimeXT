@@ -104,6 +104,31 @@ std::string LoadoutList( const tf_loadout_choice::Loadout &l, bool primaryAndSec
 LoadoutNoteTexts LoadoutNotes( const LoadoutFacts &f )
 {
 	LoadoutNoteTexts t;
+	if( f.outcome == ApplyOutcome::ProfileSame )	// P15da.1
+	{
+		t.self = "Same profile: nothing changed";
+		return t;
+	}
+	if( f.outcome == ApplyOutcome::ProfileRefused )
+	{
+		t.self = f.refusal ? f.refusal : "";
+		if( (int)t.self.size() > tf_chat::kMaxNoteText )
+			t.self.resize( tf_chat::kMaxNoteText );
+		return t;
+	}
+	if( f.outcome == ApplyOutcome::ProfileNextSpawn )
+	{
+		char left[48];
+		snprintf( left, sizeof( left ), "%d change%s left on this map", f.changesLeft, f.changesLeft == 1 ? "" : "s" );
+		t.self = std::string( "Profile changed (" ) + left + ")";
+		if( f.inUse )
+			t.self += ".";
+		else if( f.number >= 1 && f.number <= 3 )
+			t.self += std::string( ". Its Loadout " ) + (char)( '0' + f.number ) + " will be used at your next spawn";
+		else
+			t.self += ". Its loadout will be used at your next spawn";
+		return t;
+	}
 	if( f.outcome == ApplyOutcome::Ignored || f.outcome == ApplyOutcome::Same )
 		return t;	// the double confirm, or the loadout already in use: no note
 	const bool known = f.number >= 1 && f.number <= 3;

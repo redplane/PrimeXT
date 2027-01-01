@@ -75,6 +75,8 @@ int gmsgStatusIcon = 0;
 int gmsgSetupBones = 0;
 int gmsgPostFxSettings = 0;
 int gmsgTFLoadout = 0;
+int gmsgTFLoadProf = 0;
+int gmsgTFLoadSet = 0;
 int gmsgTFChat = 0;
 int gmsgTFChatRoster = 0;
 int gmsgTFVote = 0;
@@ -127,6 +129,8 @@ void LinkUserMessages()
 	gmsgTFSpec = REG_USER_MSG("TFSpec", 4);	// P15ca.15: byte view (tf_spectate_rules::View), byte target (0 none), byte setting (0 team, 1 all, 2 free), byte target health
 	gmsgTFKillcam = REG_USER_MSG("TFKillcam", -1);	// P15ca.14: byte MsgType, then the body of game_shared/tf_killcam.h
 	gmsgTFKillMark = REG_USER_MSG("TFKillMark", 1);	// P15ca.6: byte tf_kill_mark::Mark (the kill mark image of the killer, the planter or the defuser)
+	gmsgTFLoadProf = REG_USER_MSG("TFLoadProf", 6);	// P15da.1: byte changes left, byte event (tf_loadout_lock::ProfileEvent), byte refusal (Refusal), byte flags (1 Gun game, 2 a set is registered, 4 applied now, 8 kept for the next spawn), short tag of the registered set
+	gmsgTFLoadSet = REG_USER_MSG("TFLoadSet", -1);	// P15da.1: byte index 0..2, byte selected 0..2, string wire (one of the three registered loadouts)
 	gmsgTFLoadout = REG_USER_MSG("TFLoadout", 4);	// P15aq.3: byte verdict (tf_loadout_choice::Verdict), byte event (Status, Applied, Refused), short tag of the wire in use (0 = none)
 	gmsgTFVote = REG_USER_MSG("TFVote", -1);	// P15ca.17: see game_shared/tf_map_vote.h (byte stage, byte seconds x 4, byte my vote, byte winner, byte N, N counts, [strings])
 	gmsgTFChat = REG_USER_MSG("TFChat", -1);	// P15co.1: see game_shared/tf_chat.h (byte kind, byte flags, byte slot, long chat id, byte team, string name, string text)

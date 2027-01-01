@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules/gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "tf_loadout_server.h"
+#include "tf_loadout_lock_test.h"
 #include "tf_server_switch.h"
 #include "tf_vip_server.h"
 #include "bot/tf_bot_manager.h"
@@ -644,7 +645,7 @@ void Cmd_f( void )
 	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_loadout <client#> <full|beretta|p228|partial|empty|strip|shared|serbu|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots|gren-count|gren-max|gren-old-wire|gren-bad-count|gren-pickup-human|gren-melee-map|gren-vip|gren-bot|budget-ok|budget-over-kick|budget-connect-refuse|budget-bot|draw-after-last-grenade|draw-after-retire-pending|draw-after-drop|no-force-own-switch|no-force-spawn|scope-nesting|change-during-draw|change-same-primary|change-to-knife-only|change-refused|change-same|mags-spawn|mags-shared|mags-limit|mags-pickup|mags-bot|mags-cleared|mags-vip|mags-wide|mags-hud-ak|mags-hud-shared|mags-hud-wide|packs-spawn|packs-shared|packs-nogun|packs-cleared-melee|packs-cleared-ban|packs-death|packs-old-wire|packs-budget|packs-apply|packs-vip|packs-bots|packs-hud-bought|packs-hud-wide|floors>\n" );
+		ALERT( at_console, "usage: tf_test_loadout <client#> <full|beretta|p228|partial|empty|strip|shared|serbu|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots|gren-count|gren-max|gren-old-wire|gren-bad-count|gren-pickup-human|gren-melee-map|gren-vip|gren-bot|budget-ok|budget-over-kick|budget-connect-refuse|budget-bot|draw-after-last-grenade|draw-after-retire-pending|draw-after-drop|no-force-own-switch|no-force-spawn|scope-nesting|change-during-draw|change-same-primary|change-to-knife-only|change-refused|change-same|mags-spawn|mags-shared|mags-limit|mags-pickup|mags-bot|mags-cleared|mags-vip|mags-wide|mags-hud-ak|mags-hud-shared|mags-hud-wide|packs-spawn|packs-shared|packs-nogun|packs-cleared-melee|packs-cleared-ban|packs-death|packs-old-wire|packs-budget|packs-apply|packs-vip|packs-bots|packs-hud-bought|packs-hud-wide|floors|profile-register|profile-change|profile-same|profile-limit|profile-invalid|profile-malformed|profile-lock-userinfo|profile-lock-apply|profile-now|profile-next-spawn|profile-reconnect|profile-clash|profile-mapchange|profile-gungame|profile-legacy|profile-bot|profile-rounds|profile-notes>\n" );
 		return;
 	}
 	CBasePlayer *pl = Client( 1 );
@@ -2165,6 +2166,14 @@ void Cmd_f( void )
 	}
 	else if( RunFloorsStage( pl, stage, r ))
 	{
+	}
+	else if( !strncmp( stage, "profile-", 8 ))	// P15da.1: the server's profile lock (server/tf_loadout_lock_test.cpp)
+	{
+		bool ok = true;
+		char why[400] = "";
+		tf_loadout_lock_test::Run( pl, stage, rules, &ok, why, sizeof( why ));
+		if( !ok )
+			r.Fail( "%s", why );
 	}
 	else
 	{

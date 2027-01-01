@@ -31,6 +31,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_chat_server.h"
 #include "tf_magazines_server.h"
 #include "tf_gungame_server.h"
+#include "tf_loadout_lock_server.h"
 #include "weapons/tf_ammo_packs.h"
 #include <string.h>
 #include <stdio.h>
@@ -250,7 +251,7 @@ tf_map_loadout::MapRule CurrentMapRule( void )
 }
 
 #ifdef TF_DEV_TESTS
-void RegisterDevCvar( void ) { CVAR_REGISTER( &tf_dev_melee_only ); CVAR_REGISTER( &tf_dev_loadout_kick ); }
+void RegisterDevCvar( void ) { CVAR_REGISTER( &tf_dev_melee_only ); CVAR_REGISTER( &tf_dev_loadout_kick ); tf_loadout_lock_server::RegisterDevCvar(); }
 #endif
 
 void SetSpawnReason( const char *why, int round )
@@ -318,29 +319,61 @@ static bool EnforceValid( CBasePlayer *pl, const char *source )
 	return true;
 }
 
+// the store part of OnUserInfo: the raw value, its parse and the parse's notices
+static void StoreWire( CBasePlayer *pl, const char *wire, const char *source )
+{
+	if( !source )
+		source = "userinfo";
+	PlayerState &st = pl->m_tfLoadout;
+	st.rawLen = (int)strlen( wire );
+	snprintf( st.raw, sizeof( st.raw ), "%s", wire );	// cut to 79 characters
+	st.parsed = ParseWire( wire, IsKnownWeapon );
+	st.noticePending = ( st.parsed.malformed != Malformed::None ) || st.parsed.rejectCount > 0;
+
+	LogParsed( pl, source ? source : "userinfo" );
+}
+
+static bool SameAsStored( CBasePlayer *pl, const char *wire )
+{
+	const PlayerState &st = pl->m_tfLoadout;
+	return st.rawLen == (int)strlen( wire ) && !strncmp( st.raw, wire, sizeof( st.raw ) - 1 );
+}
+
 void OnUserInfo( CBasePlayer *pl, const char *wire, const char *source )
 {
 	if( !pl || IsBotPlayer( pl ))	// a bot never has a loadout
 		return;
 	if( !wire )
 		wire = "";
-	PlayerState &st = pl->m_tfLoadout;
-	const int len = (int)strlen( wire );
-	if( st.rawLen == len && !strncmp( st.raw, wire, sizeof( st.raw ) - 1 ))
+#ifdef TF_DEV_TESTS
+	if( source && !strcmp( source, "test" ))
+		tf_loadout_lock_server::TestSuspend( pl );	// P15da.1: the older stages set raw wires: the lock is off for him until his next tf_loadout_profile
+#endif
+	if( SameAsStored( pl, wire ))
 		return;		// unchanged (spam costs a compare)
-
-	st.rawLen = len;
-	snprintf( st.raw, sizeof( st.raw ), "%s", wire );	// cut to 79 characters
-	st.parsed = ParseWire( wire, IsKnownWeapon );
-	st.noticePending = ( st.parsed.malformed != Malformed::None ) || st.parsed.rejectCount > 0;
-
-	LogParsed( pl, source ? source : "userinfo" );
+	// P15da.1: a connected player with a registered profile uses only its three loadouts; any other value is ignored (his current loadout is kept, nobody is kicked)
+	if( source && ( !strcmp( source, "userinfo" ) || !strcmp( source, "spawn" )) && !tf_loadout_lock_server::Allows( pl, wire, source ))
+		return;
+	StoreWire( pl, wire, source );
 
 	if( source && ( !strcmp( source, "userinfo" ) || !strcmp( source, "apply" )) && EnforceValid( pl, source ))
 		return;
+	if( source && !strcmp( source, "userinfo" ) )
+		tf_loadout_lock_server::NoteInSetWire( pl, wire );
 
 	if( source && !strcmp( source, "userinfo" ) && pl->IsAlive() && !IsBotPlayer( pl ))
 		PrintNotices( pl );
+}
+
+void SetFromProfile( CBasePlayer *pl, const char *wire )
+{
+	if( !pl || IsBotPlayer( pl ))
+		return;
+	if( !wire )
+		wire = "";
+	if( SameAsStored( pl, wire ))
+		return;
+	StoreWire( pl, wire, "profile" );
 }
 
 int Strip( CBasePlayer *pl, const char *why )
@@ -568,6 +601,7 @@ void PlayerSpawn( CBasePlayer *pl, bool keepCarried )
 
 	// the client's value is already in the info buffer at the first spawn (ClientUserInfoChanged returns early before the entity exists)
 	char *info = g_engfuncs.pfnGetInfoKeyBuffer( pl->edict());
+	tf_loadout_lock_server::EntryFor( pl );	// P15da.1: a player who came back to this map gets his registered profile first (the userinfo value is then checked against it)
 	OnUserInfo( pl, info ? g_engfuncs.pfnInfoKeyValue( info, kUserInfoKey ) : "", "spawn" );
 	if( EnforceValid( pl, "spawn" ))	// P15bv.5: a loadout that became invalid before his first spawn (the connect check saw no value yet) never equips: he is told why and kicked
 		return;
@@ -577,6 +611,7 @@ void PlayerSpawn( CBasePlayer *pl, bool keepCarried )
 		tf_vip_server::EquipKit( pl, g_reason );	// his own profile is parsed (the log) but not given
 	else
 		Equip( pl, g_reason );
+	tf_loadout_lock_server::OnSpawn( pl );	// P15da.1: his changes left and the registered profile go to a client that registered; the legacy timer starts
 }
 
 void OnRestore( CBasePlayer *pl )
@@ -644,6 +679,7 @@ void ThinkStatus( CBasePlayer *pl )
 	if( !pl || IsBotPlayer( pl ) || gpGlobals->time < pl->m_flTfNextStatus )
 		return;
 	pl->m_flTfNextStatus = gpGlobals->time + kStatusInterval;
+	tf_loadout_lock_server::Think( pl );	// P15da.1
 	if( (int)CurrentVerdict( pl ) != pl->m_iTfVerdictSent )
 		SendStatus( pl, Event::Status );
 }
@@ -704,18 +740,43 @@ bool ClientCommand( CBasePlayer *pl, const char *cmd )
 {
 	if( !cmd )
 		return false;
+	if( !strcmp( cmd, "tf_loadout_profile" ))	// P15da.1: tf_loadout_profile <v> "<wire1>" "<wire2>" "<wire3>" <selected 1-3>
+	{
+		const char *argv[8] = {};
+		const int argc = CMD_ARGC() < 8 ? CMD_ARGC() : 8;
+		for( int i = 0; i < argc; i++ )
+			argv[i] = CMD_ARGV( i );
+		tf_loadout_lock_server::Receive( pl, CMD_ARGC() > 8 ? 8 : argc, argv );
+		return true;
+	}
 	if( !strcmp( cmd, "tf_loadout_status" ))
 	{
 		if( !IsBotPlayer( pl ))
+		{
 			SendStatus( pl, Event::Status );
+			tf_loadout_lock_server::SendState( pl, tf_loadout_lock::ProfileEvent::Status, tf_loadout_lock::Refusal::None, 0 );	// P15da.1: the screen opening asks
+		}
 		return true;
 	}
 	if( !strcmp( cmd, "tf_loadout_apply" ))
 	{
-		Apply( pl, CMD_ARGC() > 1 ? CMD_ARGV( 1 ) : "", nullptr, CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 0 );	// P15co.4: the optional second argument is the loadout number
+		ApplyCommand( pl, CMD_ARGC() > 1 ? CMD_ARGV( 1 ) : "", CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 0 );	// P15co.4: the optional second argument is the loadout number
 		return true;
 	}
 	return false;
+}
+
+void ApplyCommand( CBasePlayer *pl, const char *wire, int loadoutNumber )
+{
+	if( !IsBotPlayer( pl ) && !tf_loadout_lock_server::Allows( pl, wire, "apply" ))	// P15da.1: not one of the three registered loadouts: ignored, his own is kept, nobody is kicked
+	{
+		SendStatus( pl, Event::Status );
+		tf_loadout_lock_server::SendState( pl, tf_loadout_lock::ProfileEvent::Status, tf_loadout_lock::Refusal::None, 0 );
+		return;
+	}
+	const ApplyResult res = Apply( pl, wire, nullptr, loadoutNumber );
+	if( res != ApplyResult::Ignored )
+		tf_loadout_lock_server::NoteInSetWire( pl, wire );	// AC8: a tab of the registered profile, never counted
 }
 
 }

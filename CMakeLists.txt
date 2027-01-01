@@ -184,6 +184,7 @@ if(BUILD_MENU)
 		"${CMAKE_SOURCE_DIR}/game_shared/weapons/tf_ammo_packs.cpp"	# P15cu.7: the ammo pack table (task 55 shows the packs in the menu)
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_version.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_choice.cpp"
+		"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_lock.cpp"	# P15da.1
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_profile.cpp")
 	target_include_directories(menu PRIVATE "${CMAKE_SOURCE_DIR}/menu" "${CMAKE_SOURCE_DIR}/game_shared")
 	target_link_libraries(menu PRIVATE rapidjson)
