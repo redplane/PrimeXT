@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_killcam_gate.h"
 #include "tf_occlusion.h"
 #include "tf_killcam.h"
+#include "tf_attach_server.h"
 #include "tf_teams.h"
 #include "tf_spectate.h"
 #include "weapons/awp.h"
@@ -282,6 +283,7 @@ void Record( CBasePlayer *p, int i, float now )
 		const float fv = p->pev->fov;
 		s.fov = (unsigned char)( fv <= 0.0f ? 0 : ( fv >= 255.0f ? 255 : (int)( fv + 0.5f )));
 		s.weaponId = (unsigned char)( p->m_pActiveItem ? p->m_pActiveItem->iWeaponID() : 0 );
+		s.attach = (unsigned char)( p->m_pActiveItem ? tf_attach_server::ScopeOf( p->m_pActiveItem ) : tf_weapon_attach::ItemId::None );	// P15db.4
 		s.onGround = ( p->pev->flags & FL_ONGROUND ) != 0;
 	}
 #ifdef TF_DEV_TESTS

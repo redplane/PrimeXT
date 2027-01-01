@@ -21,4 +21,6 @@ namespace tf_attach_server
 bool Mount( CBasePlayer *pl, CBasePlayerItem *item, const tf_weapon_attach::Mounted &m, const char *why );
 void LogPickup( CBasePlayer *pl, CBasePlayerItem *item );	// AddToPlayer of a gun that carries an item: "TFATTACH set ... why=pickup"
 tf_weapon_attach::Mounted MountedOn( CBasePlayerItem *item );	// what the instance carries (empty for a non-gun)
+tf_weapon_attach::ItemId ScopeOf( CBasePlayerItem *item );	// P15db.4: the Scope item the instance carries (None for a non-gun)
+void PrecacheModels( void );	// P15db.4: PRECACHE_MODEL of the view and the player model of every attachment item (once per map, single-player too)
 }

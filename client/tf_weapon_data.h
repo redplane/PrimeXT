@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_weapon_data_parse.h"
 #include "weapons/tf_back_weapon.h"
 #include "weapons/tf_ground_weapon.h"
+#include "weapons/tf_attach_fit.h"
 
 namespace tf_weapon_data
 {
@@ -33,6 +34,12 @@ bool SaveBackRow( const char *className, const tf_back_weapon::Placement &row, c
 int LoadAllGround( bool keepPrevious, char *summary, int summarySize );
 // Writes the ground row of a weapon to data/weapons/<className>.json in the game directory, preserving every other key (dev tooling).
 bool SaveGroundRow( const char *className, const tf_ground_weapon::Row &row, char *pathOut, int pathSize );
+
+// P15db.4: loads the "mounts.scope" rows of the guns that take an attachment (the six of tf_weapon_attach) into tf_attach_fit. A missing file or row = zero (the ACOG exactly on the bone);
+// with `keepPrevious` (a reload) the row of a file that fails is kept. Returns the number of problems.
+int LoadAllMounts( bool keepPrevious, char *summary, int summarySize );
+// Writes one of the two mount rows ( which = "view" or "player" ) of a gun to data/weapons/<className>.json in the game directory, keeping every other key (dev tooling).
+bool SaveMountRow( const char *className, const char *which, const float origin[3], const float angles[3], char *pathOut, int pathSize );
 
 // Reads data/players/<modelKey>.json; false when it is missing or invalid (invalid warns once). A model without a file has no correction (identity).
 bool LoadPlayerCorrection( const char *modelKey, PlayerCorrection &out );

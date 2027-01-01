@@ -293,4 +293,83 @@ ParseResult ParsePlayerCorrection( const char *json, size_t length, const char *
 	r.ok = true;
 	return r;
 }
+
+ParseResult ParseMounts( const char *json, size_t length, const char *expectedClass, MountsData &out )
+{
+	ParseResult r;
+	memset( &r, 0, sizeof( r ));
+	memset( &out, 0, sizeof( out ));
+	if( !json || length == 0 )
+	{
+		SetError( r, "not JSON (offset 0: empty file)" );
+		return r;
+	}
+	const std::string buf( json, length );
+	rapidjson::Document d;
+	d.Parse( buf.c_str());
+	if( d.HasParseError())
+	{
+		SetError( r, "not JSON (offset %u: %s)", (unsigned)d.GetErrorOffset(), rapidjson::GetParseError_En( d.GetParseError()));
+		return r;
+	}
+	if( !d.IsObject())
+	{
+		SetError( r, "not JSON (offset 0: the top level is not an object)" );
+		return r;
+	}
+	if( !d.HasMember( "version" ) || !d["version"].IsInt() || d["version"].GetInt() < 1 )
+	{
+		SetError( r, "no valid version" );
+		return r;
+	}
+	out.version = d["version"].GetInt();
+	r.newerVersion = out.version > kVersion;
+	if( !d.HasMember( "class" ) || !d["class"].IsString() || !expectedClass || !EqualNoCase( d["class"].GetString(), expectedClass ))
+	{
+		SetError( r, "class mismatch" );
+		return r;
+	}
+	strncpy( out.className, d["class"].GetString(), sizeof( out.className ) - 1 );
+	if( d.HasMember( "mounts" ))
+	{
+		if( !d["mounts"].IsObject())
+		{
+			SetError( r, "mounts is not an object" );
+			return r;
+		}
+		const rapidjson::Value &m = d["mounts"];
+		if( m.HasMember( "scope" ))
+		{
+			const rapidjson::Value &sc = m["scope"];
+			if( !sc.IsObject())
+			{
+				SetError( r, "mounts.scope is not an object" );
+				return r;
+			}
+			const char *const names[2] = { "view", "player" };
+			MountRow *const rows[2] = { &out.view, &out.player };
+			bool *const has[2] = { &out.hasView, &out.hasPlayer };
+			for( int k = 0; k < 2; k++ )
+			{
+				if( !sc.HasMember( names[k] ))
+					continue;
+				const rapidjson::Value &v = sc[names[k]];
+				if( !v.IsObject() || !v.HasMember( "origin" ) || !ReadVec3( v["origin"], -200.0f, 200.0f, true, rows[k]->origin ))
+				{
+					SetError( r, "mounts.scope.%s bad origin (3 finite numbers in -200..200 expected)", names[k] );
+					return r;
+				}
+				if( !v.HasMember( "angles" ) || !ReadVec3( v["angles"], -360.0f, 360.0f, false, rows[k]->angles ))
+				{
+					SetError( r, "mounts.scope.%s bad angles (3 finite numbers in -360..360 expected)", names[k] );
+					return r;
+				}
+				*has[k] = true;
+			}
+			out.hasScope = true;
+		}
+	}
+	r.ok = true;
+	return r;
+}
 }

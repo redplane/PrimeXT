@@ -36,4 +36,12 @@ ParseResult ParseGround( const char *json, size_t length, const char *expectedCl
 struct PlayerCorrection { int version; char model[32]; float origin[3]; float angles[3]; };
 // Pure: ok = a JSON object with a version >= 1, the expected model key (case-insensitive) and a well-formed backCorrection.
 ParseResult ParsePlayerCorrection( const char *json, size_t length, const char *expectedModel, PlayerCorrection &out );
+
+// P15db.4: the optional top-level "mounts" row of a gun that takes an attachment: where the ACOG sits on the gun's scope_mount bone, in that bone's frame (units and degrees), once for
+// the first person view model ("view") and once for every third person model ("player": in hand, on the back, on the floor):
+// "mounts": { "scope": { "view": { "origin": [x, y, z], "angles": [p, y, r] }, "player": { ... } } }. A missing row = zero (exactly on the bone).
+struct MountRow { float origin[3]; float angles[3]; };
+struct MountsData { int version; char className[64]; bool hasScope; bool hasView, hasPlayer; MountRow view, player; };
+// Pure: ok = a JSON object with a version >= 1 and the expected class; a "mounts.scope" that is present but malformed makes ok false with the reason; hasScope is false when it is absent.
+ParseResult ParseMounts( const char *json, size_t length, const char *expectedClass, MountsData &out );
 }

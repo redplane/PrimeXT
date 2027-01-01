@@ -39,6 +39,7 @@
 #include "build_info.h"
 #include "visualizer/debug_visualizer.h"
 #include "tf_back_weapon_draw.h"
+#include "tf_attach_draw.h"
 #include "tf_ground_weapon_draw.h"
 #include "tf_npc_ground_draw.h"
 #include "tf_version_client.h"
@@ -188,6 +189,7 @@ extern "C" int DLLEXPORT HUD_VidInit( void )
 	R_VidInit();
 	TF_BackWeapon_VidInit();	// P13e: after R_VidInit, which resets the model instances
 	TF_GroundWeapon_VidInit();	// P13p
+	TF_Attach_VidInit();	// P15db.4
 	g_ImGuiManager.VidInitialize();
 	return 1;
 }
@@ -207,6 +209,7 @@ void DLLEXPORT HUD_Init( void )
 	gHUD.Init();
 	TF_BackWeapon_Init();	// P13e
 	TF_GroundWeapon_Init();	// P13p
+	TF_Attach_Init();	// P15db.4
 	TF_MuzzleFlash_Init();	// P13t
 	TF_NpcGround_Init();	// P14n
 	tf_weapon_data::Init();	// P13l: data/weapons/<class>.json (the back-weapon rows)

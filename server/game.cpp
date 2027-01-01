@@ -816,6 +816,15 @@ static void Cmd_TestGive_f( void )
 	}
 }
 
+// tf_test_attach <client#> <stage>: P15db.4, the server stages of the ACOG drawing (hand, back, floor; see server/tf_attach_test.cpp)
+namespace tf_attach_test { void Run( CBasePlayer *pl, const char *stage ); }
+static void Cmd_TestAttach_f( void )
+{
+	if ( CMD_ARGC() < 3 )
+		return;
+	tf_attach_test::Run( TestClientArg( 1 ), CMD_ARGV( 2 ));
+}
+
 // tf_test_gunprops <client#>: P15az.4, logs the magazine and reserve properties of the gun the client holds
 //   TFGUNPROPS w=<code> clip=<n> mag=<n> full=<n> reserve=<n> max=<n> reload=<n>   (a weapon that is not a gun logs TFGUNPROPS w=<code> gun=0)
 static void Cmd_TestGunProps_f( void )
@@ -2889,6 +2898,7 @@ void GameDLLInit( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_give", Cmd_TestGive_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_ammo", Cmd_TestAmmo_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_gunprops", Cmd_TestGunProps_f );	// P15az.4
+	g_engfuncs.pfnAddServerCommand( "tf_test_attach", Cmd_TestAttach_f );	// P15db.4
 	g_engfuncs.pfnAddServerCommand( "tf_test_kill", Cmd_TestKill_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_drop", Cmd_TestDrop_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_dropreserve", Cmd_TestDropReserve_f );

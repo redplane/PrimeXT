@@ -27,6 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_occlusion.h"
 #include "weapons/tf_grenade.h"
 #include "weapons/tf_ground_weapon.h"
+#include "weapons/tf_attach_net.h"
 #include "tf_killcam_client.h"
 #include "tf_hostage_hp.h"
 #include "tf_hostage_hp_client.h"
@@ -559,6 +560,15 @@ bool KillerViewAmtNow( int &amt )
 	return Active() && KillerViewAmt( PlayTime(), amt );
 }
 
+bool KillerAttach( int &item )
+{
+	Sample s;
+	if( !Active() || !KillerSample( PlayTime(), s ))
+		return false;
+	item = (int)s.attach;	// P15db.4: the Scope item of the killer's gun at the replay time (the replayed view model draws the ACOG)
+	return true;
+}
+
 void CalcRefdef( struct ref_params_s *pparams )
 {
 	Sample s;
@@ -862,6 +872,7 @@ void CreateEntities( void )
 		e->curstate.fuser1 = s.gaitFrame;
 		e->curstate.animtime = (float)( now - ( t - s.animTime ));
 		e->curstate.weaponmodel = s.weaponModel;
+		e->curstate.iuser4 = tf_attach_net::PackPlayer( (tf_weapon_attach::ItemId)s.attach, tf_weapon_attach::ItemId::None );	// P15db.4: the puppet's gun shows its ACOG (his back gun is not replayed)
 		e->curstate.usehull = s.ducking ? 1 : 0;
 		e->curstate.effects &= ~( EF_NODRAW | EF_NOSHADOW );
 		e->curstate.renderfx = 0;

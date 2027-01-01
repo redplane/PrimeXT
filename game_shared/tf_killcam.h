@@ -36,6 +36,7 @@ struct Sample
 	unsigned char blending[2];	// pev->blending: 0 aim pitch, 1 torso yaw
 	unsigned char controller[4];	// pev->controller
 	unsigned char fov, weaponId;	// P15cc.4: pev->fov rounded (0 = not zoomed) and the active weapon's id (0 = none)
+	unsigned char attach;		// P15db.4: the Scope item (tf_weapon_attach::ItemId, 0..3) of the active weapon; on the wire in bits 6-7 of the weapon-id byte (ids are at most 63)
 	bool onGround;			// P15cc.4: FL_ONGROUND (the scope blur rule)
 	unsigned char renderAmt;	// P15cf.7: a ghost's look for the watcher: 0 = not a ghost (drawn normally), 13 - 26 the Special Force view, 102 the Rebel view, 255 = not drawn (a cut)
 	float animTime;			// not on the wire: the time the frame / animtime clock runs from (SampleAt: the earlier sample's time)

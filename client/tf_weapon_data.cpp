@@ -11,6 +11,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "utils.h"
 #include "tf_weapon_data.h"
 #include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_weapon_attach_ids.h"
 #include "filesystem_utils.h"
 #ifdef TF_DEV_TESTS
 #include "weapons/tf_dev_primary.h"
@@ -342,6 +343,123 @@ bool SaveBackRow( const char *className, const tf_back_weapon::Placement &row, c
 	return n == (int32_t)out.size();
 }
 
+int LoadAllMounts( bool keepPrevious, char *summary, int summarySize )
+{
+	int ids[32];
+	const int n = tf_weapon_attach::ScopeItemWeaponIds( ids, 32 );
+	std::vector<tf_attach_fit::Row> rows;
+	int problems = 0;
+	for( int t = 0; t < n; t++ )
+	{
+		const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( ids[t] );
+		if( !e )
+			continue;
+		const char *cls = e->classname;
+		char why[160];
+		bool ok = false;
+		std::vector<uint8_t> buf;
+		if( !fs::LoadFileToBuffer( RelPath( cls ).c_str(), buf ))
+			snprintf( why, sizeof( why ), "missing" );
+		else
+		{
+			MountsData m;
+			const ParseResult r = ParseMounts( (const char *)buf.data(), buf.size(), cls, m );
+			if( !r.ok )
+				snprintf( why, sizeof( why ), "%s", r.error );
+			else if( !m.hasScope )
+				snprintf( why, sizeof( why ), "no mounts.scope row" );
+			else
+			{
+				tf_attach_fit::Row row;
+				memset( &row, 0, sizeof( row ));
+				row.weaponId = ids[t];
+				for( int k = 0; k < 3; k++ ) { row.viewOrigin[k] = m.view.origin[k]; row.viewAngles[k] = m.view.angles[k]; row.playerOrigin[k] = m.player.origin[k]; row.playerAngles[k] = m.player.angles[k]; }
+				rows.push_back( row );
+				ok = true;
+			}
+		}
+		if( ok ) continue;
+		problems++;
+		bool kept = false;
+		if( keepPrevious )
+		{
+			const tf_attach_fit::Row *old = tf_attach_fit::RowFor( ids[t] );
+			if( old ) { rows.push_back( *old ); kept = true; }
+		}
+		gEngfuncs.Con_DPrintf( "Warning: TFDATA %s: %s; %s %s\n", RelPath( cls ).c_str(), why, cls, kept ? "keeps its previous mount row" : "draws the ACOG exactly on the bone" );
+	}
+	tf_attach_fit::SetLoadedRows( rows.data(), (int)rows.size());
+	char line[200];
+	snprintf( line, sizeof( line ), "TFDATA mounts: %d rows, %d problems", (int)rows.size(), problems );
+	gEngfuncs.Con_DPrintf( "%s\n", line );
+	if( summary && summarySize > 0 ) snprintf( summary, summarySize, "%s", line );
+	return problems;
+}
+
+bool SaveMountRow( const char *className, const char *which, const float origin[3], const float angles[3], char *pathOut, int pathSize )
+{
+	if( !className || !*className || !which || ( strcmp( which, "view" ) && strcmp( which, "player" )))
+		return false;
+	namespace rj = rapidjson;
+	rj::Document d;
+	std::vector<uint8_t> old;
+	bool parsed = false;
+	if( fs::LoadFileToBuffer( RelPath( className ).c_str(), old ) && !old.empty())
+	{
+		const std::string text( (const char *)old.data(), old.size());
+		d.Parse( text.c_str());
+		parsed = !d.HasParseError() && d.IsObject();
+	}
+	if( !parsed )
+		d.SetObject();
+	rj::Document::AllocatorType &al = d.GetAllocator();
+	auto setMember = [&]( rj::Value &obj, const char *key, rj::Value &val ) {
+		if( obj.HasMember( key )) obj[key] = val; else obj.AddMember( rj::Value( key, al ).Move(), val, al );
+	};
+	if( !d.HasMember( "version" ) || !d["version"].IsInt() || d["version"].GetInt() < 1 ) { rj::Value v( 1 ); setMember( d, "version", v ); }
+	{ rj::Value v( className, al ); setMember( d, "class", v ); }
+	if( !d.HasMember( "mounts" ) || !d["mounts"].IsObject()) { rj::Value v( rj::kObjectType ); setMember( d, "mounts", v ); }
+	rj::Value &mounts = d["mounts"];
+	if( !mounts.HasMember( "scope" ) || !mounts["scope"].IsObject()) { rj::Value v( rj::kObjectType ); setMember( mounts, "scope", v ); }
+	rj::Value &scope = mounts["scope"];
+	auto round1 = []( float f ) { return (double)llround( (double)f * 10.0 ) / 10.0; };
+	auto makeVec = [&]( const float v[3] ) {
+		rj::Value arr( rj::kArrayType );
+		for( int k = 0; k < 3; k++ ) arr.PushBack( round1( v[k] ), al );
+		return arr;
+	};
+	rj::Value row( rj::kObjectType );
+	row.AddMember( "origin", makeVec( origin ), al );
+	row.AddMember( "angles", makeVec( angles ), al );
+	setMember( scope, which, row );
+	// a row of the other kind that does not exist yet is written as zero, so the file always has both
+	const char *other = strcmp( which, "view" ) ? "view" : "player";
+	if( !scope.HasMember( other ))
+	{
+		const float zero[3] = { 0.0f, 0.0f, 0.0f };
+		rj::Value z( rj::kObjectType );
+		z.AddMember( "origin", makeVec( zero ), al );
+		z.AddMember( "angles", makeVec( zero ), al );
+		setMember( scope, other, z );
+	}
+	rj::StringBuffer sb;
+	rj::PrettyWriter<rj::StringBuffer> w( sb );
+	w.SetIndent( ' ', 2 );
+	w.SetMaxDecimalPlaces( 1 );
+	w.SetFormatOptions( rj::kFormatSingleLineArray );
+	d.Accept( w );
+	std::string out( sb.GetString(), sb.GetSize());
+	out += "\n";
+	fs::File f;
+	if( !f.Open( RelPath( className ).c_str(), "w" ))
+		return false;
+	const int32_t n = f.Write( (void *)out.data(), (int32_t)out.size());
+	f.Close();
+	if( pathOut && pathSize > 0 )
+		snprintf( pathOut, pathSize, "%s/%s", gEngfuncs.pfnGetGameDirectory(), RelPath( className ).c_str());
+	return n == (int32_t)out.size();
+}
+
 namespace
 {
 #ifdef TF_DEV_TESTS
@@ -349,6 +467,7 @@ void ReloadCmd_f( void )
 {
 	LoadAll( true, nullptr, 0 );
 	LoadAllGround( true, nullptr, 0 );
+	LoadAllMounts( true, nullptr, 0 );
 }
 #endif
 }
@@ -360,5 +479,6 @@ void Init( void )
 #endif
 	LoadAll( false, nullptr, 0 );
 	LoadAllGround( false, nullptr, 0 );
+	LoadAllMounts( false, nullptr, 0 );
 }
 }

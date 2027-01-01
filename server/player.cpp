@@ -21,6 +21,8 @@
 */
 
 #include "tf_locked_rules.h"
+#include "tf_attach_server.h"
+#include "weapons/tf_attach_net.h"
 #include "extdll.h"
 #include "util.h"
 
@@ -5311,6 +5313,30 @@ int CBasePlayer::TF_WeaponPoseBits( void )
 			}
 	}
 	return tf_weapon_pose::PackPoseBits( hand, back );
+}
+
+// P15db.4: the attachment (ACOG) the gun in the hand carries, and the one on the gun shown on the back: 2 bits each (tf_attach_net), sent in entity_state_t::iuser4
+tf_weapon_attach::ItemId CBasePlayer::TF_HandScopeItem( void )
+{
+	return m_pActiveItem ? tf_attach_server::ScopeOf( m_pActiveItem ) : tf_weapon_attach::ItemId::None;
+}
+
+int CBasePlayer::TF_AttachPacked( void )
+{
+	tf_weapon_attach::ItemId back = tf_weapon_attach::ItemId::None;
+	const int backId = TF_BackWeaponId();
+	if ( backId )
+	{
+		CBasePlayerItem *primary[ 8 ];
+		const int n = TF_CountItemsInSlot( 0, primary, 8 );
+		for ( int i = 0; i < n && i < 8; i++ )
+			if ( primary[ i ]->iWeaponID() == backId )
+			{
+				back = tf_attach_server::ScopeOf( primary[ i ] );
+				break;
+			}
+	}
+	return tf_attach_net::PackPlayer( TF_HandScopeItem(), back );
 }
 
 int CBasePlayer::TF_BackWeaponId( void )
