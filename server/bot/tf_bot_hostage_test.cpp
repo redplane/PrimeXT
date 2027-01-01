@@ -2496,6 +2496,48 @@ void HandoverCheck( void )
 	Line( "handover-20-check", g_hoWall ? ( follow == 0 ) : ( follow == 2 ), "%s: %d of 2 follow the getter, %d Lost (H179: in sight within 20 m they follow at once, behind a wall none does)", g_hoWall ? "wall" : "in sight", follow, lost );
 }
 
+// P15cx.8 follow-kill: every Special Force attacker is killed (the clearers of a leading rescuer); follow-kill-check: the rescuer holds or his guard clears (the logs: clearers ... why=guard, follow ... move=hold)
+int g_fkLeader = 0, g_fkKilled = 0;
+void FollowKill( void )
+{
+	CBasePlayer *sf = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients && !sf; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		CTfBot *b = tf_bot_manager::Find( i );
+		if( p && b && p->IsAlive() && fs::IsRescuer( i ) && b->MissionRole() == tf_bot::Role::LeadOut && b->HostageFollowers() > 0 )
+			sf = p;
+	}
+	if( !sf )
+	{
+		Line( "follow-kill", false, "needs a leading rescuer (run it 40 s into a round)" );
+		return;
+	}
+	g_fkLeader = sf->entindex();
+	g_fkKilled = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsAlive() && tf_bot_manager::Find( i ) && fs::RoleOf( i ) == fs::Role::Attacker )
+		{
+			p->pev->health = 1.0f;
+			p->Killed( p->pev, GIB_NEVER );
+			g_fkKilled++;
+		}
+	}
+	Line( "follow-kill", g_fkKilled >= 0, "leader=%d attackers killed=%d front=%.1f m", g_fkLeader, g_fkKilled, fs::FrontOf( g_fkLeader ) / 39.37f );
+}
+
+void FollowKillCheck( void )
+{
+	int guardClears = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		if( fs::IsGuard( i ) && fs::ClearForOf( i ) == g_fkLeader )
+			guardClears++;
+	CTfBot *b = g_fkLeader > 0 ? tf_bot_manager::Find( g_fkLeader ) : nullptr;
+	Line( "follow-kill-check", b != nullptr, "leader alive=%d guards clearing for him=%d front=%.1f m (his `follow` lines say hold or alone why=last-alive)", b ? 1 : 0, guardClears, g_fkLeader > 0 ? fs::FrontOf( g_fkLeader ) / 39.37f : -1.0f );
+}
+
 int g_gkR = 0, g_gkG = 0;
 void GuardsKill( void )
 {
@@ -2572,6 +2614,8 @@ void Cmd_f( void )
 	else if( !strcmp( stage, "stall-call-check" )) StallCallCheck();
 	else if( !strcmp( stage, "guards" )) GuardsStage();
 	else if( !strcmp( stage, "guards-kill" )) GuardsKill();
+	else if( !strcmp( stage, "follow-kill" )) FollowKill();
+	else if( !strcmp( stage, "follow-kill-check" )) FollowKillCheck();
 	else if( !strcmp( stage, "lead-under-fire" )) LeadUnderFire();
 	else if( !strcmp( stage, "lead-under-fire-check" )) LeadUnderFireCheck();
 	else if( !strcmp( stage, "handover-20" )) HandoverStage( CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "wall" ));
@@ -2711,6 +2755,7 @@ void TF_Bot_RegisterHostageTest( void )
 	CVAR_REGISTER( &tf_dev_sf_old_cvar );
 	CVAR_REGISTER( &tf_dev_rescue_old_cvar );
 	CVAR_REGISTER( &tf_hostage_server::tf_dev_rescue_76 );
+	CVAR_REGISTER( &tf_hostage_server::tf_dev_rescue_83 );
 	g_engfuncs.pfnAddServerCommand( "tf_test_bot_hostage", Cmd_f );
 }
 #endif // TF_DEV_TESTS

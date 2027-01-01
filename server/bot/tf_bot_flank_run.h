@@ -69,6 +69,14 @@ bool RescueOld( void );			// tf_dev_rescue_old 1 (test build only): tasks 69 to 
 bool GuardsOn( void );			// Rescuing() and not RescueOld(): the new rescue rules (fixes 1 to 3, H173, H174, H175) are on
 bool IsGuard( int slot );
 int GuardOf( int slot );		// the rescuer (player slot) this guard covers, 0 none
+// ---- P15cx.8 (H182): the attackers clear the route, the rescuer follows behind them ----
+bool FollowOn( void );				// GuardsOn() and not tf_dev_rescue_83 / tf_dev_rescue_76 (the test cvars always false in the real game)
+float FrontOf( int rescuerSlot );		// the cleared front along his route in u from the hostage end (-1 none)
+int ClearForOf( int slot );			// the rescuer (player slot) this attacker or guard clears for, 0 none
+void NoteHeld( int rescuerSlot, bool held, float now );	// the rescuer holds behind the front (the at30 state `held`)
+bool HeldBehind( int rescuerSlot );
+int ClearerCount( int rescuerSlot );	// the living Special Force players who can clear for a rescuer: attackers, guards, humans (not the rescuers)
+void SfCounts( int slot, int &otherBots, int &humans );	// the living Special Force bots other than `slot` and the living Special Force humans
 bool RescuerGroupDist( int slot, const Vector &feet, float &dist );	// the distance to the nearest hostage of his group that nobody leads or that he leads (false: none)
 bool RescuerAnchor( int slot, Vector &out );	// the place a rescuer stays near before he leads: the centre of the living hostages of his group that nobody leads (false: none)
 bool GuardAnchor( int guardSlot, Vector &out, bool &leading, int &rescuerSlot );	// the group the guard covers: the rescuer's place while he leads, else the centre of his group's hostages
