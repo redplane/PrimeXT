@@ -84,6 +84,7 @@ namespace tf_hitbox_debug { void Frame( void ); }	// server/tf_hitbox_debug.cpp 
 #include "weapons/tf_player_anim.h"
 #include "tf_eye_server.h"
 #include "tf_vip_server.h"
+#include "tf_gungame_server.h"
 #include "tf_ghost_server.h"
 #include "tf_zombie_server.h"
 #include "tf_viewmodel_opacity.h"
@@ -498,10 +499,16 @@ void ClientCommand( edict_t *pEntity )
 		if ( TF_CheatsAllowed() )
 		{
 			CBasePlayer *pPlayer = GetClassPtr((CBasePlayer *)pev);
+			const bool bGunGameRefused = tf_gungame_server::RefusesGive( pPlayer );	// P15cz.2 (D2.6): the real game refuses give in a Gun game match
 #ifdef TF_DEV_TESTS
+			tf_gungame_server::DevGiveScope devGive;	// P15cz.2 (D2.6): the test build's give passes the Gun game refusals
 			tf_ghost_server::DevGrantScope devGrant;	// P15cf.6 (D6.6): an evidence run may give a Ghost Rebel anything (test build only)
 #endif
-			if ( CMD_ARGC() < 2 )
+			if ( bGunGameRefused )
+			{
+				ClientPrint( pev, HUD_PRINTCONSOLE, "give: not allowed in Gun game\n" );
+			}
+			else if ( CMD_ARGC() < 2 )
 			{
 				ClientPrint( pev, HUD_PRINTCONSOLE, "usage: give <weapon-code or classname>\n" );
 				for ( int i = 0; i < tf_weapon_registry::Count(); i++ )

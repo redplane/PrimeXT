@@ -31,7 +31,16 @@ void OnMatchStart( void );				// the modes' StartMatch
 void OnDisconnect( CBasePlayer *pl );			// the slot's memory cleared
 void Frame( void );					// CHalfLifeMultiplay::Think after Mode()->Think(): knife-stage strips and pending rolls
 int LastGun( int slot );				// the weapon id of his last draw, 0 = none
+// P15cz.2: no loadout extras, no pick-up, no drop, no death drop
+bool RefusesPickup( CBasePlayer *pl, const char *what );	// D2.2: a Gun game match and tf_gungame_rules::PickupRefused( what ); logs "TFGUNGAME refuse ... via=pickup why=gungame" at most once a second
+bool RefusesDrop( CBasePlayer *pl, const char *what );		// D2.4: every drop (the gun, the knife) is refused in a Gun game match; logged via=drop
+bool RefusesGive( CBasePlayer *pl );				// D2.6: the real game refuses the cheat give in a Gun game match (logged via=give); the test build never refuses
+bool BansFloorGuns( void );					// D2.3: the bots' pick-up searches ignore guns (a Gun game match, outside the server's own give and the test build's give)
+bool DeathDropsNothing( void );					// D2.5: MatchOn(): no weaponbox, no loose ammo (CHalfLifeMultiplay::DeadPlayerWeapons / DeadPlayerAmmo)
+void NoteLoadoutUnused( CBasePlayer *pl );			// D2.1: a human whose loadout holds an unused extra gets the chat note once per map
 #ifdef TF_DEV_TESTS
 void RegisterDevCommands( void );			// tf_dev_gungame_roll <player index> [n], tf_test_gungame <stage>
+struct DevGiveScope { DevGiveScope(); ~DevGiveScope(); };	// D2.6: the test build's give / tf_test_give pass the pick-up and drop refusals
+bool DevGiveActive( void );
 #endif
 }

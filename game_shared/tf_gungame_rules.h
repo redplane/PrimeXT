@@ -32,4 +32,8 @@ const char *KillWhyName( KillWhy w );		// "counted", "not-live", "self-or-world"
 struct KillIn { bool live, killerIsOtherPlayer, teamKill, scorerAssigned; int scoreBefore, limit; bool knifeKill; };
 struct KillVerdict { bool counts, reroll, entersKnifeStage, wins; KillWhy why; };
 KillVerdict Judge( const KillIn &in );		// D1.6
+
+// P15cz.2 (D2.2): what a Gun game player never takes from the world: "weaponbox", "armoury_entity", every "weapon_*", the armour items "item_kevlar", "item_assaultsuit", "item_battery".
+// False for nullptr and anything else (item_healthkit, the ammo entities).
+bool PickupRefused( const char *what );
 }

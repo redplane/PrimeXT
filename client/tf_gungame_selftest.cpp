@@ -228,6 +228,20 @@ void TestGunGameTimeout( void )
 	Check( f.winner == Winner::None, "FFA: a player at limit - 1 has not won" );
 }
 
+void TestGunGamePickupRefused( void )
+{
+	const char *refused[] = { "weaponbox", "armoury_entity", "weapon_ak47", "weapon_knife", "weapon_", "item_kevlar", "item_assaultsuit", "item_battery" };
+	const char *allowed[] = { "item_healthkit", "ammo_556nato", "", "weapo", "weaponbox2", "item_kevlar2", "item_antidote", "armoury" };
+	bool r = true, a = true;
+	for( const char *w : refused )
+		r = r && gg::PickupRefused( w );
+	for( const char *w : allowed )
+		a = a && !gg::PickupRefused( w );
+	Check( r, "PickupRefused: weaponbox, armoury_entity, every weapon_*, the three armour items are refused" );
+	Check( a, "PickupRefused: health kit, ammo entities, empty and look-alike names are allowed" );
+	Check( !gg::PickupRefused( nullptr ), "PickupRefused: nullptr is allowed" );
+}
+
 void GunGameSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -237,6 +251,7 @@ void GunGameSelfTest_f( void )
 	TestGunGameJudge();
 	TestGunGameKnifeStage();
 	TestGunGameTimeout();
+	TestGunGamePickupRefused();
 	gEngfuncs.Con_Printf( "tf_gungame_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

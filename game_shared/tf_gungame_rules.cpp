@@ -7,6 +7,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "tf_gungame_rules.h"
+#include <string.h>
 
 namespace tf_gungame_rules
 {
@@ -16,6 +17,14 @@ bool PoolClass( WeaponClass c )
 {
 	return c == WeaponClass::Pistol || c == WeaponClass::Shotgun || c == WeaponClass::Rifle || c == WeaponClass::MarksmanRifle || c == WeaponClass::SniperRifle
 		|| c == WeaponClass::SubmachineGun;
+}
+
+bool PickupRefused( const char *what )
+{
+	if( !what )
+		return false;
+	return !strcmp( what, "weaponbox" ) || !strcmp( what, "armoury_entity" ) || !strncmp( what, "weapon_", 7 ) || !strcmp( what, "item_kevlar" )
+		|| !strcmp( what, "item_assaultsuit" ) || !strcmp( what, "item_battery" );
 }
 
 bool PoolSlot( tf_loadout_choice::Slot s )

@@ -17,6 +17,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_loadout_server.h"
 #include "tf_magazines_server.h"
 #include "tf_vip_server.h"
+#include "tf_chat_server.h"
+#include "tf_chat.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_weapon_switch.h"
 #include "weapons/tf_ammo.h"
@@ -41,6 +43,11 @@ int g_last[33] = {};		// the weapon id of the player's last draw
 #ifdef TF_DEV_TESTS
 int g_rollTrace[16] = {};		// test build: the weapon ids of the last Frame's chained draws
 int g_rollTraceN = 0;
+#endif
+bool g_noted[33] = {};		// P15cz.2: the loadout note was sent to the slot this map
+#ifdef TF_DEV_TESTS
+int g_devGive = 0;
+int g_noteCount = 0;	// the loadout notes sent this map (the tf_test_gungame extras stage)
 #endif
 unsigned char g_pending[33] = {};	// rolls queued by counting kills
 bool g_inKnife[33] = {};	// the slot was last equipped knife only (for the log of a stage change)
@@ -155,6 +162,7 @@ void BeginMap( const tf_game_mode::Resolution &res )
 	memset( g_last, 0, sizeof( g_last ));
 	memset( g_pending, 0, sizeof( g_pending ));
 	memset( g_inKnife, 0, sizeof( g_inKnife ));
+	memset( g_noted, 0, sizeof( g_noted ));
 	g_match = false;
 	g_type = tf_deathmatch_type::kDefaultType;
 	g_poolN = 0;
@@ -201,6 +209,7 @@ void EquipSpawn( CBasePlayer *pl, const char *why )
 	if( s < 0 )
 		return;
 	g_pending[s] = 0;
+	NoteLoadoutUnused( pl );
 	bool knife = KnifeStage( pl );
 	const char *reason = why;
 	if( !knife && tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::MeleeOnly )
@@ -241,6 +250,7 @@ void OnDisconnect( CBasePlayer *pl )
 	g_last[s] = 0;
 	g_pending[s] = 0;
 	g_inKnife[s] = false;
+	g_noted[s] = false;
 }
 
 void Frame( void )
@@ -290,10 +300,97 @@ void Frame( void )
 }
 
 int LastGun( int slot ) { return slot > 0 && slot < 33 ? g_last[slot] : 0; }
+
+namespace
+{
+// at most one refusal line per second, whatever the item or the player
+void LogRefuse( CBasePlayer *pl, const char *what, const char *via )
+{
+	static float s_next = 0.0f;
+	if( gpGlobals->time >= s_next || gpGlobals->time < s_next - 5.0f )
+	{
+		s_next = gpGlobals->time + 1.0f;
+		ALERT( at_console, "TFGUNGAME refuse player=%d item=%s via=%s why=gungame\n", pl ? pl->entindex() : 0, what ? what : "", via );
+	}
+}
+
+bool DevGiving( void )
+{
+#ifdef TF_DEV_TESTS
+	return g_devGive > 0;
+#else
+	return false;
+#endif
+}
+}
+
+bool RefusesPickup( CBasePlayer *pl, const char *what )
+{
+	if( !g_match || !pl || DevGiving() || !tf_gungame_rules::PickupRefused( what ))
+		return false;
+	LogRefuse( pl, what, "pickup" );
+	return true;
+}
+
+bool RefusesDrop( CBasePlayer *pl, const char *what )
+{
+	if( !g_match || !pl || DevGiving())
+		return false;
+	LogRefuse( pl, what, "drop" );
+	return true;
+}
+
+bool RefusesGive( CBasePlayer *pl )
+{
+#ifdef TF_DEV_TESTS
+	if( g_match )
+		ALERT( at_console, "TFGUNGAME give allowed player=%d why=test-build\n", pl ? pl->entindex() : 0 );
+	return false;
+#else
+	if( !g_match )
+		return false;
+	LogRefuse( pl, "give", "give" );
+	return true;
+#endif
+}
+
+bool DeathDropsNothing( void ) { return g_match; }
+
+bool BansFloorGuns( void ) { return g_match && !DevGiving() && !tf_vip_server::GrantActive(); }
+
+void NoteLoadoutUnused( CBasePlayer *pl )
+{
+	const int s = Slot( pl );
+	if( s < 0 || !g_match || IsBot( pl ) || g_noted[s] )
+		return;
+	const tf_loadout_choice::Loadout &l = pl->m_tfLoadout.parsed.loadout;
+	bool extra = false;
+	for( int k = 0; k < tf_loadout_choice::kSlotCount; k++ )
+		if( l.slot[k] && (tf_loadout_choice::Slot)k != tf_loadout_choice::Slot::Melee )
+			extra = true;
+	for( int k = 0; k < tf_loadout_choice::kPackTypes; k++ )
+		if( l.packs[k] > 0 )
+			extra = true;
+	if( !extra )
+		return;
+	g_noted[s] = true;
+#ifdef TF_DEV_TESTS
+	g_noteCount++;
+#endif
+	tf_chat_server::Note( tf_chat::Audience::One( s ), "Gun game: your loadout is not used" );
+	ALERT( at_console, "TFGUNGAME note player=%d what=loadout\n", s );
+}
 }
 
 #ifdef TF_DEV_TESTS
 extern entvars_t *g_pevLastInflictor;
+
+namespace tf_gungame_server
+{
+DevGiveScope::DevGiveScope() { g_devGive++; }
+DevGiveScope::~DevGiveScope() { if( g_devGive > 0 ) g_devGive--; }
+bool DevGiveActive( void ) { return g_devGive > 0; }
+}
 
 namespace tf_gungame_server
 {
@@ -623,6 +720,217 @@ void StageNoLoadout( CBasePlayer *h )
 	Check( tf_mode::Active()->AllowsLoadoutChange( h ) == !MatchOn(), "the B loadout change is refused in a Gun game match and allowed otherwise" );
 }
 
+
+int CountNear( const Vector &at, float radius, const char *prefix )
+{
+	int n = 0;
+	for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityInSphere( e, at, radius )) != nullptr; )
+		if( e->pev && !( e->pev->flags & FL_KILLME ) && !strncmp( STRING( e->pev->classname ), prefix, strlen( prefix )))
+			n++;
+	return n;
+}
+
+CBaseEntity *Spawn( const char *cls, const Vector &at )
+{
+	CBaseEntity *e = CreateEntityByName( cls );
+	if( !e )
+		return nullptr;
+	e->SetAbsOrigin( at );
+	DispatchSpawn( e->edict());
+	return e;
+}
+
+bool Gone( CBaseEntity *e ) { return !e || !e->pev || ( e->pev->flags & FL_KILLME ) != 0; }
+
+void StageExtras( CBasePlayer *h )
+{
+	tf_loadout_choice::Loadout l = {};
+	l.slot[(int)tf_loadout_choice::Slot::Primary] = tf_loadout_choice::FindByClassname( "weapon_m4a1" );
+	l.slot[(int)tf_loadout_choice::Slot::Secondary] = tf_loadout_choice::FindByClassname( "weapon_hkusp" );
+	l.slot[(int)tf_loadout_choice::Slot::Melee] = tf_loadout_choice::FindByClassname( "weapon_knife" );
+	l.slot[(int)tf_loadout_choice::Slot::Explosive] = tf_loadout_choice::FindByClassname( "weapon_m61" );
+	l.count[(int)tf_loadout_choice::Slot::Explosive] = 2;
+	l.slot[(int)tf_loadout_choice::Slot::Flash] = tf_loadout_choice::FindByClassname( "weapon_flashbang" );
+	l.count[(int)tf_loadout_choice::Slot::Flash] = 1;
+	l.slot[(int)tf_loadout_choice::Slot::Armor] = tf_loadout_choice::FindByClassname( "item_assaultsuit" );
+	l.packs[2] = 2;
+	char wire[96];
+	Check( tf_loadout_choice::BuildWire( l, wire, sizeof( wire )) > 0, "the scratch profile builds" );
+	char *info = g_engfuncs.pfnGetInfoKeyBuffer( h->edict());
+	if( info )
+		g_engfuncs.pfnSetClientKeyValue( h->entindex(), info, (char *)tf_loadout_choice::kUserInfoKey, wire );
+	tf_loadout_server::OnUserInfo( h, wire, "test" );
+	const char *before = h->m_tfLoadout.raw;
+	char saved[80];
+	snprintf( saved, sizeof( saved ), "%s", before );
+	g_noted[h->entindex()] = false;
+	g_noteCount = 0;
+	CVAR_SET_STRING( "tf_dev_gungame_force", "weapon_glock18" );
+	for( int k = 0; k < 3; k++ )
+		Revive( h );
+	CVAR_SET_STRING( "tf_dev_gungame_force", "" );
+	const int m61 = CBasePlayer::GetAmmoIndex( "m61" ), fb = CBasePlayer::GetAmmoIndex( "flashbang" ), a556 = CBasePlayer::GetAmmoIndex( "556nato" );
+	char name[128];
+	snprintf( name, sizeof( name ), "after 3 spawns with a full profile: %d items (knife + one gun), armour %.0f", CountItems( h ), h->pev->armorvalue );
+	Check( CountItems( h ) == 2 && h->pev->armorvalue == 0 && h->HasNamedPlayerItem( "weapon_knife" ), name );
+	Check( !h->HasNamedPlayerItem( "weapon_m61" ) && !h->HasNamedPlayerItem( "weapon_flashbang" ) && ( m61 < 0 || h->m_rgAmmo[m61] == 0 ) && ( fb < 0 || h->m_rgAmmo[fb] == 0 ), "no grenade item and no grenade ammo" );
+	snprintf( name, sizeof( name ), "no pack rounds: 5.56 reserve %d limit %d", a556 >= 0 ? h->m_rgAmmo[a556] : -1, a556 >= 0 ? h->m_tfAmmoLimit[a556] : -1 );
+	Check( a556 < 0 || ( h->m_rgAmmo[a556] == 0 && h->m_tfAmmoLimit[a556] == 0 ), name );
+	snprintf( name, sizeof( name ), "the chat note was sent %d time(s) over three spawns (want 1)", g_noteCount );
+	Check( g_noteCount == 1, name );
+	Check( !strcmp( h->m_tfLoadout.raw, saved ), "his saved loadout (raw _tfl) is unchanged" );
+	Check( tf_loadout_choice::ParseWire( saved, nullptr ).loadout.packs[2] == 2, "the parsed loadout still holds the two packs" );
+	tf_loadout_server::OnUserInfo( h, "", "test" );
+	if( info )
+		g_engfuncs.pfnSetClientKeyValue( h->entindex(), info, (char *)tf_loadout_choice::kUserInfoKey, (char *)"" );
+}
+
+void StageDrop( CBasePlayer *h )
+{
+	ToGunStage( h );
+	const int boxes = CountNear( h->pev->origin, 512, "weaponbox" );
+	const int items = CountItems( h );
+	CBasePlayerItem *gun = h->m_pActiveItem;
+	Check( gun && !h->TF_DropItem( gun, false ) && CountItems( h ) == items && h->m_pActiveItem == gun, "the gun: TF_DropItem refused, still in hand" );
+	Check( !h->TF_DropItem( gun, true ) && CountItems( h ) == items, "the gun: a drop with the reserve is refused too" );
+	h->DropPlayerItem( nullptr, false );
+	h->DropPlayerItem( nullptr, true );
+	Check( CountItems( h ) == items && CountNear( h->pev->origin, 512, "weaponbox" ) == boxes, "the G tap and hold (DropPlayerItem): nothing dropped, no weaponbox" );
+	h->SelectItem( "weapon_knife", tf_weapon_switch::How::Instant );
+	CBasePlayerItem *knife = h->m_pActiveItem;
+	Check( knife && !h->TF_DropItem( knife, false ) && h->HasNamedPlayerItem( "weapon_knife" ) && CountNear( h->pev->origin, 512, "weaponbox" ) == boxes, "the knife: nothing happens" );
+}
+
+void StageDeath( CBasePlayer *h )
+{
+	CBasePlayer *v = Bot( 0, FfaMode() ? -1 : (int)h->m_tfTeam, false, h );
+	if( !v ) { Check( false, "needs a living bot (enemy)" ); return; }
+	Revive( v );
+	const Vector at = v->pev->origin;
+	const int boxes = CountNear( at, 256, "weaponbox" ), ammo = CountNear( at, 256, "ammo_" );
+	Check( DeathDropsNothing() && g_pGameRules->DeadPlayerWeapons( v ) == GR_PLR_DROP_GUN_NO && g_pGameRules->DeadPlayerAmmo( v ) == GR_PLR_DROP_AMMO_NO, "the rules say: no weapon drop, no ammo drop" );
+	Kill( h, v );
+	v->PackDeadPlayerItems();	// the death think does this a moment later; run it now
+	Check( CountNear( at, 256, "weaponbox" ) == boxes && CountNear( at, 256, "ammo_" ) == ammo, "a kill left no weaponbox and no loose ammo within 256 u" );
+	Check( CountItems( v ) == 0, "the victim's weapons are gone" );
+	Revive( v );
+}
+
+void StagePickup( CBasePlayer *h )
+{
+	ToGunStage( h );
+	CBasePlayer *bot = Bot( 0, -1, true, h );
+	const int items = CountItems( h );
+	const int boxes = CountNear( h->pev->origin, 512, "weaponbox" );
+	CBaseEntity *ak = Spawn( "weapon_ak47", h->pev->origin );
+	DispatchTouch( ak->edict(), h->edict());
+	Check( !Gone( ak ) && !h->HasNamedPlayerItem( "weapon_ak47" ) && CountItems( h ) == items, "a weapon_ak47 touched by the human: refused, it stays on the floor" );
+	if( bot )
+	{
+		ak->SetAbsOrigin( bot->pev->origin );
+		const int bi = CountItems( bot );
+		DispatchTouch( ak->edict(), bot->edict());
+		Check( !Gone( ak ) && !bot->HasNamedPlayerItem( "weapon_ak47" ) && CountItems( bot ) == bi, "the same weapon touched by a bot: refused too" );
+	}
+	UTIL_Remove( ak );
+	CBaseEntity *box = CreateEntityByName( "weaponbox" );	// with an owner, or the map-box rule removes it at spawn
+	box->pev->owner = bot ? bot->edict() : nullptr;
+	box->SetAbsOrigin( h->pev->origin );
+	DispatchSpawn( box->edict());
+	DispatchTouch( box->edict(), h->edict());
+	Check( !Gone( box ) && CountItems( h ) == items, "a weaponbox touched: refused, it stays" );
+	UTIL_Remove( box );
+	CBaseEntity *suit = Spawn( "item_battery", h->pev->origin );
+	if( suit )
+	{
+		const float arm = h->pev->armorvalue;
+		DispatchTouch( suit->edict(), h->edict());
+		Check( h->pev->armorvalue == arm, "map armour: refused" );
+		UTIL_Remove( suit );
+	}
+	Check( tf_vip_server::RefusesPickup( h, "armoury_entity" ) && tf_vip_server::RefusesPickup( h, "item_kevlar" ) && tf_vip_server::RefusesPickup( h, "item_assaultsuit" ) && !tf_vip_server::RefusesPickup( h, "item_healthkit" )
+		&& !tf_vip_server::RefusesPickup( h, "ammo_556nato" ), "armoury and armour refused, health kit and ammo allowed" );
+	Check( tf_vip_server::PickupBanned( h, 1 ) , "the bot searches ignore every gun (PickupBanned)" );
+	Check( CountNear( h->pev->origin, 512, "weaponbox" ) == boxes, "no weaponbox was made" );
+}
+
+void StageAmmo( CBasePlayer *h )
+{
+	ToGunStage( h );
+	CVAR_SET_STRING( "tf_dev_gungame_force", "weapon_m4a1" );
+	g_pending[h->entindex()] = 1;
+	Frame();
+	CVAR_SET_STRING( "tf_dev_gungame_force", "" );
+	const int a556 = CBasePlayer::GetAmmoIndex( "556nato" ), a45 = CBasePlayer::GetAmmoIndex( "45acp" );
+	const int limit = h->m_tfAmmoLimit[a556];
+	h->m_rgAmmo[a556] = 0;
+	char name[128];
+	for( int k = 0; k < 6; k++ )
+	{
+		CBaseEntity *e = Spawn( "ammo_556nato", h->pev->origin );
+		DispatchTouch( e->edict(), h->edict());
+		UTIL_Remove( e );
+		if( h->m_rgAmmo[a556] > limit )
+			break;
+	}
+	snprintf( name, sizeof( name ), "5.56 boxes refill the M4A1's reserve to the limit %d and no further (reserve %d)", limit, h->m_rgAmmo[a556] );
+	Check( limit > 0 && h->m_rgAmmo[a556] == limit, name );
+	const int before = a45 >= 0 ? h->m_rgAmmo[a45] : 0;
+	CBaseEntity *e = Spawn( "ammo_45acp", h->pev->origin );
+	DispatchTouch( e->edict(), h->edict());
+	UTIL_Remove( e );
+	Check( a45 < 0 || h->m_rgAmmo[a45] == before, "a .45 ACP box gives nothing to an M4A1 player (type limit 0)" );
+}
+
+void StageGive( CBasePlayer *h )
+{
+	ToGunStage( h );
+	const int items = CountItems( h );
+	Check( !RefusesGive( h ), "the test build never refuses give" );
+	{
+		DevGiveScope g;
+		const tf_weapon_registry::WeaponEntry *awp = tf_weapon_registry::Resolve( "weapon_awp" );
+		if( awp )
+			h->TF_GiveWeapon( *awp );	// what the give command does
+	}
+	Check( h->HasNamedPlayerItem( "weapon_awp" ) && CountItems( h ) >= items, "give weapon_awp works in the test build (DevGiveScope, why=test-build)" );
+	{
+		DevGiveScope g;
+		CBasePlayerItem *awp = nullptr;
+		for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+			for( CBasePlayerItem *it = h->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+				if( FClassnameIs( it->pev, "weapon_awp" ))
+					awp = it;
+		Check( awp && !tf_vip_server::RefusesDrop( h, "weapon_awp" ) == true, "inside the DevGiveScope the drop refusal stands down" );
+	}
+	Check( tf_vip_server::RefusesDrop( h, "weapon_awp" ), "outside it the drop is refused again" );
+	Revive( h );
+}
+
+// a Default match (tf_deathmatch_type default): the drop makes a weaponbox, the death leaves one, the pick-up works, armour and ammo as today
+void StageNoExtras( CBasePlayer *h )
+{
+	Check( !MatchOn() && !DeathDropsNothing(), "no Gun game match" );
+	Check( !tf_vip_server::RefusesPickup( h, "weaponbox" ) && !tf_vip_server::RefusesPickup( h, "armoury_entity" ) && !tf_vip_server::RefusesDrop( h, "weapon_ak47" ), "no Gun game refusal of a pick-up or a drop" );
+	Check( g_pGameRules->DeadPlayerWeapons( h ) == GR_PLR_DROP_GUN_TF && g_pGameRules->DeadPlayerAmmo( h ) == GR_PLR_DROP_AMMO_ACTIVE, "the death drop rules are today's" );
+	Check( !tf_vip_server::PickupBanned( h, 1 ), "the bots' pick-up searches are untouched" );
+	h->GiveNamedItem( "weapon_ak47" );
+	const int boxes = CountNear( h->pev->origin, 512, "weaponbox" );
+	h->SelectItem( "weapon_ak47", tf_weapon_switch::How::Instant );
+	h->DropPlayerItem( nullptr, false );
+	Check( CountNear( h->pev->origin, 512, "weaponbox" ) > boxes, "the drop makes a weaponbox as today" );
+	CBasePlayer *v = Bot( 0, FfaMode() ? -1 : (int)h->m_tfTeam, false, h );
+	if( v )
+	{
+		Revive( v );
+		const int b2 = CountNear( v->pev->origin, 256, "weaponbox" );
+		Kill( h, v );
+		v->PackDeadPlayerItems();	// the death think does this a moment later; run it now
+		Check( CountNear( v->pev->origin, 256, "weaponbox" ) > b2, "a death leaves a weaponbox as today" );
+		Revive( v );
+	}
+}
+
 void Cmd_Test_f( void )
 {
 	g_pass = g_fail = 0;
@@ -635,7 +943,7 @@ void Cmd_Test_f( void )
 		ALERT( at_console, "tf_test_gungame <spawn|roll|nocount|multikill|knife-ffa|knife-tdm|carry|join|default|noloadout>: needs a living player 1\n" );
 		return;
 	}
-	if( strcmp( g_stage, "default" ) && strcmp( g_stage, "noloadout" ) && !MatchOn())
+	if( strcmp( g_stage, "default" ) && strcmp( g_stage, "noloadout" ) && strcmp( g_stage, "noextras" ) && !MatchOn())
 	{
 		ALERT( at_console, "tf_test_gungame: needs tf_mode tdm|ffa with tf_deathmatch_type gungame\n" );
 		return;
@@ -650,6 +958,13 @@ void Cmd_Test_f( void )
 	else if( !strcmp( g_stage, "join" )) StageJoin( h );
 	else if( !strcmp( g_stage, "default" )) StageDefault( h );
 	else if( !strcmp( g_stage, "noloadout" )) StageNoLoadout( h );
+	else if( !strcmp( g_stage, "extras" )) StageExtras( h );
+	else if( !strcmp( g_stage, "drop" )) StageDrop( h );
+	else if( !strcmp( g_stage, "death" )) StageDeath( h );
+	else if( !strcmp( g_stage, "pickup" )) StagePickup( h );
+	else if( !strcmp( g_stage, "ammo" )) StageAmmo( h );
+	else if( !strcmp( g_stage, "give" )) StageGive( h );
+	else if( !strcmp( g_stage, "noextras" )) StageNoExtras( h );
 	else { ALERT( at_console, "tf_test_gungame: unknown stage\n" ); return; }
 	ALERT( at_console, "tf_test_gungame %s: %d passed, %d failed\n", g_stage, g_pass, g_fail );
 }

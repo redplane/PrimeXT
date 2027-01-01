@@ -789,6 +789,7 @@ static void Cmd_TestGive_f( void )
 	if ( pPlayer )
 	{
 		tf_ghost_server::DevGrantScope devGrant;	// P15cf.6 (D6.6): evidence runs may give a Ghost Rebel anything (test build only)
+		tf_gungame_server::DevGiveScope devGive;	// P15cz.2 (D2.6)
 		pPlayer->GiveNamedItem( CMD_ARGV( 2 ));
 	}
 }

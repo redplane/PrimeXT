@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <string.h>
 #include "tf_locked_server.h"
 #include "tf_gungame_server.h"
+#include "tf_vip_server.h"
 #include "tf_gungame_rules.h"
 #include "tf_kill_mark_server.h"
 
@@ -175,6 +176,9 @@ public:
 		limit = m_killLimit;
 		return true;
 	}
+
+	// P15cz.2 (D2.3): in a Gun game match every bot search ignores guns on the floor, in boxes and armouries (the real refusal is tf_gungame_server::RefusesPickup)
+	bool PickupBanned( const CBasePlayer *pl, int weaponId ) const override { return tf_gungame_server::BansFloorGuns() || WeaponBanned( pl, weaponId ); }
 
 	bool AllowsLoadoutChange( const CBasePlayer *pl ) const override { return !tf_gungame_server::MatchOn(); }	// P15cz.1: the B apply would give the loadout
 
