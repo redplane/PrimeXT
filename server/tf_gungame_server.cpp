@@ -57,6 +57,12 @@ int g_noteCount = 0;	// the loadout notes sent this map (the tf_test_gungame ext
 #endif
 unsigned char g_pending[33] = {};	// rolls queued by counting kills
 bool g_inKnife[33] = {};	// the slot was last equipped knife only (for the log of a stage change)
+bool g_knifeNoted[33] = {};	// P15cz.5: the chat note "<name> is on the knife" was sent for this slot (Free For All)
+bool g_knifeNotedTeam[3] = {};	// the same for a team (Team Deathmatch), indexed by tf_teams::Team
+#ifdef TF_DEV_TESTS
+int g_lineCount = 0, g_knifeLineCount = 0, g_noteKnifeCount = 0;	// the lines sent to humans / the knife notes sent this map (tf_test_gungame notes)
+char g_lastLine[64] = "";
+#endif
 
 int Slot( const CBasePlayer *pl )
 {
@@ -111,6 +117,70 @@ int AmmoIndexOf( int weaponId )
 		return -1;
 	const char *a = CBaseWeaponContext::ItemInfoArray[weaponId].pszAmmo1;
 	return a ? CBasePlayer::GetAmmoIndex( a ) : -1;
+}
+
+// P15cz.5 (G19): the centre line of a human through the engine centre print (the path of the C4 notes; UTIL_HudMessage does not draw in this client); bots and anybody else get nothing
+void CentreLine( CBasePlayer *pl, const char *text )
+{
+	if( !pl || IsBot( pl ) || !FBitSet( pl->pev->flags, FL_CLIENT ) || !text || !*text )
+		return;
+#ifdef TF_DEV_TESTS
+	g_lineCount++;
+	snprintf( g_lastLine, sizeof( g_lastLine ), "%s", text );
+#endif
+	ClientPrint( pl->pev, HUD_PRINTCENTER, text );
+}
+
+void ShowRoll( CBasePlayer *pl, const char *classname )	// D5.1
+{
+	const tf_loadout_choice::Choice *c = classname ? tf_loadout_choice::FindByClassname( classname ) : nullptr;
+	if( !c )
+		return;
+	char text[64];
+	if( tf_gungame_rules::RollText( c->displayName, text, sizeof( text )) > 0 )
+		CentreLine( pl, text );
+}
+
+void ShowKnife( CBasePlayer *pl )	// D5.2
+{
+#ifdef TF_DEV_TESTS
+	if( pl && !IsBot( pl ))
+		g_knifeLineCount++;
+#endif
+	CentreLine( pl, tf_gungame_rules::KnifeText());
+}
+
+// D5.3: one chat note to everybody per entry into the knife stage (FFA per player, TDM per team); state, not event: the first frame or spawn that sees the stage sends it
+void NoteKnifeEntry( CBasePlayer *pl )
+{
+	const int s = Slot( pl );
+	if( s < 0 || !g_match )
+		return;
+	char text[96];
+	char who[48];
+	if( tf_mode::Active()->HasTeams())
+	{
+		const int t = (int)pl->m_tfTeam;
+		if( t < 1 || t > 2 || g_knifeNotedTeam[t] )
+			return;
+		g_knifeNotedTeam[t] = true;
+		snprintf( who, sizeof( who ), "team:%s", tf_teams::DisplayName( pl->m_tfTeam ));
+		tf_gungame_rules::KnifeNote( tf_teams::DisplayName( pl->m_tfTeam ), text, sizeof( text ));
+		tf_chat_server::Note( tf_chat::Audience::All(), text );
+	}
+	else
+	{
+		if( g_knifeNoted[s] )
+			return;
+		g_knifeNoted[s] = true;
+		snprintf( who, sizeof( who ), "player:%d", s );
+		tf_gungame_rules::KnifeNote( STRING( pl->pev->netname ), text, sizeof( text ));
+		tf_chat_server::Note( tf_chat::Audience::All(), text, s, tf_chat_server::ChatIdOf( pl ));
+	}
+#ifdef TF_DEV_TESTS
+	g_noteKnifeCount++;
+#endif
+	ALERT( at_console, "TFGUNGAME note what=knife who=%s\n", who );
 }
 
 // the one re-equip: strip, the knife, and (gun stage) the gun with its spare; the gun or the knife in hand at once
@@ -170,6 +240,8 @@ void BeginMap( const tf_game_mode::Resolution &res )
 	memset( g_pending, 0, sizeof( g_pending ));
 	memset( g_inKnife, 0, sizeof( g_inKnife ));
 	memset( g_noted, 0, sizeof( g_noted ));
+	memset( g_knifeNoted, 0, sizeof( g_knifeNoted ));
+	memset( g_knifeNotedTeam, 0, sizeof( g_knifeNotedTeam ));
 	memset( g_toldSlot, 0, sizeof( g_toldSlot ));
 	g_match = false;
 	g_type = tf_deathmatch_type::kDefaultType;
@@ -292,6 +364,13 @@ void EquipSpawn( CBasePlayer *pl, const char *why )
 		reason = "melee-only-map";
 	}
 	Reequip( pl, reason, knife, knife ? 0 : DrawOne( g_last[s] ));
+	if( KnifeStage( pl ))
+	{
+		ShowKnife( pl );	// D-GG5: every knife-stage spawn
+		NoteKnifeEntry( pl );
+	}
+	else if( !knife )
+		ShowRoll( pl, ClassOf( g_last[s] ));
 }
 
 void OnKill( CBasePlayer *killer, const tf_gungame_rules::KillVerdict &v )
@@ -314,6 +393,8 @@ void OnMatchStart( void )
 {
 	memset( g_pending, 0, sizeof( g_pending ));
 	memset( g_inKnife, 0, sizeof( g_inKnife ));
+	memset( g_knifeNoted, 0, sizeof( g_knifeNoted ));
+	memset( g_knifeNotedTeam, 0, sizeof( g_knifeNotedTeam ));
 	// P15cz.3 (D3.3): a Random match tells every human which kind it drew, once per map load. The first match start opens the announcement; a human is told as soon as his HUD runs
 	// (at the match start of a new map the client is still loading: a message sent then is lost), so the first match start and the frames after it tell whoever is ready
 	if( g_announced || !RandomAnnounced())
@@ -338,6 +419,7 @@ void OnDisconnect( CBasePlayer *pl )
 	g_last[s] = 0;
 	g_pending[s] = 0;
 	g_inKnife[s] = false;
+	g_knifeNoted[s] = false;
 	g_noted[s] = false;
 	g_toldSlot[s] = false;
 }
@@ -362,7 +444,9 @@ void Frame( void )
 				tf_mode::Active()->GunGameStanding( pl, score, limit );
 				ALERT( at_console, "TFGUNGAME knife-stage player=%d who=%s score=%d limit=%d\n", i, tf_mode::Active()->HasTeams() ? "team" : "player", score, limit );
 				Reequip( pl, "knife-stage", true, 0 );
+				ShowKnife( pl );
 			}
+			NoteKnifeEntry( pl );
 			continue;
 		}
 		if( g_pending[i] == 0 )
@@ -386,7 +470,10 @@ void Frame( void )
 		if( tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::MeleeOnly )
 			Reequip( pl, "melee-only-map", true, 0 );
 		else
+		{
 			Reequip( pl, "roll", false, id );
+			ShowRoll( pl, ClassOf( id ));	// a multi-kill shows only the last gun
+		}
 	}
 }
 
@@ -813,10 +900,58 @@ void StageJoin( CBasePlayer *h )
 	Revive( h );
 }
 
+// P15cz.5: the centre lines and the chat notes
+void StageNotes( CBasePlayer *h )
+{
+	Revive( h );
+	char want[64];
+	g_lineCount = 0;
+	g_pending[h->entindex()] = 3;	// a multi-kill: one line, the last gun
+	Frame();
+	const tf_loadout_choice::Choice *c = tf_loadout_choice::FindByClassname( ClassOf( LastGun( h->entindex())));
+	tf_gungame_rules::RollText( c ? c->displayName : "", want, sizeof( want ));
+	Check( g_lineCount == 1 && !strcmp( g_lastLine, want ) && c, "three queued rolls: one line, 'New weapon: <display name of the last gun>'" );
+	Revive( h );
+	Check( g_lineCount == 2 && !strncmp( g_lastLine, "New weapon: ", 12 ), "a spawn shows the roll line" );
+	CBasePlayer *b = Bot( 0, -1, true, h );
+	if( b )
+	{
+		const int before = g_lineCount;
+		g_pending[b->entindex()] = 1;
+		Revive( b );
+		Frame();
+		Check( g_lineCount == before, "a bot gets no line" );
+	}
+	const int lim = Limit( h );
+	memset( g_knifeNoted, 0, sizeof( g_knifeNoted ));
+	memset( g_knifeNotedTeam, 0, sizeof( g_knifeNotedTeam ));
+	g_knifeLineCount = g_noteKnifeCount = 0;
+	SetScore( h, lim - 1 );
+	Frame();
+	Check( KnifeOnly( h ) && g_knifeLineCount == 1 && !strcmp( g_lastLine, "Knife only: one kill to win" ), "entering the knife stage: the knife line" );
+	Check( g_noteKnifeCount == 1, FfaMode() ? "one chat note '<name> is on the knife'" : "one chat note '<team> is on the knife'" );
+	Frame();
+	Revive( h );
+	Check( g_knifeLineCount == 2 && g_noteKnifeCount == 1, "a knife-only respawn shows the knife line again, no second chat note" );
+	if( !FfaMode())
+	{
+		CBasePlayer *mate = Bot( 0, (int)h->m_tfTeam, true, h );
+		if( mate )
+		{
+			Revive( mate );
+			Frame();
+			Check( g_noteKnifeCount == 1, "TDM: a teammate of the team on the knife adds no second note" );
+		}
+	}
+	SetScore( h, 0 );
+	Revive( h );
+}
+
 void StageDefault( CBasePlayer *h )
 {
 	Check( !MatchOn(), "no Gun game match (tf_deathmatch_type default)" );
 	Check( h->m_tfLoadout.hasGiven, "a spawn gives the loadout as today (TFLOADOUT equip ran)" );
+	Check( g_lineCount == 0 && g_noteKnifeCount == 0, "P15cz.5: no Gun game line or note in a Default match" );
 }
 
 void StageNoLoadout( CBasePlayer *h )
@@ -1080,6 +1215,8 @@ void Cmd_Test_f( void )
 	else if( !strcmp( g_stage, "carry" )) StageCarry( h );
 	else if( !strcmp( g_stage, "join" )) StageJoin( h );
 	else if( !strcmp( g_stage, "default" )) StageDefault( h );
+	else if( !strcmp( g_stage, "notes" )) StageNotes( h );
+	else if( !strcmp( g_stage, "knifeshot" )) { SetScore( h, Limit( h ) - 1 ); Check( true, "score set to limit - 1 (the next frame strips to the knife)" ); }	// screenshots only
 	else if( !strcmp( g_stage, "noloadout" )) StageNoLoadout( h );
 	else if( !strcmp( g_stage, "extras" )) StageExtras( h );
 	else if( !strcmp( g_stage, "drop" )) StageDrop( h );

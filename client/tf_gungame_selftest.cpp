@@ -261,6 +261,24 @@ void TestGunGamePickupRefused( void )
 	Check( !gg::PickupRefused( nullptr ), "PickupRefused: nullptr is allowed" );
 }
 
+void TestGunGameTexts( void )	// P15cz.5
+{
+	char b[64];
+	int n = gg::RollText( "AUG A3", b, sizeof( b ));
+	Check( n == 18 && !strcmp( b, "New weapon: AUG A3" ), "RollText: New weapon: <display name>" );
+	Check( gg::RollText( nullptr, b, sizeof( b )) == 0 && !*b && gg::RollText( "", b, sizeof( b )) == 0 && !*b, "RollText: nullptr and an empty name give an empty text" );
+	char small[8];
+	n = gg::RollText( "AUG A3", small, sizeof( small ));
+	Check( n == 7 && small[7] == 0 && !strcmp( small, "New wea" ), "RollText: a small buffer is cut and ends with a terminator" );
+	Check( gg::RollText( "AUG A3", nullptr, 10 ) == 0 && gg::RollText( "AUG A3", b, 0 ) == 0, "RollText: no buffer, size 0" );
+	Check( !strcmp( gg::KnifeText(), "Knife only: one kill to win" ), "KnifeText: the centre line" );
+	n = gg::KnifeNote( "Rebel", b, sizeof( b ));
+	Check( !strcmp( b, "Rebel is on the knife" ) && n == 21, "KnifeNote: <subject> is on the knife" );
+	Check( gg::KnifeNote( nullptr, b, sizeof( b )) == 0 && !*b && gg::KnifeNote( "", b, sizeof( b )) == 0, "KnifeNote: nullptr and empty give an empty text" );
+	gg::KnifeNote( "Special Force", small, sizeof( small ));
+	Check( small[7] == 0 && strlen( small ) == 7, "KnifeNote: a small buffer is cut" );
+}
+
 void GunGameSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -272,6 +290,7 @@ void GunGameSelfTest_f( void )
 	TestGunGameKnifeStage();
 	TestGunGameTimeout();
 	TestGunGamePickupRefused();
+	TestGunGameTexts();	// P15cz.5
 	gEngfuncs.Con_Printf( "tf_gungame_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
