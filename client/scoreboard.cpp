@@ -121,7 +121,7 @@ We have a minimum width of 1-320 - we could have the field widths scale with it?
 int CHudScoreboard :: Draw( float fTime )
 {
 	int i, j;
-	if( !IsVisible() )
+	if( !IsVisible() || gEngfuncs.pfnGetCvarFloat( "tf_loadout_screen_open" ) != 0.0f )	// P15da.3: not under the in-game loadout screen
 		return 1;
 
 	GetAllPlayersInfo();

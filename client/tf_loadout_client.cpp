@@ -490,6 +490,7 @@ void TF_Loadout_Init( void )
 	gEngfuncs.pfnRegisterVariable( tf_loadout_choice::kUserInfoKey, "", FCVAR_USERINFO );
 	gEngfuncs.pfnRegisterVariable( "tf_loadout_state", "-1 0 0 0", 0 );	// P15aq.3: not archived
 	gEngfuncs.pfnRegisterVariable( "tf_loadout_profile_state", "0 2 0 0 0 0 0 0", 0 );	// P15da.2: see tf_loadout_ui.h (not archived)
+	gEngfuncs.pfnRegisterVariable( "tf_loadout_screen_open", "0", 0 );	// P15da.3: 1 while the in-game loadout screen is open (set by the menu DLL; not archived)
 	gEngfuncs.pfnRegisterVariable( "tf_loadout_profile_w1", "", 0 );
 	gEngfuncs.pfnRegisterVariable( "tf_loadout_profile_w2", "", 0 );
 	gEngfuncs.pfnRegisterVariable( "tf_loadout_profile_w3", "", 0 );
