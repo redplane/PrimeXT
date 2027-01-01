@@ -19,6 +19,16 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_trigger_mode.h"
 #include <memory>
 
+// P15db.5: the zoom operations, shared by CScopedWeaponContext (the AWP, AUG A3 ...) and by a gun with a mounted scope (the ACOG): one mechanism, the log lines keep their text
+namespace tf_scope_zoom
+{
+bool IsZoomed( const CBaseWeaponContext &w );	// tf_scope::IsZoomedFov( player FOV )
+void Log( bool runs, const char *what, float fov );	// the TFSCOPE line
+// one level toggle: FOV, the log, the scopezoom event (iparam1 = weapon id, iparam2 = the Scope item code, 0 for a scoped weapon), next secondary + tf_scope::kToggleDelay; returns the new FOV
+float Toggle( CBaseWeaponContext &w, const tf_scope::ScopeDef &row, unsigned short zoomEvent, int itemCode );
+void Drop( CBaseWeaponContext &w, const char *why );	// FOV 0; logged "zoom=0 (<why>)" only when it was zoomed
+}
+
 class CScopedWeaponContext : public CBasePlayerGun
 {
 public:
@@ -43,7 +53,7 @@ protected:
 	bool ScopedShot();				// after ConsumeShotSpread, before the bullet: zoomed && row.resumeAfterShot -> FOV 0, resume 1; returns "was zoomed"
 	void ScopedReload();				// once a reload is certain to start: FOV 0 (logged when zoomed), resume 0
 	bool ReloadPending();				// P12i A12: a reload is queued, or the magazine is empty with reserve
-	static void ScopeLog( bool runs, const char *what, float fov );	// the TFSCOPE line
+	static void ScopeLog( bool runs, const char *what, float fov ) { tf_scope_zoom::Log( runs, what, fov ); }	// the TFSCOPE line
 
 	uint16_t m_usScopeZoom;				// events/scopezoom.sc
 

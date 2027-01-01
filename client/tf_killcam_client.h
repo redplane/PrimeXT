@@ -21,7 +21,7 @@ void Reset( void );					// a new level / connection
 void InvalidateModelHandles( void );	// P15cg.8: Mod_PrepareModelInstances: the replay entities (brush, grenade) forget their renderer instance handles
 bool Active( void );					// playing now
 bool HidesHud( void );
-struct ReplayZoom { bool active; int fov; int weaponId; float speed2D; bool ducking, onGround; };	// P15cc.4
+struct ReplayZoom { bool active; int fov; int weaponId; float speed2D; bool ducking, onGround; int attach; };	// P15cc.4
 bool CurrentZoom( ReplayZoom &out );			// false when no replay plays; else the killer's recorded zoom at the replay time					// the normal HUD is replaced by the banner
 bool KillerViewAmt( float t, int &amt );		// P15cg.3: the killer's view model amount at replay time t (0 not drawn .. 255 opaque); false = no killer sample
 bool KillerViewAmtNow( int &amt );

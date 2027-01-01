@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_mode.h"
 #include "weapons/tf_weapon_registry.h"
 #include "tf_loadout_server.h"
+#include "tf_variant_pool_server.h"
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_loadout.h"
 #include "bot/tf_bot_combat.h"
@@ -151,6 +152,8 @@ void CTfBot::GivePrimaryById( CBasePlayer *pl, int id, const char *why, float ro
 		for( int t = 0; t < MAX_ITEM_TYPES && !ni; t++ )
 			for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
 				if( !strcmp( STRING( it->pev->classname ), we->classname )) { ni = it; break; }
+		if( ni )
+			tf_variant_pool_server::DrawAndMount( pl, ni, "bot" );	// P15db.5 (V17): Default or a pool variant (an ACOG), at equal chance
 		const int nai = ni ? ni->PrimaryAmmoIndex() : -1;
 		if( nai >= 0 && nai < 64 )
 			m_reserveInit &= ~( 1ULL << nai );
@@ -227,6 +230,8 @@ void CTfBot::GiveRolledSecondary( CBasePlayer *pl, const char *why )
 		for( int t = 0; t < MAX_ITEM_TYPES && !ni; t++ )
 			for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
 				if( !strcmp( STRING( it->pev->classname ), we->classname )) { ni = it; break; }
+		if( ni )
+			tf_variant_pool_server::DrawAndMount( pl, ni, "bot" );	// P15db.5 (V17): the HK USP has no pool variant, the TMP does
 		const int nai = ni ? ni->PrimaryAmmoIndex() : -1;
 		if( nai >= 0 && nai < 64 )
 			m_reserveInit &= ~( 1ULL << nai );		// P15t: its reserve is topped up on the next RefillReserve frame

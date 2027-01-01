@@ -84,7 +84,7 @@ public:
 	const char *PlayerWeaponModel() const override { return SG552_P_MODEL; }
 	void PrimaryAttack() override;
 	void FireBurstRound() override;	// P15q2: rounds 2 and 3 of a burst (the base runs them from ItemPostFrame)
-	void SecondaryAttack() override {}	// no scope, no zoom ([human] 2026-12-04)
+	void SecondaryAttack() override { MountedScopeSecondary(); }	// P15db.5: an ACOG zooms like the AUG A3's scope; a plain gun does nothing
 	void Reload() override;
 	void WeaponIdle() override;
 	float FallbackAnimLength( tf_weapon_anim::Role r ) const override;	// P15p: used when the model cannot be read

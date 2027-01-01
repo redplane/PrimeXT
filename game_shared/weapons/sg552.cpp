@@ -45,6 +45,7 @@ CSG552WeaponContext::CSG552WeaponContext( std::unique_ptr<IWeaponLayer> &&layer 
 {
 	m_iDefaultAmmo = SG552_DEFAULT_GIVE;
 	m_iId = WEAPON_SG552;
+	PrecacheMountZoom();	// P15db.5: the ACOG's zoom click event
 	// sustained-fire accuracy: the defaults (1 %, 70 %, 1.5 s), no override named, so no SetSustainedAccuracy call
 	m_usFireSG552 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "sg552" ));
 }

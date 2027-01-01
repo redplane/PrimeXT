@@ -51,6 +51,7 @@ bool PickupRefused( const char *what );
 // P15cz.5 (G19): the texts of the Gun game notes (centre line and chat note); the server sends them through the engine centre print and tf_chat_server::Note
 // "New weapon: <display name>"; "" for nullptr / empty; a small buffer cuts the text and ends it; returns the length written
 int RollText( const char *displayName, char *out, int size );
+int RollTextWithVariant( const char *displayName, const char *variantName, char *out, int size );	// P15db.5 (R6): "New weapon: M4A1 (ACOG)" for a pool variant, "New weapon: M4A1" for Default (an empty / null variant name)
 const char *KnifeText( void );		// "Knife only: one kill to win"
 // "<subject> is on the knife" (a player name in Free For All, the team display name in Team Deathmatch); "" for nullptr / empty
 int KnifeNote( const char *subject, char *out, int size );

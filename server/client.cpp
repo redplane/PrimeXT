@@ -39,6 +39,7 @@
 #include "tf_locked_server.h"
 #include "tf_handshake_server.h"
 #include "tf_kill_mark_server.h"
+#include "tf_variant_pool_server.h"	// P15db.5
 #include "tf_radar.h"
 #include "tf_spawn_file_server.h"
 #include "tf_item_push_server.h"
@@ -866,6 +867,7 @@ void ServerDeactivate( void )
 
 	// Peform any shutdown operations here...
 	tf_chat_server::LevelEnd();	// P15co.4: the players of this level are carried, not announced again
+	tf_variant_pool_server::EndMap();	// P15db.5: the pool is removed at map change
 	tf_bot_manager::LevelEnd();	// P15o
 	tf_nav_world::LevelShutdown();	// P14b
 	WorldPhysic->FreeWorld();
@@ -921,6 +923,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 	tf_nav_world::LevelInit();	// P14b: load maps/<map>.pwf (one TFNAV line)
 	tf_chat_server::LevelStart();	// P15co.4
 	tf_loadout_server::LevelStart();	// P15db.1: the variant names of every player go
+	tf_variant_pool_server::BeginMap();	// P15db.5: the pool of random variants of this map load (multiplayer)
 	tf_loadout_lock_server::LevelStart();	// P15da.1: every map load: 2 profile changes for everyone, the joining profile free
 	tf_bot_manager::LevelStart();	// P15o: forget the controllers, load the names, re-add the quota in 2 s
 

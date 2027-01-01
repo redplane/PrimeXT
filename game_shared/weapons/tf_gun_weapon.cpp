@@ -13,6 +13,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/tf_weapon_anim.h"
 #include "tf_survivor_rules.h"
+#include "weapons/tf_scoped_weapon.h"
+#include "weapons/tf_attach_zoom.h"
 #include <cmath>
 #include <utility>
 
@@ -190,6 +192,61 @@ void CBasePlayerGun::OnHolstered()
 	ResetAccuracy( "holster", false );
 }
 
+// ---- P15db.5: the mounted scope (the ACOG) ----
+const tf_scope::ScopeDef *CBasePlayerGun::MountedScope() const
+{
+	if( ScopeItem() == tf_weapon_attach::ItemId::None || tf_scope::GetScope( m_iId ))
+		return nullptr;
+	return tf_scope::ScopeFor( m_iId, ScopeItem());
+}
+
+bool CBasePlayerGun::IsMountZoomed() const
+{
+	return MountedScope() && tf_scope_zoom::IsZoomed( *this );
+}
+
+bool CBasePlayerGun::MountedScopeSecondary()
+{
+	const tf_scope::ScopeDef *row = MountedScope();
+	if( !row )
+		return false;	// AC2: a plain gun's right button does nothing
+	tf_scope_zoom::Toggle( *this, *row, m_usMountZoom, (int)ScopeItem());
+	return true;
+}
+
+void CBasePlayerGun::DropMountZoom( const char *why )
+{
+	if( MountedScope())
+		tf_scope_zoom::Drop( *this, why );
+}
+
+void CBasePlayerGun::PrecacheMountZoom()
+{
+	m_usMountZoom = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "scopezoom" ));
+}
+
+float CBasePlayerGun::AttachmentWeightKg() const
+{
+	return tf_weapon_attach::WeightKg( m_attach );
+}
+
+float CBasePlayerGun::ExtraSpeedPenalty() const
+{
+	return IsMountZoomed() ? tf_attach_zoom::ZoomedExtraPenalty( ScopeItem()) : 0.0f;
+}
+
+void CBasePlayerGun::OnHolsterStart()
+{
+	DropMountZoom( "holster start" );
+	CBaseWeaponContext::OnHolsterStart();
+}
+
+void CBasePlayerGun::Holster()
+{
+	DropMountZoom( "holster" );
+	CBaseWeaponContext::Holster();
+}
+
 int CBasePlayerGun::DefaultReload( int iClipSize, int iAnim, float fDelay, int body )
 {
 	// P11f: a reload starts only if it adds at least 1 round and there is reserve (the chamber adds 1 to a non-empty magazine)
@@ -217,6 +274,8 @@ int CBasePlayerGun::DefaultReload( int iClipSize, int iAnim, float fDelay, int b
 		sprintf_s( line, sizeof( line ), "TFWANIM reload w=%s role=%s seq=%d len=%.4f src=%s", WeaponLogName(), tf_weapon_anim::RoleLabel( role ), seq, fDelay, fromModel ? "model" : "fallback" );
 		NamedLog( line );
 	}
+
+	DropMountZoom( "reload" );	// P15db.5: the AUG A3's ScopedReload point, once the reload is certain to start
 
 	m_pLayer->SetPlayerNextAttackTime(m_pLayer->GetWeaponTimeBase(UsePredicting()) + fDelay);
 

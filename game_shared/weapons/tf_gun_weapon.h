@@ -26,6 +26,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_reload_gate.h"
 #include <memory>
 
+namespace tf_scope { struct ScopeDef; }
+
 class CBasePlayerGun : public CBaseWeaponContext
 {
 public:
@@ -92,6 +94,19 @@ public:
 	const tf_weapon_attach::Mounted &Attachments() const { return m_attach; }
 	void SetAttachments( const tf_weapon_attach::Mounted &m ) { m_attach = m; }
 	tf_weapon_attach::ItemId ScopeItem() const { return m_attach.item[(int)tf_weapon_attach::SlotKind::Scope]; }
+
+	// ---- P15db.5 (V9, V10): a mounted scope (the ACOG) zooms exactly like the AUG A3's scope (tf_scope::ScopeFor gives the AUG A3's row), and its weight slows the gun while it is in hand ----
+	const tf_scope::ScopeDef *MountedScope() const;	// the scope row of the mounted item; nullptr for a plain gun and for a gun with a scope of its own (a scoped weapon never takes an item)
+	bool IsMountZoomed() const;			// MountedScope() && the player's FOV is a zoomed one
+	bool MountedScopeSecondary();			// the six guns' SecondaryAttack: one zoom level toggle (AC1); false = nothing (AC2, a plain gun)
+	void DropMountZoom( const char *why );	// FOV 0 when zoomed through a mount (TFSCOPE "zoom=0 (<why>)"); nothing otherwise
+	void PrecacheMountZoom();			// constructors of the guns that take an item: the scopezoom event
+	float AttachmentWeightKg() const override;
+	float ExtraSpeedPenalty() const override;
+	bool IsAimingScoped() const override { return IsMountZoomed(); }
+	void OnHolsterStart() override;
+	void Holster() override;
+	uint16_t m_usMountZoom = 0;			// events/scopezoom.sc
 
 	// ---- Tactical Force P12o burst (A-2). Rounds 2..n run from ItemPostFrame on both sides; the weapon fires each one in FireBurstRound(). ----
 	int m_iBurstLeft = 0;			// rounds still to fire in the running burst, 0 = none (weapon_data_t.m_iWeaponState bits 4-5)

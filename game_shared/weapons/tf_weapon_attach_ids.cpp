@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #include "tf_weapon_attach_ids.h"
 #include "tf_weapon_registry.h"
+#include "weapons/aug_a3.h"
 
 namespace tf_weapon_attach
 {
@@ -16,6 +17,11 @@ bool SupportsById( int weaponId, ItemId item )
 {
 	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( weaponId );
 	return e && Supports( e->classname, item );
+}
+
+int ScopeLikeWeaponId( ItemId item )
+{
+	return item == ItemId::Acog ? WEAPON_AUGA3 : 0;
 }
 
 int ScopeItemWeaponIds( int *out, int cap )

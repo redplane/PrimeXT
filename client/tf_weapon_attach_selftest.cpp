@@ -27,6 +27,19 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_weapon_data_parse.h"
 #include "tf_killcam.h"
 #include "tf_attach_draw.h"
+#include "tf_variant_pool.h"
+#include "tf_gungame_rules.h"
+#include "weapons/tf_scope.h"
+#include "weapons/tf_attach_zoom.h"
+#include "weapons/tf_speed.h"
+#include "weapons/tf_scoped_weapon.h"
+#include "weapons/m4a1.h"
+#include "weapons/awp.h"
+#include "weapons/aug_a3.h"
+#include "weapons/hk_usp.h"
+#include "client_weapon_layer_impl.h"
+#include "weapon_predicting_context.h"
+#include <memory>
 #include "filesystem_utils.h"
 #include "studio.h"
 #include <vector>
@@ -550,6 +563,159 @@ void TestAttachViewItem( void )
 	Check( tf_attach_client::WeaponIdForModel( nullptr, false ) == 0, "P15db.4 view: no model, no gun id" );
 }
 
+// ---- P15db.5: the ACOG in play ----
+int g_six[32];
+int SixIds( void ) { return wa::ScopeItemWeaponIds( g_six, 32 ); }
+
+bool NearF( float a, float b, float eps = 0.001f ) { return fabsf( a - b ) <= eps; }
+
+void TestAcogScopeRow( void )
+{
+	using wa::ItemId;
+	bool same = true, none = true, modes = true;
+	const int nSix = SixIds();
+	for( int k = 0; k < nSix; k++ )
+	{
+		const int id = g_six[k];
+		same = same && tf_scope::ScopeFor( id, ItemId::Acog ) == tf_scope::GetScope( WEAPON_AUGA3 ) && tf_scope::ScopeFor( id, ItemId::Acog ) != nullptr;
+		none = none && tf_scope::ScopeFor( id, ItemId::None ) == nullptr;
+		for( int zoomed = 0; zoomed < 2; zoomed++ )
+			for( int held = 0; held < 2; held++ )
+				modes = modes && tf_scope::AccuracyModeFor( id, ItemId::Acog, held != 0, zoomed != 0 ) == tf_scope::AccuracyMode( id, held != 0, zoomed != 0 );
+	}
+	Check( same, "P15db.5 scope row: the ACOG gives each of the six guns the AUG A3's own scope row (the same row: FOV, reticle, click sound, blur, hidden view model)" );
+	Check( none, "P15db.5 scope row: a plain gun of the six has no scope row (the right button does nothing)" );
+	Check( tf_scope::ScopeFor( WEAPON_AWP, ItemId::Acog ) == tf_scope::GetScope( WEAPON_AWP ), "P15db.5 scope row: a weapon with its own scope keeps its own row" );
+	Check( modes, "P15db.5 scope row: the accuracy tier of an ACOG gun is today's rule whatever the zoom (the AUG A3's rule)" );
+	Check( tf_weapon_attach::ScopeLikeWeaponId( ItemId::Acog ) == WEAPON_AUGA3 && tf_weapon_attach::ScopeLikeWeaponId( ItemId::None ) == 0, "P15db.5 scope row: the ACOG zooms like the AUG A3, None like nothing" );
+}
+
+void TestAcogZoomToggle( void )
+{
+	typedef CWeaponPredictingContext::PlayerState State;
+	State sa = State();
+	sa.runfuncs = false;
+	sa.time = 0.0;
+	CM4A1WeaponContext acog( std::make_unique<CClientWeaponLayerImpl>( sa ));
+	State sb = State();
+	sb.runfuncs = false;
+	sb.time = 0.0;
+	CAugA3WeaponContext aug( std::make_unique<CClientWeaponLayerImpl>( sb ));
+	wa::Mounted m;
+	m.item[0] = wa::ItemId::Acog;
+	acog.SetAttachments( m );
+	acog.m_flNextSecondaryAttack = 0.0f;
+	aug.m_flNextSecondaryAttack = 0.0f;
+	acog.SecondaryAttack();
+	aug.SecondaryAttack();
+	const bool on = sa.fov == 55.0f && sb.fov == sa.fov && acog.IsMountZoomed() && NearF( acog.m_flNextSecondaryAttack, tf_scope::kToggleDelay ) && NearF( acog.m_flNextSecondaryAttack, aug.m_flNextSecondaryAttack );
+	acog.SecondaryAttack();
+	aug.SecondaryAttack();
+	Check( on && sa.fov == 0.0f && sb.fov == 0.0f && !acog.IsMountZoomed(), "P15db.5 zoom: the ACOG M4A1's right button toggles FOV 0 -> 55 -> 0 and the next secondary +0.3, step for step as the AUG A3's" );
+	sa.fov = 55.0f;
+	acog.m_iClip = 30;
+	acog.PrimaryAttack();
+	Check( sa.fov == 55.0f && acog.m_iKickDirection >= 0 && acog.IsAimingScoped(), "P15db.5 zoom: a shot keeps the zoom (and the shouldered pose)" );
+	acog.m_iClip = 20;
+	acog.m_iPrimaryAmmoType = 0;
+	sa.ammo[0] = 90;
+	acog.Reload();
+	Check( sa.fov == 0.0f && acog.m_fInReload, "P15db.5 zoom: a reload start drops it" );
+	sa.fov = 55.0f;
+	acog.OnHolsterStart();
+	Check( sa.fov == 0.0f, "P15db.5 zoom: a holster start drops it" );
+	sa.fov = 55.0f;
+	acog.Holster();
+	Check( sa.fov == 0.0f, "P15db.5 zoom: a holster (switch, drop, death) drops it" );
+	State sp = State();
+	sp.runfuncs = false;
+	sp.time = 0.0;
+	CM4A1WeaponContext plain( std::make_unique<CClientWeaponLayerImpl>( sp ));
+	plain.m_flNextSecondaryAttack = 0.0f;
+	plain.SecondaryAttack();
+	Check( sp.fov == 0.0f && !plain.IsMountZoomed() && !plain.IsAimingScoped() && plain.m_flNextSecondaryAttack == 0.0f, "P15db.5 zoom (AC2): a plain M4A1's right button does nothing" );
+}
+
+void TestAcogWeight( void )
+{
+	typedef CWeaponPredictingContext::PlayerState State;
+	State sa = State();
+	sa.runfuncs = false;
+	sa.time = 0.0;
+	CM4A1WeaponContext acog( std::make_unique<CClientWeaponLayerImpl>( sa ));
+	State sp = State();
+	sp.runfuncs = false;
+	sp.time = 0.0;
+	CM4A1WeaponContext plain( std::make_unique<CClientWeaponLayerImpl>( sp ));
+	wa::Mounted m;
+	m.item[0] = wa::ItemId::Acog;
+	acog.SetAttachments( m );
+	const float plainPen = tf_speed::PenaltyFromWeight( M4A1_WEIGHT_KG );
+	const float acogPen = tf_speed::PenaltyFromWeight( M4A1_WEIGHT_KG + 0.45f );
+	Check( NearF( plain.GetSpeedPenalty(), plainPen ) && NearF( acog.GetSpeedPenalty(), acogPen ), "P15db.5 weight: an ACOG M4A1 slows by the weight 3.4 + 0.45 kg, a plain one by 3.4 kg" );
+	Check( NearF( acog.GetSpeedPenalty() - plain.GetSpeedPenalty(), tf_speed::PenaltyFromWeight( 0.45f )) && acog.GetSpeedPenalty() - plain.GetSpeedPenalty() > 1.0f, "P15db.5 weight: the ACOG costs about 1.35 u/s" );
+	sa.fov = 55.0f;
+	State sb = State();
+	sb.runfuncs = false;
+	sb.time = 0.0;
+	CAugA3WeaponContext aug( std::make_unique<CClientWeaponLayerImpl>( sb ));
+	sb.fov = 55.0f;
+	Check( NearF( acog.ExtraSpeedPenalty(), aug.ExtraSpeedPenalty()) && NearF( tf_attach_zoom::ZoomedExtraPenalty( wa::ItemId::Acog ), aug.ExtraSpeedPenalty()),
+		"P15db.5 weight: zoomed, the ACOG's extra penalty equals the AUG A3's (0 today): the weight alone slows" );
+}
+
+float g_poolRoll = 0.0f;
+float PoolRoll( void * ) { return g_poolRoll; }
+
+void TestPoolBuild( void )
+{
+	g_poolRoll = 0.0f;
+	const tf_variant_pool::Pool p = tf_variant_pool::BuildFromTable( PoolRoll, nullptr );
+	bool named = p.variants.size() == 6;
+	for( const tf_variant_pool::Variant &v : p.variants )
+		named = named && v.name == "ACOG" && wa::Supports( v.classname.c_str(), wa::ItemId::Acog ) && tf_variant_pool::CountFor( p, v.classname.c_str()) == 1;
+	Check( named, "P15db.5 pool: built from the table: exactly six variants named ACOG, one per supported class" );
+	wa::Support rows[7];
+	for( int i = 0; i < 6; i++ ) rows[i] = wa::SupportAt( i );
+	rows[6].classname = "weapon_ak47";
+	rows[6].item = wa::ItemId::Acog;
+	const tf_variant_pool::Pool q = tf_variant_pool::Build( rows, 7, PoolRoll, nullptr );
+	Check( wa::SupportCount() == 6 && q.variants.size() == 7 && tf_variant_pool::CountFor( q, "weapon_ak47" ) == 1, "P15db.5 pool: a gun added to the table joins the pool (a test row for the AK-47 gives a seventh variant)" );
+	Check( tf_variant_pool::Build( nullptr, 0, PoolRoll, nullptr ).variants.empty() && tf_variant_pool::ListText( p ).find( "weapon_m4a1:ACOG" ) != std::string::npos, "P15db.5 pool: no rows, no variants; the log list names gun and variant" );
+}
+
+void TestPoolDraw( void )
+{
+	g_poolRoll = 0.0f;
+	const tf_variant_pool::Pool p = tf_variant_pool::BuildFromTable( PoolRoll, nullptr );
+	const int lo = tf_variant_pool::Draw( p, "weapon_m4a1", 0.0f ), lo2 = tf_variant_pool::Draw( p, "weapon_m4a1", 0.49f );
+	const int hi = tf_variant_pool::Draw( p, "weapon_m4a1", 0.5f ), hi2 = tf_variant_pool::Draw( p, "weapon_m4a1", 0.99f );
+	Check( lo == -1 && lo2 == -1 && hi >= 0 && hi2 == hi && p.variants[hi].classname == "weapon_m4a1", "P15db.5 draw: with one variant rolls 0.0 and 0.49 give Default, 0.5 and 0.99 the variant" );
+	bool usp = true;
+	for( int i = 0; i <= 10; i++ ) usp = usp && tf_variant_pool::Draw( p, "weapon_hkusp", i / 10.0f ) == -1;
+	Check( usp && tf_variant_pool::Draw( tf_variant_pool::Pool(), "weapon_m4a1", 0.9f ) == -1, "P15db.5 draw: the HK USP is always Default; an empty pool is Default" );
+	tf_variant_pool::Pool one;
+	one.variants.push_back( p.variants[0] );
+	Check( tf_variant_pool::Draw( one, one.variants[0].classname.c_str(), 0.9f ) == 0 && tf_variant_pool::Draw( one, "weapon_m4a1", 0.9f ) == -1 || one.variants[0].classname == "weapon_m4a1", "P15db.5 draw: a pool with one gun only still draws" );
+	int acog = 0, n = 10000;
+	unsigned seed = 12345u;
+	for( int i = 0; i < n; i++ )
+	{
+		seed = seed * 1664525u + 1013904223u;
+		if( tf_variant_pool::Draw( p, "weapon_mp5navy", ( seed >> 8 ) / 16777216.0f ) >= 0 ) acog++;
+	}
+	Check( acog > n * 48 / 100 && acog < n * 52 / 100, "P15db.5 draw: 10 000 seeded rolls give the ACOG 50 +/- 2 %" );
+}
+
+void TestGunGameLine( void )
+{
+	char a[64], b[64], c[64];
+	tf_gungame_rules::RollTextWithVariant( "M4A1", "ACOG", a, sizeof( a ));
+	tf_gungame_rules::RollTextWithVariant( "M4A1", "", b, sizeof( b ));
+	tf_gungame_rules::RollTextWithVariant( "M4A1", nullptr, c, sizeof( c ));
+	Check( !strcmp( a, "New weapon: M4A1 (ACOG)" ) && !strcmp( b, "New weapon: M4A1" ) && !strcmp( c, "New weapon: M4A1" ), "P15db.5 Gun game line: 'New weapon: M4A1 (ACOG)' for a pool variant, 'New weapon: M4A1' for Default" );
+}
+
 void AttachSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -566,6 +732,12 @@ void AttachSelfTest_f( void )
 	TestAttachModelsInstalled();
 	TestAttachMountRows();
 	TestAttachViewItem();
+	TestAcogScopeRow();
+	TestAcogZoomToggle();
+	TestAcogWeight();
+	TestPoolBuild();
+	TestPoolDraw();
+	TestGunGameLine();
 	gEngfuncs.Con_Printf( "tf_attach_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

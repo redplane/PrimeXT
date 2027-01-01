@@ -45,6 +45,7 @@ CM4A1WeaponContext::CM4A1WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) 
 {
 	m_iDefaultAmmo = M4A1_DEFAULT_GIVE;
 	m_iId = WEAPON_M4A1;
+	PrecacheMountZoom();	// P15db.5: the ACOG's zoom click event
 	// sustained-fire accuracy: the defaults (1 %, 70 %, 1.5 s), no override named, so no SetSustainedAccuracy call
 	m_usFireM4A1 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "m4a1" ));
 }

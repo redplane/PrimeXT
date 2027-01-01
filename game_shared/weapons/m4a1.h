@@ -80,7 +80,7 @@ public:
 	bool Deploy() override;
 	const char *PlayerWeaponModel() const override { return M4A1_P_MODEL; }
 	void PrimaryAttack() override;
-	void SecondaryAttack() override {}	// no silencer, no scope
+	void SecondaryAttack() override { MountedScopeSecondary(); }	// P15db.5: an ACOG zooms like the AUG A3's scope; a plain gun does nothing
 	void Reload() override;
 	void WeaponIdle() override;
 	float FallbackAnimLength( tf_weapon_anim::Role r ) const override;	// P15p: used when the model cannot be read

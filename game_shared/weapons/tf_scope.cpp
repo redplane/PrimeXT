@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ar10.h"
 #include "weapons/tf_dev_meter.h"
 #include "weapons/dragunov.h"
+#include "weapons/tf_weapon_attach_ids.h"
 
 namespace tf_scope
 {
@@ -86,6 +87,23 @@ const ScopeDef *GetScope( int weaponId )
 		if( s.weaponId == weaponId )
 			return &s;
 	return nullptr;
+}
+
+const ScopeDef *ScopeFor( int weaponId, tf_weapon_attach::ItemId item )
+{
+	if( const ScopeDef *own = GetScope( weaponId ))
+		return own;
+	if( item == tf_weapon_attach::ItemId::None )
+		return nullptr;
+	return GetScope( tf_weapon_attach::ScopeLikeWeaponId( item ));
+}
+
+tf_accuracy::FireMode AccuracyModeFor( int weaponId, tf_weapon_attach::ItemId item, bool secondaryHeld, bool zoomed )
+{
+	const ScopeDef *scope = ScopeFor( weaponId, item );
+	if( scope && scope->zoomSelectsTier )
+		return zoomed ? tf_accuracy::FireMode::Primary : tf_accuracy::FireMode::Secondary;
+	return secondaryHeld ? tf_accuracy::FireMode::Secondary : tf_accuracy::FireMode::Primary;
 }
 
 bool IsZoomedFov( float fov )
