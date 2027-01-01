@@ -1109,4 +1109,80 @@ std::string SlotLabelWithVariant( const Loadout &l, Slot slot )
 	return label;
 }
 
+// ---- P15db.3 ----
+
+std::string CardMarkText( const Profile &p, const char *classname )
+{
+	std::string out;
+	if( !classname || !*classname )
+		return out;
+	for( int l = 0; l < kLoadouts; l++ )
+		for( int s = 0; s < kSlotCount; s++ )
+			if( p.loadouts[l].slot[s] == classname )
+			{
+				out += out.empty() ? "Loadout " : ", ";
+				out += std::to_string( l + 1 );
+				if( IsGunSlot( s ) && !p.loadouts[l].variant[s].empty())
+					out += " (" + p.loadouts[l].variant[s] + ")";
+				break;
+			}
+	return out;
+}
+
+std::string VariantsPageTitle( const char *displayName )
+{
+	return std::string( displayName && *displayName ? displayName : "Weapon" ) + " variants";
+}
+
+CreateState CreateStateFor( const Store &s, const char *classname )
+{
+	if( s.profiles.empty())
+		return CreateState::NoProfile;
+	if( !classname || !tf_weapon_attach::TakesAny( classname ))
+		return CreateState::NoSlot;
+	const std::vector<Variant> *list = VariantsOf( s, classname );
+	if( list && (int)list->size() >= kMaxVariantsPerWeapon )
+		return CreateState::AtCap;
+	return CreateState::Enabled;
+}
+
+const char *CreateStateText( CreateState c )
+{
+	switch( c )
+	{
+	case CreateState::Enabled: return "";
+	case CreateState::NoProfile: return "Create a profile first";
+	case CreateState::NoSlot: return "This weapon takes no attachments yet";
+	case CreateState::AtCap: return "10 variants at most";
+	}
+	return "";
+}
+
+std::string SlotRowText( tf_weapon_attach::SlotKind slot, tf_weapon_attach::ItemId chosen )
+{
+	const tf_weapon_attach::Item *it = tf_weapon_attach::FindItem( chosen );
+	return std::string( tf_weapon_attach::SlotLabel( slot )) + ": " + ( it ? it->displayName : "None" );
+}
+
+unsigned VariantUsedIn( const Profile &p, const char *classname, const char *variantName )
+{
+	unsigned bits = 0;
+	if( !classname || !*classname )
+		return 0;
+	for( int l = 0; l < kLoadouts; l++ )
+		for( int k = 0; k < tf_loadout_choice::kAttachSlots; k++ )
+			if( p.loadouts[l].slot[k] == classname )
+			{
+				const std::string &v = p.loadouts[l].variant[k];
+				if( IsDefaultName( v.c_str()) ? IsDefaultName( variantName ) : EqualNoCase( v, variantName ? variantName : "" ))
+					bits |= 1u << l;
+			}
+	return bits;
+}
+
+bool VariantNameCharOk( int c )
+{
+	return tf_loadout_choice::VariantCharAllowed( c );
+}
+
 }

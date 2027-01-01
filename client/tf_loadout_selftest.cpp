@@ -1836,6 +1836,7 @@ void TestPreviewLines( void )
 }
 
 #include "tf_loadout_variant_selftest.inc"
+#include "tf_loadout_variant_pages_selftest.inc"
 
 void LoadoutSelfTest_f( void )
 {
@@ -1905,6 +1906,7 @@ void LoadoutSelfTest_f( void )
 	TestProfileFromWires();
 	TestPickerRows();
 	tv::TestVariantSuite();	// P15db.2
+	tvp::TestVariantPagesSuite();	// P15db.3
 	TestPreviewLines();
 	gEngfuncs.Con_Printf( "tf_loadout_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }

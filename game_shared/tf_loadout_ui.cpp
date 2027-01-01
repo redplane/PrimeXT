@@ -201,6 +201,11 @@ void SlotText( const lp::Loadout &l, lc::Slot slot, char *out, int size )
 			return;
 		}
 	}
+	if( (int)slot < lc::kAttachSlots && !l.variant[(int)slot].empty())	// P15db.3 (AC10): "M4A1 (Long range)"
+	{
+		snprintf( out, size, "%s (%s)", name, l.variant[(int)slot].c_str());
+		return;
+	}
 	snprintf( out, size, "%s", name );
 }
 }
