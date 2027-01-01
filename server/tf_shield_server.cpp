@@ -553,7 +553,7 @@ int g_meleeFiltered = 0;	// open MeleeFiltered scopes
 MeleeFiltered::MeleeFiltered() { g_meleeFiltered++; }
 MeleeFiltered::~MeleeFiltered() { if( g_meleeFiltered > 0 ) g_meleeFiltered--; }
 
-bool MeleeOnShield( CBaseEntity *victim, CBasePlayer *attacker, float damage, MeleeStop &out )
+bool MeleeShieldQuery( CBaseEntity *victim, CBasePlayer *attacker, float damage, MeleeStop &out )
 {
 	out.crossed = false;
 	out.point = g_vecZero;
@@ -578,6 +578,16 @@ bool MeleeOnShield( CBaseEntity *victim, CBasePlayer *attacker, float damage, Me
 	out.crossed = true;
 	out.point = src + ( dst - src ) * f;
 	out.after = damage <= (float)out.reduction ? 0.0f : damage - (float)out.reduction;
+	return true;
+}
+
+bool MeleeOnShield( CBaseEntity *victim, CBasePlayer *attacker, float damage, MeleeStop &out )
+{
+	if( !MeleeShieldQuery( victim, attacker, damage, out ))
+		return false;
+	CBasePlayer *holder = static_cast<CBasePlayer *>( victim );
+	const Vector src = attacker->pev->origin + attacker->pev->view_ofs;
+	const Vector dst = holder->pev->origin;
 	HitEffects( holder, out.point, ( dst - src ).Normalize());
 	Log( holder, out.carry, tf_shield::Kind::Melee, attacker, ( out.point - src ).Length(), (int)damage, out.reduction, (int)out.after );
 	return true;

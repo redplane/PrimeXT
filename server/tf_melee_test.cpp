@@ -29,7 +29,7 @@ P15as.4, bots slash (multiplayer only; in single-player each stage prints "skip:
   dslash <victim#|npc> [dist]  one forced slash by the client through the real server code on a client placed dist u (30) ahead, or on a new idle NPC: 42 when the attacker is a bot and the victim a human
                                player, else 35 (armour 0)
   botduel <b#>                 the client (a bot) is placed 3 m from client b, facing it; the records start; the brains fight
-  botreport <b#> <damage>      the client's slashes since botduel: hits on b, the damage per hit, the gaps against the cycle, and no stab at all
+  botreport <b#> <damage>      the client's slashes since botduel: hits on b, the damage per hit, the gaps against the cycle, and no stab that left b alive (P15cz.8)
   botidle / botidlereport      a knife-holding bot with no enemy around: no slash is made
   tgtmove <dist> [offset]      move the target (an NPC or the other client) so that its near surface is dist u in front of the eye (a target that steps into the blade)
 
@@ -885,7 +885,7 @@ void StageBot( CBasePlayer *pl, const char *stage, const char *a3 )
 	}
 	else if( !strcmp( stage, "botreport" ))
 	{
-		// botreport <a#> <b#> <damage>: a's slashes since botduel: at least 2 on b, every flesh hit on b did <damage> (armour 0), the gaps follow the cycle, and a never stabbed
+		// botreport <a#> <b#> <damage>: a's slashes since botduel: at least 2 on b, every flesh hit on b did <damage> (armour 0), the gaps follow the cycle, and a never stabbed a living b (P15cz.8, G20: a bot stabs only to kill in one hit)
 		CBasePlayer *b = ClientArg( 3 );
 		if( !b )
 			return;
@@ -912,14 +912,14 @@ void StageBot( CBasePlayer *pl, const char *stage, const char *a3 )
 			else
 				misses++;
 		}
-		int stabs = 0;
+		int stabs = 0;		// P15cz.8 (G20): the flesh stabs of a that left b alive (a stab that killed b is the rule: a stabs only to kill in one hit)
 		for( int i = 0; i < tf_player_melee::StabRecordTotal(); i++ )
 		{
 			const tf_player_melee::StabRecord *s = tf_player_melee::StabRecordAt( i );
-			if( s && s->player == pl->entindex())
+			if( s && s->player == pl->entindex() && s->result == tf_melee::SlashResult::Flesh && s->hpAfter > 0.0f )
 				stabs++;
 		}
-		sprintf_s( why, sizeof( why ), "#%d (%s) slashed %d times (%d hits on #%d, %d other), wrong damage %d (want %d each), gaps under the cycle %d, stabs %d, health of #%d %.0f", pl->entindex(),
+		sprintf_s( why, sizeof( why ), "#%d (%s) slashed %d times (%d hits on #%d, %d other), wrong damage %d (want %d each), gaps under the cycle %d, stabs that left b alive %d, health of #%d %.0f", pl->entindex(),
 			IsBotClient( pl ) ? "bot" : "human", n, hits, b->entindex(), misses, wrong, want, badGap, stabs, b->entindex(), b->pev->health );
 		Line( "botreport", hits >= 2 && wrong == 0 && badGap == 0 && stabs == 0, why );
 	}

@@ -1095,15 +1095,20 @@ int SelectFirstZombies( const int *candidates, int n, const int *previous, int n
 	return made;
 }
 
+bool WouldInfect( const CBasePlayer *attacker, const CBaseEntity *target )
+{
+	if( !g_matchOn || !attacker || !target || !const_cast<CBaseEntity *>( target )->IsPlayer())
+		return false;
+	const CBasePlayer *victim = static_cast<const CBasePlayer *>( target );
+	const bool live = RoundLive() && g_phase == tf_zombie_rules::ZPhase::Live;
+	return tf_survivor_rules::InfectsOnHit( g_kind, live, IsZombie( attacker ) && Living( attacker ), IsHuman( victim ) && Living( victim ));
+}
+
 MeleeHit OnMeleeHit( CBasePlayer *attacker, CBaseEntity *target, bool stab )
 {
-	if( !g_matchOn || !attacker || !target || !target->IsPlayer())
+	if( !WouldInfect( attacker, target ))
 		return MeleeHit::NotHandled;
-	CBasePlayer *victim = static_cast<CBasePlayer *>( target );
-	const bool live = RoundLive() && g_phase == tf_zombie_rules::ZPhase::Live;
-	if( !tf_survivor_rules::InfectsOnHit( g_kind, live, IsZombie( attacker ) && Living( attacker ), IsHuman( victim ) && Living( victim )))
-		return MeleeHit::NotHandled;
-	return Infect( attacker, victim, stab ) ? MeleeHit::Handled : MeleeHit::NotHandled;
+	return Infect( attacker, static_cast<CBasePlayer *>( target ), stab ) ? MeleeHit::Handled : MeleeHit::NotHandled;
 }
 
 bool Infect( CBasePlayer *attacker, CBasePlayer *victim, bool stab )

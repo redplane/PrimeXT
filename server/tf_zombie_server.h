@@ -89,6 +89,8 @@ int SelectFirstZombies( const int *candidates, int n, const int *previous, int n
 // D3.4: MeleeHit::Handled = the zombie's hand infected the human: the hit does no damage (the caller still plays its sound and blood). `stab` only names the kind in the log.
 enum class MeleeHit : unsigned char { NotHandled = 0, Handled };
 MeleeHit OnMeleeHit( CBasePlayer *attacker, CBaseEntity *target, bool stab );
+// P15cz.8 (D8.8): the predicate of OnMeleeHit without the infection (a bot judging a stab: an infecting hit keeps the slash)
+bool WouldInfect( const CBasePlayer *attacker, const CBaseEntity *target );
 // D3.5: the infection: the victim becomes a Classic zombie in place (Zombify, "infect"), hears the infected cry, everybody an appear sound; the kill feed shows attacker -> victim with the hand icon
 // ("zombie_infect"), the attacker +1 frag, the victim no death; logs "TFZOMBIE infect attacker=<a> victim=<v> armour=<before> kind=<slash|stab>"; the round is decided at once. False when nothing happened.
 bool Infect( CBasePlayer *attacker, CBasePlayer *victim, bool stab );
