@@ -108,11 +108,28 @@ float DistToPolyline( const float ( *pts )[3], int n, const float p[3] );	// 3D 
 
 // ================= P15cx.6 (H173 to H175, fixes 1 to 4): rescuers stay with the hostages, leave at once, guards cover them =================
 // ---- H175: guards ----
-int GuardsWanted( int sfPlayersAlive, int rescuers );		// min( rescuers, players - rescuers ), never < 0
+int GuardsWanted( int sfPlayersAlive, int rescuers );		// P15cx.7 (H177): rescuers >= 2 -> 1 (when another player is left); 1 rescuer -> 1 only when players - 1 >= 2; else 0
+int GuardsWanted76( int sfPlayersAlive, int rescuers );		// task 76: min( rescuers, players - rescuers ), never < 0 (tf_dev_rescue_76)
 struct RoleSplit3 { int botRescuers; int guards; int attackers; int dropped; };	// dropped: 0 none, 1 attackers (no bot was left for one), 2 guards
 // the bots of the plan: botRescuers as RescueRoles (H135, H136); guards = min( GuardsWanted( players, botRescuers + humanLeaders ), bots - botRescuers ); attackers = the rest.
 // Few bots: attackers are dropped first, then guards; a rescuer never (a lone bot rescues)
-RoleSplit3 RescueGuardRoles( int sfPlayersAlive, int humanLeaders, int sfBots );
+RoleSplit3 RescueGuardRoles( int sfPlayersAlive, int humanLeaders, int sfBots, bool rescue76 = false );
+// ---- P15cx.7 (H177 to H181) ----
+constexpr float kCoverHoldS = 5.0f;
+struct CoverCand { int followers; float routeToZoneU; bool assignedAtLive; };
+// which rescuer the single guard covers: the one who leads followers; both: more followers, then the one farther from his zone; none leading: the one assigned at Live; a switch only after kCoverHoldS; -1 for n <= 0
+int PickCoveredRescuer( const CoverCand *c, int n, int current, float sinceLastSwitchS );
+// H178: false always; true only with rescue76 (task 76's 2 s stop within 15 m)
+bool LeaderStopsForFight( bool rescue76, float enemyDistU, float sinceFightStartS );
+// H180: the next group of a rescuer with no followers
+struct GroupCand { int fetchable; bool claimedByOther; float pathU; };	// fetchable = hostages Held or Lost; pathU < 0 unknown
+bool GroupDone( int livingNotFollowingAnybody );		// <= 0
+int PickNextGroup( const GroupCand *c, int n );		// the nearest (pathU; a known path beats an unknown one) with fetchable > 0 and not claimed; -1 none
+// H181
+constexpr float kAt30NearU = 15.0f * kUnitsPerMeter, kAt30GainU = 5.0f * kUnitsPerMeter, kAt30GainWindowS = 5.0f;
+enum class At30State : unsigned char { AtGroup = 0, Walking, Strayed };
+At30State RescuerAt30( float groupDistU, float gainedLast5sU, bool strayedSinceLive );
+const char *At30StateName( At30State s );		// "at-group" "walking" "strayed"
 constexpr float kGuardRingU = 8.0f * kUnitsPerMeter, kGuardAheadU = 5.0f * kUnitsPerMeter, kGuardFightU = 20.0f * kUnitsPerMeter, kGuardChaseU = 8.0f * kUnitsPerMeter, kGuardHitS = 2.0f;
 enum class GuardMove : unsigned char { Cover = 0, Ahead, Return };
 // collecting (leader not leading): Cover (a spot 4 to 8 m from the group toward the threat); leading: Ahead (kGuardAheadU ahead on his route); beyond kGuardRingU + kGuardChaseU from the group: Return

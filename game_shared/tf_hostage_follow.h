@@ -40,7 +40,8 @@ constexpr float kRejoinMinFlat = 24.0f;			// a point nearer than this (flat) is 
 constexpr float kRejoinBan = 8.0f;				// a point it rejoined at and was stuck again at (within this) is not the pick again
 constexpr float kForceTrailFor = 4.0f;			// after a rejoin it walks the trail (leaps included) for this long, whatever the mode rules say
 // H104: the hand-over
-constexpr float kHandoverReach = 10.0f * kUnitsPerMeter;	// the other member must be within 10 m of the hostage (feet to feet)
+constexpr float kHandoverReach = 20.0f * kUnitsPerMeter;	// P15cx.7 (H179): the other member must be within 20 m of the hostage (feet to feet); task 76: 10 m
+constexpr float kHandoverReach76 = 10.0f * kUnitsPerMeter;	// tf_dev_rescue_76
 constexpr float kHandoverWindow = 2.0f;				// s after the rescuer's death (a teammate arriving just behind still gets it)
 
 enum TrailFlag : unsigned char { kTrailDucked = 1, kTrailAir = 2, kTrailLadder = 4, kTrailWater = 8 };
@@ -101,7 +102,7 @@ const char *RecoverName( Recover r );			// "none" "slide" "graph-ahead" "hop"
 // H104: who gets the hostage when its rescuer dies, leaves or changes team
 struct HandoverCand { float dist; bool lineOfSight; bool alive; bool specialForce; bool refusedByHostage; bool isOldLeader; };
 // the nearest candidate that is alive, Special Force, not the old leader, not refused, with a line of sight, dist <= kHandoverReach (the edge is inside); ties go to the first; -1 none
-int PickHandover( const HandoverCand *c, int n );
+int PickHandover( const HandoverCand *c, int n, float reach = kHandoverReach );
 
 // the lag of a follow (the excess in metres while the rescuer moves), kept as a histogram for the 95th percentile
 class LagStats
