@@ -29,8 +29,8 @@ CBerettaM9WeaponContext::CBerettaM9WeaponContext( std::unique_ptr<IWeaponLayer> 
 {
 	m_iDefaultAmmo = BERETTAM9_DEFAULT_GIVE;
 	m_iId = WEAPON_BERETTAM9;
+	SetAccuracy( BERETTAM9_MAX_ACCURACY, BERETTAM9_MIN_ACCURACY, BERETTAM9_ACCURACY_DROP, BERETTAM9_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	m_usFireBerettaM9 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "berettam9" ));
-	// sustained-fire accuracy: the defaults (1 %, 70 %, 1.5 s); no override is named for the Beretta M9, so no SetSustainedAccuracy call
 }
 
 int CBerettaM9WeaponContext::GetItemInfo( ItemInfo *p ) const
@@ -101,7 +101,7 @@ void CBerettaM9WeaponContext::PrimaryAttack()
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
 
-	const float flSpread = ConsumeShotSpread( tf_accuracy::FireMode::Primary );
+	const float flSpread = ConsumeShotSpread();
 	// distance 8192, one hit (no wall penetration). [RGD] wpn_elite.cpp :178-179 FireBullets3( ..., 8192, 1, ... )
 	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, BERETTAM9_DISTANCE, flSpread, BULLET_PLAYER_9MM_BERETTAM9, seed );
 	NoteShotResult( vecDir );

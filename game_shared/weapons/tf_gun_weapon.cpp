@@ -14,6 +14,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_anim.h"
 #include "tf_survivor_rules.h"
 #include "weapons/tf_scoped_weapon.h"
+#include "weapons/tf_pellets.h"
+#include "weapons/tf_scope.h"
 #include <cmath>
 #include <utility>
 
@@ -180,7 +182,7 @@ void CBasePlayerGun::OnDeployed()
 	EndBurst( "deploy" );			// P12o
 	CancelQueuedReload( "deploy" );		// P12i A8/A9: a redeployed weapon carries no queue and no block
 	m_flShootAnimEnd = -0.001f;
-	ResetAccuracy( "deploy" );
+	RefreshAccuracy( "deploy" );
 }
 
 void CBasePlayerGun::OnHolstered()
@@ -188,7 +190,7 @@ void CBasePlayerGun::OnHolstered()
 	EndBurst( "holster" );		// P12o: the remaining rounds are never fired (switch, drop, give, death)
 	CancelQueuedReload( "holster" );	// P12i A8: any weapon change, drop, death or give cancels a queued reload (switching away and back too)
 	m_flShootAnimEnd = -0.001f;		// P12i A9: the shoot animation is gone, no block carries over
-	ResetAccuracy( "holster", false );
+	RefreshAccuracy( "holster", false );
 }
 
 // ---- P15db.5: the mounted scope (the ACOG) ----
@@ -284,7 +286,7 @@ int CBasePlayerGun::DefaultReload( int iClipSize, int iAnim, float fDelay, int b
 	StartReloadPose( fDelay );	// P13g: every class plays its reload pose, timed to the reload
 
 	m_fInReload = TRUE;
-	ResetAccuracy( "reload" );
+	RefreshAccuracy( "reload" );
 
 	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase(UsePredicting()) + ( idleAtEnd ? fDelay : 3 );
 	return TRUE;
@@ -316,10 +318,9 @@ void CBasePlayerGun::StartBurst()
 		return;
 	m_iBurstLeft = b.rounds - 1;
 	m_flBurstNext = m_pLayer->GetWeaponTimeBase( UsePredicting() ) + b.firstGap;
-	m_flBurstSpread = tf_accuracy::Quantize( m_flPendingBurstSpread );
 	m_flNextPrimaryAttack = GetNextPrimaryAttackDelay( b.cycle );
 	char line[96];
-	sprintf_s( line, sizeof( line ), "TFBURST start w=%s left=%d spread=%.4f", WeaponLogName(), m_iBurstLeft, m_flBurstSpread );
+	sprintf_s( line, sizeof( line ), "TFBURST start w=%s left=%d", WeaponLogName(), m_iBurstLeft );
 	TriggerLog( this, line );
 }
 
@@ -401,20 +402,6 @@ void CBasePlayerGun::CancelQueuedReload( const char *reason )
 //=========================================================
 // Tactical Force P10a: accuracy model glue (the model itself is tf_accuracy.cpp, shared and pure)
 //=========================================================
-const tf_accuracy::Profile *CBasePlayerGun::AccuracyProfile() const
-{
-	return tf_accuracy::GetProfile( m_iId );
-}
-
-void CBasePlayerGun::SetSustainedAccuracy( float minAccuracy, float drop, float stableTime, float burstDrop )
-{
-	const tf_accuracy::Sustained su = tf_accuracy::MakeSustained( minAccuracy, drop, stableTime, burstDrop );
-	m_flMinAccuracy = su.minAccuracy;
-	m_flAccuracyDrop = su.drop;
-	m_flAccuracyBurstDrop = su.burstDrop;
-	m_flAccuracyStableTime = su.stableTime;
-}
-
 void CBasePlayerGun::SetRateOfFireRange( int minRpm, int maxRpm )
 {
 	const tf_rate_of_fire::Range r = tf_rate_of_fire::MakeRange( minRpm, maxRpm );
@@ -447,25 +434,7 @@ void CBasePlayerGun::ApplyRateOfFireState( int raw )
 	m_iRateOfFire = v;
 }
 
-tf_accuracy::Sustained CBasePlayerGun::GetSustained() const
-{
-	tf_accuracy::Sustained su = tf_accuracy::kDefaultSustained;
-	su.minAccuracy = m_flMinAccuracy;
-	su.drop = m_flAccuracyDrop;
-	su.burstDrop = m_flAccuracyBurstDrop;
-	su.stableTime = m_flAccuracyStableTime;
-	return su;
-}
-
-tf_accuracy::Sustained CBasePlayerGun::GetSustainedActive() const
-{
-	tf_accuracy::Sustained su = GetSustained();
-	if( GetTriggerMode() == tf_trigger::kBurst )
-		su.drop = su.burstDrop;	// P12y: per-mode drop; only a weapon that overrides burstDrop differs
-	return su;
-}
-
-tf_accuracy::Movement CBasePlayerGun::GetAccuracyMovement()
+tf_accuracy::Movement CBasePlayerGun::GetAccuracyMovement() const
 {
 	tf_accuracy::Movement mv;
 	const int flags = m_pLayer->GetPlayerFlags();
@@ -504,62 +473,105 @@ void CBasePlayerGun::SpreadLogLine( const char *line )
 	SpreadLogPrint( line );
 }
 
-float CBasePlayerGun::ConsumeShotSpread( tf_accuracy::FireMode mode )
+void CBasePlayerGun::SetAccuracy( float maxAccuracy, float minAccuracy, float drop, float restoreTime, float burstDrop )
 {
-	const tf_accuracy::Profile *p = AccuracyProfile();
-	if( !p )
+	m_weaponAccuracy = tf_accuracy::MakeWeaponAccuracy( maxAccuracy, minAccuracy, drop, restoreTime, burstDrop );
+	m_fHasAccuracy = true;
+}
+
+bool CBasePlayerGun::ZoomedForAccuracy() const
+{
+	return tf_scope::ScopeFor( m_iId, ScopeItem()) != nullptr && tf_scope_zoom::IsZoomed( *this );
+}
+
+tf_accuracy::Optic CBasePlayerGun::ActiveOptic() const
+{
+	return tf_scope::OpticFor( m_iId, ScopeItem());
+}
+
+float CBasePlayerGun::ConsumeShotSpread()
+{
+	if( !m_fHasAccuracy )
 		return 0.0f;
 
 	const tf_accuracy::Movement mv = GetAccuracyMovement();
+	const tf_accuracy::Optic optic = ActiveOptic();
+	const bool zoomed = ZoomedForAccuracy();
+	const bool burst = GetTriggerMode() == tf_trigger::kBurst;
 	m_shotLog.before = m_accuracy;
 	m_shotLog.mv = mv;
+	m_shotLog.zoomed = zoomed;
+	m_shotLog.burst = burst;
+	m_shotLog.optic = optic;
+	m_shotLog.shotPercent = tf_accuracy::ShotAccuracy( m_weaponAccuracy, optic, zoomed, m_accuracy, mv );
+	m_shotLog.currentPercent = tf_accuracy::Current( m_weaponAccuracy, optic, zoomed, m_accuracy, mv );
+	m_shotLog.capPercent = tf_accuracy::Cap( m_weaponAccuracy, optic, zoomed );
+	m_shotLog.penalty = tf_accuracy::MovementPenalty( mv );
 	m_shotLog.pending = m_pLayer->ShouldRunFuncs() && SpreadLogEnabled();
 
-	const tf_accuracy::Sustained su = GetSustainedActive();
-	float spread = tf_accuracy::ConsumeShot( *p, mode, m_accuracy, mv, &su );	// P12u: the sustained term, then the drop (once per trigger pull)
-	// P12o: StartBurst reuses it. P12x: without the sustained term (the one thing that changes inside the burst): round k adds the term of the accuracy it is fired with
-	m_flPendingBurstSpread = spread - tf_accuracy::SustainedSpread( su, m_shotLog.before.sustained );
+	const float spread = tf_accuracy::ConsumeAccuracyShot( m_weaponAccuracy, optic, zoomed, burst, m_accuracy, mv );	// the shot, then the drop (once per shot; a burst round counts too)
 	if( m_pLayer->ShouldRunFuncs() )
 	{
 		m_flLastShotSpread = spread;
 		m_uShotCounter++;
-		m_lastShotMode = mode;
 	}
 #ifndef CLIENT_DLL
-	SendAccuracyMessage( m_accuracy, spread );
+	SendAccuracyMessage( spread );
 #endif
 	return spread;
 }
 
 float CBasePlayerGun::BurstRoundSpread()
 {
-	// P12w/P12x (human 2026-11-30): every round a burst fires is a shot for the sustained-fire accuracy, and a round is fired with the accuracy left by the
-	// previous rounds: spread = the 1st round's spread without its sustained term + the term of the current accuracy, then the drop. So a FAMAS burst at 2 % per
-	// shot goes 100 -> 98 -> 96, and rounds 2 and 3 spread wider (capped by the minimum accuracy, since the accuracy never goes below it). Only rounds actually
-	// fired get here (an empty magazine ends the burst before FireBurstRound). The Rifle shots-fired counter and the kick still belong to the 1st round only.
-	const tf_accuracy::Sustained su = GetSustainedActive();
-	const float sustainedBefore = m_accuracy.sustained;
-	const float spread = m_flBurstSpread + tf_accuracy::SustainedSpread( su, sustainedBefore );
-	tf_accuracy::NoteSustainedShot( su, m_accuracy );
-	if( m_pLayer->ShouldRunFuncs() )
-	{
-		m_flLastShotSpread = spread;	// a burst round counts as a shot for the crosshair (P10b)
-		m_uShotCounter++;
-		if( SpreadLogEnabled() )
-		{
-			char line[160];
-#ifdef CLIENT_DLL
-			sprintf_s( line, sizeof( line ), "TFSPREAD client p=0 w=%s burst-round spread=%.4f sust=%.2f\n", WeaponLogName(), spread, sustainedBefore );
-#else
-			sprintf_s( line, sizeof( line ), "TFSPREAD server p=%d w=%s burst-round spread=%.4f sust=%.2f\n", m_pLayer->GetWeaponEntity()->m_pPlayer->entindex(), WeaponLogName(), spread, sustainedBefore );
-#endif
-			SpreadLogPrint( line );
-		}
-	}
-#ifndef CLIENT_DLL
-	SendAccuracyMessage( m_accuracy, spread );
-#endif
+	// P15dg.2: a later round of a burst is a shot like the first: it fires with the accuracy the previous round left (the drop per round: the row's burst drop)
+	// R8: recoil is not accuracy: the Counter-Strike kick counts a burst as one shot (its first round), so the shots-fired counter and the time since the shot are left alone
+	const int shots = m_accuracy.shots;
+	const float age = m_accuracy.age;
+	const float spread = ConsumeShotSpread();
+	m_accuracy.shots = shots;
+	m_accuracy.age = age;
+	if( m_shotLog.pending )
+		NoteShotResult( Vector( 0, 0, 0 ));	// the bullet's direction is not known here: dx / dy 0
 	return spread;
+}
+
+void CBasePlayerGun::AdvanceAccuracy( float dt )
+{
+	if( !m_fHasAccuracy )
+		return;
+	tf_accuracy::AdvanceAccuracy( m_weaponAccuracy, ActiveOptic(), ZoomedForAccuracy(), m_accuracy, dt, GetAccuracyMovement(),
+		tf_accuracy::ReadySeconds( m_flNextPrimaryAttack, dt, BurstRunning()));
+}
+
+float CBasePlayerGun::CurrentAccuracyPercent() const
+{
+	if( !m_fHasAccuracy )
+		return 100.0f;
+	return tf_accuracy::Current( m_weaponAccuracy, ActiveOptic(), ZoomedForAccuracy(), m_accuracy, GetAccuracyMovement());
+}
+
+float CBasePlayerGun::AccuracyRecoveredPercent() const
+{
+	if( !m_fHasAccuracy )
+		return 100.0f;
+	return tf_accuracy::RecoveredPercent( m_weaponAccuracy, ActiveOptic(), ZoomedForAccuracy(), m_accuracy, GetAccuracyMovement());
+}
+
+matrix3x3 CBasePlayerGun::AimWithError( const matrix3x3 &aim, float spread, uint32_t seed )
+{
+	if( spread <= 0.0f )
+		return aim;
+	// the single-bullet distribution (two uniform draws summed, per axis), seeded from the shot's shared seed so the client and the server agree
+	const float x = m_pLayer->GetRandomFloat( tf_pellets::AimSeed( seed, 1 ), -0.5f, 0.5f ) + m_pLayer->GetRandomFloat( tf_pellets::AimSeed( seed, 2 ), -0.5f, 0.5f );
+	const float y = m_pLayer->GetRandomFloat( tf_pellets::AimSeed( seed, 3 ), -0.5f, 0.5f ) + m_pLayer->GetRandomFloat( tf_pellets::AimSeed( seed, 4 ), -0.5f, 0.5f );
+	Vector forward = aim.GetForward() + aim.GetRight() * ( x * spread ) + aim.GetUp() * ( y * spread );
+	forward = forward.Normalize();
+	Vector right = CrossProduct( forward, aim.GetUp());	// no roll: the turned pattern keeps the view's up
+	if( right.Length() < 0.001f )
+		right = aim.GetRight();
+	right = right.Normalize();
+	const Vector up = CrossProduct( right, forward );
+	return matrix3x3( forward.x, forward.y, forward.z, right.x, right.y, right.z, up.x, up.y, up.z );
 }
 
 void CBasePlayerGun::NoteShotResult( const Vector &dir )
@@ -568,11 +580,7 @@ void CBasePlayerGun::NoteShotResult( const Vector &dir )
 		return;
 	m_shotLog.pending = false;
 
-	const tf_accuracy::Profile *p = AccuracyProfile();
-	if( !p )
-		return;
-
-	char line[320];
+	char line[420];
 #ifdef CLIENT_DLL
 	const int player = 0;
 	const char *side = "client";
@@ -580,55 +588,53 @@ void CBasePlayerGun::NoteShotResult( const Vector &dir )
 	const int player = m_pLayer->GetWeaponEntity()->m_pPlayer->entindex();
 	const char *side = "server";
 #endif
-	if( p->kind == tf_accuracy::ProfileKind::Settle )
+	const char *optic = "none";
+	if( m_shotLog.optic.maxBonus > 0.0f )
+		optic = tf_weapon_attach::ItemName( ScopeItem());
+	const tf_accuracy::AccuracyState &b = m_shotLog.before;
+	sprintf_s( line, sizeof( line ), "TFSPREAD %s p=%d w=%s acc=%.2f cur=%.2f cap=%.2f pen=%.0f move=%s zoom=%d optic=%s burst=%d def=%.2f->%.2f idle=%.2f spread=%.4f dx=%.5f dy=%.5f speed=%.1f shots=%d age=%.2f\n",
+		side, player, WeaponLogName(), m_shotLog.shotPercent, m_shotLog.currentPercent, m_shotLog.capPercent, m_shotLog.penalty, tf_accuracy::MoveClassName( tf_accuracy::ClassOf( m_shotLog.mv )),
+		m_shotLog.zoomed ? 1 : 0, optic, m_shotLog.burst ? 1 : 0, b.deficit, m_accuracy.deficit, b.crouchIdle, m_flLastShotSpread, dir.x, dir.y, m_shotLog.mv.speed2D, b.shots, b.age );
+	if( const tf_accuracy::ShotgunPattern *pattern = tf_accuracy::PatternFor( m_iId ))
 	{
-		// P12g: A1 accuracy of the shot spread, the tier by the profile's own speed thresholds, and the settle before the shot
-		sprintf_s( line, sizeof( line ), "TFSPREAD %s p=%d w=%s mode=%s tier=%s acc=%.3f shots=%d age=%.3f spread=%.4f dx=%.5f dy=%.5f speed=%.1f settle=%.3f sust=%.2f\n",
-			side, player, p->csName, m_lastShotMode == tf_accuracy::FireMode::Secondary ? "sec" : "pri",
-			tf_accuracy::TierNameFor( *p, m_shotLog.mv ), tf_accuracy::AccuracyFromSpread( m_flLastShotSpread ), m_shotLog.before.shots, m_shotLog.before.age,
-			m_flLastShotSpread, dir.x, dir.y, m_shotLog.mv.speed2D, tf_accuracy::Settle( *p, m_shotLog.before ), m_shotLog.before.sustained );
-		SpreadLogPrint( line );
-		return;
+		// a shotgun: the pellet cone is fixed, the accuracy is an aim error (the spread of the shot) that turns the whole pattern
+		const size_t n = strlen( line );
+		if( n > 0 && line[n - 1] == '\n' )
+			line[n - 1] = '\0';
+		sprintf_s( line + strlen( line ), sizeof( line ) - strlen( line ), " cone=%.4f aim=%.4f\n", pattern->cone, m_flLastShotSpread );
 	}
-	sprintf_s( line, sizeof( line ), "TFSPREAD %s p=%d w=%s mode=%s tier=%s acc=%.3f shots=%d age=%.3f spread=%.4f dx=%.5f dy=%.5f speed=%.1f sust=%.2f\n",
-		side, player, p->csName, m_lastShotMode == tf_accuracy::FireMode::Secondary ? "sec" : "pri",
-		tf_accuracy::TierName( m_shotLog.mv ), m_shotLog.before.accuracy, m_shotLog.before.shots, m_shotLog.before.age,
-		m_flLastShotSpread, dir.x, dir.y, m_shotLog.mv.speed2D, m_shotLog.before.sustained );
 	SpreadLogPrint( line );
 }
 
-void CBasePlayerGun::ResetAccuracy( const char *reason, bool notify )
+void CBasePlayerGun::RefreshAccuracy( const char *reason, bool notify )
 {
-	const tf_accuracy::Profile *p = AccuracyProfile();
-	if( !p )
-	{
-#ifndef CLIENT_DLL
-		// not a bullet weapon: still tell a non-predicting client which weapon is active
-		if( notify )
-		{
-			tf_accuracy::State none = { 0.0f, 0, 0.0f };
-			SendAccuracyMessage( none, 0.0f );
-		}
-#endif
-		return;
-	}
-
-	tf_accuracy::ResetState( *p, m_accuracy );
+	// R6: the deficit survives a deploy, a holster and a reload (a switch never refreshes a gun); only the local shot readout and the client's copy are refreshed
 	m_flLastShotSpread = 0.0f;
-	if( m_pLayer->ShouldRunFuncs() && SpreadLogEnabled() )
+	if( m_fHasAccuracy && m_pLayer->ShouldRunFuncs() && SpreadLogEnabled() )
 	{
-		char line[160];
+		char line[200];
 #ifdef CLIENT_DLL
-		sprintf_s( line, sizeof( line ), "TFSPREAD client p=0 w=%s reset=%s\n", p->csName, reason );
+		sprintf_s( line, sizeof( line ), "TFSPREAD client p=0 w=%s event=%s def=%.2f\n", WeaponLogName(), reason, m_accuracy.deficit );
 #else
-		sprintf_s( line, sizeof( line ), "TFSPREAD server p=%d w=%s reset=%s\n", m_pLayer->GetWeaponEntity()->m_pPlayer->entindex(), p->csName, reason );
+		sprintf_s( line, sizeof( line ), "TFSPREAD server p=%d w=%s event=%s def=%.2f\n", m_pLayer->GetWeaponEntity()->m_pPlayer->entindex(), WeaponLogName(), reason, m_accuracy.deficit );
 #endif
 		SpreadLogPrint( line );
 	}
 #ifndef CLIENT_DLL
 	if( notify )
-		SendAccuracyMessage( m_accuracy, 0.0f );
+		SendAccuracyMessage( 0.0f );
 #endif
+}
+
+void CBasePlayerGun::SendAccuracyMessage( float lastSpread )
+{
+	if( !m_fHasAccuracy )
+	{
+		const tf_accuracy::AccuracyState none = { 0.0f, 0.0f, 0, 0.0f };
+		SendAccuracyMessageRaw( none, 0.0f, 0, 0 );	// not a bullet weapon: still tell a non-predicting client which weapon is active
+		return;
+	}
+	SendAccuracyMessageRaw( m_accuracy, lastSpread, (int)ScopeItem(), ZoomedForAccuracy() ? 1 : 0 );
 }
 
 int CBasePlayerGun::SendNamedShootAnim( bool lastRound )

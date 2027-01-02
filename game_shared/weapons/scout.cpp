@@ -33,8 +33,8 @@ CScoutWeaponContext::CScoutWeaponContext( std::unique_ptr<IWeaponLayer> &&layer 
 {
 	m_iDefaultAmmo = SCOUT_DEFAULT_GIVE;
 	m_iId = WEAPON_SCOUT;
+	SetAccuracy( SCOUT_MAX_ACCURACY, SCOUT_MIN_ACCURACY, SCOUT_ACCURACY_DROP, SCOUT_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	// sniper rule: all three sustained-fire values explicit (the defaults, human 2026-12-09); mirrored by a tf_accuracy::SustainedFor row
-	SetSustainedAccuracy( SCOUT_SUSTAINED_MIN, SCOUT_SUSTAINED_DROP, SCOUT_SUSTAINED_STABLE_TIME );
 	m_usFireScout = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "scout" ));
 }
 
@@ -180,8 +180,7 @@ void CScoutWeaponContext::PrimaryAttack()
 
 	// the spread mode is taken BEFORE the unzoom, so a scoped shot uses the scoped tiers
 	const bool zoomed = IsZoomed();	// P15de.1: zoomed through the mounted optic (a bare Scout never is)
-	const tf_accuracy::FireMode mode = tf_scope::AccuracyModeFor( WEAPON_SCOUT, ScopeItem(), false, zoomed );
-	const float flSpread = ConsumeShotSpread( mode );
+	const float flSpread = ConsumeShotSpread();	// P15dg.2: the optic's bonus applies while zoomed (read before the bolt-action unzoom)
 
 	ScopedShot();	// P15de.2: a zoomed shot drops the zoom and arms the resume with either optic (a bolt action)
 

@@ -45,8 +45,8 @@ CGalilWeaponContext::CGalilWeaponContext( std::unique_ptr<IWeaponLayer> &&layer 
 {
 	m_iDefaultAmmo = GALIL_DEFAULT_GIVE;
 	m_iId = WEAPON_GALIL;
+	SetAccuracy( GALIL_MAX_ACCURACY, GALIL_MIN_ACCURACY, GALIL_ACCURACY_DROP, GALIL_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	PrecacheMountZoom();	// P15db.5: the ACOG's zoom click event
-	// sustained-fire accuracy: the defaults (drop 1 %, min 70 %, stable 1.5 s), no override named by the human: no SetSustainedAccuracy, no SustainedFor row
 	m_usFireGalil = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "galil" ));
 }
 
@@ -117,7 +117,7 @@ void CGalilWeaponContext::PrimaryAttack()
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
 
-	const float flSpread = ConsumeShotSpread( tf_accuracy::ModeForTrigger( *AccuracyProfile(), GetTriggerMode()));
+	const float flSpread = ConsumeShotSpread();
 	// damage 30, range modifier 0.98, distance 8192, one hit (no wall penetration). [RGD] weapons.h GALIL_DAMAGE / GALIL_RANGE_MODIFER, wpn_galil.cpp FireBullets3
 	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, GALIL_DISTANCE, flSpread, BULLET_PLAYER_556_GALIL, seed );
 	NoteShotResult( vecDir );

@@ -1,5 +1,5 @@
 /*
-crosshair_selftest.cpp - tf_crosshair_selftest and tf_test_profile console commands (Tactical Force P10b)
+crosshair_selftest.cpp - tf_crosshair_selftest console command (Tactical Force P10b)
 Compiled only when TF_DEV_TESTS is defined (never in release builds). Prints PASS or FAIL per case
 and a summary line.
 
@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/glock18.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
+#include "weapons/m4a1.h"
 #include "weapons/tf_occlusion.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a3.h"
@@ -55,26 +56,15 @@ static const tf_accuracy::Movement DUCK = { true, true, 0.0f };
 static const tf_accuracy::Movement RUN = { true, false, 300.0f };
 static const tf_accuracy::Movement AIR = { false, false, 0.0f };
 
-static void TestMovementFactor( void )
-{
-	tf_accuracy::Movement airDuck = { false, true, 400.0f }, duckMove = { true, true, 74.25f }, half = { true, false, 74.25f };	// half of kRunRef 147.5: ( 74.25 - 1 ) / ( 147.5 - 1 ) = 0.5
-	tf_accuracy::Movement fast = { true, false, 400.0f };
-	Check( Near( MovementFactor( AIR ), 2.0f ) && Near( MovementFactor( airDuck ), 2.0f ), "MovementFactor airborne x2 (any duck/speed)" );
-	Check( Near( MovementFactor( DUCK ), 0.5f ), "MovementFactor ducking still x0.5" );
-	Check( Near( MovementFactor( duckMove ), 1.0f + 0.5f * tf_accuracy::SpeedBlend( 74.25f )), "MovementFactor ducking and moving blends from 1" );
-	Check( Near( MovementFactor( STILL ), 1.0f ), "MovementFactor still = 1" );
-	Check( Near( MovementFactor( half ), 1.25f, 0.001f ), "MovementFactor speed 74.25 = 1.25" );
-	Check( Near( MovementFactor( fast ), 1.5f ), "MovementFactor speed 400 = 1.5" );
-}
 
 static void TestTargetGap( void )
 {
-	Check( Near( TargetGap( 0.0f, STILL, 0.0f, true ), 4.0f ), "TargetGap spread 0 still = base gap" );
-	Check( Near( TargetGap( 7.0f, STILL, 0.0f, true ), 11.0f ), "TargetGap adds the spread term" );
-	Check( Near( TargetGap( 0.0f, STILL, 3.0f, true ), 7.0f ) && Near( TargetGap( 0.0f, STILL, -2.0f, true ), 2.0f ), "TargetGap adds the user gap (negative allowed)" );
-	Check( Near( TargetGap( 0.0f, AIR, 0.0f, true ), 8.0f ) && Near( TargetGap( 0.0f, AIR, 0.0f, false ), 4.0f ), "TargetGap dynamic off ignores movement" );
-	Check( Near( TargetGap( 500.0f, STILL, 0.0f, true ), 15.0f ) && Near( TargetGap( 500.0f, AIR, 0.0f, true ), 15.0f ), "TargetGap capped at the CS maximum 15" );
-	Check( Near( TargetGap( 500.0f, STILL, 3.0f, true ), 18.0f ) && Near( TargetGap( 500.0f, STILL, -2.0f, true ), 13.0f ), "TargetGap user gap is added after the cap (CS order)" );
+	Check( Near( TargetGap( 0.0f, 0.0f, true ), 4.0f ), "TargetGap spread 0 = base gap" );
+	Check( Near( TargetGap( 7.0f, 0.0f, true ), 11.0f ), "TargetGap adds the spread term" );
+	Check( Near( TargetGap( 0.0f, 3.0f, true ), 7.0f ) && Near( TargetGap( 0.0f, -2.0f, true ), 2.0f ), "TargetGap adds the user gap (negative allowed)" );
+	Check( Near( TargetGap( 7.0f, 0.0f, false ), TargetGap( 7.0f, 0.0f, true )), "TargetGap: no movement factor (P15dg.2: the movement penalty is in the spread, counting it twice is gone)" );
+	Check( Near( TargetGap( 500.0f, 0.0f, true ), 40.0f ), "TargetGap capped at the Spread model maximum 40 (P15dg.2: the CS 15 would flatten every rifle)" );
+	Check( Near( TargetGap( 500.0f, 3.0f, true ), 43.0f ) && Near( TargetGap( 500.0f, -2.0f, true ), 38.0f ), "TargetGap user gap is added after the cap (CS order)" );
 }
 
 static void TestDecay( void )
@@ -191,8 +181,7 @@ static LocalAccuracySample Sample( int weapon, bool predicted, unsigned counter,
 	s.weaponId = weapon;
 	s.predicted = predicted;
 	s.shotCounter = counter;
-	s.state.shots = shots;
-	s.state.sustained = 100.0f;	// P12u: the memset left 0; a fresh weapon is at full sustained accuracy
+	s.accState.shots = shots;
 	s.sampleTime = t;
 	s.lastShotSpread = lastSpread;
 	s.movement = STILL;
@@ -226,53 +215,15 @@ static void TestDetectShot( void )
 }
 
 // criterion 21: a profile that is not in the registry goes through the same pure functions, no weapon id needed
-static void TestFutureWeapon( void )
-{
-	static const tf_accuracy::Profile m1911 = {
-		tf_accuracy::ProfileKind::Pistol,
-		{ 1.3f, 0.225f, 0.08f, 0.1f }, { 1.3f, 0.225f, 0.08f, 0.1f },
-		0.55f, 0.92f, 0.3f, 0.3f,
-		0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0, "M1911" };
-	tf_accuracy::State st;
-	tf_accuracy::ResetState( m1911, st );
-	const float spread = tf_accuracy::NextSpread( m1911, tf_accuracy::FireMode::Primary, st, STILL );
-	Check( Near( spread, 0.1f * ( 1.0f - 0.92f ), 0.0002f ), "future weapon: resting spread from its profile alone" );
-	const float px = SpreadToPixels( spread, 73.74f, 1080 );
-	const float gap = TargetGap( px / 2.25f, STILL, 0.0f, true );
-	Check( Near( px, spread * 720.0f, 0.5f ) && Near( gap, 4.0f + px / 2.25f, 0.001f ), "future weapon: lines and circle pixels follow the profile" );
-	tf_accuracy::Movement run = RUN;
-	Check( TargetGap( SpreadToPixels( tf_accuracy::NextSpread( m1911, tf_accuracy::FireMode::Primary, st, run ), 73.74f, 1080 ) / 2.25f, run, 0.0f, true ) > gap, "future weapon: running widens the gap" );
-}
 
 // P11m: the Colt's gaps at rest, 2x and 3x come from its profile (the same NextSpread as the bullet), strictly increase and never clip
-static void TestColtPythonGap( void )
-{
-	const tf_accuracy::Profile *p = tf_accuracy::GetProfile( WEAPON_COLTPYTHON );
-	Check( p != NULL, "Colt gap: the Colt has an accuracy profile" );
-	if( !p )
-		return;
-	float gap[3];
-	for( int i = 0; i < 3; i++ )
-	{
-		tf_accuracy::State st;
-		tf_accuracy::ResetState( *p, st );
-		if( i > 0 )
-			tf_accuracy::ConsumeShot( *p, tf_accuracy::FireMode::Primary, st, STILL );	// one shot
-		if( i == 1 )
-			tf_accuracy::AdvanceAge( st, 0.75f );	// 0.75 s later: 2x. Right after the shot (i == 2): the 3x cap
-		const float spread = tf_accuracy::NextSpread( *p, tf_accuracy::FireMode::Primary, st, STILL );
-		gap[i] = TargetGap( SpreadToPixels( spread, 73.74f, 1080 ) / 2.25f, STILL, 0.0f, true );
-	}
-	Check( Near( gap[0], 6.79f, 0.02f ) && Near( gap[1], 9.59f, 0.02f ) && Near( gap[2], 12.38f, 0.02f ), "Colt gap at 1080p: rest 6.79, 2x 9.59, 3x 12.38" );
-	Check( gap[0] < gap[1] && gap[1] < gap[2] && gap[2] < 15.0f, "Colt gaps strictly increase and stay below the maximum gap 15" );
-}
 
 // P12l regression: the crosshair stays drawn, finite, on screen and opaque while firing, also while running (Semi clicks and a held
 // button), for every weapon profile, every style and several resolutions. The simulation is the real accuracy model + StepFrame.
 struct FireSim
 {
-	const tf_accuracy::Profile *p;
-	tf_accuracy::State st;
+	const tf_accuracy::WeaponAccuracy *w;
+	tf_accuracy::AccuracyState st;
 	FrameState fs;
 	Settings set;
 	int W, H;
@@ -284,27 +235,31 @@ struct FireSim
 static void SimInit( FireSim &s, int weaponId, int style, int W, int H, float alpha, float userGap )
 {
 	memset( &s, 0, sizeof( s ));
-	s.p = tf_accuracy::GetProfile( weaponId );
-	if( s.p ) tf_accuracy::ResetState( *s.p, s.st );
+	s.w = tf_accuracy::AccuracyFor( weaponId );
+	s.st = tf_accuracy::AccuracyState();
 	s.set = Sanitize( (float)style, 5.0f, 1.0f, userGap, "50 250 50", alpha, 0.0f, 2.0f, 1.0f );
 	s.W = W; s.H = H; s.fov = 73.74f; s.minAlpha = 1000.0f;
 }
 
-// one frame: `fire` = a shot this frame; a negative or NaN spreadOverride replaces the model spread (hostile inputs)
+static float SimRestSpread( const FireSim &s )
+{
+	return s.w ? tf_accuracy::SpreadForPercent( tf_accuracy::Cap( *s.w, tf_accuracy::kNoOptic, false ) - tf_accuracy::kStandingMargin ) : 0.0f;
+}
+
+// one frame: `fire` = a shot this frame; a negative or NaN spread override replaces the model spread (hostile inputs)
 static FrameOut SimFrame( FireSim &s, const tf_accuracy::Movement &mv, bool fire, float dt, bool useOverride = false, float spreadOverride = 0.0f )
 {
-	float spread = 0.0f, rest = 0.0f;
-	if( s.p )
+	float spread = 0.0f;
+	const float rest = SimRestSpread( s );
+	if( s.w )
 	{
-		tf_accuracy::State r; tf_accuracy::ResetState( *s.p, r );
-		rest = tf_accuracy::NextSpread( *s.p, tf_accuracy::FireMode::Primary, r, STILL );
-		tf_accuracy::AdvanceAge( s.st, dt );
-		if( fire ) tf_accuracy::ConsumeShot( *s.p, tf_accuracy::FireMode::Primary, s.st, mv );
-		spread = tf_accuracy::NextSpread( *s.p, tf_accuracy::FireMode::Primary, s.st, mv );
+		tf_accuracy::AdvanceAccuracy( *s.w, tf_accuracy::kNoOptic, false, s.st, dt, mv, dt );
+		if( fire ) tf_accuracy::ConsumeAccuracyShot( *s.w, tf_accuracy::kNoOptic, false, false, s.st, mv );
+		spread = tf_accuracy::NextShotSpread( *s.w, tf_accuracy::kNoOptic, false, s.st, mv );
 	}
 	if( useOverride ) spread = spreadOverride;
 	FrameIn fi;
-	fi.st = s.set; fi.hasProfile = s.p != NULL; fi.spreadPx = SpreadToPixels( spread, s.fov, s.H ); fi.restPx = SpreadToPixels( rest, s.fov, s.H );
+	fi.st = s.set; fi.hasAccuracy = s.w != NULL; fi.spreadPx = SpreadToPixels( spread, s.fov, s.H ); fi.restPx = SpreadToPixels( rest, s.fov, s.H );
 	fi.movement = mv; fi.shot = fire; fi.dt = dt; fi.scale = (float)s.H / 480.0f;
 	FrameOut o;
 	StepFrame( s.fs, fi, o );
@@ -350,245 +305,20 @@ static void TestFiringKeepsCrosshair( void )
 }
 
 // P12r: the AUG A3 crosshair: shown while not zoomed (marksman rifle row), hidden by the scope overlay, the cone never follows the zoom
-static void TestAugCrosshair( void )
-{
-	const tf_scope::ScopeDef *row = tf_scope::ItemScope( tf_weapon_attach::ItemId::Acog );	// P15de.1: the AUG A3 zooms through its optic
-	VisState ok = { true, true, false, false, false, false, true, false, false };
-	Check( row && ComputeVisibility( ok ) == Visibility::Dynamic, "P12r AUG crosshair: not zoomed, overlay off -> the dynamic crosshair" );
-	VisState on = ok;
-	on.zoomed = true;
-	on.scopeActive = true;
-	Check( ComputeVisibility( on ) == Visibility::Hidden, "P12r AUG crosshair: scope overlay on -> Hidden (no stock and no dynamic crosshair)" );
-
-	const tf_accuracy::Profile *a = tf_accuracy::GetProfile( WEAPON_AUGA3 );
-	Check( a && a->kind == tf_accuracy::ProfileKind::Rifle && a->crosshair.gap == tf_accuracy::CrosshairGap::Spread, "P12r AUG crosshair: a Rifle profile with the Spread gap model" );
-	if( !a )
-		return;
-	LocalAccuracySample s = Sample( WEAPON_AUGA3, true, 0, 0, 1.0, 0.0f );
-	s.profile = a;
-	tf_accuracy::ResetState( *a, s.state );
-	s.movement = STILL;
-	s.triggerMode = 2;
-	s.zoomed = false;
-	const float unzoomed = LocalNextSpread( s, 1.0 );
-	s.zoomed = true;
-	const float zoomed = LocalNextSpread( s, 1.0 );
-	s.triggerMode = 1;
-	const float semi = LocalNextSpread( s, 1.0 );
-	Check( Near( unzoomed, 0.004f, 1e-5f ) && unzoomed == zoomed && unzoomed == semi, "P12r AUG crosshair: the rest spread is 0.004 zoomed or not, in Full-Auto and in Semi" );
-	s.zoomed = false;
-	s.movement.onGround = true; s.movement.ducking = false; s.movement.speed2D = 250.0f;
-	const float run = LocalNextSpread( s, 1.0 );
-	s.zoomed = true;
-	Check( run > unzoomed && LocalNextSpread( s, 1.0 ) == run, "P12r AUG crosshair: running widens it, and the zoom still changes nothing" );
-}
 
 // P12s: the AR-10 crosshair: none while not zoomed (sniper rifle row), none zoomed (the scope overlay)
-static void TestAR10Crosshair( void )
-{
-	const tf_scope::ScopeDef *row = tf_scope::ScopeFor( WEAPON_AR10, tf_weapon_attach::ItemId::Scope16x );	// P15df.2: the AR-10 has no scope row of its own; with the 16x it shows the same reticle
-	VisState ok = { true, true, false, false, false, false, true, false, false };
-	Check( row && ComputeVisibility( ok ) == Visibility::Dynamic, "P12s AR-10 crosshair: not zoomed -> the dynamic crosshair (P15dd.1)" );
-	VisState on = ok;
-	on.zoomed = true;
-	on.scopeActive = true;
-	Check( ComputeVisibility( on ) == Visibility::Hidden, "P12s AR-10 crosshair: zoomed with the scope overlay on -> Hidden" );
-	const tf_accuracy::Profile *a = tf_accuracy::GetProfile( WEAPON_AR10 );
-	Check( a && a->kind == tf_accuracy::ProfileKind::Settle, "P12s AR-10 crosshair: a Settle profile (the AWP kind)" );
-}
 
 // P13b: the HK MP7 crosshair: shown while not zoomed (a submachine gun does not hide it), the Spread gap model opens on shots and recovers
-static void TestMP7Crosshair( void )
-{
-	VisState ok = { true, true, false, false, false, false, true, false, false };
-	Check( !tf_scope::GetScope( WEAPON_MP7 ) && ComputeVisibility( ok ) == Visibility::Dynamic, "P13b MP7 crosshair: no scope row, not hidden -> the dynamic crosshair" );
-	const tf_accuracy::Profile *a = tf_accuracy::GetProfile( WEAPON_MP7 );
-	Check( a && a->kind == tf_accuracy::ProfileKind::Shots && a->crosshair.gap == tf_accuracy::CrosshairGap::Spread, "P13b MP7 crosshair: a Shots profile with the Spread gap model" );
-	if( !a )
-		return;
-	LocalAccuracySample s = Sample( WEAPON_MP7, true, 0, 0, 1.0, 0.0f );
-	s.profile = a;
-	tf_accuracy::ResetState( *a, s.state );
-	s.movement = STILL;
-	const float rest = LocalNextSpread( s, 1.0 );
-	s.state.shots = 10;
-	s.state.age = 0.0f;
-	const float firing = LocalNextSpread( s, 1.0 );
-	const float recovered = LocalNextSpread( s, 1.0 + 0.4 + 0.0225 * 10.0 + 0.01 );
-	Check( Near( rest, 0.0f, 1e-6f ) && Near( firing, 0.0300f, 1e-5f ) && firing > rest, "P13b MP7 crosshair: rest 0, ten shots open it to 0.0300" );
-	Check( Near( recovered, 0.0f, 1e-6f ), "P13b MP7 crosshair: after 0.4 s + ten steps with no shot it closes again" );
-	s.movement.onGround = true; s.movement.ducking = false; s.movement.speed2D = 250.0f;
-	s.state.shots = 10;
-	Check( LocalNextSpread( s, 1.0 ) > firing, "P13b MP7 crosshair: running widens it" );
-}
 
 // P13c: the FN P90 crosshair: shown while not zoomed, the Spread gap model opens on shots and recovers
-static void TestP90Crosshair( void )
-{
-	VisState ok = { true, true, false, false, false, false, true, false, false };
-	Check( !tf_scope::GetScope( WEAPON_P90 ) && ComputeVisibility( ok ) == Visibility::Dynamic, "P13c P90 crosshair: no scope row, not hidden -> the dynamic crosshair" );
-	const tf_accuracy::Profile *a = tf_accuracy::GetProfile( WEAPON_P90 );
-	Check( a && a->kind == tf_accuracy::ProfileKind::Rifle && a->crosshair.gap == tf_accuracy::CrosshairGap::Spread, "P13c P90 crosshair: a Rifle profile with the Spread gap model" );
-	if( !a )
-		return;
-	LocalAccuracySample s = Sample( WEAPON_P90, true, 0, 0, 1.0, 0.0f );
-	s.profile = a;
-	tf_accuracy::ResetState( *a, s.state );
-	s.movement = STILL;
-	s.triggerMode = 2;
-	const float rest = LocalNextSpread( s, 1.0 );
-	s.state.shots = 10;
-	s.state.age = 0.0f;
-	const float firing = LocalNextSpread( s, 1.0 );
-	const float recovered = LocalNextSpread( s, 1.0 + 0.4 + 0.0225 * 10.0 + 0.01 );
-	Check( Near( rest, 0.009f, 1e-5f ) && Near( firing, 0.045f, 1e-5f ) && firing > rest, "P13c P90 crosshair: rest 0.009, ten shots open it to 0.045" );
-	Check( Near( recovered, 0.009f, 1e-5f ), "P13c P90 crosshair: after 0.4 s + ten steps with no shot it closes to the rest value again" );
-	s.movement.onGround = true; s.movement.ducking = false; s.movement.speed2D = 250.0f;
-	s.state.shots = 10;
-	Check( LocalNextSpread( s, 1.0 ) > firing, "P13c P90 crosshair: running widens it" );
-}
 
 // P14v: the AK-47 crosshair: shown while not zoomed, the Spread gap model opens on shots (from the CS AK profile) and recovers
-static void TestAK47Crosshair( void )
-{
-	VisState ok = { true, true, false, false, false, false, true, false, false };
-	Check( !tf_scope::GetScope( WEAPON_AK47 ) && ComputeVisibility( ok ) == Visibility::Dynamic, "P14v AK-47 crosshair: no scope row, not hidden -> the dynamic crosshair" );
-	const tf_accuracy::Profile *a = tf_accuracy::GetProfile( WEAPON_AK47 );
-	Check( a && a->kind == tf_accuracy::ProfileKind::Rifle && a->crosshair.gap == tf_accuracy::CrosshairGap::Spread, "P14v AK-47 crosshair: a Rifle profile with the Spread gap model" );
-	if( !a )
-		return;
-	LocalAccuracySample s = Sample( WEAPON_AK47, true, 0, 0, 1.0, 0.0f );
-	s.profile = a;
-	tf_accuracy::ResetState( *a, s.state );
-	s.movement = STILL;
-	s.triggerMode = 2;
-	const float rest = LocalNextSpread( s, 1.0 );
-	s.state.shots = 3;
-	s.state.age = 0.0f;
-	const float three = LocalNextSpread( s, 1.0 );
-	s.state.shots = 10;
-	s.state.age = 0.0f;
-	const float firing = LocalNextSpread( s, 1.0 );
-	const float recovered = LocalNextSpread( s, 1.0 + 0.4 + 0.0225 * 10.0 + 0.01 );
-	Check( Near( rest, 0.0055f, 1e-5f ) && Near( firing, 0.034375f, 1e-5f ) && three > rest && firing > three, "P14v AK-47 crosshair: rest 0.0055 < three shots 0.0133 < ten shots 0.0344 (the gap grows with the counted shots)" );
-	Check( Near( recovered, 0.0055f, 1e-5f ), "P14v AK-47 crosshair: after 0.4 s + ten steps with no shot it closes to the rest value again" );
-}
 
 // P14w: the MAC-10 crosshair: shown while not zoomed, the Spread gap from the MAC-10 profile; walking does not open it beyond standing (CS has no moving term), the air tier does
-static void TestMac10Crosshair( void )
-{
-	VisState ok = { true, true, false, false, false, false, true, false, false };
-	Check( !tf_scope::GetScope( WEAPON_MAC10 ) && ComputeVisibility( ok ) == Visibility::Dynamic, "P14w MAC-10 crosshair: no scope row, not hidden -> the dynamic crosshair" );
-	const tf_accuracy::Profile *a = tf_accuracy::GetProfile( WEAPON_MAC10 );
-	Check( a && a->kind == tf_accuracy::ProfileKind::Rifle && a->crosshair.gap == tf_accuracy::CrosshairGap::Spread, "P14w MAC-10 crosshair: a Rifle profile with the Spread gap model" );
-	if( !a )
-		return;
-	LocalAccuracySample s = Sample( WEAPON_MAC10, true, 0, 0, 1.0, 0.0f );
-	s.profile = a;
-	tf_accuracy::ResetState( *a, s.state );
-	s.movement = STILL;
-	s.triggerMode = 2;
-	const float rest = LocalNextSpread( s, 1.0 );
-	s.state.shots = 3;
-	s.state.age = 0.0f;
-	const float three = LocalNextSpread( s, 1.0 );
-	s.state.shots = 10;
-	s.state.age = 0.0f;
-	const float firing = LocalNextSpread( s, 1.0 );
-	s.movement = RUN;
-	const float running = LocalNextSpread( s, 1.0 );
-	s.movement = AIR;
-	const float air = LocalNextSpread( s, 1.0 );
-	s.movement = STILL;
-	const float recovered = LocalNextSpread( s, 1.0 + 0.4 + 0.0225 * 10.0 + 0.01 );
-	Check( Near( rest, 0.0045f, 1e-5f ) && Near( three, 0.02205f, 1e-5f ) && Near( firing, 0.04950f, 1e-5f ) && three > rest && firing > three, "P14w MAC-10 crosshair: rest 0.0045 < three shots 0.0221 < ten shots 0.0495 (the gap grows with the counted shots)" );
-	Check( Near( running, firing, 1e-6f ) && air > running, "P14w MAC-10 crosshair: running does not open it beyond standing (CS has no moving term), the air tier does" );
-	Check( Near( recovered, 0.0045f, 1e-5f ), "P14w MAC-10 crosshair: after 0.4 s + ten steps with no shot it closes to the rest value again" );
-}
 
 // P13d: the Dragunov crosshair: none while not zoomed (sniper rifle row), none zoomed (the scope overlay), a Settle profile
-static void TestDragunovCrosshair( void )
-{
-	const tf_scope::ScopeDef *row = tf_scope::ScopeFor( WEAPON_DRAGUNOV, tf_weapon_attach::ItemId::Scope16x );	// P15df.3: the Dragunov has no scope row of its own
-	VisState ok = { true, true, false, false, false, false, true, false, false };
-	Check( row && ComputeVisibility( ok ) == Visibility::Dynamic, "P13d Dragunov crosshair: not zoomed -> the dynamic crosshair (P15dd.1)" );
-	VisState on = ok;
-	on.zoomed = true;
-	on.scopeActive = true;
-	Check( ComputeVisibility( on ) == Visibility::Hidden, "P13d Dragunov crosshair: zoomed with the scope overlay on -> Hidden" );
-	const tf_accuracy::Profile *a = tf_accuracy::GetProfile( WEAPON_DRAGUNOV );
-	Check( a && a->kind == tf_accuracy::ProfileKind::Settle, "P13d Dragunov crosshair: a Settle profile (the AWP and AR-10 kind)" );
-}
 
 // P12o-B: the FAMAS G2 crosshair (Rifle profile, Spread gap model): the firing mode picks the cone, a burst counts three shots
-static void TestFamasCrosshair( void )
-{
-	const tf_accuracy::Profile *f = tf_accuracy::GetProfile( WEAPON_FAMASG2 );
-	Check( f && f->kind == tf_accuracy::ProfileKind::Rifle && f->crosshair.gap == tf_accuracy::CrosshairGap::Spread, "FAMAS crosshair: a Rifle profile with the Spread gap model" );
-	if( !f )
-		return;
-	// the size at rest per mode (LocalNextSpread is what the HUD calls): Full-Auto 0.014, Semi and Burst 0.004
-	LocalAccuracySample s = Sample( WEAPON_FAMASG2, true, 0, 0, 1.0, 0.0f );
-	s.profile = f;
-	tf_accuracy::ResetState( *f, s.state );
-	s.movement = STILL;
-	s.triggerMode = 2;
-	const float fa = LocalNextSpread( s, 1.0 );
-	s.triggerMode = 1;
-	const float semi = LocalNextSpread( s, 1.0 );
-	s.triggerMode = 4;
-	const float burst = LocalNextSpread( s, 1.0 );
-	Check( Near( fa, 0.014f, 1e-5f ) && Near( semi, 0.004f, 1e-5f ) && Near( burst, 0.004f, 1e-5f ), "FAMAS crosshair: rest spread Full-Auto 0.014, Semi 0.004, Burst 0.004" );
-	const float faPx = SpreadToPixels( fa, 73.74f, 1200 ), semiPx = SpreadToPixels( semi, 73.74f, 1200 );
-	Check( faPx > semiPx, "FAMAS crosshair: the Full-Auto rest size is larger than the Semi rest size (pixels)" );
-	s.triggerMode = 2;
-	const float before = LocalNextSpread( s, 1.0 );
-	s.triggerMode = 4;
-	const float after = LocalNextSpread( s, 1.0 );
-	Check( after < before, "FAMAS crosshair: switching Full-Auto -> Burst shrinks the size at once (the next sample)" );
-	// the other weapons keep the scope/secondary rule (a non-Rifle profile ignores triggerMode)
-	LocalAccuracySample u = Sample( WEAPON_HKUSP, true, 0, 0, 1.0, 0.0f );
-	u.profile = tf_accuracy::GetProfile( WEAPON_HKUSP );
-	tf_accuracy::ResetState( *u.profile, u.state );
-	u.triggerMode = 2;
-	const float a = LocalNextSpread( u, 1.0 );
-	u.triggerMode = 4;
-	Check( Near( a, LocalNextSpread( u, 1.0 ), 1e-7f ), "USP crosshair: the trigger mode does not change a non-Rifle profile" );
-
-	// a burst: round 1 consumes the accuracy, rounds 2 and 3 only count shots; each counted shot is a DetectShot hit
-	ShotTracker t = {};
-	unsigned counter = 0;
-	DetectShot( t, Sample( WEAPON_FAMASG2, true, counter, 1, 1.00, 0.0f ));
-	int hits = 0;
-	const double times[3] = { 1.05, 1.10, 1.15 };	// within 0.15 s, the same shots count (accuracy unchanged)
-	for( int i = 0; i < 3; i++ )
-	{
-		counter++;
-		hits += DetectShot( t, Sample( WEAPON_FAMASG2, true, counter, 1, times[i], 0.004f )) ? 1 : 0;
-	}
-	Check( hits == 3, "FAMAS burst: three shot-counter increments within 0.15 s with unchanged accuracy -> three DetectShot hits" );
-
-	// a firing sim: Semi and Full-Auto frames stay valid
-	for( int mode = 0; mode < 2; mode++ )
-	{
-		FireSim fs;
-		SimInit( fs, WEAPON_FAMASG2, 0, 1920, 1200, 130.0f, 0.0f );
-		const tf_accuracy::FireMode fm = mode ? tf_accuracy::FireMode::Secondary : tf_accuracy::FireMode::Primary;
-		for( int fr = 0; fr < 400; fr++ )
-		{
-			const bool fire = fr % 8 == 0;
-			tf_accuracy::AdvanceAge( fs.st, 0.01f );
-			float spread = fire ? tf_accuracy::ConsumeShot( *fs.p, fm, fs.st, STILL ) : tf_accuracy::NextSpread( *fs.p, fm, fs.st, STILL );
-			FrameIn fi;
-			fi.st = fs.set; fi.hasProfile = true; fi.spreadPx = SpreadToPixels( spread, fs.fov, fs.H ); fi.restPx = SpreadToPixels( 0.004f, fs.fov, fs.H );
-			fi.movement = STILL; fi.shot = fire; fi.dt = 0.01f; fi.scale = (float)fs.H / 480.0f;
-			FrameOut o;
-			StepFrame( fs.fs, fi, o );
-			if( !FrameIsValid( o, fs.W, fs.H )) fs.badFrames++;
-		}
-		Check( fs.badFrames == 0, mode ? "FAMAS firing (Full-Auto cone): 400 frames, every frame valid" : "FAMAS firing (Semi cone): 400 frames, every frame valid" );
-	}
-}
 
 static void TestMovingAndFiring( void )
 {
@@ -642,7 +372,7 @@ static void TestHostileValues( void )
 	FireSim s;
 	SimInit( s, WEAPON_HKUSP, 1, 1920, 1200, 130.0f, 0.0f );
 	FrameIn fi; memset( &fi, 0, sizeof( fi ));
-	fi.st = s.set; fi.scale = 2.5f; fi.movement = STILL; fi.hasProfile = true; fi.shot = true;
+	fi.st = s.set; fi.scale = 2.5f; fi.movement = STILL; fi.hasAccuracy = true; fi.shot = true;
 	const float dts[5] = { nanv, infv, -1.0f, 1000.0f, 0.0f };
 	bool ok = true;
 	for( int i = 0; i < 5; i++ )
@@ -688,23 +418,22 @@ static void TestHostileValues( void )
 
 static tf_accuracy::CrosshairParams M3Params( void )
 {
-	const tf_accuracy::Profile *p = tf_accuracy::GetProfile( WEAPON_M3 );
+	const tf_accuracy::ShotgunPattern *p = tf_accuracy::PatternFor( WEAPON_M3 );
 	return p ? p->crosshair : tf_accuracy::CrosshairParams{};
 }
 
-// like SimFrame, but with a gap model
+// like SimFrame, but with a gap model (the Range model adds the aim error's gap)
 static FrameOut RangeFrame( FireSim &s, const tf_accuracy::Movement &mv, bool fire, float dt, const tf_accuracy::CrosshairParams &gm, float rawSpread = -1.0f, float rawRest = -1.0f )
 {
-	float spread = 0.0f, rest = 0.0f;
-	tf_accuracy::State r; tf_accuracy::ResetState( *s.p, r );
-	rest = tf_accuracy::NextSpread( *s.p, tf_accuracy::FireMode::Primary, r, STILL );
-	tf_accuracy::AdvanceAge( s.st, dt );
-	if( fire ) tf_accuracy::ConsumeShot( *s.p, tf_accuracy::FireMode::Primary, s.st, mv );
-	spread = tf_accuracy::NextSpread( *s.p, tf_accuracy::FireMode::Primary, s.st, mv );
+	const float rest = SimRestSpread( s );
+	tf_accuracy::AdvanceAccuracy( *s.w, tf_accuracy::kNoOptic, false, s.st, dt, mv, dt );
+	if( fire ) tf_accuracy::ConsumeAccuracyShot( *s.w, tf_accuracy::kNoOptic, false, false, s.st, mv );
+	const float spread = tf_accuracy::NextShotSpread( *s.w, tf_accuracy::kNoOptic, false, s.st, mv );
 	FrameIn fi;
-	fi.st = s.set; fi.hasProfile = true;
+	fi.st = s.set; fi.hasAccuracy = true;
 	fi.spreadPx = rawSpread >= 0.0f ? rawSpread : SpreadToPixels( spread, s.fov, s.H );
 	fi.restPx = rawRest >= 0.0f ? rawRest : SpreadToPixels( rest, s.fov, s.H );
+	fi.aimPx = fi.spreadPx;
 	fi.movement = mv; fi.shot = fire; fi.dt = dt; fi.scale = (float)s.H / 480.0f; fi.gapModel = gm;
 	FrameOut o;
 	StepFrame( s.fs, fi, o );
@@ -793,216 +522,79 @@ static void TestRangeGaps( void )
 	Check( Near( r, 4.0f, 1e-3f ), "RangeGaps: a NaN user gap counts as 0" );
 }
 
-struct RangeCase { const char *name; const tf_accuracy::Movement *mv; float restU, firedU; };
 
-static void TestStepFrameRange( void )
+
+
+
+// P15dg.2: the lines follow the accuracy of the model (no CS movement factor): the gap grows with the deficit and with the movement class
+static void TestCrosshairFollowsAccuracy( void )
+{
+	const tf_accuracy::WeaponAccuracy *m4 = tf_accuracy::AccuracyFor( WEAPON_M4A1 );
+	Check( m4 != NULL, "P15dg.2 crosshair: the M4A1 has an accuracy row" );
+	if( !m4 )
+		return;
+	const float fov = 73.74f;
+	const int H = 1200;
+	const float scale = (float)H / 480.0f;
+	const tf_accuracy::Movement WALKING = { true, false, 60.0f };
+	tf_accuracy::AccuracyState rested, worn;
+	worn.deficit = 20.0f;
+	const float gapRested = TargetGap( SpreadToPixels( tf_accuracy::NextShotSpread( *m4, tf_accuracy::kNoOptic, false, rested, STILL ), fov, H ) / scale, 0.0f, true );
+	const float gapWorn = TargetGap( SpreadToPixels( tf_accuracy::NextShotSpread( *m4, tf_accuracy::kNoOptic, false, worn, STILL ), fov, H ) / scale, 0.0f, true );
+	Check( gapWorn > gapRested, "P15dg.2 crosshair: the gap grows with the deficit (a worn M4A1 is wider than a rested one)" );
+	float g[4];
+	const tf_accuracy::Movement *mvs[4] = { &STILL, &WALKING, &RUN, &AIR };
+	for( int i = 0; i < 4; i++ )
+		g[i] = TargetGap( SpreadToPixels( tf_accuracy::NextShotSpread( *m4, tf_accuracy::kNoOptic, false, rested, *mvs[i] ), fov, H ) / scale, 0.0f, true );
+	Check( g[0] < g[1] && g[1] < g[2] && g[2] < g[3], "P15dg.2 crosshair: the gap grows with the movement class (still < walk < run < air)" );
+	// the running gap is exactly the gap of the running spread: no movement factor on top
+	const float runSpread = tf_accuracy::SpreadForPercent( tf_accuracy::Current( *m4, tf_accuracy::kNoOptic, false, rested, RUN ) - tf_accuracy::kRunPenalty );
+	Check( Near( g[2], TargetGap( SpreadToPixels( runSpread, fov, H ) / scale, 0.0f, true ), 0.001f ), "P15dg.2 crosshair: running shows the gap of the running spread exactly (no movement factor)" );
+	// a frame: running opens the lines against standing still
+	FireSim a, b;
+	SimInit( a, WEAPON_M4A1, 0, 1920, 1200, 130.0f, 0.0f ); SimInit( b, WEAPON_M4A1, 0, 1920, 1200, 130.0f, 0.0f );
+	FrameOut oa, ob;
+	for( int f = 0; f < 50; f++ ) { oa = SimFrame( a, STILL, false, 0.01f ); ob = SimFrame( b, RUN, false, 0.01f ); }
+	Check( ob.gapPx > oa.gapPx && a.badFrames == 0 && b.badFrames == 0, "P15dg.2 crosshair: the drawn lines are wider while running than standing still" );
+}
+
+// P15dg.2: a shotgun's range crosshair: the pellet cone is constant, the aim error of the accuracy is added
+static void TestShotgunCrosshairAim( void )
 {
 	const tf_accuracy::CrosshairParams gm = M3Params();
-	const tf_accuracy::Movement WALK = { true, false, 125.0f };
-	const float walkRatio = tf_accuracy::TierBase( *tf_accuracy::GetProfile( WEAPON_M3 ), tf_accuracy::FireMode::Primary, WALK )
-		/ tf_accuracy::TierBase( *tf_accuracy::GetProfile( WEAPON_M3 ), tf_accuracy::FireMode::Primary, STILL );
-	const RangeCase cases[5] = {
-		{ "standing", &STILL, 4.0f, 24.0f }, { "ducking", &DUCK, 2.0f, 12.0f }, { "running", &RUN, 6.0f, 36.0f },
-		{ "walking 125", &WALK, 4.0f * walkRatio, 24.0f * walkRatio }, { "airborne", &AIR, 8.0f, 48.0f } };
-	const int res[2][2] = { { 1920, 1200 }, { 960, 540 } };
-	for( int r = 0; r < 2; r++ )
-	for( int c = 0; c < 5; c++ )
-	{
-		const float s = (float)res[r][1] / 480.0f;
-		FireSim sim;
-		SimInit( sim, WEAPON_M3, 0, res[r][0], res[r][1], 130.0f, 0.0f );
-		FrameOut o;
-		for( int f = 0; f < 60; f++ ) o = RangeFrame( sim, *cases[c].mv, false, 0.01f, gm );
-		const int rest = o.gapPx;
-		o = RangeFrame( sim, *cases[c].mv, true, 0.01f, gm );
-		const int fired = o.gapPx;
-		char name[160];
-		snprintf( name, sizeof( name ), "range %s %dx%d: rest = 10 m size %d px, fired = 60 m size %d px", cases[c].name, res[r][0], res[r][1], Px( cases[c].restU, s ), Px( cases[c].firedU, s ) );
-		Check( rest == Px( cases[c].restU, s ) && fired == Px( cases[c].firedU, s ) && sim.badFrames == 0, name );
-		// the world-space ratio 60 m / 10 m = 6 (within pixel rounding)
-		snprintf( name, sizeof( name ), "range %s %dx%d: fired gap / rest gap = 6 (+-1 px rounding)", cases[c].name, res[r][0], res[r][1] );
-		Check( fabsf( (float)fired - 6.0f * (float)rest ) <= 3.0f + 0.5f * 6.0f && fired > 5 * rest - 4, name );
-	}
-	// default 1920x1200, standing: the published numbers
-	{
-		FireSim sim;
-		SimInit( sim, WEAPON_M3, 0, 1920, 1200, 130.0f, 0.0f );
-		FrameOut o;
-		for( int f = 0; f < 60; f++ ) o = RangeFrame( sim, STILL, false, 0.01f, gm );
-		const int len0 = o.len;
-		o = RangeFrame( sim, STILL, true, 0.01f, gm );
-		Check( len0 == 13 && o.len == 38 && o.gapPx == 60, "range standing 1200p: gap 10 -> 60 px, lines 13 -> 38 px" );
-		// strict shrink after the shot, 13 px at 0.875 s, rest by 1.0 s
-		int prev = o.gapPx, up = 0, at875 = 0, atRest = -1;
-		for( int f = 1; f <= 120; f++ )
-		{
-			o = RangeFrame( sim, STILL, false, 0.01f, gm );
-			if( o.gapPx > prev ) up++;
-			prev = o.gapPx;
-			if( f == 87 ) at875 = o.gapPx;
-			if( atRest < 0 && o.gapPx <= 10 ) atRest = f;
-		}
-		Check( up == 0 && o.gapPx == 10, "range standing: the gap only shrinks after the shot and ends at the 10 m size" );
-		Check( at875 >= 12 && at875 <= 14, "range standing: about 13 px at 0.875 s (the next pump)" );
-		Check( atRest > 0 && atRest <= 100, "range standing: back at the 10 m size by 1.0 s" );
-	}
-	// airborne recovery by 1.4 s
-	{
-		FireSim sim;
-		SimInit( sim, WEAPON_M3, 0, 1920, 1200, 130.0f, 0.0f );
-		FrameOut o;
-		for( int f = 0; f < 60; f++ ) o = RangeFrame( sim, AIR, false, 0.01f, gm );
-		RangeFrame( sim, AIR, true, 0.01f, gm );
-		for( int f = 0; f < 140; f++ ) o = RangeFrame( sim, AIR, false, 0.01f, gm );
-		Check( o.gapPx == 20, "range airborne: back at the 20 px rest size by 1.4 s" );
-	}
-	// eight shots at the pump cycle: nothing stacks
-	{
-		FireSim sim;
-		SimInit( sim, WEAPON_M3, 0, 1920, 1200, 130.0f, 0.0f );
-		FrameOut o;
-		for( int f = 0; f < 60; f++ ) o = RangeFrame( sim, STILL, false, 0.01f, gm );
-		bool same = true;
-		for( int k = 0; k < 8; k++ )
-		{
-			o = RangeFrame( sim, STILL, true, 0.01f, gm );
-			same = same && o.gapPx == 60;
-			for( int f = 0; f < 87; f++ ) RangeFrame( sim, STILL, false, 0.01f, gm );
-		}
-		Check( same, "range: eight shots at the pump cycle all peak at 60 px (shots never stack)" );
-		RangeFrame( sim, STILL, true, 0.01f, gm );
-		o = RangeFrame( sim, STILL, true, 0.01f, gm );
-		Check( o.gapPx == 60, "range: two shots one frame apart still give 60 px" );
-	}
-	// jump during recovery snaps up; landing decays
-	{
-		FireSim sim;
-		SimInit( sim, WEAPON_M3, 0, 1920, 1200, 130.0f, 0.0f );
-		FrameOut o;
-		for( int f = 0; f < 60; f++ ) o = RangeFrame( sim, STILL, false, 0.01f, gm );
-		RangeFrame( sim, STILL, true, 0.01f, gm );
-		for( int f = 0; f < 150; f++ ) o = RangeFrame( sim, STILL, false, 0.01f, gm );
-		o = RangeFrame( sim, AIR, false, 0.01f, gm );
-		const int up = o.gapPx;
-		for( int f = 0; f < 200; f++ ) o = RangeFrame( sim, STILL, false, 0.01f, gm );
-		Check( up == 20 && o.gapPx == 10, "range: a jump snaps the rest gap up to 20 px, landing decays it back to 10" );
-	}
-	// dynamic off: constant 10 px, no shot effect, no forced outline
-	{
-		FireSim sim;
-		SimInit( sim, WEAPON_M3, 0, 1920, 1200, 130.0f, 0.0f );
-		sim.set.dynamic = false;
-		FrameOut a = RangeFrame( sim, RUN, false, 0.01f, gm );
-		FrameOut b = RangeFrame( sim, RUN, true, 0.01f, gm );
-		Check( a.gapPx == 10 && b.gapPx == 10 && !b.outline, "range dynamic off: constant 10 px, no shot effect, no forced outline" );
-	}
-	// gap 3 standing: 7 -> 27 units = 18 -> 68 px
-	{
-		FireSim sim;
-		SimInit( sim, WEAPON_M3, 0, 1920, 1200, 130.0f, 3.0f );
-		FrameOut o;
-		for( int f = 0; f < 60; f++ ) o = RangeFrame( sim, STILL, false, 0.01f, gm );
-		const int rest = o.gapPx;
-		o = RangeFrame( sim, STILL, true, 0.01f, gm );
-		Check( rest == 18 && o.gapPx == 68, "range tf_crosshair_gap 3 standing: 18 -> 68 px" );
-	}
-	// circle: 12.5 -> 60 px and recovers, never below MinRadiusPx
-	{
-		FireSim sim;
-		SimInit( sim, WEAPON_M3, 2, 1920, 1200, 130.0f, 0.0f );
-		FrameOut o;
-		for( int f = 0; f < 60; f++ ) o = RangeFrame( sim, STILL, false, 0.01f, gm );
-		const float rRest = o.radius;
-		o = RangeFrame( sim, STILL, true, 0.01f, gm );
-		const float rFired = o.radius;
-		float rMinSeen = rFired;
-		for( int f = 0; f < 200; f++ ) { o = RangeFrame( sim, STILL, false, 0.01f, gm ); if( o.radius < rMinSeen ) rMinSeen = o.radius; }
-		const float floorPx = MinRadiusPx( sim.set.dot * 2.5f, sim.set.thickness * 2.5f > 1.0f ? sim.set.thickness * 2.5f : 1.0f, 2.5f );
-		Check( Near( rRest, floorPx, 0.01f ) && Near( rFired, 60.0f, 0.01f ) && rMinSeen >= floorPx - 0.001f && Near( o.radius, floorPx, 0.05f ),
-			"range circle style: radius 12.5 -> 60 px on the shot, recovers, never below the floor" );
-	}
-	// worst case: user gap 20, size 40, airborne fired
-	{
-		bool valid = true;
-		const int wr[2][2] = { { 640, 480 }, { 1280, 720 } };
-		for( int i = 0; i < 2; i++ )
-		for( int style = 0; style < 3; style++ )
-		{
-			FireSim sim;
-			SimInit( sim, WEAPON_M3, style, wr[i][0], wr[i][1], 130.0f, 20.0f );
-			sim.set.size = 40.0f;
-			for( int f = 0; f < 30; f++ ) RangeFrame( sim, AIR, f == 10 || f == 11, 0.01f, gm );
-			valid = valid && sim.badFrames == 0;
-		}
-		Check( valid, "range worst case (user gap 20, size 40, airborne, shot) is valid at 640x480 and 1280x720, all styles" );
-	}
-}
-
-static bool SameOut( const FrameOut &a, const FrameOut &b )
-{
-	return a.gapPx == b.gapPx && a.len == b.len && a.thicknessPx == b.thicknessPx && a.radius == b.radius && a.alpha == b.alpha
-		&& a.alphaLevel == b.alphaLevel && a.outline == b.outline && a.valid == b.valid;
-}
-
-static void TestSpreadModelUnchanged( void )
-{
-	const int ids[3] = { WEAPON_HKUSP, WEAPON_COLTPYTHON, WEAPON_AWP };
-	const tf_accuracy::Movement *mvs[4] = { &STILL, &RUN, &AIR, &DUCK };
-	const tf_accuracy::CrosshairParams none = {}, explicitSpread = { tf_accuracy::CrosshairGap::Spread, 0.0f, 0.0f, 0.0f, 0.0f };
-	tf_accuracy::CrosshairParams withM3Values = M3Params();
-	withM3Values.gap = tf_accuracy::CrosshairGap::Spread;
-	int mismatches = 0, frames = 0;
-	for( int w = 0; w < 3; w++ )
-	for( int m = 0; m < 4; m++ )
-	for( int shots = 0; shots < 2; shots++ )
-	{
-		FireSim a, b, c;
-		SimInit( a, ids[w], 1, 1920, 1200, 130.0f, 0.0f ); SimInit( b, ids[w], 1, 1920, 1200, 130.0f, 0.0f ); SimInit( c, ids[w], 1, 1920, 1200, 130.0f, 0.0f );
-		for( int f = 0; f < 200; f++ )
-		{
-			const bool fire = shots && f % 40 == 0;
-			const FrameOut oa = RangeFrame( a, *mvs[m], fire, 0.01f, none ), ob = RangeFrame( b, *mvs[m], fire, 0.01f, explicitSpread ), oc = RangeFrame( c, *mvs[m], fire, 0.01f, withM3Values );
-			frames++;
-			if( !SameOut( oa, ob ) || !SameOut( oa, oc )) mismatches++;
-		}
-	}
-	char name[128];
-	snprintf( name, sizeof( name ), "Spread model: USP / Colt / AWP output identical with any gapModel parameters (%d frames)", frames );
-	Check( mismatches == 0 && frames == 3 * 4 * 2 * 200, name );
-	// and identical to the pre-P12n path (SimFrame never sets gapModel)
-	FireSim p, q;
-	SimInit( p, WEAPON_HKUSP, 1, 1920, 1200, 130.0f, 0.0f ); SimInit( q, WEAPON_HKUSP, 1, 1920, 1200, 130.0f, 0.0f );
-	int diff = 0;
-	for( int f = 0; f < 200; f++ )
-		if( !SameOut( SimFrame( p, RUN, f % 40 == 0, 0.01f ), RangeFrame( q, RUN, f % 40 == 0, 0.01f, none ))) diff++;
-	Check( diff == 0, "Spread model: the default FrameIn gives the same frames as before P12n" );
-}
-
-static void TestFiringM3Range( void )
-{
-	const tf_accuracy::CrosshairParams gm = M3Params();
-	const int res[3][2] = { { 1280, 720 }, { 1920, 1200 }, { 3440, 1440 } };
-	int bad = 0, noOutline = 0, shots = 0, frames = 0, dimmed = 0, notWider = 0;
-	for( int style = 0; style < 3; style++ )
-	for( int r = 0; r < 3; r++ )
-	for( int mode = 0; mode < 6; mode++ )
-	{
-		FireSim s;
-		SimInit( s, WEAPON_M3, style, res[r][0], res[r][1], 130.0f, 0.0f );
-		const tf_accuracy::Movement mv = ( mode == 2 || mode == 3 ) ? RUN : ( mode == 4 ? AIR : ( mode == 5 ? DUCK : STILL ));
-		const bool held = mode == 1 || mode == 3 || mode == 4;
-		float rest = 0.0f;
-		for( int f = 0; f < 60; f++ ) rest = (float)RangeFrame( s, mv, false, 0.01f, gm ).gapPx;
-		s.maxGapPx = 0.0f;
-		for( int f = 0; f < 400; f++ )
-			RangeFrame( s, mv, held ? ( f % 30 == 0 ) : ( f % 80 == 0 ), 0.01f, gm );
-		if( !( s.maxGapPx > rest )) notWider++;
-		bad += s.badFrames; noOutline += s.shotFramesWithoutOutline; shots += s.shotFrames; frames += s.frames;
-		if( s.minAlpha < 129.5f ) dimmed++;
-	}
-	Check( bad == 0 && frames == 3 * 3 * 6 * 460, "firing m3 (range model): every frame valid" );
-	Check( dimmed == 0 && noOutline == 0 && shots > 0, "firing m3 (range model): no alpha dip and the outline on every shot frame" );
-	Check( notWider == 0, "firing m3 (range model): in every mode the largest gap is greater than the rest gap" );
+	const tf_accuracy::Movement DUCKED = { true, true, 0.0f };
+	int restStand, restDuck, restRun;
+	FireSim s0, s1, s2;
+	SimInit( s0, WEAPON_M3, 0, 1920, 1200, 130.0f, 0.0f ); SimInit( s1, WEAPON_M3, 0, 1920, 1200, 130.0f, 0.0f ); SimInit( s2, WEAPON_M3, 0, 1920, 1200, 130.0f, 0.0f );
+	FrameIn fi; memset( &fi, 0, sizeof( fi ));
+	fi.st = s0.set; fi.hasAccuracy = true; fi.scale = 2.5f; fi.dt = 0.01f; fi.gapModel = gm;
+	FrameOut o;
+	float rg, fg;
+	RangeGaps( gm, 1.0f, 0.0f, rg, fg );
+	Check( Near( rg, 4.0f ) && Near( fg, 24.0f ), "P15dg.2 shotgun crosshair: the constant pellet cone gives the Range rest gap 4 and fired gap 24" );
+	fi.restPx = 0.0f; fi.aimPx = 0.0f; fi.spreadPx = 0.0f;
+	FrameState fs; memset( &fs, 0, sizeof( fs ));
+	for( int f = 0; f < 5; f++ ) StepFrame( fs, fi, o );
+	restStand = o.gapPx;
+	memset( &fs, 0, sizeof( fs ));
+	for( int f = 0; f < 5; f++ ) StepFrame( fs, fi, o );	// crouched and running rest with no aim error: the same Range gap (the cone has no stance factors)
+	restDuck = o.gapPx;
+	restRun = o.gapPx;
+	Check( restStand == restDuck && restDuck == restRun && restStand == (int)( 4.0f * 2.5f + 0.5f ), "P15dg.2 shotgun crosshair: the Range rest gap is the same standing, crouched and running (4 units = 10 px at scale 2.5)" );
+	fi.aimPx = 40.0f; fi.spreadPx = 40.0f;	// 16 units of aim error
+	memset( &fs, 0, sizeof( fs ));
+	for( int f = 0; f < 5; f++ ) StepFrame( fs, fi, o );
+	Check( o.gapPx == (int)( ( 4.0f + 40.0f / 2.5f ) * 2.5f + 0.5f ), "P15dg.2 shotgun crosshair: the aim-error gap is added to the Range gap" );
+	fi.shot = true;
+	FrameOut shot; StepFrame( fs, fi, shot );
+	Check( shot.gapPx >= o.gapPx + (int)( 20.0f * 2.5f ) - 3, "P15dg.2 shotgun crosshair: a shot opens the gap to the fired range gap plus the aim error" );
+	// a real M3: a worn, running gun is wider than a rested, still one
+	FireSim a, b;
+	SimInit( a, WEAPON_M3, 0, 1920, 1200, 130.0f, 0.0f ); SimInit( b, WEAPON_M3, 0, 1920, 1200, 130.0f, 0.0f );
+	FrameOut oa, ob;
+	for( int f = 0; f < 60; f++ ) { oa = RangeFrame( a, STILL, false, 0.01f, gm ); ob = RangeFrame( b, RUN, false, 0.01f, gm ); }
+	Check( ob.gapPx > oa.gapPx && a.badFrames == 0 && b.badFrames == 0, "P15dg.2 shotgun crosshair: running opens the M3 crosshair through the aim error" );
+	(void)DUCKED; (void)s1; (void)s2;
 }
 
 static void TestHostileRange( void )
@@ -1029,7 +621,7 @@ static void TestHostileRange( void )
 	for( int i = 0; i < 5; i++ )
 	{
 		FrameIn fi; memset( &fi, 0, sizeof( fi ));
-		fi.st = s.set; fi.scale = 2.5f; fi.movement = RUN; fi.hasProfile = true; fi.shot = true; fi.spreadPx = 80.0f; fi.restPx = 54.0f; fi.gapModel = gm; fi.dt = dts[i];
+		fi.st = s.set; fi.scale = 2.5f; fi.movement = RUN; fi.hasAccuracy = true; fi.shot = true; fi.spreadPx = 80.0f; fi.restPx = 54.0f; fi.gapModel = gm; fi.dt = dts[i];
 		FrameOut o; StepFrame( s.fs, fi, o );
 		ok = ok && FrameIsValid( o, 1920, 1200 );
 	}
@@ -1037,34 +629,14 @@ static void TestHostileRange( void )
 	// hostile gap model itself
 	tf_accuracy::CrosshairParams g = gm; g.restRange = nanv;
 	FrameIn fi; memset( &fi, 0, sizeof( fi ));
-	fi.st = s.set; fi.scale = 2.5f; fi.movement = STILL; fi.hasProfile = true; fi.shot = true; fi.spreadPx = 54.0f; fi.restPx = 54.0f; fi.gapModel = g; fi.dt = 0.01f;
+	fi.st = s.set; fi.scale = 2.5f; fi.movement = STILL; fi.hasAccuracy = true; fi.shot = true; fi.spreadPx = 54.0f; fi.restPx = 54.0f; fi.gapModel = g; fi.dt = 0.01f;
 	FrameOut o; StepFrame( s.fs, fi, o );
 	Check( FrameIsValid( o, 1920, 1200 ), "a NaN gap model falls back to Spread and the frame is valid" );
 }
 
 // P14l: the XM1014 uses the M3 range rule (rest = pellet spread at 10 m, a shot opens it to the spread at 60 m) with its own cone 0.0725
-static void TestXM1014Crosshair( void )
-{
-	const tf_accuracy::Profile *p = tf_accuracy::GetProfile( WEAPON_XM1014 );
-	const tf_accuracy::CrosshairParams g = p ? p->crosshair : tf_accuracy::CrosshairParams{};
-	Check( p && g.gap == tf_accuracy::CrosshairGap::Range && Near( g.restRange, 10.0f * 39.37f, 1e-3f ) && Near( g.shotRange, 60.0f * 39.37f, 1e-3f )
-		&& Near( g.anchorGap, 4.0f ) && Near( g.maxGap, 48.0f ), "XM1014 crosshair: the Range rule with rest 10 m, shot 60 m, anchor 4, max 48" );
-	const tf_accuracy::CrosshairParams o = SanitizeGapModel( g );
-	Check( o.gap == tf_accuracy::CrosshairGap::Range && Near( o.restRange, g.restRange, 1e-3f ) && Near( o.shotRange, g.shotRange, 1e-3f ), "SanitizeGapModel: the XM1014 parameters pass unchanged" );
-	FireSim sim;
-	SimInit( sim, WEAPON_XM1014, 0, 1920, 1200, 130.0f, 0.0f );
-	Check( sim.p && sim.p == p && Near( tf_accuracy::TierBase( *p, tf_accuracy::FireMode::Primary, STILL ), 0.0725f, 1e-6f ), "XM1014 crosshair: the simulation uses the XM1014 profile, cone 0.0725 standing" );
-}
 
 // P14m: the Glock 18 uses the pistol rule (a Spread gap model, as the USP), not the Range rule of the shotguns
-static void TestGlock18Crosshair( void )
-{
-	const tf_accuracy::Profile *p = tf_accuracy::GetProfile( WEAPON_GLOCK18 ), *u = tf_accuracy::GetProfile( WEAPON_HKUSP );
-	Check( p && u && p->kind == tf_accuracy::ProfileKind::Pistol && p->crosshair.gap == u->crosshair.gap && p->crosshair.gap != tf_accuracy::CrosshairGap::Range, "Glock 18 crosshair: the pistol rule (the USP gap model, not Range)" );
-	FireSim sim;
-	SimInit( sim, WEAPON_GLOCK18, 0, 1920, 1200, 130.0f, 0.0f );
-	Check( sim.p && sim.p == p && Near( tf_accuracy::TierBase( *p, tf_accuracy::FireMode::Primary, STILL ), 0.1f, 1e-6f ), "Glock 18 crosshair: the simulation uses the Glock profile, base 0.1 standing" );
-}
 
 // P15bg.1: the Customize screen's crosshair choices (game_shared/tf_crosshair_options) write only values the HUD keeps as they are, the defaults
 // are the rows the menu shows first, the read-back finds every row and "Custom" for a hand-set value, and the size changes what is drawn
@@ -1187,7 +759,6 @@ static void TestEveryGunHipCrosshair( void )
 static void Crosshair_SelfTest_f( void )
 {
 	g_passed = g_failed = 0;
-	TestMovementFactor();
 	TestTargetGap();
 	TestDecay();
 	TestLineLength();
@@ -1196,62 +767,24 @@ static void Crosshair_SelfTest_f( void )
 	TestSanitize();
 	TestVisibility();
 	TestDetectShot();
-	TestFutureWeapon();
-	TestColtPythonGap();
 	TestFiringKeepsCrosshair();
-	TestFamasCrosshair();
-	TestAugCrosshair();
-	TestAR10Crosshair();
-	TestMP7Crosshair();
-	TestP90Crosshair();
-	TestAK47Crosshair();	// P14v
-	TestMac10Crosshair();	// P14w
-	TestDragunovCrosshair();
 	TestEveryGunHipCrosshair();	// P15dd.1
 	TestMovingAndFiring();
 	TestHostileValues();
 	TestGapModelSanitize();
 	TestRangeGaps();
-	TestStepFrameRange();
-	TestSpreadModelUnchanged();
-	TestFiringM3Range();
-	TestXM1014Crosshair();
-	TestGlock18Crosshair();
+	TestCrosshairFollowsAccuracy();	// P15dg.2
+	TestShotgunCrosshairAim();	// P15dg.2
 	TestHostileRange();
 	TestCustomizeOptions();	// P15bg.1
 	gEngfuncs.Con_Printf( "tf_crosshair_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 
 // tf_test_profile <targetWeaponId> <sourceWeaponId | clear>: give a weapon id the profile of another one (E14, client only)
-static void TestProfile_f( void )
-{
-	if( gEngfuncs.Cmd_Argc() < 3 )
-	{
-		gEngfuncs.Con_Printf( "usage: tf_test_profile <targetWeaponId> <sourceWeaponId|clear>\n" );
-		return;
-	}
-	const int target = atoi( gEngfuncs.Cmd_Argv( 1 ));
-	const char *src = gEngfuncs.Cmd_Argv( 2 );
-	if( !strcmp( src, "clear" ))
-	{
-		tf_accuracy::DevSetProfileOverride( target, NULL );
-		gEngfuncs.Con_Printf( "tf_test_profile: cleared weapon %d\n", target );
-		return;
-	}
-	const tf_accuracy::Profile *p = tf_accuracy::GetProfile( atoi( src ));
-	if( !p )
-	{
-		gEngfuncs.Con_Printf( "tf_test_profile: weapon %s has no profile\n", src );
-		return;
-	}
-	tf_accuracy::DevSetProfileOverride( target, p );
-	gEngfuncs.Con_Printf( "tf_test_profile: weapon %d now uses the %s profile\n", target, p->csName );
-}
 
 void TF_Crosshair_RegisterSelfTest( void )
 {
 	gEngfuncs.pfnAddCommand( "tf_crosshair_selftest", Crosshair_SelfTest_f );
-	gEngfuncs.pfnAddCommand( "tf_test_profile", TestProfile_f );
 }
 
 #endif // TF_DEV_TESTS

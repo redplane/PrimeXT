@@ -29,8 +29,8 @@ CDeagleWeaponContext::CDeagleWeaponContext( std::unique_ptr<IWeaponLayer> &&laye
 {
 	m_iDefaultAmmo = DEAGLE_DEFAULT_GIVE;
 	m_iId = WEAPON_DEAGLE;
+	SetAccuracy( DEAGLE_MAX_ACCURACY, DEAGLE_MIN_ACCURACY, DEAGLE_ACCURACY_DROP, DEAGLE_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	m_usFireDeagle = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "deagle" ));
-	// sustained-fire accuracy: the defaults (1 %, 70 %, 1.5 s); no override is named for the Desert Eagle, so no SetSustainedAccuracy call
 }
 
 int CDeagleWeaponContext::GetItemInfo( ItemInfo *p ) const
@@ -101,7 +101,7 @@ void CDeagleWeaponContext::PrimaryAttack()
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
 
-	const float flSpread = ConsumeShotSpread( tf_accuracy::FireMode::Primary );
+	const float flSpread = ConsumeShotSpread();
 	// distance 4096, one hit (no wall penetration). [RGD] wpn_deagle.cpp FireBullets3( ..., 4096, 2, ... )
 	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, DEAGLE_DISTANCE, flSpread, BULLET_PLAYER_50AE_DEAGLE, seed );
 	NoteShotResult( vecDir );

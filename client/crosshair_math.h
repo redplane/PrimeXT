@@ -15,7 +15,8 @@ namespace crosshair_math
 {
 
 constexpr float kBaseGap = 4.0f;	// [CSC] cs16-client default minGap, in 480-line units
-constexpr float kMaxGap = 15.0f;	// [CSC] ammo.cpp:1283 MAX_XHAIR_GAP, the largest gap CS shows (480-line units; the CS path scales by height / 480)
+constexpr float kMaxGap = 15.0f;	// [CSC] ammo.cpp:1283 MAX_XHAIR_GAP, the largest gap CS shows (480-line units; the CS path scales by height / 480); P15dg.2: the floor of a Range model's max gap
+constexpr float kSpreadMaxGap = 40.0f;	// P15dg.2: the largest gap of the Spread model. The one-percentage spreads are much wider than the CS ones (an M4A1 at 85 % is 0.0375, 12 units at 1200p): with the CS cap of 15 every rifle would sit on the cap and show nothing
 constexpr float kMinRadius = 5.0f;	// circle minimum radius, 480-line units (11.25 px at 1080p): clearly outside the dot, well under kMaxGap
 constexpr int kAlphaLevels = 12;	// pre-baked alpha textures between kDipFloor x alpha and alpha (the CS fire dip picks one)
 constexpr float kDipFloor = 0.6f;
@@ -62,8 +63,7 @@ struct ShotTracker
 	double sampleTime;
 };
 
-float MovementFactor( const tf_accuracy::Movement &m );	// air 2, duck-still 0.5, else lerp( 1, 1.5, SpeedBlend )
-float TargetGap( float spreadPx480, const tf_accuracy::Movement &m, float userGap, bool dynamic );	// 480-line units
+float TargetGap( float spreadPx480, float userGap, bool dynamic );	// 480-line units; P15dg.2: the movement penalty is in the spread, so there is no movement factor any more
 float DecayExcess( float excess, float dt );	// CS decay curve, frame-rate independent, never below 0
 float LineLength( float shownGap, float restGap, float size );	// [size, 3 * size]
 float SpreadToPixels( float spread, float fovYDeg, int screenH );
@@ -88,8 +88,9 @@ struct FrameState { float shownGap; float shownRadius; float alphaCur; float fir
 struct FrameIn
 {
 	Settings st;
-	bool hasProfile;		// the weapon has an accuracy profile (circle follows the spread); else the line gap
-	float spreadPx, restPx;		// pixels
+	bool hasAccuracy;		// the weapon has an accuracy row (circle follows the spread); else the line gap
+	float spreadPx, restPx;		// pixels: the next shot's spread and the best standing one (the reference)
+	float aimPx = 0.0f;		// P15dg.2: a Range-model weapon (shotgun): the spread of the aim error, added to the range gap (pixels)
 	tf_accuracy::Movement movement;
 	bool shot;			// a shot was detected this frame
 	float dt;			// seconds

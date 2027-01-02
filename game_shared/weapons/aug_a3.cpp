@@ -47,6 +47,7 @@ CAugA3WeaponContext::CAugA3WeaponContext( std::unique_ptr<IWeaponLayer> &&layer 
 	m_iDefaultAmmo = AUGA3_DEFAULT_GIVE;
 	SetRateOfFireRange( AUGA3_MIN_RPM, AUGA3_MAX_RPM );	// P15x
 	m_iId = WEAPON_AUGA3;
+	SetAccuracy( AUGA3_MAX_ACCURACY, AUGA3_MIN_ACCURACY, AUGA3_ACCURACY_DROP, AUGA3_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	m_usFireAugA3 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "aug" ));
 }
 
@@ -116,7 +117,7 @@ void CAugA3WeaponContext::PrimaryAttack()
 
 	// the CS spread ignores the zoom: the firing mode picks the cone (Semi and Full-Auto have the same one, tf_accuracy kAugA3)
 	const bool zoomed = IsZoomed();
-	const float flSpread = ConsumeShotSpread( tf_accuracy::ModeForTrigger( *AccuracyProfile(), GetTriggerMode()));
+	const float flSpread = ConsumeShotSpread();
 	ScopedShot();	// no-op on the AUG A3 (P15de.1: ResumesAfterShot is false with either optic): a shot keeps the zoom, OQ-R4, Q3
 
 	SetClip( Clip() - 1 );

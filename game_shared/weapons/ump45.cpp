@@ -45,7 +45,7 @@ CUMP45WeaponContext::CUMP45WeaponContext( std::unique_ptr<IWeaponLayer> &&layer 
 {
 	m_iDefaultAmmo = UMP45_DEFAULT_GIVE;
 	m_iId = WEAPON_UMP45;
-	// sustained-fire accuracy: the defaults (drop 1 %, min 70 %, stable 1.5 s), no override named by the human: no SetSustainedAccuracy, no SustainedFor row
+	SetAccuracy( UMP45_MAX_ACCURACY, UMP45_MIN_ACCURACY, UMP45_ACCURACY_DROP, UMP45_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	m_usFireUMP45 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "ump45" ));
 }
 
@@ -116,7 +116,7 @@ void CUMP45WeaponContext::PrimaryAttack()
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
 
-	const float flSpread = ConsumeShotSpread( tf_accuracy::ModeForTrigger( *AccuracyProfile(), GetTriggerMode()));
+	const float flSpread = ConsumeShotSpread();
 	// damage 30, range modifier 0.82, distance 8192, one hit (no wall penetration). [RGD] weapons.h UMP45_DAMAGE / UMP45_RANGE_MODIFER, wpn_ump45.cpp FireBullets3
 	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, UMP45_DISTANCE, flSpread, BULLET_PLAYER_45ACP_UMP45, seed );
 	NoteShotResult( vecDir );

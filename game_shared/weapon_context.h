@@ -253,7 +253,7 @@ protected:
 	// (only when m_pLayer->ShouldRunFuncs()).
 	void PlaybackFireEvent( WeaponEventParams &params );
 	// P12o / P10a: the server tells a non-predicting client the accuracy state (the TFAccuracy message); a no-op in the client DLL
-	void SendAccuracyMessage( const tf_accuracy::State &s, float lastSpread );
+	void SendAccuracyMessageRaw( const tf_accuracy::AccuracyState &s, float lastSpread, int opticCode, int flags );	// P15dg.2 layout
 	// A weapon that is not a gun (knife, grenade, C4, shield) has no accuracy state; its deploy still tells the client which weapon is active
 	void NotifyNonGunDeployed();
 

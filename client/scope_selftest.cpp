@@ -57,7 +57,7 @@ static void TestScope( void )
 	Check( GetScope( WEAPON_AWP ) == NULL, "P15dd.3 GetScope AWP -> nullptr (the AWP has no scope of its own)" );
 	{	// P15df.1: the 16x row and the level rules
 		const ScopeDef *x16 = ItemScope( tf_weapon_attach::ItemId::Scope16x );
-		Check( x16 && x16->zoomFov == 40 && x16->zoomFov2 == 20 && x16->hideViewModelZoomed && !x16->resumeAfterShot && !x16->zoomSelectsTier && IsValidRow( *x16 )
+		Check( x16 && x16->zoomFov == 40 && x16->zoomFov2 == 20 && x16->hideViewModelZoomed && !x16->resumeAfterShot && IsValidRow( *x16 )
 			&& !strcmp( x16->reticleSprite, "sprites/weapons/ar-10/scope_ar-10.spr" ) && !strcmp( x16->zoomSound, "weapons/ar-10/zoom_ar-10.wav" ),
 			"P15df.1 ItemScope 16x -> FOV 40 then 20, the AR-10 reticle and click, valid" );
 		ScopeDef bad = *x16;
@@ -87,11 +87,6 @@ static void TestScope( void )
 	Check( ToggleFov( 0.0f, 40 ) == 40.0f && ToggleFov( 90.0f, 40 ) == 40.0f && ToggleFov( 40.0f, 40 ) == 0.0f && ToggleFov( 10.0f, 40 ) == 0.0f,
 		"ToggleFov 0 -> 40, 90 -> 40, 40 -> 0, 10 -> 0 (never a second level)" );
 
-	using tf_accuracy::FireMode;
-	Check( AccuracyMode( WEAPON_AWP, false, true ) == FireMode::Primary && AccuracyMode( WEAPON_AWP, true, true ) == FireMode::Primary, "AccuracyMode AWP zoomed -> Primary" );
-	Check( AccuracyMode( WEAPON_AWP, false, false ) == FireMode::Secondary && AccuracyMode( WEAPON_AWP, true, false ) == FireMode::Secondary, "AccuracyMode AWP not zoomed -> Secondary (also with secondaryHeld)" );
-	Check( AccuracyMode( WEAPON_HKUSP, true, false ) == FireMode::Secondary && AccuracyMode( WEAPON_HKUSP, false, false ) == FireMode::Primary
-		&& AccuracyMode( WEAPON_HKUSP, false, true ) == FireMode::Primary, "AccuracyMode USP: secondaryHeld -> Secondary, otherwise Primary (zoom ignored)" );
 
 	const tf_accuracy::Movement still = { true, false, 0.0f }, duckStill = { true, true, 0.0f }, duckRun = { true, true, 200.0f }, edge = { true, false, 10.0f };
 	const tf_accuracy::Movement over = { true, false, 10.1f }, scopedMax = { true, false, 150.0f }, run = { true, false, 250.0f };
@@ -119,8 +114,8 @@ static void TestScopeRows( void )
 	Check( found, "P12q rows: GetScope( At( i ).weaponId ) == &At( i )" );
 
 	const ScopeDef *awp = ItemScope( tf_weapon_attach::ItemId::Scope8x );	// P15de.1: the 8x row (the Scout's old row) is the exemplar
-	Check( awp && !awp->zoomSelectsTier && !strcmp( awp->reticleSprite, "sprites/weapons/scout/scope_scout.spr" ) && !strcmp( awp->zoomSound, "weapons/scout/zoom_scout.wav" ) && IsValidRow( *ItemScope( tf_weapon_attach::ItemId::Acog )) && ItemScope( tf_weapon_attach::ItemId::None ) == NULL,
-		"P12q / P15de.1 rows: the 8x row has the scope_scout.spr reticle and the zoom_scout.wav click (an optic never picks the tier: the gun does); the ACOG row is valid; None has no row" );
+	Check( awp && !strcmp( awp->reticleSprite, "sprites/weapons/scout/scope_scout.spr" ) && !strcmp( awp->zoomSound, "weapons/scout/zoom_scout.wav" ) && IsValidRow( *ItemScope( tf_weapon_attach::ItemId::Acog )) && ItemScope( tf_weapon_attach::ItemId::None ) == NULL,
+		"P12q / P15de.1 rows: the 8x row has the scope_scout.spr reticle and the zoom_scout.wav click; the ACOG row is valid; None has no row" );
 
 	ScopeDef r = *awp;
 	Check( IsValidRow( r ), "P12q IsValidRow: a copy of the Scout row is valid" );
@@ -155,27 +150,6 @@ static void TestDecideZoomResumeMoved( void )
 	Check( tf_scope::DecideZoomResume( true, true, false, false ) == tf_scope::ZoomResume::Resume && tf_scope::DecideZoomResume( true, true, true, false ) == tf_scope::ZoomResume::Drop
 		&& tf_scope::DecideZoomResume( true, true, true, true ) == tf_scope::ZoomResume::Wait && tf_scope::DecideZoomResume( false, true, false, false ) == tf_scope::ZoomResume::Wait,
 		"P12q DecideZoomResume: resume, drop in a reload, wait for a pending reload, wait without the flag" );
-}
-
-// P12q: the accuracy tier is a row property
-static void TestAccuracyModeRowDriven( void )
-{
-	using namespace tf_scope;
-	using tf_accuracy::FireMode;
-	const int kDevId = 31;
-	static const ScopeDef noTier = { kDevId, 40, true, false, 1.5f, false, "sprites/dev.spr", "dev.wav" };
-	static const ScopeDef tier = { kDevId, 40, true, false, 1.5f, true, "sprites/dev.spr", "dev.wav" };
-	Check( GetScope( kDevId ) == NULL, "P12q AccuracyMode: the dev id has no row to begin with" );
-	DevSetScopeOverride( kDevId, &noTier );
-	Check( GetScope( kDevId ) == &noTier, "P12q AccuracyMode: the override row is found" );
-	Check( AccuracyMode( kDevId, true, true ) == FireMode::Secondary && AccuracyMode( kDevId, false, true ) == FireMode::Primary && AccuracyMode( kDevId, false, false ) == FireMode::Primary,
-		"P12q AccuracyMode: a row without zoomSelectsTier behaves as an unscoped weapon (secondaryHeld decides, the zoom is ignored)" );
-	DevSetScopeOverride( kDevId, &tier );
-	Check( AccuracyMode( kDevId, false, true ) == FireMode::Primary && AccuracyMode( kDevId, true, false ) == FireMode::Secondary,
-		"P12q AccuracyMode: a row with zoomSelectsTier follows the zoom" );
-	DevSetScopeOverride( kDevId, NULL );
-	Check( GetScope( kDevId ) == NULL && AccuracyMode( kDevId, true, true ) == FireMode::Secondary, "P12q AccuracyMode: the override is cleared" );
-	Check( AccuracyMode( WEAPON_AWP, false, true ) == FireMode::Primary && AccuracyMode( WEAPON_AWP, true, false ) == FireMode::Secondary, "P12q AccuracyMode: the AWP is unchanged" );
 }
 
 static void TestReticleSlot( void )
@@ -377,16 +351,11 @@ static void TestAugA3Scope( void )
 {
 	using namespace tf_scope;
 	const ScopeDef *r = ItemScope( tf_weapon_attach::ItemId::Acog );	// P15de.1 (R1): the AUG A3's old row is the ACOG's, byte for byte
-	Check( r && r->zoomFov == 55 && r->hideViewModelZoomed && !r->resumeAfterShot && Near( r->blurTapPx, 1.5f ) && !r->zoomSelectsTier,
-		"P12r / P15de.1 ACOG row (the old AUG row): FOV 55, view model hidden zoomed, no resume after a shot, tap 1.5, zoomSelectsTier false" );
+	Check( r && r->zoomFov == 55 && r->hideViewModelZoomed && !r->resumeAfterShot && Near( r->blurTapPx, 1.5f ),
+		"P12r / P15de.1 ACOG row (the old AUG row): FOV 55, view model hidden zoomed, no resume after a shot, tap 1.5" );
 	Check( r && IsValidRow( *r ) && !strcmp( r->reticleSprite, "sprites/weapons/aug-a3/scope_aug-a3.spr" ) && !strcmp( r->zoomSound, "weapons/aug-a3/zoom_aug-a3.wav" ),
 		"P12r / P15de.1 ACOG row: valid, with the AUG A3's reticle and click sound" );
 	Check( ToggleFov( 0.0f, r ? r->zoomFov : 55 ) == 55.0f && ToggleFov( 55.0f, 55 ) == 0.0f && IsZoomedFov( 55.0f ), "P12r AUG: ToggleFov 0 -> 55 -> 0, 55 counts as zoomed" );
-	bool same = true;
-	for( int zoomed = 0; zoomed < 2; zoomed++ )
-		for( int held = 0; held < 2; held++ )
-			same = same && AccuracyMode( WEAPON_AUGA3, held != 0, zoomed != 0 ) == ( held ? tf_accuracy::FireMode::Secondary : tf_accuracy::FireMode::Primary );
-	Check( same, "P12r AccuracyMode AUG: the zoom is ignored (secondaryHeld decides, the non-scoped rule)" );
 
 	typedef CWeaponPredictingContext::PlayerState State;
 	State sa = State();
@@ -435,15 +404,9 @@ static void TestAR10Scope( void )
 {
 	using namespace tf_scope;
 	using tf_weapon_attach::ItemId;
-	Check( GetScope( WEAPON_AR10 ) == NULL && IsZoomTierMount( WEAPON_AR10 ) && !IsBoltActionMount( WEAPON_AR10 ) && TierFollowsZoom( WEAPON_AR10, ItemId::None ) && TierFollowsZoom( WEAPON_AR10, ItemId::Scope16x )
+	Check( GetScope( WEAPON_AR10 ) == NULL && !IsBoltActionMount( WEAPON_AR10 )
 		&& !ResumesAfterShot( WEAPON_AR10, ItemId::Scope16x ) && !ResumesAfterShot( WEAPON_AR10, ItemId::Acog ) && ScopeFor( WEAPON_AR10, ItemId::None ) == NULL && ScopeFor( WEAPON_AR10, ItemId::Scope16x ) == ItemScope( ItemId::Scope16x ),
-		"P15df.2 AR-10: no own scope row; a zoom-tier gun (not a bolt action), the zoom picks the tier with any optic, a shot never drops the zoom; the optic's row is its scope" );
-	bool tier = true;
-	for( int held = 0; held < 2; held++ )
-		for( ItemId it : { ItemId::None, ItemId::Acog, ItemId::Scope8x, ItemId::Scope16x } )
-			tier = tier && AccuracyModeFor( WEAPON_AR10, it, held != 0, true ) == tf_accuracy::FireMode::Primary && AccuracyModeFor( WEAPON_AR10, it, held != 0, false ) == tf_accuracy::FireMode::Secondary;
-	Check( tier && AccuracyMode( WEAPON_AR10, false, true ) == tf_accuracy::FireMode::Primary && AccuracyMode( WEAPON_AR10, true, false ) == tf_accuracy::FireMode::Secondary,
-		"P12s / P15df.2 AccuracyMode AR-10: zoomed -> Primary (scoped tiers), unzoomed or bare -> Secondary, secondaryHeld ignored, with every optic" );
+		"P15df.2 AR-10: no own scope row; not a bolt action, a shot never drops the zoom; the optic's row is its scope" );
 
 	typedef CWeaponPredictingContext::PlayerState State;
 	auto mount = []( CBasePlayerGun &w, ItemId item ) { tf_weapon_attach::Mounted m; m.item[0] = item; w.SetAttachments( m ); };
@@ -504,19 +467,13 @@ static void TestDragunovScope( void )
 {
 	using namespace tf_scope;
 	using tf_weapon_attach::ItemId;
-	Check( GetScope( WEAPON_DRAGUNOV ) == NULL && IsZoomTierMount( WEAPON_DRAGUNOV ) && !IsBoltActionMount( WEAPON_DRAGUNOV ) && TierFollowsZoom( WEAPON_DRAGUNOV, ItemId::None ) && TierFollowsZoom( WEAPON_DRAGUNOV, ItemId::Scope16x )
+	Check( GetScope( WEAPON_DRAGUNOV ) == NULL && !IsBoltActionMount( WEAPON_DRAGUNOV )
 		&& !ResumesAfterShot( WEAPON_DRAGUNOV, ItemId::Scope16x ) && !ResumesAfterShot( WEAPON_DRAGUNOV, ItemId::Acog ) && ScopeFor( WEAPON_DRAGUNOV, ItemId::None ) == NULL && ScopeFor( WEAPON_DRAGUNOV, ItemId::Scope16x ) == ItemScope( ItemId::Scope16x ),
-		"P15df.3 Dragunov: no own scope row; a zoom-tier gun (not a bolt action), the zoom picks the tier with any optic, a shot never drops the zoom; the optic's row is its scope" );
+		"P15df.3 Dragunov: no own scope row; not a bolt action, a shot never drops the zoom; the optic's row is its scope" );
 	bool noRows = true;
 	for( int id = 0; id < 64; id++ )
 		noRows = noRows && ( id == 60 /* WEAPON_TF_METER */ || GetScope( id ) == NULL );
 	Check( noRows, "P15df.3: no real weapon id has a scope row of its own (every scope is an optic; only the test-build meter has a row)" );
-	bool tier = true;
-	for( int held = 0; held < 2; held++ )
-		for( ItemId it : { ItemId::None, ItemId::Acog, ItemId::Scope8x, ItemId::Scope16x } )
-			tier = tier && AccuracyModeFor( WEAPON_DRAGUNOV, it, held != 0, true ) == tf_accuracy::FireMode::Primary && AccuracyModeFor( WEAPON_DRAGUNOV, it, held != 0, false ) == tf_accuracy::FireMode::Secondary;
-	Check( tier && AccuracyMode( WEAPON_DRAGUNOV, false, true ) == tf_accuracy::FireMode::Primary && AccuracyMode( WEAPON_DRAGUNOV, true, false ) == tf_accuracy::FireMode::Secondary,
-		"P13d / P15df.3 AccuracyMode Dragunov: zoomed -> Primary (scoped tiers), unzoomed or bare -> Secondary, secondaryHeld ignored, with every optic" );
 
 	typedef CWeaponPredictingContext::PlayerState State;
 	auto mount = []( CBasePlayerGun &w, ItemId item ) { tf_weapon_attach::Mounted m; m.item[0] = item; w.SetAttachments( m ); };
@@ -577,18 +534,14 @@ static void TestScoutScopeRow( void )
 {
 	using namespace tf_scope;
 	const ScopeDef *r = ItemScope( tf_weapon_attach::ItemId::Scope8x );	// P15de.1 (R2): the Scout's old row is the 8x's
-	Check( r && r->zoomFov == 40 && r->hideViewModelZoomed && r->resumeAfterShot && Near( r->blurTapPx, 1.5f ) && TierFollowsZoom( WEAPON_SCOUT, tf_weapon_attach::ItemId::Scope8x ),
-		"P15ap / P15de.1 8x row: FOV 40, view model hidden zoomed, drop and resume after a shot, tap 1.5; the Scout's tier follows the zoom" );
+	Check( r && r->zoomFov == 40 && r->hideViewModelZoomed && r->resumeAfterShot && Near( r->blurTapPx, 1.5f ),
+		"P15ap / P15de.1 8x row: FOV 40, view model hidden zoomed, drop and resume after a shot, tap 1.5" );
 	Check( r && IsValidRow( *r ) && !strcmp( r->reticleSprite, "sprites/weapons/scout/scope_scout.spr" ) && !strcmp( r->zoomSound, "weapons/scout/zoom_scout.wav" ),
 		"P15ap / P15de.1 8x row: valid, with the Scout's reticle and click sound" );
 	float f = ToggleFov( 0.0f, 40 );
 	const float f2 = ToggleFov( f, 40 );
 	const float f3 = ToggleFov( f2, 40 );
 	Check( f == 40.0f && f2 == 0.0f && f3 == 40.0f, "P15ap Scout one zoom level: 0 -> 40 -> 0 -> 40, never 15" );
-	bool tier = true;
-	for( int held = 0; held < 2; held++ )
-		tier = tier && AccuracyMode( WEAPON_SCOUT, held != 0, true ) == tf_accuracy::FireMode::Primary && AccuracyMode( WEAPON_SCOUT, held != 0, false ) == tf_accuracy::FireMode::Secondary;
-	Check( tier, "P15ap AccuracyMode Scout: zoomed -> Primary (scoped tiers), unzoomed -> Secondary, secondaryHeld ignored" );
 }
 
 // P15ap: the case of the round that empties the magazine stays in the chamber (the human's shoot_empty has no bolt cycle): no shell then
@@ -1005,18 +958,7 @@ static void TestAwpMountedScope( void )
 	CAWPWeaponContext other( std::make_unique<CClientWeaponLayerImpl>( sd ));
 	other.ReadNetExtra( x );
 	Check( x.iuser3 == 0 && Near( x.fuser3, -8.0f ) && Near( x.fuser2, 1.5f ) && Near( other.m_kick.pitch, -8.0f ) && Near( other.m_kick.yaw, 1.5f ), "P15de.1 AWP: WriteNetExtra carries the 8x resume flag (iuser3, 0 here) and the kick" );
-	using tf_accuracy::FireMode;
 	using tf_weapon_attach::ItemId;
-	Check( tf_scope::AccuracyMode( WEAPON_AWP, false, false ) == FireMode::Secondary && tf_scope::AccuracyMode( WEAPON_AWP, true, false ) == FireMode::Secondary
-		&& tf_scope::AccuracyMode( WEAPON_AWP, false, true ) == FireMode::Primary && tf_scope::AccuracyMode( WEAPON_AWP, true, true ) == FireMode::Primary, "P15dd.3 AccuracyMode AWP: zoomed -> Primary (85 %), not zoomed -> Secondary (75 %)" );
-	Check( tf_scope::AccuracyModeFor( WEAPON_AWP, ItemId::None, false, false ) == FireMode::Secondary && tf_scope::AccuracyModeFor( WEAPON_AWP, ItemId::Acog, false, true ) == FireMode::Primary
-		&& tf_scope::AccuracyModeFor( WEAPON_AWP, ItemId::Acog, false, false ) == FireMode::Secondary, "P15dd.3 AccuracyModeFor: the Default AWP and the unzoomed ACOG AWP Secondary, the zoomed one Primary" );
-	Check( tf_scope::AccuracyModeFor( WEAPON_M4A1, ItemId::Acog, false, true ) == FireMode::Primary && tf_scope::AccuracyModeFor( WEAPON_M4A1, ItemId::Acog, true, false ) == FireMode::Secondary
-		&& tf_scope::AccuracyModeFor( WEAPON_M4A1, ItemId::Acog, false, false ) == FireMode::Primary, "P15dd.3 AccuracyModeFor: the other ACOG guns keep the secondaryHeld rule (zoom does not pick their tier)" );
-	Check( tf_scope::TierFollowsZoom( WEAPON_AWP, ItemId::None ) && tf_scope::TierFollowsZoom( WEAPON_SCOUT, ItemId::None ) && !tf_scope::TierFollowsZoom( WEAPON_AUGA3, ItemId::None )
-		&& !tf_scope::TierFollowsZoom( WEAPON_M4A1, ItemId::Acog ) && !tf_scope::TierFollowsZoom( WEAPON_HKUSP, ItemId::None ), "P15dd.3 TierFollowsZoom: the AWP (mounted) and the row weapons with zoomSelectsTier; not the AUG A3, the ACOG guns or a pistol" );
-	Check( tf_scope::TierFollowsZoom( WEAPON_SCOUT, ItemId::Acog ) && tf_scope::TierFollowsZoom( WEAPON_SCOUT, ItemId::Scope8x ) && tf_scope::TierFollowsZoom( WEAPON_AWP, ItemId::Scope8x ) && !tf_scope::TierFollowsZoom( WEAPON_AUGA3, ItemId::Scope8x ) && !tf_scope::TierFollowsZoom( WEAPON_M4A1, ItemId::Scope8x )
-		&& tf_scope::TierFollowsZoom( WEAPON_AR10, ItemId::None ), "P15de.1 TierFollowsZoom (R3): the Scout and the AWP follow the zoom with either optic; the AUG A3 and the M4A1 never, with the 8x too; the AR-10's own row" );
 	Check( tf_scope::ResumesAfterShot( WEAPON_SCOUT, ItemId::Scope8x ) && tf_scope::ResumesAfterShot( WEAPON_AWP, ItemId::Scope8x ) && tf_scope::ResumesAfterShot( WEAPON_SCOUT, ItemId::Acog ) && tf_scope::ResumesAfterShot( WEAPON_AWP, ItemId::Acog ) && !tf_scope::ResumesAfterShot( WEAPON_AUGA3, ItemId::Acog )
 		&& !tf_scope::ResumesAfterShot( WEAPON_AUGA3, ItemId::Scope8x ) && !tf_scope::ResumesAfterShot( WEAPON_M4A1, ItemId::Scope8x ) && !tf_scope::ResumesAfterShot( WEAPON_SCOUT, ItemId::None ) && !tf_scope::ResumesAfterShot( WEAPON_AR10, ItemId::None )
 		&& tf_scope::IsBoltActionMount( WEAPON_SCOUT ) && tf_scope::IsBoltActionMount( WEAPON_AWP ) && !tf_scope::IsBoltActionMount( WEAPON_AUGA3 ),
@@ -1158,7 +1100,6 @@ static void ScopeSelfTest_f( void )
 	TestScope();
 	TestScopeRows();
 	TestDecideZoomResumeMoved();
-	TestAccuracyModeRowDriven();
 	TestReticleSlot();
 	TestScopedContext();
 	TestAwpMountedScope();	// P15dd.3

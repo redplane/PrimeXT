@@ -937,7 +937,7 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	in.scoped = gunCtx && gunCtx->CanZoomNow();	// P15dd.3: a Default AWP has no zoom: it never waits for one (the snipers and marksman rifles have a row, an ACOG gun a mount)
 	in.zoomed = pl->m_iFOV > 0 && pl->m_iFOV < 90;
 	in.dist = dist;	// P15az.4: a non-gun keeps its accuracy (100)
-	in.weaponAccuracy = gunCtx ? gunCtx->m_accuracy.sustained : 100.0f;
+	in.weaponAccuracy = gunCtx ? gunCtx->AccuracyRecoveredPercent() : 100.0f;	// P15dg.2: the percent of the stance's range recovered (100 = as accurate as it gets standing or crouched)
 	in.tapAccuracy = row.tapAccuracy;
 	in.triggerWasDown = m_triggerDown;
 	// P15cf.4: the range band, the weapon kind, the fire mode and the zoom this weapon wants at this range

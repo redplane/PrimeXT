@@ -32,7 +32,7 @@ CDragunovWeaponContext::CDragunovWeaponContext( std::unique_ptr<IWeaponLayer> &&
 {
 	m_iDefaultAmmo = DRAGUNOV_DEFAULT_GIVE;
 	m_iId = WEAPON_DRAGUNOV;
-	SetSustainedAccuracy( DRAGUNOV_SUSTAINED_MIN, DRAGUNOV_SUSTAINED_DROP, DRAGUNOV_SUSTAINED_STABLE_TIME );	// P12u: 5 % per shot, the CS-style rifle never keeps its accuracy
+	SetAccuracy( DRAGUNOV_MAX_ACCURACY, DRAGUNOV_MIN_ACCURACY, DRAGUNOV_ACCURACY_DROP, DRAGUNOV_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	m_usFireDragunov = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "dragunov" ));
 }
 
@@ -91,7 +91,7 @@ void CDragunovWeaponContext::PrimaryAttack()
 
 	// the spread mode is taken BEFORE ScopedShot (a no-op for this row), so a scoped shot uses the scoped tiers
 	const bool zoomed = IsZoomed();
-	const float flSpread = ConsumeShotSpread( tf_scope::AccuracyMode( WEAPON_DRAGUNOV, false, zoomed ));
+	const float flSpread = ConsumeShotSpread();
 	ScopedShot();	// no-op for this row (resumeAfterShot false): a shot keeps the zoom, OQ-S6
 
 	SetClip( Clip() - 1 );

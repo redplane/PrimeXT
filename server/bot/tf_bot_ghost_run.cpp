@@ -260,7 +260,7 @@ bool CTfBot::GhostAttackFire( CBasePlayer *pl, float dt, float now )
 	in.scoped = gunCtx && gunCtx->CanZoomNow();	// P15dd.3: see tf_bot_brain
 	in.zoomed = pl->m_iFOV > 0 && pl->m_iFOV < 90;
 	in.dist = dist;
-	in.weaponAccuracy = gunCtx ? gunCtx->m_accuracy.sustained : 100.0f;
+	in.weaponAccuracy = gunCtx ? gunCtx->AccuracyRecoveredPercent() : 100.0f;	// P15dg.2: the percent of the stance's range recovered (100 = as accurate as it gets standing or crouched)
 	in.tapAccuracy = RowFor( m_difficulty ).tapAccuracy;
 	in.triggerWasDown = m_triggerDown;
 	if(( kind == WeaponKind::Rifle || kind == WeaponKind::Marksman ) && gunCtx )

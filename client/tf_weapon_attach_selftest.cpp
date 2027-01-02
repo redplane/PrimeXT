@@ -639,11 +639,7 @@ void TestAcogScopeRow( void )
 			&& tf_scope::ScopeFor( id, ItemId::Scope8x ) == tf_scope::ItemScope( ItemId::Scope8x ) && tf_scope::ScopeFor( id, ItemId::Scope8x ) != nullptr
 			&& tf_scope::ScopeFor( id, ItemId::Scope16x ) == tf_scope::ItemScope( ItemId::Scope16x ) && tf_scope::ScopeFor( id, ItemId::Scope16x ) != nullptr;
 		none = none && tf_scope::ScopeFor( id, ItemId::None ) == nullptr;
-		for( int zoomed = 0; zoomed < 2; zoomed++ )
-			for( int held = 0; held < 2; held++ )
-				modes = modes && tf_scope::AccuracyModeFor( id, ItemId::Acog, held != 0, zoomed != 0 ) == tf_scope::AccuracyMode( id, held != 0, zoomed != 0 )
-					&& tf_scope::AccuracyModeFor( id, ItemId::Scope8x, held != 0, zoomed != 0 ) == tf_scope::AccuracyMode( id, held != 0, zoomed != 0 )
-					&& tf_scope::AccuracyModeFor( id, ItemId::Scope16x, held != 0, zoomed != 0 ) == tf_scope::AccuracyMode( id, held != 0, zoomed != 0 );
+		modes = modes && tf_scope::OpticFor( id, ItemId::Acog ).maxBonus == 10.0f && tf_scope::OpticFor( id, ItemId::Scope8x ).maxBonus == 15.0f && tf_scope::OpticFor( id, ItemId::Scope16x ).maxBonus == 20.0f;	// P15dg.2: the optic adds its bonus on every gun (no tier)
 	}
 	Check( same, "P15db.5 / P15de.1 scope row: the ACOG and the 8x give each of the eleven guns the optic's own row (the same row on every gun)" );
 	Check( none, "P15db.5 / P15de.1 scope row: a plain gun of the eleven has no scope row (the right button does nothing)" );

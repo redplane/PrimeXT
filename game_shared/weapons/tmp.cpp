@@ -45,8 +45,8 @@ CTMPWeaponContext::CTMPWeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
 {
 	m_iDefaultAmmo = TMP_DEFAULT_GIVE;
 	m_iId = WEAPON_TMP;
+	SetAccuracy( TMP_MAX_ACCURACY, TMP_MIN_ACCURACY, TMP_ACCURACY_DROP, TMP_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	PrecacheMountZoom();	// P15db.5: the ACOG's zoom click event
-	// sustained-fire accuracy: the defaults (drop 1 %, min 70 %, stable 1.5 s), no override named by the human: no SetSustainedAccuracy, no SustainedFor row
 	m_usFireTMP = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "tmp" ));
 }
 
@@ -117,7 +117,7 @@ void CTMPWeaponContext::PrimaryAttack()
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
 
-	const float flSpread = ConsumeShotSpread( tf_accuracy::ModeForTrigger( *AccuracyProfile(), GetTriggerMode()));
+	const float flSpread = ConsumeShotSpread();
 	// damage 20, range modifier 0.85, distance 8192, one hit (no wall penetration). [RGD] weapons.h TMP_DAMAGE / TMP_RANGE_MODIFER, wpn_tmp.cpp FireBullets3
 	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, TMP_DISTANCE, flSpread, BULLET_PLAYER_9MM_TMP, seed );
 	NoteShotResult( vecDir );

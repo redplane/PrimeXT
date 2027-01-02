@@ -29,8 +29,8 @@ CGlock18WeaponContext::CGlock18WeaponContext( std::unique_ptr<IWeaponLayer> &&la
 {
 	m_iDefaultAmmo = GLOCK18_DEFAULT_GIVE;
 	m_iId = WEAPON_GLOCK18;
+	SetAccuracy( GLOCK18_MAX_ACCURACY, GLOCK18_MIN_ACCURACY, GLOCK18_ACCURACY_DROP, GLOCK18_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	m_usFireGlock18 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "glock18" ));
-	// sustained-fire accuracy: the defaults (1 %, 70 %, 1.5 s); a pistol is not a sniper, so no SetSustainedAccuracy call
 }
 
 int CGlock18WeaponContext::GetItemInfo( ItemInfo *p ) const
@@ -101,7 +101,7 @@ void CGlock18WeaponContext::PrimaryAttack()
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
 
-	const float flSpread = ConsumeShotSpread( tf_accuracy::FireMode::Primary );
+	const float flSpread = ConsumeShotSpread();
 	// distance 8192, one hit (no wall penetration). [RGD] wpn_glock18.cpp FireBullets3( ..., 8192, 1, ... )
 	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, GLOCK18_DISTANCE, flSpread, BULLET_PLAYER_9MM_GLOCK18, seed );
 	NoteShotResult( vecDir );

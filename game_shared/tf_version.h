@@ -17,8 +17,8 @@ namespace tf_version
 {
 struct Version { int major, minor, patch; };
 
-constexpr Version kVersion   = { 1, 1, 0 };	// this build; raised only when the human says so
-constexpr Version kMinClient = { 1, 1, 0 };	// the oldest client this build accepts; set by the human when a release breaks older clients
+constexpr Version kVersion   = { 1, 2, 0 };	// this build; raised only when the human says so
+constexpr Version kMinClient = { 1, 2, 0 };	// the oldest client this build accepts; set by the human when a release breaks older clients
 
 constexpr int kMaxField = 65535;	// each number of a version text is 0..65535
 

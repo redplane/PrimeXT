@@ -2156,14 +2156,14 @@ int GetWeaponData( struct edict_s *player, struct weapon_data_s *info )
 						data->m_fAimedDamage = ctx->AsGun() ? tf_attach_net::WeaponDataValue( ctx->AsGun()->ScopeItem()) : 0.0f;	// P15db.4: the instance's Scope item (this field was unused): the owner's prediction and view model
 
 						const CBasePlayerGun *gun = ctx->AsGun();	// P15az.4: a non-gun sends the neutral values (the same bytes as before)
-						if (gun && tf_accuracy::GetProfile(itemInfo.iId))
+						if (gun && tf_accuracy::AccuracyFor(itemInfo.iId))
 						{
-							// P10a: accuracy state for client prediction
+							// P10a / P15dg.2: accuracy state for client prediction (no delta.lst change: the field meanings changed)
 							// the engine delta encoder truncates float * 1000, so bias by 0.4 of a step to make it round
-							data->fuser1 = gun->m_accuracy.accuracy + 0.0004f;
+							data->fuser1 = gun->m_accuracy.crouchIdle + 0.0004f;	// s crouched, still and not firing
 							data->iuser1 = gun->m_accuracy.shots;
 							data->fuser4 = gun->m_accuracy.age + 0.0004f;
-							data->m_fReloadTime = gun->m_accuracy.sustained + 0.004f;	// P12u: percent, delta scale x100 (truncates), so bias 0.4 of a step
+							data->m_fReloadTime = gun->m_accuracy.deficit + 0.004f;	// points below the cap, delta scale x100 (truncates), so bias 0.4 of a step; 0 = never sent = rested
 						}
 						data->iuser2 = ctx->m_fTriggerLatched;	// P11c: the trigger latch (prediction); P12i: every weapon
 						data->iuser4 = gun ? gun->m_iRateOfFire : tf_rate_of_fire::kUndefined;	// P15x: the picked rate of fire (RPM), 0 = none
@@ -2171,7 +2171,7 @@ int GetWeaponData( struct edict_s *player, struct weapon_data_s *info )
 						data->m_fInZoom = gun ? gun->m_fReloadQueued : 0;	// P12i: a reload is queued
 						data->m_iWeaponState = tf_weapon_anim::PackDrawn( tf_trigger::PackNetState( ctx->GetTriggerMode(), ctx->m_fSwitchLatched, gun ? gun->m_iBurstLeft : 0 ), ctx->m_fDrawnBefore != 0 );	// P12i / P12o: mode, switch latch, burst rounds left; P15p: bit 6 = drawn before
 						data->m_flPumpTime = std::max(gun ? gun->m_flBurstNext : -0.001f, -0.001f);	// P12o: the burst timer
-						data->m_fNextAimBonus = ( gun ? gun->m_flBurstSpread : 0.0f ) + 0.0004f;	// P12o: the burst spread (the delta encoder truncates x1000)
+						data->m_fNextAimBonus = 0.0f;	// P15dg.2: the old burst spread, written 0 and no longer read
 						{
 							// P12q: the weapon-owned part (AWP resume flag and kick, M3 reload interrupt, FAMAS kick direction) through the virtual hook
 							WeaponNetExtra extra;

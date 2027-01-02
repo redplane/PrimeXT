@@ -45,8 +45,7 @@ CAK47WeaponContext::CAK47WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) 
 {
 	m_iDefaultAmmo = AK47_DEFAULT_GIVE;
 	m_iId = WEAPON_AK47;
-	// sustained-fire accuracy ([human] Q8): 2 % per shot, the default minimum and stable time; the same constants are the tf_accuracy::SustainedFor row
-	SetSustainedAccuracy( AK47_SUSTAINED_MIN, AK47_SUSTAINED_DROP, AK47_SUSTAINED_STABLE_TIME );
+	SetAccuracy( AK47_MAX_ACCURACY, AK47_MIN_ACCURACY, AK47_ACCURACY_DROP, AK47_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	m_usFireAK47 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "ak47" ));
 }
 
@@ -118,7 +117,7 @@ void CAK47WeaponContext::PrimaryAttack()
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
 
-	const float flSpread = ConsumeShotSpread( tf_accuracy::ModeForTrigger( *AccuracyProfile(), GetTriggerMode()));
+	const float flSpread = ConsumeShotSpread();
 	// damage 36, range modifier 0.98, distance 8192, one hit (no wall penetration). [RGD] weapons.h:702-703, wpn_ak47.cpp:132
 	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, AK47_DISTANCE, flSpread, BULLET_PLAYER_762X39_AK47, seed );
 	NoteShotResult( vecDir );

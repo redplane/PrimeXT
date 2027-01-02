@@ -279,8 +279,7 @@ void CWeaponPredictingContext::UpdateWeaponTimers(CBaseWeaponContext *weapon, co
 	if (gun->m_flShootAnimEnd < -0.001)
 		gun->m_flShootAnimEnd = -0.001;
 
-	tf_accuracy::AdvanceSustained(gun->GetSustained(), gun->m_accuracy, cmd->msec / 1000.0f, gun->GetAccuracyMovement());	// P12u: before AdvanceAge
-	tf_accuracy::AdvanceAge(gun->m_accuracy, cmd->msec / 1000.0f);
+	gun->AdvanceAccuracy(cmd->msec / 1000.0f);	// P15dg.2 R4: after this command's m_flNextPrimaryAttack countdown, as the server does
 }
 
 void CWeaponPredictingContext::ReadWeaponsState(const local_state_t *from)
@@ -338,14 +337,14 @@ void CWeaponPredictingContext::ReadWeaponSpecificData(CBaseWeaponContext *weapon
 {
 	const weapon_data_t &data = from->weapondata[weapon->m_iId];
 	CBasePlayerGun *gun = weapon->AsGun();	// P15az.4: the accuracy, rate of fire, shoot-animation block and burst state are gun-only (a non-gun keeps the neutral values)
-	if (gun && tf_accuracy::GetProfile(weapon->m_iId))
+	if (gun && gun->HasAccuracy())
 	{
-		// P10a: networked at x1000, so re-quantise to get exactly the server value
-		gun->m_accuracy.accuracy = tf_accuracy::Quantize(data.fuser1);
+		// P10a / P15dg.2: networked at x1000 / x100, so re-quantise to get exactly the server value
+		gun->m_accuracy.crouchIdle = tf_accuracy::Quantize(data.fuser1);
 		gun->m_accuracy.shots = data.iuser1;
 		gun->m_accuracy.age = data.fuser4;
-		// P12u: networked at x100 in m_fReloadTime; 0 = never sent (a new context): full accuracy
-		gun->m_accuracy.sustained = data.m_fReloadTime > 0.0f ? tf_accuracy::QuantizeSustained(data.m_fReloadTime) : 100.0f;
+		// m_fReloadTime carries the deficit (points, x100); 0 = never sent (a new context): rested
+		gun->m_accuracy.deficit = data.m_fReloadTime > 0.0f ? tf_accuracy::QuantizePercent(data.m_fReloadTime) : 0.0f;
 	}
 
 	weapon->m_fTriggerLatched = data.iuser2;	// P11c: the trigger latch (P12i: every weapon, the base class honours it for every mode)
@@ -371,7 +370,6 @@ void CWeaponPredictingContext::ReadWeaponSpecificData(CBaseWeaponContext *weapon
 		{
 			gun->m_iBurstLeft = left;
 			gun->m_flBurstNext = data.m_flPumpTime;
-			gun->m_flBurstSpread = tf_accuracy::Quantize(data.m_fNextAimBonus);
 		}
 	}
 
@@ -389,12 +387,12 @@ void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapo
 {
 	weapon_data_t &data = to->weapondata[weapon->m_iId];
 	const CBasePlayerGun *gun = weapon->AsGun();	// P15az.4: a non-gun writes the neutral values (no rate, no shoot-animation block, no burst), the same bytes as before
-	if (gun && tf_accuracy::GetProfile(weapon->m_iId))
+	if (gun && gun->HasAccuracy())
 	{
-		data.fuser1 = gun->m_accuracy.accuracy;
+		data.fuser1 = gun->m_accuracy.crouchIdle;
 		data.iuser1 = gun->m_accuracy.shots;
 		data.fuser4 = gun->m_accuracy.age;
-		data.m_fReloadTime = gun->m_accuracy.sustained;	// P12u
+		data.m_fReloadTime = gun->m_accuracy.deficit;	// P15dg.2
 	}
 
 	data.iuser2 = weapon->m_fTriggerLatched;	// P11c: the trigger latch (P12i: every weapon)
@@ -404,7 +402,7 @@ void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapo
 	data.m_fInZoom = gun ? gun->m_fReloadQueued : 0;		// P12i
 	data.m_iWeaponState = tf_weapon_anim::PackDrawn(tf_trigger::PackNetState(weapon->GetTriggerMode(), weapon->m_fSwitchLatched, gun ? gun->m_iBurstLeft : 0), weapon->m_fDrawnBefore != 0);	// P12i / P12o; P15p: bit 6 = drawn before
 	data.m_flPumpTime = gun ? gun->m_flBurstNext : -0.001f;
-	data.m_fNextAimBonus = gun ? gun->m_flBurstSpread : 0.0f;
+	data.m_fNextAimBonus = 0.0f;	// P15dg.2: no longer used
 
 	{
 		WeaponNetExtra extra;
@@ -664,8 +662,10 @@ static struct { bool valid; int weaponId; int mode; int mask; double time; } g_p
 static struct {
 	bool valid;
 	int weaponId;
-	tf_accuracy::State state;
+	tf_accuracy::AccuracyState state;
 	float lastShotSpread;
+	int opticCode;
+	bool zoomedForAccuracy;
 	double time;
 } g_msgSample;
 
@@ -693,9 +693,11 @@ void CWeaponPredictingContext::CaptureAccuracySample(const local_state_t *to, co
 		return;
 
 	s.weaponId = weapon->m_iId;
-	s.profile = tf_accuracy::GetProfile(weapon->m_iId);
 	const CBasePlayerGun *gun = weapon->AsGun();	// P15az.4
-	s.state = gun ? gun->m_accuracy : tf_accuracy::State{ 0.9f, 0, tf_accuracy::kAgeCap };
+	s.acc = gun && gun->HasAccuracy() ? tf_accuracy::AccuracyFor(weapon->m_iId) : nullptr;
+	s.optic = gun ? gun->ActiveOptic() : tf_accuracy::kNoOptic;
+	s.accZoomed = gun && gun->ZoomedForAccuracy();
+	s.accState = gun ? gun->m_accuracy : tf_accuracy::AccuracyState();
 	s.movement.onGround = (m_playerState.flags & FL_ONGROUND) != 0;
 	s.movement.ducking = (m_playerState.flags & FL_DUCKING) != 0;
 	s.movement.speed2D = sqrtf(m_playerState.velocity.x * m_playerState.velocity.x + m_playerState.velocity.y * m_playerState.velocity.y);
@@ -722,11 +724,18 @@ int TF_MsgFunc_TFAccuracy(const char *pszName, int iSize, void *pbuf)
 {
 	BEGIN_READ(pszName, pbuf, iSize);
 	g_msgSample.weaponId = READ_BYTE();
-	g_msgSample.state.accuracy = READ_SHORT() / 1000.0f;
+	g_msgSample.state.deficit = READ_SHORT() / 100.0f;	// P15dg.2 layout: deficit x100, shots, last spread x10000, age x1000, crouch idle x1000, optic item code, flags
 	g_msgSample.state.shots = READ_BYTE();
 	g_msgSample.lastShotSpread = READ_SHORT() / 10000.0f;
-	g_msgSample.state.age = READ_SHORT() / 1000.0f;	// P12g: the settle clock (was 0: the sample is taken at a shot)
-	g_msgSample.state.sustained = READ_SHORT() / 100.0f;	// P12u
+	g_msgSample.state.age = READ_SHORT() / 1000.0f;
+	g_msgSample.state.crouchIdle = READ_SHORT() / 1000.0f;
+	g_msgSample.opticCode = READ_BYTE();
+	g_msgSample.zoomedForAccuracy = (READ_BYTE() & 1) != 0;
+#ifdef TF_DEV_TESTS
+	if (gEngfuncs.pfnGetCvarFloat("tf_spread_debug") != 0.0f)
+		gEngfuncs.Con_Printf("TFSPREAD msg w=%d def=%.2f shots=%d last=%.4f age=%.2f idle=%.2f optic=%d zoom=%d\n", g_msgSample.weaponId, g_msgSample.state.deficit, g_msgSample.state.shots,
+			g_msgSample.lastShotSpread, g_msgSample.state.age, g_msgSample.state.crouchIdle, g_msgSample.opticCode, g_msgSample.zoomedForAccuracy ? 1 : 0);
+#endif
 	g_msgSample.time = gEngfuncs.GetClientTime();
 	g_msgSample.valid = true;
 	END_READ();
@@ -753,8 +762,10 @@ bool GetLocalAccuracySample(LocalAccuracySample &out)
 
 	out.valid = true;
 	out.weaponId = g_msgSample.weaponId;
-	out.profile = tf_accuracy::GetProfile(g_msgSample.weaponId);
-	out.state = g_msgSample.state;
+	out.acc = tf_accuracy::AccuracyFor(g_msgSample.weaponId);
+	out.optic = tf_scope::OpticFor(g_msgSample.weaponId, (tf_weapon_attach::ItemId)g_msgSample.opticCode);
+	out.accZoomed = g_msgSample.zoomedForAccuracy;
+	out.accState = g_msgSample.state;
 	out.movement.onGround = g_viewMove.onGround;
 	out.movement.ducking = gEngfuncs.pEventAPI->EV_LocalPlayerDucking() != 0;
 	out.movement.speed2D = g_viewMove.speed2D;
@@ -769,21 +780,15 @@ bool GetLocalAccuracySample(LocalAccuracySample &out)
 
 float LocalNextSpread(const LocalAccuracySample &s, double now)
 {
-	if (!s.valid || !s.profile)
+	if (!s.valid || !s.acc)
 		return 0.0f;
 
-	tf_accuracy::State st = s.state;
-	double dt = now - s.sampleTime;
-	const tf_accuracy::Sustained su = tf_accuracy::SustainedFor(s.weaponId);
+	// P15dg.2: the sampled state aged by the time since the sample (ready the whole time), then the spread of the next shot
+	tf_accuracy::AccuracyState st = s.accState;
+	const double dt = now - s.sampleTime;
 	if (dt > 0.0)
-	{
-		tf_accuracy::AdvanceSustained(su, st, (float)dt, s.movement);	// P12u: before AdvanceAge
-		tf_accuracy::AdvanceAge(st, (float)dt);
-	}
-	const tf_accuracy::FireMode mode = ( s.profile->kind == tf_accuracy::ProfileKind::Rifle )
-		? tf_accuracy::ModeForTrigger(*s.profile, s.triggerMode)	// P12o-B: the FAMAS: Full-Auto -> Secondary, else Primary
-		: tf_scope::AccuracyMode(s.weaponId, s.secondaryHeld, s.zoomed);
-	return tf_accuracy::NextSpread(*s.profile, mode, st, s.movement, &su);
+		tf_accuracy::AdvanceAccuracy(*s.acc, s.optic, s.accZoomed, st, (float)dt, s.movement, (float)dt);
+	return tf_accuracy::NextShotSpread(*s.acc, s.optic, s.accZoomed, st, s.movement);
 }
 
 bool TF_GetViewVelocity(Vector &out)

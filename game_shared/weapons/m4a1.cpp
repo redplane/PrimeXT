@@ -45,8 +45,8 @@ CM4A1WeaponContext::CM4A1WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) 
 {
 	m_iDefaultAmmo = M4A1_DEFAULT_GIVE;
 	m_iId = WEAPON_M4A1;
+	SetAccuracy( M4A1_MAX_ACCURACY, M4A1_MIN_ACCURACY, M4A1_ACCURACY_DROP, M4A1_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	PrecacheMountZoom();	// P15db.5: the ACOG's zoom click event
-	// sustained-fire accuracy: the defaults (1 %, 70 %, 1.5 s), no override named, so no SetSustainedAccuracy call
 	m_usFireM4A1 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "m4a1" ));
 }
 
@@ -116,7 +116,7 @@ void CM4A1WeaponContext::PrimaryAttack()
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
 
-	const float flSpread = ConsumeShotSpread( tf_accuracy::ModeForTrigger( *AccuracyProfile(), GetTriggerMode()));
+	const float flSpread = ConsumeShotSpread();
 	// damage 32, range modifier 0.97, distance 8192, one hit (no wall penetration). [RGD] weapons.h, wpn_m4a1.cpp
 	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, M4A1_DISTANCE, flSpread, BULLET_PLAYER_556_M4A1, seed );
 	NoteShotResult( vecDir );
