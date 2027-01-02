@@ -37,11 +37,17 @@ the Free Software Foundation, either version 3 of the License, or
 #define FAMASG2_DRY_DELAY	0.2f	// [RGD] wpn_famas.cpp:137
 #define FAMASG2_DISTANCE	8192.0f	// [RGD] wpn_famas.cpp:165-166
 #define FAMASG2_WEIGHT_KG	3.8f	// P14c: loaded weight, FAMAS G2 3.6 kg + 25 rounds (speed penalty = weight x tf_speed::kPenaltyPerKg)
-#define FAMASG2_MIN_ACCURACY	70.0f	// P12x sustained-fire accuracy: the default
-#define FAMASG2_ACCURACY_DROP	2.0f	// P12x [human 2026-11-30]: 2 percentage points per shot (every round fired, a burst of 3 = 6); the default is 1
-#define FAMASG2_ACCURACY_BURST_DROP	4.0f	// P12y [human 2026-11-30]: 4 points per round fired in Burst mode (a burst of 3 = 12); Semi and Full-Auto keep FAMASG2_ACCURACY_DROP
-#define FAMASG2_ACCURACY_STABLE_TIME	1.5f	// the default
+#define FAMASG2_SUSTAINED_MIN	70.0f	// P12x sustained-fire accuracy: the default
+#define FAMASG2_SUSTAINED_DROP	2.0f	// P12x [human 2026-11-30]: 2 percentage points per shot (every round fired, a burst of 3 = 6); the default is 1
+#define FAMASG2_SUSTAINED_BURST_DROP	4.0f	// P12y [human 2026-11-30]: 4 points per round fired in Burst mode (a burst of 3 = 12); Semi and Full-Auto keep FAMASG2_SUSTAINED_DROP
+#define FAMASG2_SUSTAINED_STABLE_TIME	1.5f	// the default
 #define FAMASG2_CHAMBER		true	// [human] 2026-11-29: a reload with a round loaded gives 30 + 1, from empty 30 (P11f flag, as the HK USP)
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define FAMASG2_MAX_ACCURACY	85.0f
+#define FAMASG2_MIN_ACCURACY	76.0f
+#define FAMASG2_ACCURACY_DROP	2.0f
+#define FAMASG2_ACCURACY_RESTORE_TIME	0.15f
+#define FAMASG2_ACCURACY_BURST_DROP	4.0f	// points per round fired in Burst mode
 #define FAMASG2_EJECTS_SHELLS	true
 #define FAMASG2_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto | tf_trigger::kBurst, tf_trigger::kFullAuto, FAMASG2_BURST_DEF }	// default = CS auto
 static_assert( tf_trigger::SameBurst( FAMASG2_BURST_DEF, tf_trigger::BurstDef{ 3, 0.05f, 0.10f, 0.55f } ), "P15au.1: the burst is unchanged: 3 rounds, 0.05 / 0.10 s gaps, 0.55 s cycle" );

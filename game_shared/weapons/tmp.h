@@ -40,6 +40,11 @@ the Free Software Foundation, either version 3 of the License, or
 #define TMP_RANGE_MODIFIER	0.85f	// [RGD] weapons.h TMP_RANGE_MODIFER
 #define TMP_DISTANCE		8192.0f	// [RGD] wpn_tmp.cpp FireBullets3 (penetration is not modelled)
 #define TMP_CHAMBER		true	// [human] 2026-12-10 "it has a built-in chamber": 30 + 1 after a reload with a round left, 30 from empty (P11f)
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define TMP_MAX_ACCURACY	92.0f
+#define TMP_MIN_ACCURACY	71.0f
+#define TMP_ACCURACY_DROP	3.0f
+#define TMP_ACCURACY_RESTORE_TIME	0.15f
 #define TMP_EJECTS_SHELLS	true
 #define TMP_TRACER		true	// not suppressed
 #define TMP_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto, tf_trigger::kFullAuto, tf_trigger::BurstDef{} }	// [human] Semi and Full-Auto, born in Full-Auto (the CS TMP is automatic)

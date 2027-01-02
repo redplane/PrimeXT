@@ -41,6 +41,11 @@ the Free Software Foundation, either version 3 of the License, or
 #define MAC10_RANGE_MODIFIER	0.82f	// [RGD] weapons.h:1448
 #define MAC10_DISTANCE		8192.0f	// [RGD] wpn_mac10.cpp:125 (penetration 1 is not modelled)
 #define MAC10_CHAMBER		true	// [human] 2026-12-03 (P15j): 30 + 1 after a reload with a round left, 30 from empty (P11f); replaces P14w Q7
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define MAC10_MAX_ACCURACY	90.0f
+#define MAC10_MIN_ACCURACY	68.0f
+#define MAC10_ACCURACY_DROP	4.0f
+#define MAC10_ACCURACY_RESTORE_TIME	0.15f
 #define MAC10_EJECTS_SHELLS	true
 #define MAC10_TRACER		true
 #define MAC10_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto, tf_trigger::kFullAuto, tf_trigger::BurstDef{} }	// [human] 2026-12-03 (P15j): Semi and Full-Auto, born in Full-Auto

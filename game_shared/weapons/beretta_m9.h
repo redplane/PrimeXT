@@ -45,6 +45,11 @@ static_assert( BERETTAM9_DAMAGE == ( 36 * 11 + 5 ) / 10, "P15ca.8: the CS Elites
 #define BERETTAM9_ACC_WINDOW		0.325f	// [RGD] :117 acc -= ( 0.325 - dt ) * 0.275
 #define BERETTAM9_ACC_RATE		0.275f
 #define BERETTAM9_CHAMBER		true	// [human] 15 + 1: 16 after a reload with a round left, 15 from empty
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define BERETTAM9_MAX_ACCURACY	99.0f
+#define BERETTAM9_MIN_ACCURACY	85.0f
+#define BERETTAM9_ACCURACY_DROP	1.0f
+#define BERETTAM9_ACCURACY_RESTORE_TIME	0.10f
 #define BERETTAM9_EJECTS_SHELLS		true
 #define BERETTAM9_TRIGGER_MODES		tf_trigger::kSemiOnly	// [RGD] wpn_elite.cpp:108 ++m_iShotsFired > 1 -> return: one round per pull
 static_assert( tf_trigger::IsValidDef( BERETTAM9_TRIGGER_MODES ), "P15ca.8: the Beretta M9 mode table is valid" );

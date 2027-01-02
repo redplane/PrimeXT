@@ -20,4 +20,11 @@ inline uint32_t Seed( uint32_t seed, int pellet, int part )
 {
 	return seed + 4u * (uint32_t)( pellet - 1 ) + (uint32_t)part;
 }
+
+// P15dg.1: the aim error of a whole shotgun pull (one random direction turns the pattern; part 1..4 = x1, x2, y1, y2). Clear of the pellet seeds
+// (at most 12 pellets x 4 = seed + 48) and of tf_recoil::KickSeed ( seed + 5 ).
+inline uint32_t AimSeed( uint32_t seed, int part )
+{
+	return seed + 1000u + (uint32_t)part;
+}
 }

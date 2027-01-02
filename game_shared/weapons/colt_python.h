@@ -43,6 +43,11 @@ the Free Software Foundation, either version 3 of the License, or
 #define COLTPYTHON_PUNCH_X		-10.0f	// Half-Life weapon_357: m_pPlayer->pev->punchangle.x -= 10 (EV_FirePython V_PunchAxis( 0, -10.0 ) is the client half)
 #define COLTPYTHON_RELOAD_TIME		2.7f	// the NPC / third-person reload; the named set reads reload / reload_empty from the model (P15av)
 #define COLTPYTHON_CHAMBER		false	// revolver: no round in a chamber (P11f); one of the three exceptions to the chamber rule (M3, XM1014, Colt Python; 2026-12-04)
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define COLTPYTHON_MAX_ACCURACY	100.0f
+#define COLTPYTHON_MIN_ACCURACY	80.0f
+#define COLTPYTHON_ACCURACY_DROP	1.5f
+#define COLTPYTHON_ACCURACY_RESTORE_TIME	0.12f
 #define COLTPYTHON_EJECTS_SHELLS	false	// revolver: no shell ejection (P11h)
 #define COLTPYTHON_TRIGGER_MODES	tf_trigger::kSemiOnly	// P12i A4: supported Semi, default Semi
 static_assert( tf_trigger::IsValidDef( COLTPYTHON_TRIGGER_MODES ), "P12i A3: the default mode is in the supported mask" );

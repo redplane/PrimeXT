@@ -41,6 +41,11 @@ the Free Software Foundation, either version 3 of the License, or
 #define SG552_RANGE_MODIFIER	0.955f	// [RGD] weapons.h SG552_RANGE_MODIFIER
 #define SG552_DISTANCE		8192.0f	// [RGD] wpn_sg552.cpp FireBullets3 (penetration 2 is not modelled)
 #define SG552_CHAMBER		true	// [human] 2026-12-04: a reload with a round loaded gives 30 + 1, from empty 30 (P11f flag)
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define SG552_MAX_ACCURACY	85.0f
+#define SG552_MIN_ACCURACY	80.0f
+#define SG552_ACCURACY_DROP	2.0f
+#define SG552_ACCURACY_RESTORE_TIME	0.15f
 #define SG552_EJECTS_SHELLS	true
 #define SG552_TRACER		true
 #define SG552_BURST_DEF	tf_trigger::MakeBurst( 0.05f, 0.10f, 0.55f )	// P15q2: a 3-round burst with the FAMAS timings (CS burst: [RGD] wpn_famas.cpp:117, :213; weapons.cpp:815, :861-866)

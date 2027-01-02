@@ -26,6 +26,11 @@ the Free Software Foundation, either version 3 of the License, or
 #define HKUSP_CLASSNAME		weapon_hkusp
 #define HKUSP_MAX_CLIP		12	// [RGD] weapontype.h:202
 #define HKUSP_CHAMBER		true	// a reload with a round loaded gives 12 + 1. TF deviation from CS 1.6 (CS has no chambered round); human request 2026-11-28
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define HKUSP_MAX_ACCURACY	99.0f
+#define HKUSP_MIN_ACCURACY	85.0f
+#define HKUSP_ACCURACY_DROP	1.0f
+#define HKUSP_ACCURACY_RESTORE_TIME	0.10f
 #define HKUSP_EJECTS_SHELLS	true	// P11h: the USP ejects a shell on every shot
 #define HKUSP_DEFAULT_GIVE	12	// [RGD] weapontype.h:172
 #define HKUSP_DEFAULT_CARRY	100	// P12m (human 2026-11-29): reserve a new USP brings

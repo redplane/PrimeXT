@@ -32,7 +32,7 @@ CDragunovWeaponContext::CDragunovWeaponContext( std::unique_ptr<IWeaponLayer> &&
 {
 	m_iDefaultAmmo = DRAGUNOV_DEFAULT_GIVE;
 	m_iId = WEAPON_DRAGUNOV;
-	SetSustainedAccuracy( DRAGUNOV_MIN_ACCURACY, DRAGUNOV_ACCURACY_DROP, DRAGUNOV_ACCURACY_STABLE_TIME );	// P12u: 5 % per shot, the CS-style rifle never keeps its accuracy
+	SetSustainedAccuracy( DRAGUNOV_SUSTAINED_MIN, DRAGUNOV_SUSTAINED_DROP, DRAGUNOV_SUSTAINED_STABLE_TIME );	// P12u: 5 % per shot, the CS-style rifle never keeps its accuracy
 	m_usFireDragunov = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "dragunov" ));
 }
 

@@ -44,6 +44,11 @@ the Free Software Foundation, either version 3 of the License, or
 #define P228_ACC_WINDOW			0.325f	// [RGD] :112 acc -= ( 0.325 - dt ) * 0.3
 #define P228_ACC_RATE			0.3f
 #define P228_CHAMBER			true	// [human] 13 + 1: 14 after a reload with a round left, 13 from empty
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define P228_MAX_ACCURACY	99.0f
+#define P228_MIN_ACCURACY	84.0f
+#define P228_ACCURACY_DROP	1.5f
+#define P228_ACCURACY_RESTORE_TIME	0.10f
 #define P228_EJECTS_SHELLS		true
 #define P228_TRIGGER_MODES		tf_trigger::kSemiOnly	// [RGD] wpn_p228.cpp:105 ++m_iShotsFired > 1 -> return: one round per pull
 static_assert( tf_trigger::IsValidDef( P228_TRIGGER_MODES ), "P15ca.13: the P228 mode table is valid" );

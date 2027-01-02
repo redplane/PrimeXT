@@ -42,6 +42,11 @@ the Free Software Foundation, either version 3 of the License, or
 #define SERBU_XHAIR_ANCHOR_GAP		M3_XHAIR_ANCHOR_GAP
 #define SERBU_XHAIR_MAX_GAP		M3_XHAIR_MAX_GAP
 #define SERBU_CHAMBER			false	// [human] 2026-12-18: a tube-fed exception to the chamber rule (M3, XM1014, Colt Python, Serbu)
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define SERBU_MAX_ACCURACY	95.0f
+#define SERBU_MIN_ACCURACY	85.0f
+#define SERBU_ACCURACY_DROP	3.0f
+#define SERBU_ACCURACY_RESTORE_TIME	0.15f
 #define SERBU_EJECTS_SHELLS		true	// at the pump (SERBU_SHELL_DELAY)
 #define SERBU_TRIGGER_MODES		tf_trigger::kSemiOnly
 static_assert( tf_trigger::IsValidDef( SERBU_TRIGGER_MODES ), "P15ca.9: the default mode is in the supported mask" );

@@ -40,6 +40,11 @@ the Free Software Foundation, either version 3 of the License, or
 #define MP7_DISTANCE		8192.0f	// [RGD] wpn_mp5navy.cpp:123
 #define MP7_WEIGHT_KG	2.1f	// P14c: loaded weight, HK MP7A1 1.9 kg + 40 rounds (speed penalty = weight x tf_speed::kPenaltyPerKg)
 #define MP7_CHAMBER		true	// [human] OQ-M5: a reload with a round loaded gives 30 + 1, from empty 30 (P11f flag)
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define MP7_MAX_ACCURACY	93.0f
+#define MP7_MIN_ACCURACY	76.0f
+#define MP7_ACCURACY_DROP	3.0f
+#define MP7_ACCURACY_RESTORE_TIME	0.15f
 #define MP7_EJECTS_SHELLS	true
 #define MP7_TRACER		false	// [human] OQ-M6: suppressed, no tracer and no muzzle light (the model parks its attachment 0 200 units away)
 #define MP7_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto, tf_trigger::kFullAuto, tf_trigger::BurstDef{} }	// [human] OQ-M4: born in Full-Auto

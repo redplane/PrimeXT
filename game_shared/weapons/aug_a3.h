@@ -48,6 +48,11 @@ the Free Software Foundation, either version 3 of the License, or
 #define AUGA3_DISTANCE		8192.0f	// [RGD] wpn_aug.cpp:152-153
 #define AUGA3_WEIGHT_KG	4.0f	// P14c: loaded weight, Steyr AUG A3 3.6 kg + 30 rounds (speed penalty = weight x tf_speed::kPenaltyPerKg)
 #define AUGA3_CHAMBER		true	// [human] OQ-R2: a reload with a round loaded gives 30 + 1, from empty 30 (the FAMAS rule)
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define AUGA3_MAX_ACCURACY	90.0f
+#define AUGA3_MIN_ACCURACY	80.0f
+#define AUGA3_ACCURACY_DROP	2.0f
+#define AUGA3_ACCURACY_RESTORE_TIME	0.15f
 #define AUGA3_EJECTS_SHELLS	true
 #define AUGA3_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto, tf_trigger::kFullAuto }	// [human]: Semi and Full-Auto; the CS AUG is automatic -> default Full-Auto
 static_assert( tf_trigger::IsValidDef( AUGA3_TRIGGER_MODES ), "P12r: the AUG mode table is valid" );

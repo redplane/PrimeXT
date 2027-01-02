@@ -44,6 +44,11 @@ the Free Software Foundation, either version 3 of the License, or
 #define FIVESEVEN_ACC_WINDOW		0.275f	// [RGD] acc -= ( 0.275 - dt ) * 0.25
 #define FIVESEVEN_ACC_RATE		0.25f
 #define FIVESEVEN_CHAMBER		true	// CLAUDE.md chamber rule: 20 + 1 after a reload with a round left, 20 from empty
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define FIVESEVEN_MAX_ACCURACY	99.0f
+#define FIVESEVEN_MIN_ACCURACY	86.0f
+#define FIVESEVEN_ACCURACY_DROP	1.0f
+#define FIVESEVEN_ACCURACY_RESTORE_TIME	0.10f
 #define FIVESEVEN_EJECTS_SHELLS		true
 #define FIVESEVEN_TRIGGER_MODES		tf_trigger::kSemiOnly	// [RGD] :105-108 ++m_iShotsFired > 1 -> return: one round per pull
 static_assert( tf_trigger::IsValidDef( FIVESEVEN_TRIGGER_MODES ), "P15bl.1: the Five-seveN mode table is valid" );

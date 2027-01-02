@@ -36,15 +36,15 @@ const ScopeDef kNoScope = {};
 #endif
 
 // P15de.1: the optics' own zoom rows (R1, R2). zoomSelectsTier is false on both: an optic never picks the accuracy tier, the gun does (kBoltActionMounts)
-struct ItemScopeDef { tf_weapon_attach::ItemId item; ScopeDef row; };
+struct ItemScopeDef { tf_weapon_attach::ItemId item; ScopeDef row; tf_accuracy::Optic accuracy; };	// P15dg.1: accuracy = the optic's max bonus (points) and drop cut while zoomed (every zoom level)
 const ItemScopeDef kItemScopes[] = {
 	// the ACOG (R1): today's zoom exactly, the old AUG A3 row: FOV 55 ([RGD] wpn_aug.cpp:72), view model hidden, a shot keeps the zoom, the AUG A3 overlay and click
-	{ tf_weapon_attach::ItemId::Acog, { 0, AUGA3_ZOOM_FOV, true, false, 1.5f, false, "sprites/" TF_WEAPON_SPRITE( AUGA3_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AUGA3_CODE, "zoom" ) } },
+	{ tf_weapon_attach::ItemId::Acog, { 0, AUGA3_ZOOM_FOV, true, false, 1.5f, false, "sprites/" TF_WEAPON_SPRITE( AUGA3_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AUGA3_CODE, "zoom" ) }, { 10.0f, 0.20f } },
 	// P15df.1 (D1, human 2027-01-02): the 16x, the old AR-10 scope's reticle and click, TWO zoom levels: the right button cycles FOV 40, then FOV 20, then off; view model hidden, a shot keeps the zoom
 	// (the gun decides the bolt-action drop, kBoltActionMounts), no tier of its own
-	{ tf_weapon_attach::ItemId::Scope16x, { 0, kScope16xFov, true, false, 1.5f, false, "sprites/" TF_WEAPON_SPRITE( AR10_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AR10_CODE, "zoom" ), kScope16xFov2 } },
+	{ tf_weapon_attach::ItemId::Scope16x, { 0, kScope16xFov, true, false, 1.5f, false, "sprites/" TF_WEAPON_SPRITE( AR10_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AR10_CODE, "zoom" ), kScope16xFov2 }, { 20.0f, 0.40f } },
 	// the 8x (R2): the old Scout row: FOV 40, view model hidden, the Scout reticle and click. P15de.2: the drop and resume after a shot is the gun's rule (kBoltActionMounts), for either optic
-	{ tf_weapon_attach::ItemId::Scope8x, { 0, SCOUT_ZOOM_FOV, true, true, 1.5f, false, "sprites/" TF_WEAPON_SPRITE( SCOUT_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( SCOUT_CODE, "zoom" ) } },
+	{ tf_weapon_attach::ItemId::Scope8x, { 0, SCOUT_ZOOM_FOV, true, true, 1.5f, false, "sprites/" TF_WEAPON_SPRITE( SCOUT_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( SCOUT_CODE, "zoom" ) }, { 15.0f, 0.30f } },
 };
 
 // P15dd.3 / P15de.1 / P15de.2: the bolt actions with no scope row: their mounted optic (the ACOG or the 8x) selects the accuracy tier (zoomed / not zoomed), and a zoomed shot drops the zoom until the bolt is over
@@ -133,6 +133,16 @@ const ScopeDef *ItemScope( tf_weapon_attach::ItemId item )
 		if( s.item == item && item != tf_weapon_attach::ItemId::None )
 			return &s.row;
 	return nullptr;
+}
+
+tf_accuracy::Optic OpticFor( int weaponId, tf_weapon_attach::ItemId item )
+{
+	if( GetScope( weaponId ))
+		return kOwnScopeOptic;
+	for( const ItemScopeDef &s : kItemScopes )
+		if( s.item == item && item != tf_weapon_attach::ItemId::None )
+			return s.accuracy;
+	return tf_accuracy::kNoOptic;
 }
 
 const ScopeDef *ScopeFor( int weaponId, tf_weapon_attach::ItemId item )

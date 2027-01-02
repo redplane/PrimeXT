@@ -53,6 +53,11 @@ static_assert( XM1014_PELLET_DAMAGE == 30 && XM1014_PELLET_DAMAGE < M3_PELLET_DA
 #define XM1014_XHAIR_MAX_GAP		48.0f
 #define XM1014_CONE			0.0725f	// [RGD] wpn_xm1014.cpp:3
 #define XM1014_CHAMBER			false	// [human] Q7; one of the three exceptions to the chamber rule (M3, XM1014, Colt Python; 2026-12-04)
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define XM1014_MAX_ACCURACY	95.0f
+#define XM1014_MIN_ACCURACY	85.0f
+#define XM1014_ACCURACY_DROP	3.0f
+#define XM1014_ACCURACY_RESTORE_TIME	0.15f
 #define XM1014_EJECTS_SHELLS		true	// D6: ejected at once, no pump delay
 #define XM1014_TRIGGER_MODES		tf_trigger::kSemiOnly	// semi-automatic: one shot per pull
 static_assert( tf_trigger::IsValidDef( XM1014_TRIGGER_MODES ), "the default mode is in the supported mask" );
