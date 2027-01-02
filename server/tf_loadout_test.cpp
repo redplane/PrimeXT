@@ -755,6 +755,42 @@ bool RunAttachStage( CBasePlayer *pl, const char *stage, Result &r )
 		Fresh( pl, "3,ak47,hkusp,knife,,,,," );
 		ALERT( at_console, "TFATTACHTEST stage=attach-drop bot=%d pass=%d\n", bot ? 1 : 0, r.ok ? 1 : 0 );
 	}
+	else if( !strcmp( stage, "attach-awp" ))	// P15dd.3 AC6, AC10, AC14: the AWP takes the ACOG (wire v6), a plain AWP profile stays plain, the ACOG AWP drops and is picked up with its ACOG
+	{
+		Fresh( pl, "6,awp,,knife,,,,,,000000000000,a0" );
+		r.Check( HasAcog( ItemOf( pl, "weapon_awp" )) && !pl->m_tfLoadout.kicked, "the AWP of the v6 loadout does not carry the ACOG (or the wire was refused)" );
+		Fresh( pl, "3,awp,,knife,,,,," );
+		r.Check( Has( pl, "weapon_awp" ) && !HasAcog( ItemOf( pl, "weapon_awp" )), "a saved AWP loadout without an attachment does not load as a Default AWP (R3)" );
+		Fresh( pl, "6,ak47,,knife,,,,,,000000000000,a0" );
+		r.Check( !HasAcog( ItemOf( pl, "weapon_ak47" )), "an ACOG on an AK-47 was accepted" );
+		Fresh( pl, "6,awp,,knife,,,,,,000000000000,a0" );
+		r.Check( ActiveIs( pl, "weapon_awp" ) && HasAcog( pl->m_pActiveItem ), "setup: the ACOG AWP is not in hand" );
+		pl->DropPlayerItem( nullptr );
+		r.Check( !Has( pl, "weapon_awp" ) && HasAcog( BoxedGun( "weapon_awp" )), "the dropped AWP lost its ACOG (or was not dropped)" );
+		CBasePlayer *bot = FirstBot();
+		CWeaponBox *box = BoxOf( "weapon_awp" );
+		if( bot && box )
+		{
+			bot->RemoveAllItems( FALSE );
+			box->m_flDropperNoTakeUntil = 0.0f;
+			box->pev->flags |= FL_ONGROUND;	// the box has not landed yet in this frame
+			DispatchTouch( box->edict(), bot->edict());
+			r.Check( HasAcog( ItemOf( bot, "weapon_awp" )), "the bot that picked the ACOG AWP up does not carry its ACOG" );
+			bot->Spawn();	// back to his own loadout
+		}
+		else if( box )
+		{
+			box->m_flDropperNoTakeUntil = 0.0f;
+			box->pev->owner = nullptr;
+			box->pev->flags |= FL_ONGROUND;	// the box has not landed yet in this frame
+			DispatchTouch( box->edict(), pl->edict());
+			r.Check( HasAcog( ItemOf( pl, "weapon_awp" )), "the player who picked his ACOG AWP up again does not carry its ACOG" );
+		}
+		else
+			r.Fail( "the dropped AWP box was not found" );
+		Fresh( pl, "6,awp,,knife,,,,,,000000000000,a0" );	// the evidence runs save here: the AWP carries the ACOG
+		ALERT( at_console, "TFATTACHTEST stage=attach-awp bot=%d pass=%d\n", bot ? 1 : 0, r.ok ? 1 : 0 );
+	}
 	else if( !strcmp( stage, "attach-report" ))	// AC9: after a save + load or a level change: the guns of the last ACOG loadout still carry it
 	{
 		CBasePlayerItem *m4 = ItemOf( pl, "weapon_m4a1" ), *tmp = ItemOf( pl, "weapon_tmp" );
