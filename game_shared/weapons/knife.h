@@ -3,7 +3,7 @@ knife.h - Tactical Force P15as: the knife (weapon_knife), the first melee weapon
 Melee slot (HUD slot 3, key 3), never runs out, never reloads, never dry-fires. Slash (primary attack) like the Counter-Strike knife: 35 damage, 1.2 m reach,
 a hull check so a near-miss still connects, 0.4 s between slashes after a hit, 0.35 s after a miss. The stab (secondary attack, P15as.2): hold to wind up (stab_start), hold as long as wanted, release to thrust (stab_release) for up to 80 damage, release early to cancel (the wind-up plays backwards).
 The 6-animation melee set: idle, slash, draw, stab_start, stab_release, holster (found by name). Not droppable (the human): G does nothing, no death drop.
-Sustained-fire accuracy, rate of fire and the round in the chamber: exempt by construction (the knife fires no shot): no SetSustainedAccuracy, no SustainedFor row,
+Sustained-fire accuracy, rate of fire and the round in the chamber: exempt by construction (the knife fires no shot): no SetAccuracy, no tf_accuracy::AccuracyFor row,
 no RangeFor row, <W>_CHAMBER false.
 Values: [human] 2026-12-09 (description.txt and goal.md of P15as / P15as.1).
 

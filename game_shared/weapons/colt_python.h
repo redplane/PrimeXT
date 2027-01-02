@@ -36,10 +36,6 @@ the Free Software Foundation, either version 3 of the License, or
 #define COLTPYTHON_CONE			0.00873f	// Half-Life weapon_357: VECTOR_CONE_1DEGREES (item_info.h). P11m: the REST cone, i.e. the first shot after full recovery
 // P11m (human, 2026-11-29): a real per-shot accuracy penalty on the P10a Pistol model. A shot at the fastest rate (0.75 s) is 2x the rest
 // cone, the next 3x (the cap); full recovery takes 1.0 s after one shot and at most 1.5 s after rapid fire. No movement/jump term.
-#define COLTPYTHON_ACC_MAX		0.875f	// P11m: rest accuracy; 1 - 0.875 = 1/8 keeps the rest cone exact in float
-#define COLTPYTHON_ACC_MIN		0.625f	// P11m: floor, which caps the spread at 3 x COLTPYTHON_CONE
-#define COLTPYTHON_RECOVERY_RATE	0.5f	// P11m: accuracy recovered per second
-#define COLTPYTHON_RECOVERY_TIME	1.0f	// P11m: Pistol window; one shot costs window * rate = 0.5, recovered in 1.0 s
 #define COLTPYTHON_PUNCH_X		-10.0f	// Half-Life weapon_357: m_pPlayer->pev->punchangle.x -= 10 (EV_FirePython V_PunchAxis( 0, -10.0 ) is the client half)
 #define COLTPYTHON_RELOAD_TIME		2.7f	// the NPC / third-person reload; the named set reads reload / reload_empty from the model (P15av)
 #define COLTPYTHON_CHAMBER		false	// revolver: no round in a chamber (P11f); one of the three exceptions to the chamber rule (M3, XM1014, Colt Python; 2026-12-04)

@@ -748,7 +748,7 @@ void TestKnifeStabContext( void )
 void TestMeleeExemptions( void )
 {
 	using tf_weapon_registry::WeaponClass;
-	Check( tf_accuracy::GetProfile( WEAPON_KNIFE ) == nullptr && tf_accuracy::GetProfile( WEAPON_TF_DEVMELEE ) == nullptr, "P15as exempt: the knife has no accuracy profile (no sustained-fire accuracy)" );
+	Check( tf_accuracy::AccuracyFor( WEAPON_KNIFE ) == nullptr && tf_accuracy::AccuracyFor( WEAPON_TF_DEVMELEE ) == nullptr, "P15as exempt: the knife has no accuracy row (no accuracy, no sustained-fire accuracy)" );
 	const tf_rate_of_fire::Range r = tf_rate_of_fire::RangeFor( WEAPON_KNIFE );
 	Check( r.minRpm == 0 && r.maxRpm == 0, "P15as exempt: the knife has no rate of fire range" );
 	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "knife" );

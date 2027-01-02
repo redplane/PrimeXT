@@ -40,10 +40,6 @@ static_assert( BERETTAM9_DAMAGE == ( 36 * 11 + 5 ) / 10, "P15ca.8: the CS Elites
 #define BERETTAM9_RELOAD_TIME		4.5f	// [RGD] weapons.h:1809 ELITE_RELOAD_TIME (NPC / third-person fallback; the named set reads reload / reload_empty from the model)
 #define BERETTAM9_PUNCH_X		-2.0f	// [RGD] wpn_elite.cpp:206 punchangle.x -= 2
 // spread: [RGD] wpn_elite.cpp:76-91 air 1.3, moving 0.175, ducking 0.08, standing 0.1, each * ( 1 - accuracy ); accuracy 0.88 at rest
-#define BERETTAM9_ACC_MIN		0.55f	// [RGD] :123 clamp
-#define BERETTAM9_ACC_MAX		0.88f	// [RGD] Spawn / Deploy / Reload m_flAccuracy = 0.88
-#define BERETTAM9_ACC_WINDOW		0.325f	// [RGD] :117 acc -= ( 0.325 - dt ) * 0.275
-#define BERETTAM9_ACC_RATE		0.275f
 #define BERETTAM9_CHAMBER		true	// [human] 15 + 1: 16 after a reload with a round left, 15 from empty
 // P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
 #define BERETTAM9_MAX_ACCURACY	99.0f
@@ -53,7 +49,7 @@ static_assert( BERETTAM9_DAMAGE == ( 36 * 11 + 5 ) / 10, "P15ca.8: the CS Elites
 #define BERETTAM9_EJECTS_SHELLS		true
 #define BERETTAM9_TRIGGER_MODES		tf_trigger::kSemiOnly	// [RGD] wpn_elite.cpp:108 ++m_iShotsFired > 1 -> return: one round per pull
 static_assert( tf_trigger::IsValidDef( BERETTAM9_TRIGGER_MODES ), "P15ca.8: the Beretta M9 mode table is valid" );
-// sustained-fire accuracy: the defaults (no override named, so no SustainedFor row)
+// accuracy: the human's weapon table row (P15dg; the <W>_*_ACCURACY constants above)
 // used only when the model cannot be read: frame counts and fps of the human's v_beretta-m9.qc
 #define BERETTAM9_DRAW_ANIM_TIME		tf_shoot_anim::FrameLength( 21, 30.0f )	// draw, draw_empty: 0.6667 s
 #define BERETTAM9_DRAW_INITIAL_ANIM_TIME	tf_shoot_anim::FrameLength( 33, 30.0f )	// draw_initial: 1.0667 s

@@ -28,7 +28,7 @@ CC4WeaponContext::CC4WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
 	m_iId = WEAPON_C4;
 	m_iClip = WEAPON_NOCLIP;	// no magazine: the base class would auto-reload a clip of 0
 	m_iDefaultAmmo = 0;
-	// sustained-fire accuracy: the C4 fires no shot, so the per-shot drop never applies (the defaults, no SetSustainedAccuracy call, no SustainedFor row)
+	// sustained-fire accuracy: the C4 fires no shot, so the per-shot drop never applies (the defaults, no SetAccuracy call, no AccuracyFor row)
 }
 
 int CC4WeaponContext::GetItemInfo( ItemInfo *p ) const

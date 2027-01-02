@@ -31,10 +31,10 @@ BEGIN_DATADESC( CNpcHuman )
 	DEFINE_FIELD( m_iTfClip, FIELD_INTEGER ),
 	DEFINE_FIELD( m_iTfHead, FIELD_INTEGER ),
 	DEFINE_FIELD( m_flTfSmgChance, FIELD_FLOAT ),
-	DEFINE_FIELD( m_flTfAccuracy, FIELD_FLOAT ),
+	DEFINE_FIELD( m_flTfDeficit, FIELD_FLOAT ),
+	DEFINE_FIELD( m_flTfCrouchIdle, FIELD_FLOAT ),
 	DEFINE_FIELD( m_iTfShots, FIELD_INTEGER ),
 	DEFINE_FIELD( m_flTfAge, FIELD_FLOAT ),
-	DEFINE_FIELD( m_flTfSustained, FIELD_FLOAT ),
 	DEFINE_FIELD( m_flTfMinAccuracy, FIELD_FLOAT ),
 	DEFINE_FIELD( m_flTfMaxAccuracy, FIELD_FLOAT ),
 	DEFINE_FIELD( m_iTfReserve, FIELD_INTEGER ),
@@ -198,13 +198,9 @@ void CNpcHuman::Spawn( void )
 	{
 		const tf_npc_weapon::Spec *spec = Spec();
 		m_iTfClip = spec ? spec->clip : 0;
-		const tf_accuracy::Profile *profile = tf_accuracy::NpcProfile( m_iTfWeaponId );
-		if( profile )
-		{
-			tf_accuracy::State st = LoadAccuracy();
-			tf_accuracy::ResetState( *profile, st );
-			StoreAccuracy( st );
-		}
+		tf_accuracy::AccuracyState st;	// a new weapon: rested (P15dg R6)
+		tf_accuracy::MarkRested( st );
+		StoreAccuracy( st );
 	}
 
 	// bare hands: the weapons body group blank; a random head
@@ -422,14 +418,13 @@ void CNpcHuman::TypeThink( float dt )
 	if( now - m_flTfLastShotTime > 0.15f )
 		pev->effects &= ~EF_MUZZLEFLASH;			// the muzzle light is one flash per shot
 
-	// the weapon's accuracy recovers while the NPC stands still (the sustained-fire rule: moving pauses it)
-	const tf_accuracy::Profile *profile = tf_accuracy::NpcProfile( m_iTfWeaponId );
-	if( profile && dt > 0.0f )
+	// the weapon's accuracy restores while the NPC stands still and its next shot is ready (the player gun's rule, P15dg: moving pauses it)
+	const tf_accuracy::WeaponAccuracy *row = tf_accuracy::AccuracyFor( m_iTfWeaponId );
+	if( row && dt > 0.0f )
 	{
-		const tf_accuracy::Sustained su = tf_accuracy::SustainedFor( m_iTfWeaponId );
-		tf_accuracy::State st = LoadAccuracy();
-		tf_accuracy::AdvanceSustained( su, st, dt, TF_Movement());
-		tf_accuracy::AdvanceAge( st, dt );
+		tf_accuracy::AccuracyState st = LoadAccuracy();
+		tf_accuracy::AdvanceAccuracy( *row, tf_accuracy::kNoOptic, false, st, dt, TF_Movement(),
+			tf_accuracy::ReadySeconds( m_flTfNextShot - now, dt, false ));
 		StoreAccuracy( st );
 	}
 
@@ -599,22 +594,22 @@ float CNpcHuman::EnemyDot( CBaseEntity *pEnemy ) const
 	return DotProduct( los, gpGlobals->v_forward.Make2D());
 }
 
-tf_accuracy::State CNpcHuman::LoadAccuracy( void ) const
+tf_accuracy::AccuracyState CNpcHuman::LoadAccuracy( void ) const
 {
-	tf_accuracy::State s;
-	s.accuracy = m_flTfAccuracy;
+	tf_accuracy::AccuracyState s;
+	s.deficit = m_flTfDeficit;
+	s.crouchIdle = m_flTfCrouchIdle;
 	s.shots = m_iTfShots;
 	s.age = m_flTfAge;
-	s.sustained = m_flTfSustained;
 	return s;
 }
 
-void CNpcHuman::StoreAccuracy( const tf_accuracy::State &s )
+void CNpcHuman::StoreAccuracy( const tf_accuracy::AccuracyState &s )
 {
-	m_flTfAccuracy = s.accuracy;
+	m_flTfDeficit = s.deficit;
+	m_flTfCrouchIdle = s.crouchIdle;
 	m_iTfShots = s.shots;
 	m_flTfAge = s.age;
-	m_flTfSustained = s.sustained;
 }
 
 tf_accuracy::Movement CNpcHuman::TF_Movement( void ) const
@@ -703,13 +698,7 @@ void CNpcHuman::FinishReload( void )
 		return;
 	const int before = m_iTfClip;
 	const int loaded = tf_npc_weapon::Reload( spec->clip, m_iTfClip, m_iTfReserve );
-	const tf_accuracy::Profile *profile = tf_accuracy::NpcProfile( m_iTfWeaponId );
-	if( profile )
-	{
-		tf_accuracy::State st = LoadAccuracy();
-		tf_accuracy::ResetState( *profile, st );		// as a player reload
-		StoreAccuracy( st );
-	}
+	// a reload keeps the accuracy state (P15dg R6: switching and reloading never refresh a gun)
 	if( tf_npc_spawner::DebugLevel() >= 1 )
 	{
 		const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( m_iTfWeaponId );
@@ -806,24 +795,26 @@ void CNpcHuman::TF_FireOnce( CBaseEntity *pEnemy )
 	TF_FireAt( pEnemy->BodyTarget( GetGunPosition()), -1.0f );
 }
 
-// One round at a point: the weapon spread, the sustained-fire rule, the magazine and the sounds are the ones of a shot at an enemy. A negative accuracy
+// One round at a point: the weapon spread (the shared accuracy model), the magazine and the sounds are the ones of a shot at an enemy. A negative accuracy
 // override uses the aim error of the moment; a still obstacle takes the NPC's best accuracy (no aim-in time).
 void CNpcHuman::TF_FireAt( const Vector &aimPoint, float accuracyOverride )
 {
 	const tf_npc_weapon::Spec *spec = Spec();
 	if( !spec )
 		return;
-	const tf_accuracy::Profile *profile = tf_accuracy::NpcProfile( m_iTfWeaponId );
-	const tf_accuracy::Sustained su = tf_accuracy::SustainedFor( m_iTfWeaponId );
+	const tf_accuracy::WeaponAccuracy *row = tf_accuracy::AccuracyFor( m_iTfWeaponId );
 
 	float spread = 0.0f;
-	float sustained = 100.0f;
-	if( profile )
+	float wacc = 100.0f;	// the weapon's accuracy percent of this shot (the movement penalty applied)
+	float deficit = 0.0f;
+	if( row )
 	{
-		tf_accuracy::State st = LoadAccuracy();
-		spread = tf_accuracy::ConsumeShot( *profile, tf_accuracy::ModeForTrigger( *profile, 0 ), st, TF_Movement(), &su );
+		tf_accuracy::AccuracyState st = LoadAccuracy();
+		const tf_accuracy::Movement mv = TF_Movement();
+		wacc = tf_accuracy::ShotAccuracy( *row, tf_accuracy::kNoOptic, false, st, mv );
+		spread = tf_accuracy::ConsumeAccuracyShot( *row, tf_accuracy::kNoOptic, false, false, st, mv );
 		StoreAccuracy( st );
-		sustained = st.sustained;
+		deficit = st.deficit;
 	}
 
 	const float accuracy = accuracyOverride >= 0.0f ? accuracyOverride : CurrentAccuracy();
@@ -875,8 +866,8 @@ void CNpcHuman::TF_FireAt( const Vector &aimPoint, float accuracyOverride )
 		{
 			const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( m_iTfWeaponId );
 			CBaseEntity *pHit = tr.flFraction < 1.0f ? CBaseEntity::Instance( tr.pHit ) : nullptr;
-			ALERT( at_console, "TFNPC shot t=%.2f idx=%d weapon=%s clip=%d reserve=%d acc=%.1f cone=%.2f spread=%.4f sustained=%.2f dist=%.0f hit=%s gun=%.0f %.0f %.0f rel=%.0f\n", gpGlobals->time, entindex(), e ? e->code : "none",
-				m_iTfClip, m_iTfReserve, accuracy, tf_npc_aim::ConeHalfAngleDeg( accuracy ), spread, sustained, tr.flFraction * spec->distance,
+			ALERT( at_console, "TFNPC shot t=%.2f idx=%d weapon=%s clip=%d reserve=%d acc=%.1f cone=%.2f spread=%.4f wacc=%.2f def=%.2f dist=%.0f hit=%s gun=%.0f %.0f %.0f rel=%.0f\n", gpGlobals->time, entindex(), e ? e->code : "none",
+				m_iTfClip, m_iTfReserve, accuracy, tf_npc_aim::ConeHalfAngleDeg( accuracy ), spread, wacc, deficit, tr.flFraction * spec->distance,
 				pHit ? ( pHit->IsPlayer() ? "player" : STRING( pHit->pev->classname )) : "none", src.x, src.y, src.z, src.z - GetAbsOrigin().z );
 		}
 	}

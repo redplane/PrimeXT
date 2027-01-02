@@ -52,7 +52,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define SG552_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto | tf_trigger::kBurst, tf_trigger::kFullAuto, SG552_BURST_DEF }	// [human] 2026-12-04: Semi, Full-Auto and 3-round Burst, born in Full-Auto
 static_assert( tf_trigger::SameBurst( SG552_BURST_DEF, tf_trigger::BurstDef{ 3, 0.05f, 0.10f, 0.55f } ), "P15au.1: the burst is unchanged: 3 rounds, 0.05 / 0.10 s gaps, 0.55 s cycle" );
 static_assert( tf_trigger::IsValidDef( SG552_TRIGGER_MODES ), "P15q: the SG 552 mode table is valid" );
-// sustained-fire accuracy: the defaults (CLAUDE.md: drop 1 %, min 70 %, stable 1.5 s); no override was named, so no SustainedFor row
+// accuracy: the human's weapon table row (P15dg; the <W>_*_ACCURACY constants above).
 // P15p: used only when the model cannot be read (the named set reads every length from the v_ model)
 #define SG552_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 20, 30.0f )	// shoot: 0.633 s on the human's model
 #define SG552_SHOOT_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 20, 30.0f )	// shoot_empty

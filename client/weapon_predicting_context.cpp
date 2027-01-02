@@ -340,7 +340,7 @@ void CWeaponPredictingContext::ReadWeaponSpecificData(CBaseWeaponContext *weapon
 	if (gun && gun->HasAccuracy())
 	{
 		// P10a / P15dg.2: networked at x1000 / x100, so re-quantise to get exactly the server value
-		gun->m_accuracy.crouchIdle = tf_accuracy::Quantize(data.fuser1);
+		gun->m_accuracy.crouchIdle = tf_accuracy::QuantizeSeconds(data.fuser1);
 		gun->m_accuracy.shots = data.iuser1;
 		gun->m_accuracy.age = data.fuser4;
 		// m_fReloadTime carries the deficit (points, x100); 0 = never sent (a new context): rested

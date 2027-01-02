@@ -42,14 +42,6 @@ the Free Software Foundation, either version 3 of the License, or
 #define SCOUT_RANGE_MODIFIER		0.98f	// [RGD] weapons.h:1618
 #define SCOUT_DISTANCE			8192.0f	// [RGD] wpn_scout.cpp:165 (penetration 3 is not modelled)
 #define SCOUT_ZOOM_FOV			40	// the 8x's single level (P15de.1: the 8x item row in tf_scope) ([RGD] wpn_scout.cpp:74; CS's second level 15 is dropped, as for the AWP)
-#define SCOUT_UNSCOPED_ADD		0.08f	// human 2026-12-09: accuracy like the AWP, so the AWP's unscoped add ([RGD] wpn_awp.cpp:133-137)
-#define SCOUT_STILL_SPEED		10.0f	// the sniper blend (AWP / AR-10 / Dragunov), fixed, not scaled
-#define SCOUT_MOVE_SPEED		80.0f
-#define SCOUT_SETTLE_HOLD		SCOUT_CYCLE_TIME	// like the AWP (P12g A3): settle stays 0 for the bolt cycle
-#define SCOUT_SETTLE_TIME		1.0f	// then 0 -> 1 over 1.0 s
-#define SCOUT_SUSTAINED_MIN		70.0f	// sniper rule: explicit
-#define SCOUT_SUSTAINED_DROP		1.0f
-#define SCOUT_SUSTAINED_STABLE_TIME	1.5f
 #define SCOUT_KICK_PITCH		-8.0f	// the AWP's P12g values (CS gives both -2)
 #define SCOUT_KICK_YAW_MAX		1.5f
 #define SCOUT_KICK_RISE			0.03f

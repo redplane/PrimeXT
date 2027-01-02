@@ -39,10 +39,6 @@ the Free Software Foundation, either version 3 of the License, or
 #define DEAGLE_DISTANCE		4096.0f	// [RGD] wpn_deagle.cpp DEAGLEFire FireBullets3( ..., 4096, 2, ... ) (penetration is not modelled by any TF weapon)
 #define DEAGLE_PUNCH_X		-2.0f	// [RGD] wpn_deagle.cpp DEAGLEFire punchangle.x -= 2 (KickBack( 2.0 ) under REGAMEDLL_ADD, the same pitch)
 // spread: [RGD] wpn_deagle.cpp PrimaryAttack air 1.5, moving 0.25, ducking 0.115, standing 0.13, each * ( 1 - accuracy ); accuracy 0.9 at rest
-#define DEAGLE_ACC_MIN		0.55f	// [RGD] DEAGLEFire clamp
-#define DEAGLE_ACC_MAX		0.9f	// [RGD] Spawn / Deploy / Reload m_flAccuracy = 0.9
-#define DEAGLE_ACC_WINDOW	0.4f	// [RGD] acc -= ( 0.4 - dt ) * 0.35
-#define DEAGLE_ACC_RATE		0.35f
 #define DEAGLE_CHAMBER		true	// CLAUDE.md chamber rule: 7 + 1 after a reload with a round left, 7 from empty
 // P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
 #define DEAGLE_MAX_ACCURACY	99.0f
@@ -52,7 +48,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define DEAGLE_EJECTS_SHELLS	true
 #define DEAGLE_TRIGGER_MODES	tf_trigger::kSemiOnly	// [RGD] ++m_iShotsFired > 1 -> return: one round per pull
 static_assert( tf_trigger::IsValidDef( DEAGLE_TRIGGER_MODES ), "P15ay.1: the Desert Eagle mode table is valid" );
-// sustained-fire accuracy: the defaults (no override named, so no SustainedFor row)
+// accuracy: the human's weapon table row (P15dg; the <W>_*_ACCURACY constants above)
 // used only when the model cannot be read: frame counts and fps of the human's v_deagle.qc
 #define DEAGLE_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 33, 30.0f )	// shoot, shoot_empty: 1.0667 s
 #define DEAGLE_DRAW_ANIM_TIME		tf_shoot_anim::FrameLength( 33, 30.0f )	// draw, draw_empty: 1.0667 s

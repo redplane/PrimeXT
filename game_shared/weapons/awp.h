@@ -39,18 +39,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define AWP_KICK_YAW_MAX	1.5f	// P12g A7: sideways part, |yaw| <= 1.5 degrees, from the shot's seed
 #define AWP_KICK_RISE		0.03f	// s to the peak (criterion 7: within 0.05 s)
 #define AWP_KICK_TIME		1.40f	// s until the kick is exactly 0 (before the 1.45 s bolt end: the next shot is never offset, A9)
-#define AWP_SETTLE_HOLD		AWP_CYCLE_TIME	// P12g A3: settle stays 0 for the bolt cycle
-#define AWP_SETTLE_TIME		1.0f	// P12g A3: then 0 -> 1 over 1.0 s (fully settled 2.45 s after the shot)
-#define AWP_STILL_SPEED		10.0f	// P12g A4: "still" up to 10 u/s (P11o scope blur and CS AWP threshold)
-#define AWP_MOVE_SPEED		80.0f	/* real speeds (2026-12-05): 150 x 118 / 225 = 78.7, rounded so the 10 -> 80 span is exactly half the old 10 -> 150 */	// P12g A2/A4: moving value at the zoomed top speed (P11p)
-#define AWP_UNSCOPED_ADD	0.025f	// P15dd.3 Q1 (human 2027-01-02): not zoomed = zoomed - 10 points on the accuracy scale (spread + 0.025): 75 % standing settled
 // P15dd.3 Q1: accuracy (1 - spread / 0.25) zoomed with the ACOG; the settled tier and the tier right after a shot
-#define AWP_ZOOM_STAND_ACC		0.85f
-#define AWP_ZOOM_DUCK_ACC		0.85f
-#define AWP_ZOOM_MOVE_ACC		0.72f
-#define AWP_ZOOM_WORST_STAND_ACC	0.79f
-#define AWP_ZOOM_WORST_DUCK_ACC		0.82f
-#define AWP_ZOOM_WORST_MOVE_ACC		0.57f
 #define AWP_DISTANCE			8192.0f	// [RGD] wpn_awp.cpp FireBullets3 distance
 #define AWP_SHELL_DELAY			0.55f	// [RGD] wpn_awp.cpp:161 m_flEjectBrass = time + 0.55
 #define AWP_DRY_DELAY			0.2f	// [RGD] wpn_awp.cpp: dry fire delays the next attack 0.2 s

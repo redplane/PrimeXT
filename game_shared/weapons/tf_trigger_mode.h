@@ -1,7 +1,7 @@
 /*
 tf_trigger_mode.h - Tactical Force P12i: firing modes (Semi / Full-Auto) as pure data and pure decisions
 A weapon type states the modes it supports (a mask of single-bit flags) and its default; every weapon instance holds exactly one current
-mode, always inside the mask. The name is "trigger mode" in code (tf_accuracy::FireMode already means primary / secondary attack).
+mode, always inside the mask. The name is "trigger mode" in code.
 P12o adds Burst (several rounds per pull), the idle rule of the switch_fire_mode command and the burst step decision, all pure.
 Networked in weapon_data_t.m_iWeaponState, which is 6 bits in delta.lst (P12o): bits 0-2 the mode flag, bit 3 the switch latch,
 bits 4-5 the burst rounds left (PackNetState). A fourth mode flag must widen that field there first.

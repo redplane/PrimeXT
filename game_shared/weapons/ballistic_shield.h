@@ -5,7 +5,7 @@ player's back (p_ model, rigid on the Bomb bone) while it is not in hand. Held, 
 It derives from CBasePlayerShield (tf_shield_weapon.h): damage reduction 80 (read by P15az.6) and bashable false [human 2026-12-11]. It is not a gun: no magazine, no ammo, no chamber,
 no accuracy, no rate of fire. Attack, attack 2 and reload do nothing (no animation, no sound, no dry click).
 The shield animation set: idle, draw, holster (and bash, required only for a bashable shield: the human's model has it as a copy of idle, never played).
-Exempt from the sustained-accuracy, rate-of-fire and chamber rules by construction (BALLISTICSHIELD_CHAMBER false): no SetSustainedAccuracy, no SustainedFor row, no RangeFor row.
+Exempt from the sustained-accuracy, rate-of-fire and chamber rules by construction (BALLISTICSHIELD_CHAMBER false): no SetAccuracy, no tf_accuracy::AccuracyFor row, no RangeFor row.
 Values: [human] 2026-12-11 (description.txt of P15az.5); the weight is a defensible real value (a level IIIA hand-held ballistic shield with a window weighs about 7 to 9 kg).
 
 This program is free software: you can redistribute it and/or modify

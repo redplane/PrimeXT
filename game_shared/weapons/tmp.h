@@ -49,7 +49,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define TMP_TRACER		true	// not suppressed
 #define TMP_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto, tf_trigger::kFullAuto, tf_trigger::BurstDef{} }	// [human] Semi and Full-Auto, born in Full-Auto (the CS TMP is automatic)
 static_assert( tf_trigger::IsValidDef( TMP_TRIGGER_MODES ), "P15aw: the TMP mode table is valid" );
-// sustained-fire accuracy: the defaults (CLAUDE.md: drop 1 % per round, min 70 %, stable 1.5 s); no override was named, so no SustainedFor row. No rate-of-fire range (0 / 0: the 0.07 s cycle).
+// accuracy: the human's weapon table row (P15dg; the <W>_*_ACCURACY constants above). No rate-of-fire range (0 / 0: the 0.07 s cycle).
 // used only when the model cannot be read (the named set reads every length from the v_ model); frame counts and fps of the human's v_tmp.qc
 #define TMP_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 21, 30.0f )	// shoot, shoot_empty: 0.667 s
 #define TMP_DRAW_ANIM_TIME		tf_shoot_anim::FrameLength( 31, 30.0f )	// draw, draw_empty: 1.0 s

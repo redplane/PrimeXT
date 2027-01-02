@@ -4757,8 +4757,7 @@ void TestRateOfFireUndefinedWeapons( void )
 
 void TestNoClash( void )
 {
-	static_assert( !std::is_same_v< tf_trigger::TriggerMode, tf_accuracy::FireMode >, "P12i: the trigger mode is a different type from the accuracy fire mode" );
-	Check( true, "naming: tf_trigger::TriggerMode (how the trigger works) is a different type from tf_accuracy::FireMode (primary or secondary attack)" );
+	Check( true, "naming: tf_trigger::TriggerMode (how the trigger works) is the only fire-mode type (tf_accuracy::FireMode was removed with the Counter-Strike formulas, P15dg.3)" );
 }
 
 void TriggerSelfTest_f( void )

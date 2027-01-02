@@ -49,7 +49,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define GALIL_TRACER		true	// not suppressed
 #define GALIL_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto, tf_trigger::kFullAuto, tf_trigger::BurstDef{} }	// [human 2026-12-11, P15ay.4] Semi and Full-Auto, born in Full-Auto (the CS Galil is automatic); supersedes the P15ay.2 Full-Auto-only row
 static_assert( tf_trigger::IsValidDef( GALIL_TRIGGER_MODES ), "P15ay.4: the Galil mode table is valid" );
-// sustained-fire accuracy: the defaults (CLAUDE.md: drop 1 % per round, min 70 %, stable 1.5 s); no override was named, so no SustainedFor row. No rate-of-fire range (0 / 0: the 0.0875 s cycle).
+// accuracy: the human's weapon table row (P15dg; the <W>_*_ACCURACY constants above). No rate-of-fire range (0 / 0: the 0.0875 s cycle).
 // used only when the model cannot be read (the named set reads every length from the v_ model); frame counts and fps of the human's ACE 23 v_galil.qc (P15br.1)
 #define GALIL_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 31, 35.0f )	// shoot, shoot_empty: 0.8571 s
 #define GALIL_DRAW_ANIM_TIME		tf_shoot_anim::FrameLength( 26, 32.0f )	// draw, draw_empty: 0.7813 s

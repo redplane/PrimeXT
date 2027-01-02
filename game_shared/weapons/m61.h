@@ -3,7 +3,7 @@ m61.h - Tactical Force P15ac: the M61 fragmentation grenade (weapon_m61), the fi
 Grenade slot 1 (HUD slot 4, key 4), up to 2 carried, 4 s fuse from the release, 8 m blast radius, 150 damage at the centre (P15af, was 15 m / 250).
 Throw: at most 12 m on the floor, 15 m at a full forward run (P15af). The 6-animation grenade set: idle, pullpin, throw, draw, holster, holster_pulledpin.
 Values: [human] 2026-12-05 (description.txt of P15ac), 2026-12-06 (P15af); the weight is a real M61 (about 1 lb).
-Sustained-fire accuracy: exempt by construction. A grenade fires no shot, so the per-shot drop is never applied (the defaults, no SetSustainedAccuracy, no SustainedFor row).
+Sustained-fire accuracy: exempt by construction. A grenade fires no shot, so the per-shot drop is never applied (the defaults, no SetAccuracy, no tf_accuracy::AccuracyFor row).
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
