@@ -21,6 +21,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_ammo_packs.h"
 #include "weapons/tf_attach_net.h"
 #include "weapons/tf_attach_fit.h"
+#include "tf_back_fit.h"
+#include "gl_studio.h"
 #include "weapons/tf_ground_weapon.h"
 #include "weapons/tf_net_models.h"
 #include "tf_weapon_data.h"
@@ -769,6 +771,163 @@ void TestGunGameLine( void )
 	Check( !strcmp( a, "New weapon: M4A1 (ACOG)" ) && !strcmp( b, "New weapon: M4A1" ) && !strcmp( c, "New weapon: M4A1" ), "P15db.5 Gun game line: 'New weapon: M4A1 (ACOG)' for a pool variant, 'New weapon: M4A1' for Default" );
 }
 
+// ------------------------------------------------------------------------------------------------------------------------------------
+// P15db.7: the ACOG sits on the rail top of every ACOG gun, at its one true size
+// ------------------------------------------------------------------------------------------------------------------------------------
+const float kNudgeOrigin = 0.3f;	// a fit row is only a nudge: at most 0.3 u per axis
+const float kNudgeAngle = 3.0f;	// and 3 degrees
+const float kSeatTolerance = 0.15f;	// the gun's top under the ACOG against the ACOG's seat
+const float kFootprintHalfY = 0.5f;	// |y| < 0.5 u: the centre strip of the rail under the clamp
+
+void TestAttachRowsAreNudges( void )
+{
+	int ids[32];
+	const int n = wa::ScopeItemWeaponIds( ids, 32 );
+	bool all = n == 6;
+	for( int i = 0; i < n; i++ )
+	{
+		const tf_attach_fit::Row *r = tf_attach_fit::RowFor( ids[i] );
+		const tf_weapon_registry::WeaponEntry *w = tf_weapon_registry::FindById( ids[i] );
+		if( !r ) { all = false; continue; }
+		bool ok = true;
+		for( int k = 0; k < 3; k++ )
+		{
+			ok = ok && fabsf( r->viewOrigin[k] ) <= kNudgeOrigin + 1e-4f && fabsf( r->playerOrigin[k] ) <= kNudgeOrigin + 1e-4f;
+			ok = ok && fabsf( r->viewAngles[k] ) <= kNudgeAngle + 1e-4f && fabsf( r->playerAngles[k] ) <= kNudgeAngle + 1e-4f;
+		}
+		if( !ok ) gEngfuncs.Con_Printf( "  P15db.7 rows: %s view z=%.2f player z=%.2f is more than a nudge (the model's scope_mount bone is in the wrong place: back to the designer)\n", w ? w->classname : "?", r->viewOrigin[2], r->playerOrigin[2] );
+		all = all && ok;
+	}
+	Check( all, "P15db.7 rows: each of the six guns' fit rows is a nudge (at most 0.3 u per axis, 3 degrees): the bone carries the seat" );
+}
+
+struct PosedModel
+{
+	std::vector<float> pts;		// skinned vertices in the model's own frame (specks skipped)
+	matrix3x4 bone;			// the named bone's matrix (identity when absent)
+	bool hasBone;
+	bool ok;
+};
+
+// a model posed at sequence `idle` (else 0), frame 0, skinned the way tf_back_fit does (and the renderer: bone x poseToBone)
+PosedModel PoseInstalled( const char *path, const char *boneName )
+{
+	PosedModel out;
+	out.hasBone = false;
+	out.ok = false;
+	std::vector<uint8_t> probe;
+	if( !fs::LoadFileToBuffer( path, probe ) || probe.empty()) return out;
+	int idx = 0;
+	model_t *mod = gEngfuncs.CL_LoadModel( path, &idx );
+	const studiohdr_t *hdr = idx > 0 ? TF_ClientStudioHeader( idx ) : nullptr;
+	if( !mod || !hdr ) return out;
+	static matrix3x4 bones[MAXSTUDIOBONES];
+	int seq = 0;
+	const mstudioseqdesc_t *sd = (const mstudioseqdesc_t *)( (const byte *)hdr + hdr->seqindex );
+	for( int s = 0; s < hdr->numseq; s++ )
+		if( !Q_stricmp( sd[s].label, "idle" )) { seq = s; break; }
+	if( !g_StudioRenderer.StudioPoseSequence( mod, bones, seq, 0.0f )) return out;
+	static float pts[60000 * 3];
+	tf_back_fit::Frame f;
+	f.o = Vector( 0, 0, 0 ); f.x = Vector( 1, 0, 0 ); f.y = Vector( 0, 1, 0 ); f.z = Vector( 0, 0, 1 );
+	const int n = tf_back_fit::SkinFrame( hdr, bones, f, pts, 60000, -1, nullptr, mod->poseToBone );
+	if( n <= 0 ) return out;
+	out.pts.assign( pts, pts + n * 3 );
+	if( boneName )
+	{
+		const mstudiobone_t *b = (const mstudiobone_t *)( (const byte *)hdr + hdr->boneindex );
+		for( int i = 0; i < hdr->numbones; i++ )
+			if( !Q_stricmp( b[i].name, boneName )) { out.bone = bones[i]; out.hasBone = true; break; }
+	}
+	out.ok = true;
+	return out;
+}
+
+// the x extent of the ACOG's own model: the footprint of its clamp along the rail
+bool AcogFootprint( const char *path, float &minX, float &maxX )
+{
+	const PosedModel a = PoseInstalled( path, nullptr );
+	if( !a.ok ) return false;
+	minX = 1e30f; maxX = -1e30f;
+	for( size_t i = 0; i + 2 < a.pts.size(); i += 3 )
+	{
+		if( a.pts[i] < minX ) minX = a.pts[i];
+		if( a.pts[i] > maxX ) maxX = a.pts[i];
+	}
+	return maxX > minX;
+}
+
+void TestAttachSeatInstalled( void )
+{
+	const wa::Item *it = wa::FindItem( wa::ItemId::Acog );
+	if( !it )
+	{
+		Check( false, "P15db.7 seat: the ACOG item row exists" );
+		return;
+	}
+	float vMinX = 0, vMaxX = 0, pMinX = 0, pMaxX = 0;
+	if( !AcogFootprint( it->viewModel, vMinX, vMaxX ) || !AcogFootprint( it->playerModel, pMinX, pMaxX ))
+	{
+		gEngfuncs.Con_Printf( "SKIP P15db.7 seat: the ACOG models are not installed (scripts\\import-dev-assets.bat)\n" );
+		return;
+	}
+	int ids[32];
+	const int n = wa::ScopeItemWeaponIds( ids, 32 );
+	bool seated = n == 6, unit = n == 6;
+	int measured = 0;
+	for( int i = 0; i < n; i++ )
+	{
+		const tf_weapon_registry::WeaponEntry *w = tf_weapon_registry::FindById( ids[i] );
+		const tf_attach_fit::Row *row = tf_attach_fit::RowFor( ids[i] );
+		if( !w || !row ) { seated = unit = false; continue; }
+		for( int pass = 0; pass < 2; pass++ )
+		{
+			const bool view = pass == 0;
+			char path[160];
+			snprintf( path, sizeof( path ), "%s", w->playerModel );
+			if( view )
+			{
+				char *slash = strrchr( path, '/' );
+				if( slash ) slash[1] = 'v';
+			}
+			const PosedModel m = PoseInstalled( path, it->mountBone );
+			if( !m.ok )
+			{
+				gEngfuncs.Con_Printf( "SKIP P15db.7 seat: %s %s is not installed\n", w->classname, view ? "v_" : "p_" );
+				continue;
+			}
+			measured++;
+			if( !m.hasBone ) { seated = unit = false; gEngfuncs.Con_Printf( "P15db.7 seat: %s %s has no %s bone\n", w->classname, view ? "v_" : "p_", it->mountBone ); continue; }
+			const Vector fw = m.bone.GetForward(), rt = m.bone.GetRight(), up = m.bone.GetUp();
+			const bool isUnit = fabsf( fw.Length() - 1.0f ) < 0.001f && fabsf( rt.Length() - 1.0f ) < 0.001f && fabsf( up.Length() - 1.0f ) < 0.001f
+				&& fabsf( DotProduct( fw, rt )) < 0.001f && fabsf( DotProduct( fw, up )) < 0.001f && fabsf( DotProduct( rt, up )) < 0.001f;
+			const float minX = view ? vMinX : pMinX, maxX = view ? vMaxX : pMaxX;
+			const float rowZ = view ? row->viewOrigin[2] : row->playerOrigin[2];
+			const Vector o = m.bone.GetOrigin();
+			float top = -1e30f;
+			int under = 0;
+			for( size_t k = 0; k + 2 < m.pts.size(); k += 3 )
+			{
+				const Vector d = m.bone.VectorIRotate( Vector( m.pts[k], m.pts[k + 1], m.pts[k + 2] ) - o );
+				if( d.x < minX + ( view ? row->viewOrigin[0] : row->playerOrigin[0] ) || d.x > maxX + ( view ? row->viewOrigin[0] : row->playerOrigin[0] ) || fabsf( d.y ) >= kFootprintHalfY ) continue;
+				under++;
+				if( d.z > top ) top = d.z;
+			}
+			const bool okSeat = under > 0 && fabsf( top - rowZ ) <= kSeatTolerance;
+			gEngfuncs.Con_Printf( "  P15db.7 seat: %s %s top=%.3f row=%.3f unit=%d under=%d%s\n", w->classname, view ? "v_" : "p_", top, rowZ, isUnit ? 1 : 0, under, okSeat && isUnit ? "" : " FAIL" );
+			seated = seated && okSeat;
+			unit = unit && isUnit;
+		}
+	}
+	if( measured == 0 )
+	{
+		gEngfuncs.Con_Printf( "SKIP P15db.7 seat: no ACOG gun model is installed\n" );
+		return;
+	}
+	Check( unit, "P15db.7 seat: the scope_mount bone of each installed ACOG gun model has unit axes (the ACOG is drawn unscaled)" );
+	Check( seated, "P15db.7 seat: the gun's top under the ACOG's footprint is within 0.15 u of the ACOG's seat on each installed v_ and p_ model" );
+}
+
 void AttachSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -784,6 +943,8 @@ void AttachSelfTest_f( void )
 	TestAttachDeltaFields();
 	TestAttachModelsInstalled();
 	TestAttachMountRows();
+	TestAttachRowsAreNudges();
+	TestAttachSeatInstalled();
 	TestAttachViewItem();
 	TestAcogScopeRow();
 	TestAcogZoomToggle();
