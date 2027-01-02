@@ -61,8 +61,9 @@ float NextFov( const ScopeDef &s, float currentFov );	// the right-button cycle:
 // P15db.5 / P15de.1: the scope row of the weapon in hand with its Scope item: the weapon's own row when it has one (AR-10, Dragunov), else the item's own row (ItemScope)
 const ScopeDef *ScopeFor( int weaponId, tf_weapon_attach::ItemId item );
 const ScopeDef *ItemScope( tf_weapon_attach::ItemId item );	// P15de.1: the optic's own zoom row (the ACOG: FOV 55, the 8x: FOV 40); nullptr for None
-bool IsBoltActionMount( int weaponId );			// P15de.1: the AWP and the Scout (no scope row, the bolt-action optic rules)
-bool TierFollowsZoom( int weaponId, tf_weapon_attach::ItemId item );	// zoomed -> Primary tier, else Secondary: the own row's flag, or a bolt action (AWP, Scout) with any optic
+bool IsBoltActionMount( int weaponId );			// P15de.1: the AWP and the Scout (no scope row, the bolt-action optic rules): a zoomed shot drops the zoom until the bolt is over
+bool IsZoomTierMount( int weaponId );			// P15df.2: the AWP, the Scout and the AR-10 (task 111: the Dragunov): no scope row; the mounted optic's zoom selects the accuracy tier
+bool TierFollowsZoom( int weaponId, tf_weapon_attach::ItemId item );	// zoomed -> Primary tier, else Secondary: the own row's flag, or a zoom-tier gun (AWP, Scout, AR-10) with any optic
 bool ResumesAfterShot( int weaponId, tf_weapon_attach::ItemId item );	// the own row's flag; P15de.2: a bolt action (AWP, Scout) with any optic; else false (the zoom stays while firing)
 tf_accuracy::FireMode AccuracyModeFor( int weaponId, tf_weapon_attach::ItemId item, bool secondaryHeld, bool zoomed );
 int Count( void );					// P12q: rows

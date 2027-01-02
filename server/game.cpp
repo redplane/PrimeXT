@@ -2844,7 +2844,7 @@ static void Cmd_TestMeter_f( void )
 	// the zoom is the AR-10's: Fire2 toggles one level, a switch away drops it
 	mc->m_flNextSecondaryAttack = 0.0f;
 	mc->SecondaryAttack();
-	TestMeterLine( pl->pev->fov == (float)AR10_ZOOM_FOV, rules, UTIL_VarArgs( "Fire2 zooms to the AR-10's FOV (%.0f)", pl->pev->fov ), fails );
+	TestMeterLine( pl->pev->fov == (float)METER_ZOOM_FOV, rules, UTIL_VarArgs( "Fire2 zooms to the meter's FOV, the old AR-10 zoom (%.0f)", pl->pev->fov ), fails );
 	TestMeterLine( mc->ExtraSpeedPenalty() == 0.0f && mc->WeightKg() == 0.0f, rules, "no speed penalty zoomed (the player keeps tf_speed::kBaseMaxSpeed)", fails );
 	pl->TF_GiveWeapon( *ar10 );
 	pl->SelectItem( "weapon_ar10", tf_weapon_switch::How::Instant );

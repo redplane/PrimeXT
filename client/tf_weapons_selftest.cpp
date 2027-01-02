@@ -1068,13 +1068,13 @@ static void TestAugA3( void )
 static void TestAR10( void )
 {
 	Check( WEAPON_AR10 == 20 && AR10_MAX_CLIP == 30 && AR10_DEFAULT_GIVE == 30 && AR10_DEFAULT_CARRY == 90 && AR10_WEIGHT == 20, "AR-10 constants: id 20, clip 30, give 30, carry 90, weight 20" );
-	Check( Near( AR10_CYCLE_TIME, 0.25f ) && AR10_ZOOM_FOV == 40 && Near( AR10_RELOAD_TIME, 3.35f ) && Near( AR10_DRY_DELAY, 0.2f )
-		&& Near( AR10_WEIGHT_KG, 4.5f ) && AR10_CHAMBER && AR10_EJECTS_SHELLS && Near( AR10_DISTANCE, 8192.0f ),
+	Check( Near( AR10_CYCLE_TIME, 0.25f ) && METER_ZOOM_FOV == 40 && Near( AR10_RELOAD_TIME, 3.35f ) && Near( AR10_DRY_DELAY, 0.2f )
+		&& Near( AR10_WEIGHT_KG, 3.9f ) && AR10_CHAMBER && AR10_EJECTS_SHELLS && Near( AR10_DISTANCE, 8192.0f ),
 		"AR-10 constants: cycle 0.25, FOV 40, reload 3.35 (fallback), dry 0.2, penalties 40 / 100, chamber (30 + 1), ejects shells" );
-	Check( Near( tf_speed::kBaseMaxSpeed - ar10::SpeedPenaltyFor( false ), 130.643f, 0.01f ) && Near( tf_speed::kBaseMaxSpeed - ar10::SpeedPenaltyFor( true ), 111.047f, 0.01f ), "AR-10 SpeedPenaltyFor: 130.6 u/s unzoomed, 111.0 u/s zoomed (4.5 kg, P15dd.2)" );
+	Check( Near( tf_speed::kBaseMaxSpeed - ar10::SpeedPenaltyFor( false ), 132.891f, 0.01f ) && Near( tf_speed::kBaseMaxSpeed - ar10::SpeedPenaltyFor( true ), 112.957f, 0.01f ), "AR-10 SpeedPenaltyFor: 132.9 u/s unzoomed, 113.0 u/s zoomed (3.9 kg bare weight, P15dd.2, P15df.2)" );
 	Check( AR10_NAMED_ANIMS && AR10_LAST_SHOT_ANIM == -1 && tf_weapon_registry::FindByCode( AR10_CODE ) && tf_weapon_registry::FindByCode( AR10_CODE )->namedAnims,
 		"AR-10: the named 11-animation set (P15ab, no index enum), the registry row says so" );
-	Check( Near( AR10_SHOOT_ANIM_TIME, 31.0f / 35.0f ), "AR-10 fallback shoot animation 0.886 s (32 frames at 35 fps: ( 32 - 1 ) / 35)" );
+	Check( Near( AR10_SHOOT_ANIM_TIME, 29.0f / 30.0f ) && Near( AR10_DRAW_INITIAL_ANIM_TIME, 39.0f / 30.0f ) && Near( AR10_RELOAD_EMPTY_ANIM_TIME, 101.0f / 30.0f ), "AR-10 fallback lengths of the new model (P15df.2): shoot 0.967 s (30 frames at 30 fps), draw_initial 1.3 s, reload_empty 3.367 s" );
 	Check( !strcmp( TF_WEAPON_MODEL( AR10_CODE, "v" ), "models/weapons/ar-10/v_ar-10.mdl" ) && !strcmp( TF_WEAPON_MODEL( AR10_CODE, "p" ), "models/weapons/ar-10/p_ar-10.mdl" )
 		&& !strcmp( TF_WEAPON_FIRE_SOUND( AR10_CODE ), "weapons/ar-10/ar-10.wav" )
 		&& !strcmp( TF_WEAPON_SOUND( AR10_CODE, "dryfire" ), "weapons/ar-10/dryfire_ar-10.wav" ) && !strcmp( TF_WEAPON_SOUND( AR10_CODE, "zoom" ), "weapons/ar-10/zoom_ar-10.wav" ),
@@ -1133,10 +1133,11 @@ static void TestAR10( void )
 	Check( e && tf_trigger::ArmouryMode( e->triggerModes ) == tf_trigger::kSemi, "armoury AR-10: a new AR-10 from a display starts in Semi (P12p, Semi-only rule)" );
 
 	// the scope row and the class rule
-	const tf_scope::ScopeDef *sc = tf_scope::GetScope( WEAPON_AR10 );
-	Check( sc && sc->zoomFov == 40 && sc->hideViewModelZoomed && !sc->resumeAfterShot && Near( sc->blurTapPx, 1.5f ) && sc->zoomSelectsTier
+	// P15df.2: no scope row of its own; the 16x carries the old AR-10 reticle and click (FOV 40 then 20)
+	const tf_scope::ScopeDef *sc = tf_scope::ItemScope( tf_weapon_attach::ItemId::Scope16x );
+	Check( tf_scope::GetScope( WEAPON_AR10 ) == NULL && sc && sc->zoomFov == 40 && sc->zoomFov2 == 20 && sc->hideViewModelZoomed && !sc->resumeAfterShot && Near( sc->blurTapPx, 1.5f ) && tf_scope::TierFollowsZoom( WEAPON_AR10, tf_weapon_attach::ItemId::None )
 		&& !strcmp( sc->reticleSprite, "sprites/weapons/ar-10/scope_ar-10.spr" ) && !strcmp( sc->zoomSound, "weapons/ar-10/zoom_ar-10.wav" ) && tf_scope::IsValidRow( *sc ),
-		"AR-10 scope row: FOV 40, no crosshair unscoped, view model hidden, no resume after a shot, tap 1.5, zoom picks the tier, reticle and click paths, valid" );
+		"AR-10 (P15df.2): no scope row of its own; the 16x row has the old reticle and click paths, valid; the zoom picks the tier" );
 	Check( e && !tf_weapon_registry::HidesCrosshair( e->weaponClass ), "AR-10 class rule: a sniper rifle shows the crosshair unscoped (P15dd.1)" );
 }
 
@@ -1913,7 +1914,7 @@ static void TestWeightPenalty( void )
 
 	struct Row { const char *code; float kg; float penalty; float speed; } rows[] = {
 		{ "hk-usp", 0.9f, 3.371f, 144.13f }, { "colt-python", 1.2f, 4.495f, 143.00f }, { "mp-7", 2.1f, 7.867f, 139.63f }, { "p-90", 3.0f, 11.238f, 136.26f },
-		{ "m-3", 3.6f, 13.486f, 134.01f }, { "famas-g2", 3.8f, 14.235f, 133.27f }, { "aug-a3", 4.0f, 14.984f, 132.52f }, { "ar-10", 4.5f, 16.857f, 130.64f },
+		{ "m-3", 3.6f, 13.486f, 134.01f }, { "famas-g2", 3.8f, 14.235f, 133.27f }, { "aug-a3", 4.0f, 14.984f, 132.52f }, { "ar-10", 3.9f, 14.609f, 132.89f },
 		{ "dragunov", 4.7f, 17.606f, 129.89f }, { "awp", 6.5f, 24.349f, 123.15f } };
 	for( const Row &r : rows )
 	{
@@ -1923,8 +1924,8 @@ static void TestWeightPenalty( void )
 		Check( e && Near( e->weightKg, r.kg ) && Near( PenaltyFromWeight( e->weightKg ), r.penalty, 0.01f ) && Near( SpeedFromPenalty( PenaltyFromWeight( e->weightKg )), r.speed, 0.02f ), msg );
 	}
 	Check( Near( HKUSP_WEIGHT_KG, 0.9f ) && Near( COLTPYTHON_WEIGHT_KG, 1.2f ) && Near( MP7_WEIGHT_KG, 2.1f ) && Near( P90_WEIGHT_KG, 3.0f ) && Near( M3_WEIGHT_KG, 3.6f )
-		&& Near( FAMASG2_WEIGHT_KG, 3.8f ) && Near( AUGA3_WEIGHT_KG, 4.0f ) && Near( AR10_WEIGHT_KG, 4.5f ) && Near( DRAGUNOV_WEIGHT_KG, 4.7f ) && Near( AWP_WEIGHT_KG, 6.5f ), "P14c / P15dd.3: the header weights" );
-	Check( Near( ar10::SpeedPenaltyFor( true ), 36.453f, 0.01f ) && Near( dragunov::SpeedPenaltyFor( true ), 37.090f, 0.01f ) && Near( awp::SpeedPenaltyFor( true ), 42.822f, 0.001f ), "P15dd.2: zoomed penalties 36.5 / 37.1 / 42.8 (0.85 x the unzoomed speed)" );
+		&& Near( FAMASG2_WEIGHT_KG, 3.8f ) && Near( AUGA3_WEIGHT_KG, 4.0f ) && Near( AR10_WEIGHT_KG, 3.9f ) && Near( DRAGUNOV_WEIGHT_KG, 4.7f ) && Near( AWP_WEIGHT_KG, 6.5f ), "P14c / P15dd.3: the header weights" );
+	Check( Near( ar10::SpeedPenaltyFor( true ), 34.543f, 0.01f ) && Near( dragunov::SpeedPenaltyFor( true ), 37.090f, 0.01f ) && Near( awp::SpeedPenaltyFor( true ), 42.822f, 0.001f ), "P15dd.2: zoomed penalties 36.5 / 37.1 / 42.8 (0.85 x the unzoomed speed)" );
 	Check( Near( SpeedFromPenalty( awp::SpeedPenaltyFor( true )), 104.678f, 0.01f ) && SpeedFromPenalty( awp::SpeedPenaltyFor( true )) > kMinMaxSpeed, "P15dd.2: the AWP zoomed rule at 104.7 u/s stays above the floor 68.75" );
 }
 

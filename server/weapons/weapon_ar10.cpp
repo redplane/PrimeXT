@@ -40,13 +40,14 @@ void CAR10::Precache( void )
 	PRECACHE_MODEL( TF_AMMO_SHELL( "556nato" ));	// the rifle shell the client event ejects
 
 	PRECACHE_SOUND( TF_WEAPON_FIRE_SOUND( AR10_CODE ));
-	if( const tf_scope::ScopeDef *scope = tf_scope::GetScope( WEAPON_AR10 ))
-		PRECACHE_SOUND( scope->zoomSound );	// P12q: the scopezoom click comes from the row
+	// P15df.2: no built-in scope: the zoom click is the 16x's (zoom_ar-10.wav), precached with the optics by tf_attach_server::PrecacheModels
 	PRECACHE_SOUND( TF_WEAPON_SOUND( AR10_CODE, "dryfire" ));
-	// sounds the model itself plays (baked into the addon model's events, kept under their original names, as the AWP)
-	PRECACHE_SOUND( "weapons/sbr_clipout.wav" );
-	PRECACHE_SOUND( "weapons/sbr_clipin.wav" );
-	PRECACHE_SOUND( "weapons/sbr_boltpull.wav" );
-	// weapons/sbr_forearm.wav (the draw sound) is not in the pack: the draw is silent (OQ-S7)
+	// P15df.2: the sounds the new v_ model plays from its sequence events (installed by import-dev-assets.bat)
+	PRECACHE_SOUND( TF_WEAPON_SOUND( AR10_CODE, "cloth" ));
+	PRECACHE_SOUND( TF_WEAPON_SOUND( AR10_CODE, "clipout" ));
+	PRECACHE_SOUND( TF_WEAPON_SOUND( AR10_CODE, "cliptap" ));
+	PRECACHE_SOUND( TF_WEAPON_SOUND( AR10_CODE, "clipin" ));
+	PRECACHE_SOUND( TF_WEAPON_SOUND( AR10_CODE, "boltpull" ));
+	PRECACHE_SOUND( TF_WEAPON_SOUND( AR10_CODE, "boltrelease" ));
 	// the event events/ar10.sc is precached by the weapon context constructor (as every TF weapon)
 }

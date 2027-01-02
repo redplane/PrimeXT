@@ -190,7 +190,7 @@ template<class T> void CheckScoped( const char *name, int weaponId, float zoomFo
 void TestScopedAim( void )
 {
 	CheckScoped<CScoutWeaponContext>( "Scout + 8x", WEAPON_SCOUT, 40.0f, "ak47", tf_weapon_attach::ItemId::Scope8x );	// P15dd.3: the AWP has no scope of its own (its ACOG zoom is in the scope self-test)
-	CheckScoped<CAR10WeaponContext>( "AR-10", WEAPON_AR10, 55.0f );
+	CheckScoped<CAR10WeaponContext>( "AR-10 + ACOG", WEAPON_AR10, 55.0f, "ak47", tf_weapon_attach::ItemId::Acog );	// P15df.2: the AR-10 zooms through an optic
 	CheckScoped<CAugA3WeaponContext>( "AUG + ACOG", WEAPON_AUGA3, 55.0f, "carbine", tf_weapon_attach::ItemId::Acog );
 	{
 		State st = State();

@@ -1374,13 +1374,17 @@ struct AR10Sim
 	int lastClip;
 	std::vector<int> shotFrames;	// the frame of every round (the clip dropped)
 
-	AR10Sim( float frameTime, int clip, int reserve ) : state(), dt( frameTime ), frame( 0 ), lastClip( clip )
+	// P15df.2: the AR-10 has no built-in scope: the sim carries the 8x (FOV 40, one level, the old AR-10 zoom) unless told otherwise
+	AR10Sim( float frameTime, int clip, int reserve, tf_weapon_attach::ItemId optic = tf_weapon_attach::ItemId::Scope8x ) : state(), dt( frameTime ), frame( 0 ), lastClip( clip )
 	{
 		state.runfuncs = false;
 		state.time = 0.0;
 		state.flags = FL_ONGROUND;
 		state.randomSeed = 8765;
 		w = std::make_unique<CAR10WeaponContext>( std::make_unique<CClientWeaponLayerImpl>( state ));
+		tf_weapon_attach::Mounted m;
+		m.item[0] = optic;
+		w->SetAttachments( m );
 		w->m_iClip = clip;
 		w->m_iPrimaryAmmoType = 0;
 		state.ammo[0] = reserve;
@@ -1420,9 +1424,9 @@ void TestAR10Context( void )
 		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_AR10];
 		Check( ii.iId == WEAPON_AR10 && ii.iSlot == 0 && ii.iPosition == 5 && ii.iMaxClip == 30 && ii.iWeight == 20 && !strcmp( ii.pszAmmo1, "556nato" ) && ii.iMaxAmmo1 == 180,
 			"AR-10 ItemInfo: id 20, slot 0, position 5, clip 30, weight 20, 556nato, max 180" );
-		Check( probe.GetTriggerMode() == kSemi && probe.SupportedTriggerModes() == kSemi && Near( probe.GetSpeedPenalty(), 16.857f, 0.01f ), "AR-10: born in Semi, modes 1 (Semi only), speed penalty 16.9 (130.6 u/s)" );
-		Check( probe.m_iId == WEAPON_AR10 && probe.Scope() == tf_scope::GetScope( WEAPON_AR10 ) && !strcmp( probe.EmptySound(), "weapons/ar-10/dryfire_ar-10.wav" ),
-			"AR-10: weapon id 20, its own scope row, the dry-fire click path" );
+		Check( probe.GetTriggerMode() == kSemi && probe.SupportedTriggerModes() == kSemi && Near( probe.GetSpeedPenalty(), 14.610f, 0.01f ), "AR-10: born in Semi, modes 1 (Semi only), speed penalty 14.6 (132.9 u/s, bare 3.9 kg, P15df.2)" );
+		Check( probe.m_iId == WEAPON_AR10 && probe.Scope() == nullptr && !strcmp( probe.EmptySound(), "weapons/ar-10/dryfire_ar-10.wav" ),
+			"AR-10: weapon id 20, no scope row (bare, P15df.2), the dry-fire click path" );
 	}
 	{
 		AR10Sim s( 0.01f, 30, 90 );
@@ -1432,11 +1436,11 @@ void TestAR10Context( void )
 		s.w->TriggerSwitchFrame();
 		Check( s.w->GetTriggerMode() == kSemi && s.w->m_fSwitchLatched == 1, "AR-10: the T key is refused as single-mode, the mode stays Semi, the latch is set" );
 		using tf_weapon_anim::Role;	// P15ab: the named set
-		Check( s.w->UsesNamedAnims() && Near( s.w->FallbackAnimLength( Role::Shoot ), 31.0 / 35.0 ) && Near( s.w->FallbackAnimLength( Role::ShootEmpty ), 31.0 / 35.0 )
-			&& Near( s.w->FallbackAnimLength( Role::Draw ), 46.0 / 33.0 ) && Near( s.w->FallbackAnimLength( Role::DrawEmpty ), 46.0 / 33.0 ) && Near( s.w->FallbackAnimLength( Role::DrawInitial ), 76.0 / 36.0 )
-			&& Near( s.w->FallbackAnimLength( Role::Reload ), 89.0 / 36.0 ) && Near( s.w->FallbackAnimLength( Role::ReloadEmpty ), 140.0 / 36.0 )
+		Check( s.w->UsesNamedAnims() && Near( s.w->FallbackAnimLength( Role::Shoot ), 29.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::ShootEmpty ), 29.0 / 30.0 )
+			&& Near( s.w->FallbackAnimLength( Role::Draw ), 17.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::DrawEmpty ), 17.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::DrawInitial ), 39.0 / 30.0 )
+			&& Near( s.w->FallbackAnimLength( Role::Reload ), 90.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::ReloadEmpty ), 101.0 / 30.0 )
 			&& s.w->FallbackAnimLength( Role::Idle ) == 0.0f && s.w->FallbackAnimLength( Role::Holster ) == 0.0f,
-			"P15ab AR-10: named set; FallbackAnimLength shoot / shoot_empty 0.886 s, draw / draw_empty 1.394 s, draw_initial 2.111 s, reload 2.472 s, reload_empty 3.889 s, idle and holster 0" );
+			"P15ab / P15df.2 AR-10: named set; FallbackAnimLength shoot / shoot_empty 0.967 s, draw / draw_empty 0.567 s, draw_initial 1.3 s, reload 3.0 s, reload_empty 3.367 s (the new model, 30 fps), idle and holster 0" );
 	}
 
 	// Semi: Fire held 2 s gives one round; clicks at the maximum rate are 0.25 s apart
@@ -1453,14 +1457,14 @@ void TestAR10Context( void )
 	{
 		AR10Sim s( 0.01f, 30, 90 );
 		s.Run( 1, IN_ATTACK2 );
-		Check( s.state.fov == 40.0f && s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 36.453f, 0.01f ), "AR-10 zoom: the secondary attack zooms to FOV 40, the speed penalty is 36.5 (111.0 u/s, P15dd.2: 0.85 x)" );
+		Check( s.state.fov == 40.0f && s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 35.498f, 0.01f ), "AR-10 + 8x zoom: the secondary attack zooms to FOV 40, the speed penalty is 35.5 (112.0 u/s, P15dd.2: 0.85 x of the 4.2 kg gun)" );
 		s.Run( 1, 0 ); s.Run( 10, IN_ATTACK2 );
 		Check( s.state.fov == 40.0f, "AR-10 zoom: a second press 0.1 s later is ignored (0.3 s between toggles)" );
 		s.Run( 1, 0 ); s.Run( 30, 0 );
 		s.Run( 1, IN_ATTACK );
 		Check( s.shotFrames.size() == 1 && s.state.fov == 40.0f && s.w->m_fResumeZoom == 0 && s.w->IsZoomed(), "AR-10: a zoomed shot keeps FOV 40, no resume flag (no drop-and-resume)" );
 		s.Run( 1, 0 ); s.Run( 30, 0 ); s.Run( 1, IN_ATTACK2 );
-		Check( s.state.fov == 0.0f && !s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 16.857f, 0.01f ), "AR-10 zoom: the next press after 0.3 s zooms out, the penalty is 16.9 (130.6 u/s)" );
+		Check( s.state.fov == 0.0f && !s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 15.733f, 0.01f ), "AR-10 + 8x zoom: the next press after 0.3 s zooms out, the penalty is 15.7 (131.8 u/s)" );
 		AR10Sim r( 0.01f, 20, 90 );
 		r.state.fov = 40.0f;
 		r.Run( 1, IN_RELOAD );
