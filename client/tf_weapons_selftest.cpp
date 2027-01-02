@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_map_filter.h"
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_ballistics.h"
+#include "tf_armour.h"
 #include "weapons/tf_loadout.h"
 #include "weapons/tf_semiauto.h"
 #include "weapons/tf_weapon_assets.h"
@@ -2014,8 +2015,8 @@ static void TestM3Data( void )
 	Check( i19 && !strcmp( i19->name, "12gauge" ) && i18 && !strcmp( i18->name, "338mag" ), "tf_ammo::ById 19 -> 12gauge, 18 still 338mag" );
 
 	const tf_ballistics::BulletDef *d = tf_ballistics::GetBulletDef( BULLET_PLAYER_12GAUGE );
-	Check( d && d->baseDamage == 15 && d->falloff == tf_ballistics::Falloff::Linear && Near( d->fullDamageDistance, 590.0f )
-		&& Near( d->minDamageDistance, 1969.0f ) && d->minDamage == 1 && Near( d->maxDistance, 3000.0f ), "GetBulletDef 12GAUGE -> 15 / Linear / 590 / 1969 / 1 / 3000" );
+	Check( d && d->baseDamage == 38 && d->falloff == tf_ballistics::Falloff::Linear && Near( d->fullDamageDistance, 314.96f, 0.01f )
+		&& Near( d->minDamageDistance, 1969.0f ) && d->minDamage == 1 && Near( d->maxDistance, 3000.0f ), "P15dg.5 GetBulletDef 12GAUGE -> 38 / Linear / 314.96 / 1969 / 1 / 3000" );
 	Check( d && d->baseDamage == M3_PELLET_DAMAGE && Near( d->fullDamageDistance, M3_FULL_DAMAGE_DISTANCE ) && Near( d->minDamageDistance, M3_MIN_DAMAGE_DISTANCE )
 		&& d->minDamage == M3_MIN_PELLET_DAMAGE && Near( d->maxDistance, M3_DISTANCE ), "the 12GAUGE row equals the M3_* constants" );
 	Check( Near( 15.0f * 39.37f, 590.55f, 0.6f ) && Near( 50.0f * 39.37f, 1968.5f, 0.6f ), "590 and 1969 are 15 m and 50 m at 39.37 units per metre" );
@@ -2073,19 +2074,44 @@ static void TestXM1014( void )
 	Check( g.loaded == 7 && g.reserveAdded == 32, "ForNewWeapon XM1014: 7 + 32" );
 
 	const BulletDef *d = GetBulletDef( BULLET_PLAYER_12GAUGE_XM1014 ), *m = GetBulletDef( BULLET_PLAYER_12GAUGE );
-	Check( d && m && d->baseDamage == 12 && d->baseDamage < m->baseDamage && d->falloff == Falloff::Linear && Near( d->fullDamageDistance, 590.0f ) && Near( d->minDamageDistance, 1969.0f )
-		&& d->minDamage == 1 && Near( d->maxDistance, 3000.0f ), "GetBulletDef XM1014 -> 12 (below the M3's 15) / Linear / 590 / 1969 / 1 / 3000" );
-	Check( d && DamageAtDistance( *d, 0 ) == 12 && DamageAtDistance( *d, 590 ) == 12 && DamageAtDistance( *d, 1969 ) == 1 && DamageAtDistance( *d, 3000 ) == 1
-		&& DamageAtDistance( *d, 3000.5f ) == 0 && DamageAtDistance( *d, 5000 ) == 0, "XM1014 damage: 12 at 0 and 590 u, 1 at 1969 and 3000 u, 0 beyond" );
+	Check( d && m && d->baseDamage == 30 && d->baseDamage < m->baseDamage && d->falloff == Falloff::Linear && Near( d->fullDamageDistance, 314.96f, 0.01f ) && Near( d->minDamageDistance, 1969.0f )
+		&& d->minDamage == 1 && Near( d->maxDistance, 3000.0f ), "P15dg.5 GetBulletDef XM1014 -> 30 (below the M3's 38) / Linear / 314.96 / 1969 / 1 / 3000" );
+	Check( d && DamageAtDistance( *d, 0 ) == 30 && DamageAtDistance( *d, 314.96f ) == 30 && DamageAtDistance( *d, 590.55f ) == 25 && DamageAtDistance( *d, 1969 ) == 1 && DamageAtDistance( *d, 3000 ) == 1
+		&& DamageAtDistance( *d, 3000.5f ) == 0 && DamageAtDistance( *d, 5000 ) == 0, "P15dg.5 XM1014 damage: 30 at 0 and 314.96 u, 25 at 590.55 u, 1 at 1969 and 3000 u, 0 beyond" );
 	bool mono = d != NULL;
 	for( float u = 0.0f; d && u < 3000.0f; u += 10.0f )
-		mono = mono && DamageAtDistance( *d, u + 10.0f ) <= DamageAtDistance( *d, u ) && DamageAtDistance( *d, u ) <= 12 && DamageAtDistance( *d, u ) >= 1;
-	Check( mono, "XM1014 damage: never increases with distance, between 1 and 12 inside 3000 u" );
+		mono = mono && DamageAtDistance( *d, u + 10.0f ) <= DamageAtDistance( *d, u ) && DamageAtDistance( *d, u ) <= 30 && DamageAtDistance( *d, u ) >= 1;
+	Check( mono, "XM1014 damage: never increases with distance, between 1 and 30 inside 3000 u" );
 
 	const tf_armoury::ItemMap *it = tf_armoury::Find( 12 );
 	Check( it && !strcmp( it->classname, "weapon_xm1014" ) && !strcmp( tf_armoury::ModelFor( *it ), XM1014_P_MODEL ) && tf_armoury::At( 9 ).item == 9, "armoury: item 12 -> weapon_xm1014, the p_ model; At( 9 ) is still item 9" );
 	Check( tf_occlusion::MuzzleFlashType( WEAPON_XM1014 ) == tf_occlusion::MuzzleFlashType( WEAPON_M3 ) && tf_occlusion::MuzzleFlashType( WEAPON_XM1014 ) == 50, "muzzle flash: the XM1014 uses the shotgun flash (50)" );
 	Check( Near( tf_speed::SpeedFromPenalty( tf_speed::PenaltyFromWeight( XM1014_WEIGHT_KG )), tf_speed::SpeedFromPenalty( tf_speed::PenaltyFromWeight( 4.1f )), 0.01f ), "speed: 4.1 kg weight" );
+}
+
+// ---- P15dg.5: one shotgun pull kills an unarmoured target within 8 m (pure) ----
+
+static void TestShotgunOneShot( void )
+{
+	using namespace tf_ballistics;
+	const BulletDef *m3 = GetBulletDef( BULLET_PLAYER_12GAUGE ), *xm = GetBulletDef( BULLET_PLAYER_12GAUGE_XM1014 );
+	Check( m3 && xm && DamageAtDistance( *m3, 590.55f ) == 32 && DamageAtDistance( *xm, 590.55f ) == 25 && DamageAtDistance( *m3, 314.96f ) == 38 && DamageAtDistance( *xm, 314.96f ) == 30,
+		"P15dg.5: M3 / Serbu 38 at 8 m and 32 at 15 m, XM1014 30 at 8 m and 25 at 15 m" );
+	Check( m3 && xm && DamageAtDistance( *m3, 1969.0f ) == 1 && DamageAtDistance( *xm, 1969.0f ) == 1 && DamageAtDistance( *m3, 3000.0f ) == 1 && DamageAtDistance( *m3, 3000.5f ) == 0,
+		"P15dg.5: 1 per pellet from 50 m to 3000 u, nothing beyond" );
+	if( !m3 || !xm )
+		return;
+	const int d8m3 = DamageAtDistance( *m3, 8.0f * 39.37f ), d8xm = DamageAtDistance( *xm, 8.0f * 39.37f );
+	const int d15m3 = DamageAtDistance( *m3, 15.0f * 39.37f ), d15xm = DamageAtDistance( *xm, 15.0f * 39.37f );
+	Check( 6 * d8m3 >= 100 && 6 * d8xm >= 100, "P15dg.5: six chest pellets at 8 m kill 100 HP (M3 / Serbu and XM1014)" );
+	int minM3 = 0, minXm = 0;
+	while( minM3 * d8m3 < 100 ) minM3++;
+	while( minXm * d8xm < 100 ) minXm++;
+	Check( minM3 == 3 && minXm == 4, "P15dg.5: the fewest chest pellets to kill at 8 m: 3 (M3, Serbu) and 4 (XM1014)" );
+	Check( 3 * d15m3 < 100 && 3 * d15xm < 100 && 6 * d15m3 >= 100 && 2 * 3 * d15m3 >= 100 && 2 * 3 * d15xm >= 100, "P15dg.5: around 15 m three chest pellets do not kill (96 / 75), two pulls do" );
+	using tf_loadout_choice::ArmorKind;
+	const int kM3 = tf_armour::HitsToKill( (float)d8m3, 100.0f, 100.0f, ArmorKind::Kevlar, kHitChest, 1.0f ), kXm = tf_armour::HitsToKill( (float)d8xm, 100.0f, 100.0f, ArmorKind::Kevlar, kHitChest, 1.0f );
+	Check( kM3 == 6 && kXm > 6, "P15dg.5: through Kevlar 3 / 4 / 5 chest pellets never kill; six M3 chest pellets do (the accepted residual), six XM1014 chest pellets do not" );
 }
 
 // ---- P15ca.9: the Serbu Super-Shorty (Secondary-slot pump shotgun, 3 shells, no chamber, the M3's damage and 12-gauge carry) ----
@@ -2115,13 +2141,13 @@ static void TestSerbu( void )
 	Check( BulletForWeapon( WEAPON_SERBU, bulletS, pelS ) && BulletForWeapon( WEAPON_M3, bulletM, pelM ) && bulletS == BULLET_PLAYER_12GAUGE && bulletS == bulletM && pelS == 6 && pelS == pelM,
 		"Serbu BulletForWeapon: BULLET_PLAYER_12GAUGE x 6, the same row as the M3" );
 	const BulletDef *d = GetBulletDef( bulletS );
-	Check( d && d->baseDamage == 15 && d->falloff == Falloff::Linear && Near( d->fullDamageDistance, 590.0f ) && Near( d->minDamageDistance, 1969.0f ) && d->minDamage == 1 && Near( d->maxDistance, 3000.0f )
-		&& DamageAtDistance( *d, 0 ) == 15 && DamageAtDistance( *d, 590 ) == 15 && DamageAtDistance( *d, 1969 ) == 1 && DamageAtDistance( *d, 2000 ) == 1 && DamageAtDistance( *d, 3000 ) == 1
-		&& DamageAtDistance( *d, 3000.5f ) == 0, "Serbu damage (the M3 curve): 15 to 590 u, linear to 1 at 1969 u, 1 to 3000 u, nothing beyond" );
+	Check( d && d->baseDamage == 38 && d->falloff == Falloff::Linear && Near( d->fullDamageDistance, 314.96f, 0.01f ) && Near( d->minDamageDistance, 1969.0f ) && d->minDamage == 1 && Near( d->maxDistance, 3000.0f )
+		&& DamageAtDistance( *d, 0 ) == 38 && DamageAtDistance( *d, 314.96f ) == 38 && DamageAtDistance( *d, 1969 ) == 1 && DamageAtDistance( *d, 2000 ) == 1 && DamageAtDistance( *d, 3000 ) == 1
+		&& DamageAtDistance( *d, 3000.5f ) == 0, "Serbu damage (the M3 curve, P15dg.5): 38 to 314.96 u, linear to 1 at 1969 u, 1 to 3000 u, nothing beyond" );
 	bool mono = d != NULL;
-	for( float u = 590.0f; d && u < 1969.0f; u += 10.0f )
-		mono = mono && DamageAtDistance( *d, u + 10.0f ) <= DamageAtDistance( *d, u ) && DamageAtDistance( *d, u ) >= 1 && DamageAtDistance( *d, u ) <= 15;
-	Check( mono, "Serbu damage: never increases with distance between 590 and 1969 u" );
+	for( float u = 315.0f; d && u < 1969.0f; u += 10.0f )
+		mono = mono && DamageAtDistance( *d, u + 10.0f ) <= DamageAtDistance( *d, u ) && DamageAtDistance( *d, u ) >= 1 && DamageAtDistance( *d, u ) <= 38;
+	Check( mono, "Serbu damage: never increases with distance between 315 and 1969 u" );
 
 	// carry: the M3's, on the shared 12-gauge pool
 	const tf_ammo::AmmoType *a = tf_ammo::ByName( SERBU_AMMO );
@@ -3068,37 +3094,37 @@ static void TestM3Damage( void )
 		return;
 	}
 	using tf_ballistics::DamageAtDistance;
-	Check( DamageAtDistance( *d, 0 ) == 15 && DamageAtDistance( *d, -10 ) == 15, "M3 damage: 0 and a negative distance -> 15" );
-	Check( DamageAtDistance( *d, 197 ) == 15 && DamageAtDistance( *d, 590 ) == 15, "M3 damage: 5 m (197) and 15 m (590) -> 15" );
-	Check( DamageAtDistance( *d, 787 ) == 13 && DamageAtDistance( *d, 984 ) == 11, "M3 damage: 20 m -> 13, 25 m -> 11" );
-	Check( DamageAtDistance( *d, 1279.5f ) == 8, "M3 damage: 32.5 m -> 8" );
-	Check( DamageAtDistance( *d, 1575 ) == 5 && DamageAtDistance( *d, 1772 ) == 3, "M3 damage: 40 m -> 5, 45 m -> 3" );
+	Check( DamageAtDistance( *d, 0 ) == 38 && DamageAtDistance( *d, -10 ) == 38, "M3 damage (P15dg.5): 0 and a negative distance -> 38" );
+	Check( DamageAtDistance( *d, 197 ) == 38 && DamageAtDistance( *d, 314.96f ) == 38 && DamageAtDistance( *d, 590 ) == 32, "M3 damage: 5 m (197) and 8 m (315) -> 38, 15 m (590) -> 32" );
+	Check( DamageAtDistance( *d, 787 ) == 27 && DamageAtDistance( *d, 984 ) == 23, "M3 damage: 20 m -> 27, 25 m -> 23" );
+	Check( DamageAtDistance( *d, 1279.5f ) == 16, "M3 damage: 32.5 m -> 16" );
+	Check( DamageAtDistance( *d, 1575 ) == 10 && DamageAtDistance( *d, 1772 ) == 5, "M3 damage: 40 m -> 10, 45 m -> 5" );
 	Check( DamageAtDistance( *d, 1969 ) == 1 && DamageAtDistance( *d, 2362 ) == 1 && DamageAtDistance( *d, 3000 ) == 1, "M3 damage: 50 m, 60 m and 3000 u -> 1" );
 	Check( DamageAtDistance( *d, 3000.5f ) == 0 && DamageAtDistance( *d, 5000 ) == 0, "M3 damage: beyond 3000 units -> 0 (nothing)" );
-	Check( DamageAtDistance( *d, 590.5f ) == 15 && DamageAtDistance( *d, 591 ) == 15 && DamageAtDistance( *d, 1968.5f ) == 1, "M3 damage: the ends of the slope round to 15 and 1" );
+	Check( DamageAtDistance( *d, 314.96f ) == 38 && DamageAtDistance( *d, 315.5f ) == 38 && DamageAtDistance( *d, 1968.5f ) == 1, "M3 damage: the ends of the slope round to 38 and 1" );
 	bool mono = true, bounded = true;
-	int prev = 15;
+	int prev = 38;
 	for( int dist = 0; dist <= 3000; dist += 10 )
 	{
 		const int v = DamageAtDistance( *d, (float)dist );
 		if( v > prev )
 			mono = false;
-		if( v > 15 || v < 1 )
+		if( v > 38 || v < 1 )
 			bounded = false;
 		prev = v;
 	}
 	Check( mono, "M3 damage: never increases with distance (0..3000 step 10)" );
-	Check( bounded, "M3 damage: never above 15 and never below 1 inside 3000" );
+	Check( bounded, "M3 damage: never above 38 and never below 1 inside 3000" );
 
 	int six = 0;
 	for( int i = 0; i < M3_PELLETS; i++ )
 		six += DamageAtDistance( *d, 0 );
-	Check( six == 90, "six body pellets at point blank = 90" );
-	Check( (int)( 15 * tf_ballistics::PlayerHitgroupMultiplier( tf_ballistics::kHitHead )) == 60 && (int)( 15 * tf_ballistics::PlayerHitgroupMultiplier( tf_ballistics::kHitStomach )) == 18
-		&& (int)( 15 * tf_ballistics::PlayerHitgroupMultiplier( tf_ballistics::kHitLeftLeg )) == 11, "M3 damage: head 60, stomach 18, leg 11 per pellet at point blank" );
+	Check( six == 228, "six body pellets at point blank = 228" );
+	Check( (int)( 38 * tf_ballistics::PlayerHitgroupMultiplier( tf_ballistics::kHitHead )) == 152 && (int)( 38 * tf_ballistics::PlayerHitgroupMultiplier( tf_ballistics::kHitStomach )) == 47
+		&& (int)( 38 * tf_ballistics::PlayerHitgroupMultiplier( tf_ballistics::kHitLeftLeg )) == 28, "M3 damage: head 152, stomach 47, leg 28 per pellet at point blank" );
 	// the distance test the design asks for (criterion 4): logged so the run keeps the numbers
 	const float meters[] = { 5.0f, 15.0f, 32.5f, 50.0f, 60.0f };
-	const int expect[] = { 15, 15, 8, 1, 1 };
+	const int expect[] = { 38, 32, 16, 1, 1 };
 	bool curve = true;
 	for( int i = 0; i < 5; i++ )
 	{
@@ -3108,7 +3134,7 @@ static void TestM3Damage( void )
 		if( dmg != expect[i] )
 			curve = false;
 	}
-	Check( curve, "M3 damage at 5 / 15 / 32.5 / 50 / 60 m (x 39.37) -> 15 / 15 / 8 / 1 / 1" );
+	Check( curve, "M3 damage at 5 / 15 / 32.5 / 50 / 60 m (x 39.37) -> 38 / 32 / 16 / 1 / 1" );
 }
 
 static void TestPelletSeeds( void )
@@ -5005,6 +5031,7 @@ static void WeaponsSelfTest_f( void )
 	TestM3Damage();
 	TestXM1014();
 	TestSerbu();	// P15ca.9
+	TestShotgunOneShot();	// P15dg.5
 	TestGlock18();
 	TestAK47();	// P14v
 	TestMac10();	// P14w

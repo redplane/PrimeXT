@@ -65,8 +65,9 @@ const BulletDef kDefs[] = {
 	{ BULLET_PLAYER_57MM, 21, 0.885f, 8192.0f, "P90 5.7x28" },
 	// Dragunov (P13d, [human] "damage should be the same as g3sg1"): [RGD] weapons.h:1015-1016 G3SG1_DAMAGE 80, G3SG1_RANGE_MODIFER 0.98, wpn_g3sg1.cpp:168 distance 8192 (penetration 3 is not modelled)
 	{ BULLET_PLAYER_762NATO_DRAGUNOV, 80, 0.98f, 8192.0f, "Dragunov 7.62" },
-	{ BULLET_PLAYER_12GAUGE, 15, 1.0f, 3000.0f, "M3 12-gauge pellet", Falloff::Linear, 590.0f, 1969.0f, 1 },
-	// XM1014 12-gauge pellet (P14l, human Q6): floor( 0.8 x the M3 pellet damage ) = 12, the M3 curve (12 up to 15 m, linear to 1 HP at 50 m, 1 HP to 3000 u, nothing beyond)
+	// M3 / Serbu 12-gauge pellet (P15dg.5, human 2027-01-03): 38 up to 8 m, linear to 1 HP at 50 m, 1 HP to 3000 u, nothing beyond
+	{ BULLET_PLAYER_12GAUGE, M3_PELLET_DAMAGE, 1.0f, M3_DISTANCE, "M3 12-gauge pellet", Falloff::Linear, M3_FULL_DAMAGE_DISTANCE, M3_MIN_DAMAGE_DISTANCE, M3_MIN_PELLET_DAMAGE },
+	// XM1014 12-gauge pellet (P14l, human Q6): 12 x 2.5 = 30 since P15dg.5, the M3 curve (30 up to 8 m, linear to 1 HP at 50 m, 1 HP to 3000 u, nothing beyond)
 	{ BULLET_PLAYER_12GAUGE_XM1014, XM1014_PELLET_DAMAGE, 1.0f, XM1014_DISTANCE, "XM1014 12-gauge pellet", Falloff::Linear, XM1014_FULL_DAMAGE_DISTANCE, XM1014_MIN_DAMAGE_DISTANCE, XM1014_MIN_PELLET_DAMAGE },
 	// Glock 18 9x19mm (P15bw.1, [human] 2026-12-16: 28 like the Glock 17; CS 25 + 10 % = 27.5 set to the whole number 28; [RGD] weapons.h:1062 range modifier 0.75, wpn_glock18.cpp distance 8192 (penetration 1 is not modelled)
 	{ BULLET_PLAYER_9MM_GLOCK18, GLOCK18_DAMAGE, GLOCK18_RANGE_MODIFIER, GLOCK18_DISTANCE, "Glock 18 9x19mm" },

@@ -36,10 +36,10 @@ the Free Software Foundation, either version 3 of the License, or
 #define XM1014_PELLETS			6	// [RGD] wpn_xm1014.cpp:130
 #define XM1014_CYCLE_TIME		0.25f	// [RGD] wpn_xm1014.cpp:161
 #define XM1014_DISTANCE			M3_DISTANCE	// 3000 u, the M3 curve (CS traces 3048 u)
-#define XM1014_PELLET_DAMAGE		( M3_PELLET_DAMAGE * 4 / 5 )	// [human] Q6: floor( 0.8 x the M3 pellet damage ) = 12 (integer arithmetic floors)
-static_assert( XM1014_PELLET_DAMAGE == 12, "P14l Q6: floor( 0.8 x 15 ) = 12" );
+#define XM1014_PELLET_DAMAGE		30	// [human] 2027-01-03 P15dg.5: 12 x 2.5 (= floor( 0.8 x 38 ))
+static_assert( XM1014_PELLET_DAMAGE == 30 && XM1014_PELLET_DAMAGE < M3_PELLET_DAMAGE, "P15dg.5: 12 x 2.5 = 30, still below the M3" );
 #define XM1014_MIN_PELLET_DAMAGE	M3_MIN_PELLET_DAMAGE
-#define XM1014_FULL_DAMAGE_DISTANCE	M3_FULL_DAMAGE_DISTANCE	// 590 u (15 m)
+#define XM1014_FULL_DAMAGE_DISTANCE	M3_FULL_DAMAGE_DISTANCE	// 314.96 u (8 m, P15dg.5)
 #define XM1014_MIN_DAMAGE_DISTANCE	M3_MIN_DAMAGE_DISTANCE	// 1969 u (50 m)
 #define XM1014_DRY_DELAY		0.2f
 #define XM1014_PUNCH_MIN		3	// [RGD] wpn_xm1014.cpp:173-180, on the ground
