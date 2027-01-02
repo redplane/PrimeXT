@@ -29,6 +29,7 @@ CHKUSPWeaponContext::CHKUSPWeaponContext( std::unique_ptr<IWeaponLayer> &&layer 
 {
 	m_iDefaultAmmo = HKUSP_DEFAULT_GIVE;
 	m_iId = WEAPON_HKUSP;
+	SetAccuracy( HKUSP_MAX_ACCURACY, HKUSP_MIN_ACCURACY, HKUSP_ACCURACY_DROP, HKUSP_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	m_usFireHKUSP = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "hkusp" ));
 }
 
@@ -100,7 +101,7 @@ void CHKUSPWeaponContext::PrimaryAttack()
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
 
-	const float flSpread = ConsumeShotSpread( tf_accuracy::FireMode::Primary );
+	const float flSpread = ConsumeShotSpread();
 	// distance 4096, one hit (no wall penetration). [RGD] wpn_usp.cpp USPFire FireBullets3( ..., 4096, 1, ... )
 	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, 4096, flSpread, BULLET_PLAYER_45ACP, seed );
 	NoteShotResult( vecDir );

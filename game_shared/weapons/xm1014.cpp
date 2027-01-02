@@ -33,6 +33,7 @@ CXM1014WeaponContext::CXM1014WeaponContext( std::unique_ptr<IWeaponLayer> &&laye
 {
 	m_iDefaultAmmo = XM1014_DEFAULT_GIVE;	// P12m: the new-weapon grant is this full magazine plus XM1014_DEFAULT_CARRY reserve
 	m_iId = WEAPON_XM1014;
+	SetAccuracy( XM1014_MAX_ACCURACY, XM1014_MIN_ACCURACY, XM1014_ACCURACY_DROP, XM1014_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	m_usFireXM1014 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "xm1014" ));
 }
 
@@ -208,7 +209,7 @@ void CXM1014WeaponContext::Reload()
 	if( !CanAttack( m_flNextSecondaryAttack ))
 		return;
 
-	ResetAccuracy( "reload" );
+	RefreshAccuracy( "reload" );
 	m_fReloadInterrupt = 0;
 	m_fReloadFromEmpty = Clip() == 0 ? 1 : 0;	// P15ak: latched before the start animation
 	const Timing t = ReloadTiming();
@@ -273,7 +274,7 @@ void CXM1014WeaponContext::PrimaryAttack()
 	}
 
 	// P12i: Semi, one shot per click: the base class latches the trigger after every attack, so a held Fire does not repeat (CS repeats it)
-	const float flSpread = ConsumeShotSpread( tf_accuracy::FireMode::Primary );
+	const float flAimError = ConsumeShotSpread();	// P15dg.2 (R7): the accuracy is an aim error of the whole pattern; the pellet cone is the weapon's fixed one
 	SetClip( Clip() - 1 );
 #ifndef CLIENT_DLL
 	ALERT( at_aiconsole, "TFSHOT fire xm1014 clip=%d p=%d\n", Clip(), m_pLayer->GetWeaponEntity()->m_pPlayer->entindex() );
@@ -291,9 +292,9 @@ void CXM1014WeaponContext::PrimaryAttack()
 #endif
 
 	Vector vecSrc = m_pLayer->GetGunPosition();
-	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
+	matrix3x3 aimMatrix = AimWithError( m_pLayer->GetCameraOrientation(), flAimError, seed );	// no autoaim (CS has none); the turned matrix also drives the fire event, so decals and tracers follow the same pattern
 
-	Vector vecDir = m_pLayer->FireBullets( XM1014_PELLETS, vecSrc, aimMatrix, XM1014_DISTANCE, flSpread, BULLET_PLAYER_12GAUGE_XM1014, seed );
+	Vector vecDir = m_pLayer->FireBullets( XM1014_PELLETS, vecSrc, aimMatrix, XM1014_DISTANCE, tf_accuracy::PatternFor( m_iId )->cone, BULLET_PLAYER_12GAUGE_XM1014, seed );
 	NoteShotResult( vecDir );
 
 	m_flNextPrimaryAttack = GetNextPrimaryAttackDelay( XM1014_CYCLE_TIME );

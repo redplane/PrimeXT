@@ -2506,15 +2506,11 @@ void CBasePlayer::UpdateWeaponTimers()
 				if (gun && ctx->UsePredicting())
 				{
 					CBasePlayerGun *gunCtx = ctx->AsGun();	// P15az.4: the accuracy state, the shoot-animation block and the burst timer are gun-only
-					if (gunCtx)
-					{
-						tf_accuracy::AdvanceSustained(gunCtx->GetSustained(), gunCtx->m_accuracy, gpGlobals->frametime, gunCtx->GetAccuracyMovement());	// P12u: before AdvanceAge (uses the age)
-						tf_accuracy::AdvanceAge(gunCtx->m_accuracy, gpGlobals->frametime);	// P10a
-					}
 					ctx->m_flNextPrimaryAttack = std::max(ctx->m_flNextPrimaryAttack - gpGlobals->frametime, -1.0f);
 					ctx->m_flNextSecondaryAttack = std::max(ctx->m_flNextSecondaryAttack - gpGlobals->frametime, -0.001f);
 					if (gunCtx)
 					{
+						gunCtx->AdvanceAccuracy(gpGlobals->frametime);	// P15dg.2 R4: after this step's m_flNextPrimaryAttack countdown (the part of the step after the gun was ready restores)
 						gunCtx->m_flShootAnimEnd = std::max(gunCtx->m_flShootAnimEnd - gpGlobals->frametime, -0.001f);	// P12i
 						gunCtx->m_flBurstNext = std::max(gunCtx->m_flBurstNext - gpGlobals->frametime, -0.001f);	// P12o
 					}

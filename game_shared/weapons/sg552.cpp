@@ -45,8 +45,8 @@ CSG552WeaponContext::CSG552WeaponContext( std::unique_ptr<IWeaponLayer> &&layer 
 {
 	m_iDefaultAmmo = SG552_DEFAULT_GIVE;
 	m_iId = WEAPON_SG552;
+	SetAccuracy( SG552_MAX_ACCURACY, SG552_MIN_ACCURACY, SG552_ACCURACY_DROP, SG552_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	PrecacheMountZoom();	// P15db.5: the ACOG's zoom click event
-	// sustained-fire accuracy: the defaults (1 %, 70 %, 1.5 s), no override named, so no SetSustainedAccuracy call
 	m_usFireSG552 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "sg552" ));
 }
 
@@ -130,7 +130,7 @@ void CSG552WeaponContext::FireRound( bool first )
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
 
-	const float flSpread = first ? ConsumeShotSpread( tf_accuracy::ModeForTrigger( *AccuracyProfile(), GetTriggerMode())) : BurstRoundSpread();
+	const float flSpread = first ? ConsumeShotSpread() : BurstRoundSpread();
 	// damage 33, range modifier 0.955, distance 8192, one hit (no wall penetration). [RGD] weapons.h, wpn_sg552.cpp
 	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, SG552_DISTANCE, flSpread, BULLET_PLAYER_556_SG552, seed );
 	if( first )

@@ -45,7 +45,7 @@ CP90WeaponContext::CP90WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
 {
 	m_iDefaultAmmo = P90_DEFAULT_GIVE;
 	m_iId = WEAPON_P90;
-	// sustained-fire accuracy: the defaults (drop 1 %, min 70 %, stable 1.5 s), no override named by the human (design D8)
+	SetAccuracy( P90_MAX_ACCURACY, P90_MIN_ACCURACY, P90_ACCURACY_DROP, P90_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	m_usFireP90 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "p90" ));
 }
 
@@ -116,7 +116,7 @@ void CP90WeaponContext::PrimaryAttack()
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
 
-	const float flSpread = ConsumeShotSpread( tf_accuracy::FireMode::Primary );
+	const float flSpread = ConsumeShotSpread();
 	// damage 21, range modifier 0.885, distance 8192, one hit (no wall penetration). [RGD] weapons.h:1564-1565, wpn_p90.cpp:133
 	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, P90_DISTANCE, flSpread, BULLET_PLAYER_57MM, seed );
 	NoteShotResult( vecDir );

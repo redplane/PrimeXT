@@ -202,8 +202,8 @@ void TestMeterContext( void )
 	s.w->GetItemInfo( &ii );
 	Check( ii.iSlot == 0 && ii.iPosition == 13 && ii.iMaxClip == WEAPON_NOCLIP && !ii.pszAmmo1 && ii.iMaxAmmo1 == -1 && ii.iId == WEAPON_TF_METER && ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) && ii.iWeight == 0,
 		"P15ae meter: Primary slot (key 1), position 13, no clip, no ammo, select-on-empty" );
-	Check( s.w->IsUseable() && s.w->UsesNamedAnims() && s.w->WeightKg() == 0.0f && !s.w->AccuracyProfile() && !s.w->EjectsShells() && !strcmp( s.w->PlayerWeaponModel(), AR10_P_MODEL ) && s.w->m_iMinRateOfFire == 0 && s.w->m_iMaxRateOfFire == 0,
-		"P15ae meter: always useable, the named animation set, 0 kg, no accuracy profile, no shells, no rate of fire range, the AR-10 p_ model" );
+	Check( s.w->IsUseable() && s.w->UsesNamedAnims() && s.w->WeightKg() == 0.0f && !s.w->HasAccuracy() && !s.w->EjectsShells() && !strcmp( s.w->PlayerWeaponModel(), AR10_P_MODEL ) && s.w->m_iMinRateOfFire == 0 && s.w->m_iMaxRateOfFire == 0,
+		"P15ae meter: always useable, the named animation set, 0 kg, no accuracy row, no shells, no rate of fire range, the AR-10 p_ model" );
 	s.w->Deploy();
 	s.Run( 300, 0 );
 	Check( s.Run( 100, IN_ATTACK ) == 1, "P15ae meter: Fire held 1 s -> exactly 1 click (semi)" );

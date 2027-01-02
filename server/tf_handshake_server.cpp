@@ -23,8 +23,8 @@ namespace tf_handshake_server
 namespace
 {
 cvar_t g_format = { "sv_tf_handshake", "1", FCVAR_SERVER | FCVAR_UNLOGGED };
-cvar_t g_version = { "sv_tf_version", "1.1.0", FCVAR_SERVER | FCVAR_UNLOGGED };
-cvar_t g_min = { "sv_tf_client_min", "1.1.0", FCVAR_SERVER | FCVAR_UNLOGGED };
+cvar_t g_version = { "sv_tf_version", "1.2.0", FCVAR_SERVER | FCVAR_UNLOGGED };
+cvar_t g_min = { "sv_tf_client_min", "1.2.0", FCVAR_SERVER | FCVAR_UNLOGGED };
 cvar_t g_below = { "sv_tf_client_below", "2.0.0", FCVAR_SERVER | FCVAR_UNLOGGED };
 cvar_t g_gameplay = { "sv_tf_gameplay", "Deathmatch", FCVAR_SERVER | FCVAR_UNLOGGED };
 cvar_t g_ghost = { "sv_tf_ghost", "0", FCVAR_SERVER | FCVAR_UNLOGGED };	// P15cf.2: optional, "1" in a Ghost match

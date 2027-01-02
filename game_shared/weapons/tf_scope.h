@@ -22,8 +22,7 @@ struct ScopeDef
 	bool hideViewModelZoomed;	// the v_ model is not drawn while zoomed (human requirement)
 	bool resumeAfterShot;		// fire unzooms; re-zoom when the next shot is allowed (CS m_bResumeZoom, OQ-W2)
 	float blurTapPx;		// moving blur: pixels per gaussian tap at 1080 lines (OQ-W7)
-	// P12q, appended (the AWP initializer and the P11o self-test stay valid)
-	bool zoomSelectsTier;		// AccuracyMode: zoomed -> Primary, else Secondary (snipers); false = the weapon chooses its own tier (AUG: by firing mode)
+	// P12q, appended (P15dg.2: the zoomSelectsTier flag is gone: the zoom reaches the accuracy model through the optic's bonus, not a tier)
 	const char *reticleSprite;	// "sprites/weapons/<code>/scope_<code>.spr", decoded by the overlay
 	const char *zoomSound;		// TF_WEAPON_SOUND( code, "zoom" ), played by events/scopezoom.sc
 	// P15df.1, appended (every earlier initializer stays valid: a missing trailing member is 0)
@@ -65,16 +64,10 @@ const ScopeDef *ItemScope( tf_weapon_attach::ItemId item );	// P15de.1: the opti
 constexpr tf_accuracy::Optic kOwnScopeOptic = { 10.0f, 0.20f };
 tf_accuracy::Optic OpticFor( int weaponId, tf_weapon_attach::ItemId item );	// own row -> kOwnScopeOptic; else the item's row (ACOG 10 / 20 %, 8x 15 / 30 %, 16x 20 / 40 %); else kNoOptic
 bool IsBoltActionMount( int weaponId );			// P15de.1: the AWP and the Scout (no scope row, the bolt-action optic rules): a zoomed shot drops the zoom until the bolt is over
-bool IsZoomTierMount( int weaponId );			// P15df.2 / P15df.3: the AWP, the Scout, the AR-10 and the Dragunov: no scope row; the mounted optic's zoom selects the accuracy tier
-bool TierFollowsZoom( int weaponId, tf_weapon_attach::ItemId item );	// zoomed -> Primary tier, else Secondary: the own row's flag, or a zoom-tier gun (AWP, Scout, AR-10) with any optic
 bool ResumesAfterShot( int weaponId, tf_weapon_attach::ItemId item );	// the own row's flag; P15de.2: a bolt action (AWP, Scout) with any optic; else false (the zoom stays while firing)
-tf_accuracy::FireMode AccuracyModeFor( int weaponId, tf_weapon_attach::ItemId item, bool secondaryHeld, bool zoomed );
 int Count( void );					// P12q: rows
 const ScopeDef &At( int index );			// P12q: 0 <= index < Count()
 bool IsValidRow( const ScopeDef &s );			// 0 < zoomFov < 90, blurTapPx > 0, hideViewModelZoomed, reticleSprite and zoomSound non-empty, zoomFov2 0 or 0 < zoomFov2 < zoomFov
-tf_accuracy::FireMode AccuracyMode( int weaponId, bool secondaryHeld, bool zoomed );
-	// a scoped weapon whose row has zoomSelectsTier: zoomed -> Primary (scoped tiers), else Secondary (unscoped tiers);
-	// any other weapon (no row, or zoomSelectsTier false): secondaryHeld ? Secondary : Primary (today's rule, unchanged)
 #ifdef TF_DEV_TESTS
 void DevSetScopeOverride( int weaponId, const ScopeDef *row );	// dev only: a row for any weapon id at run time; nullptr clears
 #endif

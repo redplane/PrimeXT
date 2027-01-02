@@ -29,8 +29,8 @@ CP228WeaponContext::CP228WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) 
 {
 	m_iDefaultAmmo = P228_DEFAULT_GIVE;
 	m_iId = WEAPON_P228;
+	SetAccuracy( P228_MAX_ACCURACY, P228_MIN_ACCURACY, P228_ACCURACY_DROP, P228_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	m_usFireP228 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "p228" ));
-	// sustained-fire accuracy: the defaults (1 %, 70 %, 1.5 s); no override is named for the P228, so no SetSustainedAccuracy call
 }
 
 int CP228WeaponContext::GetItemInfo( ItemInfo *p ) const
@@ -101,7 +101,7 @@ void CP228WeaponContext::PrimaryAttack()
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
 
-	const float flSpread = ConsumeShotSpread( tf_accuracy::FireMode::Primary );
+	const float flSpread = ConsumeShotSpread();
 	// distance 4096, one hit (no wall penetration). [RGD] wpn_p228.cpp :160 FireBullets3( ..., 4096, 1, ... )
 	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, P228_DISTANCE, flSpread, BULLET_PLAYER_357SIG_P228, seed );
 	NoteShotResult( vecDir );

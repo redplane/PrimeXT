@@ -188,17 +188,17 @@ void TestCheckClient( void )
 {
 	const tf_version::Range r = tf_version::BuildRange();
 	char reason[128];
-	Check( CheckClient( "1.1.0", r ) == Verdict::Accepted && RefuseReason( Verdict::Accepted, "1.1.0", r, reason, sizeof( reason )) == 0 && reason[0] == '\0', "CheckClient: 1.1.0 is accepted, the reason is empty" );
+	Check( CheckClient( "1.2.0", r ) == Verdict::Accepted && RefuseReason( Verdict::Accepted, "1.2.0", r, reason, sizeof( reason )) == 0 && reason[0] == '\0', "CheckClient: 1.2.0 is accepted, the reason is empty" );
 	Check( CheckClient( "0.9.0", r ) == Verdict::TooOld && RefuseReason( Verdict::TooOld, "0.9.0", r, reason, sizeof( reason )) > 0
-		&& !strcmp( reason, "Your Tactical Force 0.9.0 is too old for this server (it accepts 1.1.0 to below 2.0.0)." ), "RefuseReason: the too-old text names both versions" );
+		&& !strcmp( reason, "Your Tactical Force 0.9.0 is too old for this server (it accepts 1.2.0 to below 2.0.0)." ), "RefuseReason: the too-old text names both versions" );
 	Check( CheckClient( "1.0.0", r ) == Verdict::TooOld && RefuseReason( Verdict::TooOld, "1.0.0", r, reason, sizeof( reason )) > 0
-		&& !strcmp( reason, "Your Tactical Force 1.0.0 is too old for this server (it accepts 1.1.0 to below 2.0.0)." ), "RefuseReason: a 1.0.0 client (built before P15dc) is refused with the existing text (P15dc.2)" );
+		&& !strcmp( reason, "Your Tactical Force 1.0.0 is too old for this server (it accepts 1.2.0 to below 2.0.0)." ), "RefuseReason: a 1.0.0 client (built before P15dc) is refused with the existing text (P15dc.2)" );
 	Check( CheckClient( "2.0.0", r ) == Verdict::TooNew && RefuseReason( Verdict::TooNew, "2.0.0", r, reason, sizeof( reason )) > 0
-		&& !strcmp( reason, "Your Tactical Force 2.0.0 is too new for this server (it accepts 1.1.0 to below 2.0.0)." ), "RefuseReason: the too-new text names both versions" );
+		&& !strcmp( reason, "Your Tactical Force 2.0.0 is too new for this server (it accepts 1.2.0 to below 2.0.0)." ), "RefuseReason: the too-new text names both versions" );
 	bool none = true;
 	for( const char *v : { "", "abc", "1.0", "1.0.0-beta" } )
 		none = none && CheckClient( v, r ) == Verdict::Malformed && RefuseReason( Verdict::Malformed, v, r, reason, sizeof( reason )) > 0
-			&& !strcmp( reason, "This server accepts Tactical Force 1.1.0 to below 2.0.0; your game sent no Tactical Force version." );
+			&& !strcmp( reason, "This server accepts Tactical Force 1.2.0 to below 2.0.0; your game sent no Tactical Force version." );
 	Check( none && CheckClient( nullptr, r ) == Verdict::Malformed, "RefuseReason: no or malformed version gets the no-version text" );
 	const tf_version::Range big = { { 65535, 65535, 65535 }, { 65535, 65535, 65535 } };
 	bool fits = true;

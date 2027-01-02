@@ -418,13 +418,11 @@ int CHudCrosshair::DrawBody( float flTime )
 	const float fovY = tr.mainFovY > 1.0f ? tr.mainFovY : FovYFallback( gHUD.m_iFOV ? (float)gHUD.m_iFOV : 90.0f );
 
 	// spread in tangent units, then pixels (480-line units for the gap)
-	const tf_accuracy::Movement still = { true, false, 0.0f };
 	float spread = 0.0f, restSpread = 0.0f;
-	if( sample.profile )
+	if( sample.acc )
 	{
-		tf_accuracy::State reset;
-		tf_accuracy::ResetState( *sample.profile, reset );
-		restSpread = tf_accuracy::NextSpread( *sample.profile, tf_accuracy::FireMode::Primary, reset, still );
+		// P15dg.2: the rest reference (the line length and the Range anchor) is the best standing value: the cap without the optic minus the standing margin
+		restSpread = tf_accuracy::SpreadForPercent( tf_accuracy::Cap( *sample.acc, tf_accuracy::kNoOptic, false ) - tf_accuracy::kStandingMargin );
 		spread = st.dynamic ? LocalNextSpread( sample, now ) : restSpread;
 	}
 	const float spreadPx = SpreadToPixels( spread, fovY, H );
@@ -434,14 +432,16 @@ int CHudCrosshair::DrawBody( float flTime )
 	const bool detected = DetectShot( p->tracker, sample );
 	FrameIn fi;
 	fi.st = st;
-	fi.hasProfile = sample.profile != NULL;
+	fi.hasAccuracy = sample.acc != NULL;
 	fi.spreadPx = FiniteOr( spreadPx, 0.0f );
 	fi.restPx = FiniteOr( restPx, 0.0f );
 	fi.movement = sample.movement;
 	fi.shot = st.dynamic && detected;
 	fi.dt = dt;
 	fi.scale = s;
-	fi.gapModel = sample.profile ? sample.profile->crosshair : tf_accuracy::CrosshairParams{};
+	const tf_accuracy::ShotgunPattern *pattern = sample.acc ? tf_accuracy::PatternFor( sample.weaponId ) : NULL;
+	fi.gapModel = pattern ? pattern->crosshair : tf_accuracy::CrosshairParams{};
+	fi.aimPx = fi.spreadPx;	// the Range model adds the aim error's gap
 	FrameOut fo;
 	StepFrame( p->fs, fi, fo );
 	if( !FrameIsValid( fo, ScreenWidth, H ))
@@ -465,7 +465,7 @@ int CHudCrosshair::DrawBody( float flTime )
 
 	if( p->cDebug && p->cDebug->value >= 4.0f )	// P12l: per-frame trace of what is drawn
 		gEngfuncs.Con_DPrintf( "TFCROSS frame t=%.3f have=%d profile=%d moving=%.0f air=%d spread=%.5f px=%.2f gapPx=%d len=%d r=%.2f alpha=%.1f outline=%d shot=%d fovY=%.2f H=%d gm=%s ratio=%.3f\n",
-			now, have ? 1 : 0, sample.profile ? 1 : 0, sample.movement.speed2D, sample.movement.onGround ? 0 : 1, spread, spreadPx, fo.gapPx, fo.len, fo.radius, fo.alpha, fo.outline ? 1 : 0, detected ? 1 : 0, fovY, H,
+			now, have ? 1 : 0, sample.acc ? 1 : 0, sample.movement.speed2D, sample.movement.onGround ? 0 : 1, spread, spreadPx, fo.gapPx, fo.len, fo.radius, fo.alpha, fo.outline ? 1 : 0, detected ? 1 : 0, fovY, H,
 			fi.gapModel.gap == tf_accuracy::CrosshairGap::Range ? "range" : "spread", fi.restPx > 0.0f ? fi.spreadPx / fi.restPx : 1.0f );
 
 	// textures: baked for the alpha setting, rebuilt only when it changes

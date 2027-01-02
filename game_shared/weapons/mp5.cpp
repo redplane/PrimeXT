@@ -45,8 +45,8 @@ CMP5WeaponContext::CMP5WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
 {
 	m_iDefaultAmmo = MP5_DEFAULT_GIVE;
 	m_iId = WEAPON_MP5NAVY;
+	SetAccuracy( MP5_MAX_ACCURACY, MP5_MIN_ACCURACY, MP5_ACCURACY_DROP, MP5_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	PrecacheMountZoom();	// P15db.5: the ACOG's zoom click event
-	// sustained-fire accuracy: the defaults (1 % per round, 70 %, 1.5 s), no override named, so no SetSustainedAccuracy call
 	m_usFireMP5 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "mp5" ));
 }
 
@@ -130,7 +130,7 @@ void CMP5WeaponContext::FireRound( bool first )
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
 
-	const float flSpread = first ? ConsumeShotSpread( tf_accuracy::ModeForTrigger( *AccuracyProfile(), GetTriggerMode())) : BurstRoundSpread();
+	const float flSpread = first ? ConsumeShotSpread() : BurstRoundSpread();
 	// damage 26, range modifier 0.84, distance 8192, one hit (no wall penetration). [RGD] weapons.h:596-597, wpn_mp5navy.cpp:123
 	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, MP5_DISTANCE, flSpread, BULLET_PLAYER_9MM_MP5, seed );
 	if( first )

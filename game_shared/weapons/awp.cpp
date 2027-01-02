@@ -34,6 +34,7 @@ CAWPWeaponContext::CAWPWeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
 {
 	m_iDefaultAmmo = AWP_DEFAULT_GIVE;
 	m_iId = WEAPON_AWP;
+	SetAccuracy( AWP_MAX_ACCURACY, AWP_MIN_ACCURACY, AWP_ACCURACY_DROP, AWP_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	m_usFireAWP = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "awp" ));
 }
 
@@ -175,10 +176,9 @@ void CAWPWeaponContext::PrimaryAttack()
 
 	m_fTriggerLatched = tf_semiauto::NextTriggerLatch( m_fTriggerLatched, true, true );
 
-	// P15dd.3: a Default AWP fires the unzoomed tiers (75 %); zoomed with either optic the zoomed tiers (85 %, P15de.1 R3). The mode is taken BEFORE the 8x unzoom
+	// P15dg.2: the zoom reaches the accuracy model through the optic's bonus (ZoomedForAccuracy); the shot reads it BEFORE the bolt-action unzoom
 	const bool zoomed = IsZoomed();
-	const tf_accuracy::FireMode mode = tf_scope::AccuracyModeFor( WEAPON_AWP, ScopeItem(), false, zoomed );
-	const float flSpread = ConsumeShotSpread( mode );
+	const float flSpread = ConsumeShotSpread();
 	ScopedShot();	// P15de.2: a zoomed shot drops the zoom and arms the resume with either optic (a bolt action)
 
 	SetClip( Clip() - 1 );

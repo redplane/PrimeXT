@@ -29,8 +29,8 @@ CFiveSevenWeaponContext::CFiveSevenWeaponContext( std::unique_ptr<IWeaponLayer> 
 {
 	m_iDefaultAmmo = FIVESEVEN_DEFAULT_GIVE;
 	m_iId = WEAPON_FIVESEVEN;
+	SetAccuracy( FIVESEVEN_MAX_ACCURACY, FIVESEVEN_MIN_ACCURACY, FIVESEVEN_ACCURACY_DROP, FIVESEVEN_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	m_usFireFiveSeven = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "fiveseven" ));
-	// sustained-fire accuracy: the defaults (1 %, 70 %, 1.5 s); no override is named for the Five-seveN, so no SetSustainedAccuracy call
 }
 
 int CFiveSevenWeaponContext::GetItemInfo( ItemInfo *p ) const
@@ -101,7 +101,7 @@ void CFiveSevenWeaponContext::PrimaryAttack()
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
 
-	const float flSpread = ConsumeShotSpread( tf_accuracy::FireMode::Primary );
+	const float flSpread = ConsumeShotSpread();
 	// distance 4096, one hit (no wall penetration). [RGD] wpn_fiveseven.cpp :160 FireBullets3( ..., 4096, 1, ... )
 	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, FIVESEVEN_DISTANCE, flSpread, BULLET_PLAYER_57MM_FIVESEVEN, seed );
 	NoteShotResult( vecDir );

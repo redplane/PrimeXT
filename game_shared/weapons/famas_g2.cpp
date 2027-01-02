@@ -45,7 +45,7 @@ CFamasG2WeaponContext::CFamasG2WeaponContext( std::unique_ptr<IWeaponLayer> &&la
 {
 	m_iDefaultAmmo = FAMASG2_DEFAULT_GIVE;
 	m_iId = WEAPON_FAMASG2;
-	SetSustainedAccuracy( FAMASG2_SUSTAINED_MIN, FAMASG2_SUSTAINED_DROP, FAMASG2_SUSTAINED_STABLE_TIME, FAMASG2_SUSTAINED_BURST_DROP );	// P12x: 2 % per shot; P12y: 4 % per Burst round
+	SetAccuracy( FAMASG2_MAX_ACCURACY, FAMASG2_MIN_ACCURACY, FAMASG2_ACCURACY_DROP, FAMASG2_ACCURACY_RESTORE_TIME, FAMASG2_ACCURACY_BURST_DROP );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	m_usFireFamasG2 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "famasg2" ));
 }
 
@@ -104,7 +104,7 @@ void CFamasG2WeaponContext::FireRound( bool first )
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
 
-	const float flSpread = first ? ConsumeShotSpread( tf_accuracy::ModeForTrigger( *AccuracyProfile(), GetTriggerMode())) : BurstRoundSpread();
+	const float flSpread = first ? ConsumeShotSpread() : BurstRoundSpread();
 	// OQ-2: every burst round does the burst damage (34); Semi and Full-Auto 30. Distance 8192 and one hit (no wall penetration)
 	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, FAMASG2_DISTANCE, flSpread,
 		burst ? BULLET_PLAYER_556NATO_BURST : BULLET_PLAYER_556NATO, seed );

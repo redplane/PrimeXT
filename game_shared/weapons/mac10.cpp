@@ -45,7 +45,7 @@ CMac10WeaponContext::CMac10WeaponContext( std::unique_ptr<IWeaponLayer> &&layer 
 {
 	m_iDefaultAmmo = MAC10_DEFAULT_GIVE;
 	m_iId = WEAPON_MAC10;
-	// sustained-fire accuracy: the defaults (drop 1 %, min 70 %, stable 1.5 s), no override named by the human: no SetSustainedAccuracy, no SustainedFor row
+	SetAccuracy( MAC10_MAX_ACCURACY, MAC10_MIN_ACCURACY, MAC10_ACCURACY_DROP, MAC10_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	m_usFireMac10 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "mac10" ));
 }
 
@@ -117,7 +117,7 @@ void CMac10WeaponContext::PrimaryAttack()
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
 
-	const float flSpread = ConsumeShotSpread( tf_accuracy::ModeForTrigger( *AccuracyProfile(), GetTriggerMode()));
+	const float flSpread = ConsumeShotSpread();
 	// damage 29, range modifier 0.82, distance 8192, one hit (no wall penetration). [RGD] weapons.h:1447-1448, wpn_mac10.cpp:125
 	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, MAC10_DISTANCE, flSpread, BULLET_PLAYER_45ACP_MAC10, seed );
 	NoteShotResult( vecDir );

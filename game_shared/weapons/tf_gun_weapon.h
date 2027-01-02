@@ -64,15 +64,12 @@ public:
 	int DefaultReload( int iClipSize, int iAnim, float fDelay, int body = 0 );
 	void CompleteReload();			// ItemPostFrame: the reload time is over; moves RoundsToReload() rounds from the reserve to the magazine
 
-	// ---- P12u sustained-fire accuracy: per-weapon properties (percent / percentage points per shot / seconds). The defaults apply to every weapon; a weapon
-	// overrides them in its constructor with SetSustainedAccuracy. A sniper or marksman rifle never keeps its accuracy under sustained fire. ----
-	float m_flMinAccuracy = tf_accuracy::kDefaultMinAccuracy;		// 0 to 100: the floor the accuracy never drops below
-	float m_flAccuracyDrop = tf_accuracy::kDefaultAccuracyDrop;		// percentage points lost per shot
-	float m_flAccuracyBurstDrop = tf_accuracy::kDefaultAccuracyDrop;	// P12y: per round fired in Burst trigger mode (SetSustainedAccuracy: -1 = the same as m_flAccuracyDrop)
-	float m_flAccuracyStableTime = tf_accuracy::kDefaultAccuracyStableTime;	// s standing still to recover min -> 100 (crouching: x0.8)
-	void SetSustainedAccuracy( float minAccuracy, float drop, float stableTime, float burstDrop = -1.0f );	// clamps min to [0,100], drop to [0,100], stable to >= 0
-	tf_accuracy::Sustained GetSustained() const;
-	tf_accuracy::Sustained GetSustainedActive() const;	// GetSustained with drop = the burst drop while the trigger mode is Burst (the drop of the shot about to fire)
+	// ---- P15dg.2: one accuracy percentage per gun (the weapon's row of the human's table: max, min, drop per shot, restore time; task 112). A weapon sets it in its
+	// constructor with SetAccuracy( <W>_MAX_ACCURACY, <W>_MIN_ACCURACY, <W>_ACCURACY_DROP, <W>_ACCURACY_RESTORE_TIME ) and is checked against tf_accuracy::AccuracyFor by a self-test. ----
+	tf_accuracy::WeaponAccuracy m_weaponAccuracy = tf_accuracy::MakeWeaponAccuracy( 100.0f, 100.0f, 0.0f );
+	bool m_fHasAccuracy = false;			// false = a gun with no row (fires with spread 0, has no state)
+	void SetAccuracy( float maxAccuracy, float minAccuracy, float drop, float restoreTime, float burstDrop = -1.0f );	// constructor only; clamps
+	bool HasAccuracy() const { return m_fHasAccuracy; }
 
 	// ---- P15x rate of fire (RPM). The range is fixed per weapon type (set by the constructor through SetRateOfFireRange; 0 / 0 = undefined: the weapon keeps its own
 	// cycle time). The picked value is per instance, chosen once by the server when a player first gets the instance (CBasePlayerWeapon::TF_EnsureRateOfFire)
@@ -112,29 +109,40 @@ public:
 	// ---- Tactical Force P12o burst (A-2). Rounds 2..n run from ItemPostFrame on both sides; the weapon fires each one in FireBurstRound(). ----
 	int m_iBurstLeft = 0;			// rounds still to fire in the running burst, 0 = none (weapon_data_t.m_iWeaponState bits 4-5)
 	float m_flBurstNext = -0.001f;		// countdown to the next burst round (weapon time base); -0.001 = none (weapon_data_t.m_flPumpTime)
-	float m_flBurstSpread = 0.0f;		// the 1st round's spread WITHOUT its sustained term, quantised to 0.001; round k adds the term of its own accuracy (P12x) (weapon_data_t.m_fNextAimBonus)
 	bool BurstRunning() const { return m_iBurstLeft > 0; }
-	void StartBurst();			// call right after the 1st round in kBurst: rounds-1 left, the gap timer, the spread, the burst cycle
+	void StartBurst();			// call right after the 1st round in kBurst: rounds-1 left, the gap timer, the burst cycle
 	virtual void FireBurstRound() {}	// a weapon with kBurst fires ONE later round: bullet, shoot animation, fire event; no accuracy update, no kick
-	float BurstRoundSpread();		// m_flBurstSpread; counts the round for the crosshair (shot counter, last spread, TFAccuracy message)
+	float BurstRoundSpread();		// P15dg.2: a later round of a burst is a shot like any other: ConsumeShotSpread() (each round fires with the accuracy the previous one left)
 	void EndBurst( const char *reason );	// left = 0, timer off; logs when a burst was running
 	void StepBurst();			// ItemPostFrame, first: fires the next burst round when it is due, ends the burst on an empty magazine
 
-	// ---- Tactical Force P10a: accuracy model (shared by client prediction and server) ----
-	const tf_accuracy::Profile *AccuracyProfile() const;
-	float ConsumeShotSpread( tf_accuracy::FireMode mode );	// spread for the shot about to fire; updates m_accuracy
+	// ---- Tactical Force P10a / P15dg.2: accuracy model (shared by client prediction and server) ----
+	bool ZoomedForAccuracy() const;			// the gun has a scope (own row or a mounted optic) and the player's FOV is zoomed: the same test on both sides
+	tf_accuracy::Optic ActiveOptic() const;		// tf_scope::OpticFor( m_iId, ScopeItem())
+	float ConsumeShotSpread();			// the spread of the shot about to fire (no argument: the mode is in the model); the drop, the log, the cl_lw 0 message
 	void NoteShotResult( const Vector &dir );	// after FireBullets: completes the tf_spread_log line
-	void ResetAccuracy( const char *reason, bool notify = true );
-	tf_accuracy::Movement GetAccuracyMovement();
-	tf_accuracy::State m_accuracy = { 0.9f, 0, tf_accuracy::kAgeCap };	// P10a: networked via weapon_data_t (fuser1, iuser1, fuser4); not saved
+	void AdvanceAccuracy( float dt );		// after this step's m_flNextPrimaryAttack countdown, both sides: the restore (R4)
+	void RefreshAccuracy( const char *reason, bool notify = true );	// deploy / holster / reload: NO state change (R6: the deficit survives); logs and refreshes the cl_lw 0 message
+	float CurrentAccuracyPercent() const;			// the accuracy the next shot stands at before the movement penalty (the readout)
+	float AccuracyRecoveredPercent() const;		// tf_accuracy::RecoveredPercent with the live zoom and movement (the bots)
+	matrix3x3 AimWithError( const matrix3x3 &aim, float spread, uint32_t seed );	// P15dg.2 R7: the shotguns' aim error turns the whole pellet pattern
+	void SendAccuracyMessage( float lastSpread );	// server, cl_lw 0 (TFAccuracy)
+	tf_accuracy::Movement GetAccuracyMovement() const;
+	tf_accuracy::AccuracyState m_accuracy;		// networked via weapon_data_t (m_fReloadTime = deficit, fuser1 = crouchIdle, iuser1 = shots, fuser4 = age); not saved
 	float m_flLastShotSpread = 0.0f;		// P10a: spread of the last counted shot (readout, local only)
 	unsigned m_uShotCounter = 0;			// P10b: counted local shots (shots with ShouldRunFuncs), for the crosshair shot detection
-	tf_accuracy::FireMode m_lastShotMode = tf_accuracy::FireMode::Primary;
 	struct {
 		bool pending = false;
-		tf_accuracy::State before;
+		tf_accuracy::AccuracyState before;
 		tf_accuracy::Movement mv;
-	} m_shotLog;						// P10a: data for the tf_spread_log line, completed by NoteShotResult
+		float shotPercent = 0.0f;		// the accuracy the shot was fired at (after the movement penalty)
+		float currentPercent = 0.0f;		// before the penalty
+		float capPercent = 0.0f;
+		float penalty = 0.0f;
+		bool zoomed = false;
+		bool burst = false;
+		tf_accuracy::Optic optic = tf_accuracy::kNoOptic;
+	} m_shotLog;						// data for the tf_spread_log line, completed by NoteShotResult
 
 	// ---- Tactical Force P12i shoot-animation reload rule (A6 to A12): a reload starts only after the last shoot animation has played to its last frame ----
 	float m_flShootAnimEnd = -0.001f;	// countdown to the end of the last shoot animation (weapon time base); -0.001 = none (weapon_data_t.m_flNextReload)
@@ -170,6 +178,4 @@ protected:
 	const bool m_fEjectsShells;		// P11h: set once by the constructor, never written afterwards (const)
 	const bool m_fCanChamberRound;	// P11f: set once by the constructor, never written afterwards (const)
 
-private:
-	float m_flPendingBurstSpread = 0.0f;	// P12o: the spread ConsumeShotSpread returned last, taken by StartBurst
 };

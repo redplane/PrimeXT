@@ -28,15 +28,17 @@ struct LocalAccuracySample
 {
 	bool valid;			// false: no weapon / dead / no data yet
 	int weaponId;
-	const tf_accuracy::Profile *profile;	// nullptr for non-bullet weapons (P10b: movement-only crosshair)
-	tf_accuracy::State state;		// as of sampleTime
+	const tf_accuracy::WeaponAccuracy *acc;	// P15dg.2: the weapon's table row; nullptr for non-bullet weapons (P10b: movement-only crosshair)
+	tf_accuracy::Optic optic;		// the mounted optic's bonus (applies while accZoomed)
+	bool accZoomed;			// the gun has a scope and the FOV is zoomed: the optic's bonus applies
+	tf_accuracy::AccuracyState accState;	// as of sampleTime
 	tf_accuracy::Movement movement;
 	bool secondaryHeld;		// IN_ATTACK2 in the last command -> show the secondary mode
-	bool zoomed;			// P11o: the scope is shown; a scoped weapon uses the scoped tiers (tf_scope::AccuracyMode)
+	bool zoomed;			// P11o: the scope is shown (the crosshair is hidden)
 	bool predicted;			// true = cl_lw prediction, false = TFAccuracy message fallback
 	double sampleTime;		// gEngfuncs.GetClientTime() of the last runfuncs command (or message)
 	float lastShotSpread;		// spread of the last counted local shot (0 = none yet)
-	int triggerMode;		// P12o-B: the firing mode flag (tf_trigger) of the weapon; 0 = unknown. Only a Rifle profile reads it
+	int triggerMode;		// P12o-B: the firing mode flag (tf_trigger) of the weapon; 0 = unknown
 	unsigned shotCounter;		// counted local shots of this weapon (predicted samples only; P10b shot detection)
 };
 

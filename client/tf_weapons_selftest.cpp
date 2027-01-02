@@ -307,7 +307,7 @@ static void TestLoadoutAndPaths( void )
 	Check( WEAPON_HKUSP == 16 && usp && usp->namedAnims, "P15p: the USP is weapon id 16 and its registry row runs on the named animation set (animations are found by name, no index order to guard)" );
 }
 	Check( tf_map_filter::Find( "weapon_hkusp" ) == NULL && tf_map_filter::Find( "ammo_45acp" ) == NULL, "Find: weapon_hkusp and ammo_45acp are not filtered" );
-	Check( tf_accuracy::GetProfile( WEAPON_HKUSP ) != NULL, "the USP has an accuracy profile" );
+	Check( tf_accuracy::AccuracyFor( WEAPON_HKUSP ) != NULL, "the USP has an accuracy profile" );
 }
 
 static void TestSemiAutoLatch( void )
@@ -1058,7 +1058,7 @@ static void TestAugA3( void )
 
 	// the scope row and the class rule
 	const tf_scope::ScopeDef *sc = tf_scope::ItemScope( tf_weapon_attach::ItemId::Acog );	// P15de.1 (R1): the AUG A3's old row is the ACOG's
-	Check( tf_scope::GetScope( WEAPON_AUGA3 ) == nullptr && sc && sc->zoomFov == 55 && sc->hideViewModelZoomed && !sc->resumeAfterShot && Near( sc->blurTapPx, 1.5f ) && !sc->zoomSelectsTier
+	Check( tf_scope::GetScope( WEAPON_AUGA3 ) == nullptr && sc && sc->zoomFov == 55 && sc->hideViewModelZoomed && !sc->resumeAfterShot && Near( sc->blurTapPx, 1.5f ) 
 		&& !strcmp( sc->reticleSprite, "sprites/weapons/aug-a3/scope_aug-a3.spr" ) && !strcmp( sc->zoomSound, "weapons/aug-a3/zoom_aug-a3.wav" ) && tf_scope::IsValidRow( *sc ),
 		"AUG scope row (P15de.1: now the ACOG's, the AUG A3 has none): FOV 55, crosshair shown unscoped, view model hidden, no resume after a shot, tap 1.5, no tier from the zoom, reticle and click paths, valid" );
 	Check( e && !tf_weapon_registry::HidesCrosshair( e->weaponClass ), "AUG class rule: a marksman rifle shows the dynamic crosshair unscoped" );
@@ -1136,7 +1136,7 @@ static void TestAR10( void )
 	// the scope row and the class rule
 	// P15df.2: no scope row of its own; the 16x carries the old AR-10 reticle and click (FOV 40 then 20)
 	const tf_scope::ScopeDef *sc = tf_scope::ItemScope( tf_weapon_attach::ItemId::Scope16x );
-	Check( tf_scope::GetScope( WEAPON_AR10 ) == NULL && sc && sc->zoomFov == 40 && sc->zoomFov2 == 20 && sc->hideViewModelZoomed && !sc->resumeAfterShot && Near( sc->blurTapPx, 1.5f ) && tf_scope::TierFollowsZoom( WEAPON_AR10, tf_weapon_attach::ItemId::None )
+	Check( tf_scope::GetScope( WEAPON_AR10 ) == NULL && sc && sc->zoomFov == 40 && sc->zoomFov2 == 20 && sc->hideViewModelZoomed && !sc->resumeAfterShot && Near( sc->blurTapPx, 1.5f )
 		&& !strcmp( sc->reticleSprite, "sprites/weapons/ar-10/scope_ar-10.spr" ) && !strcmp( sc->zoomSound, "weapons/ar-10/zoom_ar-10.wav" ) && tf_scope::IsValidRow( *sc ),
 		"AR-10 (P15df.2): no scope row of its own; the 16x row has the old reticle and click paths, valid; the zoom picks the tier" );
 	Check( e && !tf_weapon_registry::HidesCrosshair( e->weaponClass ), "AR-10 class rule: a sniper rifle shows the crosshair unscoped (P15dd.1)" );
@@ -1397,8 +1397,8 @@ static void TestDragunov( void )
 	// the scope row and the class rule
 	// P15df.3: no scope row of its own; the optics carry the scope (the 16x: FOV 40 then 20)
 	const tf_scope::ScopeDef *sc = tf_scope::ItemScope( tf_weapon_attach::ItemId::Scope16x );
-	Check( tf_scope::GetScope( WEAPON_DRAGUNOV ) == NULL && sc && sc->zoomFov == 40 && sc->zoomFov2 == 20 && tf_scope::TierFollowsZoom( WEAPON_DRAGUNOV, tf_weapon_attach::ItemId::None ) && tf_scope::IsZoomTierMount( WEAPON_DRAGUNOV ) && !tf_scope::IsBoltActionMount( WEAPON_DRAGUNOV ),
-		"Dragunov (P15df.3): no scope row of its own; a zoom-tier gun, not a bolt action; the 16x carries FOV 40 then 20" );
+	Check( tf_scope::GetScope( WEAPON_DRAGUNOV ) == NULL && sc && sc->zoomFov == 40 && sc->zoomFov2 == 20 && !tf_scope::IsBoltActionMount( WEAPON_DRAGUNOV ),
+		"Dragunov (P15df.3): no scope row of its own; not a bolt action; the 16x carries FOV 40 then 20" );
 	Check( e && !tf_weapon_registry::HidesCrosshair( e->weaponClass ), "Dragunov class rule: a sniper rifle shows the crosshair unscoped (P15dd.1)" );
 }
 
@@ -2367,7 +2367,7 @@ static void TestSG552( void )
 	Check( d && d->baseDamage == 33 && Near( d->rangeModifier, 0.955f ) && Near( d->maxDistance, 8192.0f ) && BULLET_PLAYER_45ACP_MAC10 < BULLET_PLAYER_556_SG552, "GetBulletDef 556_SG552 -> 33 / 0.955 / 8192, appended after the MAC-10 bullet" );
 	const tf_armoury::ItemMap *it = tf_armoury::Find( 5 );
 	Check( it && !strcmp( it->classname, "weapon_sg552" ) && !strcmp( tf_armoury::ModelFor( *it ), SG552_P_MODEL ) && tf_armoury::At( 14 ).item == 5, "armoury: item 5 -> weapon_sg552 (p_ model), appended at index 14" );
-	Check( tf_accuracy::GetProfile( WEAPON_SG552 ) != NULL && tf_occlusion::MuzzleFlashType( WEAPON_SG552 ) == tf_occlusion::MuzzleFlashType( WEAPON_AK47 ), "SG 552: accuracy profile, assault rifle muzzle flash" );
+	Check( tf_accuracy::AccuracyFor( WEAPON_SG552 ) != NULL && tf_occlusion::MuzzleFlashType( WEAPON_SG552 ) == tf_occlusion::MuzzleFlashType( WEAPON_AK47 ), "SG 552: accuracy profile, assault rifle muzzle flash" );
 	{
 		CWeaponPredictingContext::PlayerState st = CWeaponPredictingContext::PlayerState();
 		CSG552WeaponContext sg( std::make_unique<CClientWeaponLayerImpl>( st ));
@@ -2375,7 +2375,7 @@ static void TestSG552( void )
 		sg.GetItemInfo( &ii );
 		Check( ii.iSlot == 0 && ii.iPosition == 12 && ii.iMaxClip == 30 && ii.iId == WEAPON_SG552 && sg.iItemSlot() == 1 && !strcmp( ii.pszAmmo1, "556nato" ) && ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0,
 			"SG 552 ItemInfo: Primary (slot 0), position 12, clip 30, id 33, 5.56 NATO, select-on-empty" );
-		Check( sg.m_flMinAccuracy == 70.0f && sg.m_flAccuracyDrop == 1.0f && sg.m_flAccuracyStableTime == 1.5f, "SG 552 sustained-fire accuracy: the defaults (70 %, 1 %, 1.5 s)" );
+		Check( sg.HasAccuracy() && sg.m_weaponAccuracy.maxAccuracy == 85.0f && sg.m_weaponAccuracy.minAccuracy == 80.0f && sg.m_weaponAccuracy.drop == 2.0f && sg.m_weaponAccuracy.restoreTime == 0.15f, "SG 552 accuracy (P15dg.2): 85 / 80 / 2 / 0.15" );
 		Check( sg.UsesNamedAnims() && !strcmp( sg.PlayerWeaponModel(), SG552_P_MODEL ) && !strcmp( sg.EmptySound(), "weapons/sg-552/dryfire_sg-552.wav" ) && sg.m_iDefaultAmmo == 30 && sg.DefaultTriggerMode() == tf_trigger::kFullAuto,
 			"SG 552 context: named set, p_ model, dry-fire sound, a new weapon holds 30, born in Full-Auto" );
 	}
@@ -2930,7 +2930,7 @@ static void TestM4A1( void )
 	}
 	const tf_armoury::ItemMap *it = tf_armoury::Find( 6 );
 	Check( it && !strcmp( it->classname, "weapon_m4a1" ) && !strcmp( tf_armoury::ModelFor( *it ), M4A1_P_MODEL ) && !strcmp( it->csName, "M4A1" ) && tf_armoury::At( 17 ).item == 6, "armoury: item 6 -> weapon_m4a1 (p_ model, M4A1), appended at index 17" );
-	Check( tf_accuracy::GetProfile( WEAPON_M4A1 ) != NULL && tf_occlusion::MuzzleFlashType( WEAPON_M4A1 ) == tf_occlusion::MuzzleFlashType( WEAPON_SG552 ), "M4A1: accuracy profile, assault rifle muzzle flash" );
+	Check( tf_accuracy::AccuracyFor( WEAPON_M4A1 ) != NULL && tf_occlusion::MuzzleFlashType( WEAPON_M4A1 ) == tf_occlusion::MuzzleFlashType( WEAPON_SG552 ), "M4A1: accuracy profile, assault rifle muzzle flash" );
 	Check( tf_npc_weapon::SpecFor( WEAPON_M4A1 ) == nullptr, "M4A1: not an NPC weapon (no tf_npc_weapon row)" );
 	Check( tf_rate_of_fire::RangeFor( WEAPON_M4A1 ).minRpm == 0 && tf_rate_of_fire::RangeFor( WEAPON_M4A1 ).maxRpm == 0, "M4A1: no rate-of-fire range" );
 	{
@@ -2940,7 +2940,7 @@ static void TestM4A1( void )
 		m4.GetItemInfo( &ii );
 		Check( ii.iSlot == 0 && ii.iPosition == 14 && ii.iMaxClip == 30 && ii.iId == WEAPON_M4A1 && m4.iItemSlot() == 1 && !strcmp( ii.pszAmmo1, "556nato" ) && ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0 && ii.iWeight == 25,
 			"M4A1 ItemInfo: Primary (slot 0), position 14, clip 30, id 36, 5.56 NATO, select-on-empty, weight 25" );
-		Check( m4.m_flMinAccuracy == 70.0f && m4.m_flAccuracyDrop == 1.0f && m4.m_flAccuracyStableTime == 1.5f, "M4A1 sustained-fire accuracy: the defaults (70 %, 1 %, 1.5 s)" );
+		Check( m4.HasAccuracy() && m4.m_weaponAccuracy.maxAccuracy == 90.0f && m4.m_weaponAccuracy.minAccuracy == 80.0f && m4.m_weaponAccuracy.drop == 2.0f && m4.m_weaponAccuracy.restoreTime == 0.15f, "M4A1 accuracy (P15dg.2): 90 / 80 / 2 / 0.15" );
 		Check( m4.UsesNamedAnims() && !strcmp( m4.PlayerWeaponModel(), M4A1_P_MODEL ) && !strcmp( m4.EmptySound(), "weapons/m4a1/dryfire_m4a1.wav" ) && m4.m_iDefaultAmmo == 30 && m4.DefaultTriggerMode() == tf_trigger::kFullAuto && Near( m4.WeightKg(), 3.4f ),
 			"M4A1 context: named set, p_ model, dry-fire sound, a new weapon holds 30, born in Full-Auto, 3.4 kg" );
 		Check( m4.m_iMinRateOfFire == 0 && m4.m_iMaxRateOfFire == 0, "M4A1 context: no rate-of-fire range (0 / 0)" );
@@ -2994,7 +2994,7 @@ static void TestScout( void )
 		sc.GetItemInfo( &ii );
 		Check( ii.iSlot == 0 && ii.iPosition == 15 && ii.iPosition <= 15 && ii.iMaxClip == 10 && ii.iId == WEAPON_SCOUT && sc.iItemSlot() == 1 && !strcmp( ii.pszAmmo1, "762nato" ) && ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0 && ii.iWeight == 30,
 			"Scout ItemInfo: Primary (slot 0), position 15 (the last), clip 10, id 37, 7.62 NATO, select-on-empty, weight 30" );
-		Check( sc.m_flMinAccuracy == 70.0f && sc.m_flAccuracyDrop == 1.0f && sc.m_flAccuracyStableTime == 1.5f, "Scout sustained-fire accuracy: explicit 70 %, 1 %, 1.5 s (sniper rule)" );
+		Check( sc.HasAccuracy() && sc.m_weaponAccuracy.maxAccuracy == 98.0f && sc.m_weaponAccuracy.minAccuracy == 55.0f && sc.m_weaponAccuracy.drop == 8.0f && sc.m_weaponAccuracy.restoreTime == 0.15f, "Scout accuracy (P15dg.2): 98 / 55 / 8 / 0.15" );
 		Check( sc.UsesNamedAnims() && !strcmp( sc.PlayerWeaponModel(), SCOUT_P_MODEL ) && !strcmp( sc.EmptySound(), "weapons/scout/dryfire_scout.wav" ) && sc.m_iDefaultAmmo == 10 && Near( sc.WeightKg(), 3.3f ),
 			"Scout context: named set, p_ model, dry-fire sound, a new weapon holds 10, 3.3 kg (P15de.1: no scope; the 8x adds 0.3 kg)" );
 		Check( sc.m_iMinRateOfFire == 0 && sc.m_iMaxRateOfFire == 0, "Scout context: no rate-of-fire range (0 / 0)" );

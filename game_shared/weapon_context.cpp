@@ -93,20 +93,23 @@ bool CBaseWeaponContext::EjectsShells() const
 	return gun && gun->EjectsShells();
 }
 
-void CBaseWeaponContext::SendAccuracyMessage( const tf_accuracy::State &s, float lastSpread )
+void CBaseWeaponContext::SendAccuracyMessageRaw( const tf_accuracy::AccuracyState &s, float lastSpread, int opticCode, int flags )
 {
 #ifndef CLIENT_DLL
-	// The client does not predict (cl_lw 0): tell it the accuracy state so the readout and P10b still work.
+	// The client does not predict (cl_lw 0): tell it the accuracy state so the readout and P10b still work. P15dg.2 layout: weapon id, deficit x100, shots,
+	// last spread x10000, age x1000, crouch idle x1000, the optic item code, flags (bit 0 = zoomed for accuracy).
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
 	if( ENGINE_CANSKIP( player->edict() ))
 		return;
 	MESSAGE_BEGIN( MSG_ONE_UNRELIABLE, gmsgTFAccuracy, NULL, player->pev );
 		WRITE_BYTE( m_iId );
-		WRITE_SHORT( (int)floorf( s.accuracy * 1000.0f + 0.5f ));
+		WRITE_SHORT( (int)floorf( s.deficit * 100.0f + 0.5f ));
 		WRITE_BYTE( s.shots );
 		WRITE_SHORT( (int)floorf( lastSpread * 10000.0f + 0.5f ));
-		WRITE_SHORT( (int)floorf( s.age * 1000.0f + 0.5f ));	// P12g: the settle clock (0 to 10000)
-		WRITE_SHORT( (int)floorf( s.sustained * 100.0f + 0.5f ));	// P12u: the sustained-fire accuracy (0 to 10000)
+		WRITE_SHORT( (int)floorf( s.age * 1000.0f + 0.5f ));
+		WRITE_SHORT( (int)floorf( s.crouchIdle * 1000.0f + 0.5f ));
+		WRITE_BYTE( opticCode );
+		WRITE_BYTE( flags );
 	MESSAGE_END();
 #endif
 }
@@ -114,8 +117,8 @@ void CBaseWeaponContext::SendAccuracyMessage( const tf_accuracy::State &s, float
 void CBaseWeaponContext::NotifyNonGunDeployed()
 {
 	// not a bullet weapon: still tell a non-predicting client which weapon is active
-	tf_accuracy::State none = { 0.0f, 0, 0.0f };
-	SendAccuracyMessage( none, 0.0f );
+	const tf_accuracy::AccuracyState none = { 0.0f, 0.0f, 0, 0.0f };
+	SendAccuracyMessageRaw( none, 0.0f, 0, 0 );
 }
 
 void CBaseWeaponContext::PlaybackFireEvent( WeaponEventParams &params )

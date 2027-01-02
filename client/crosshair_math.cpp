@@ -21,22 +21,12 @@ static const float kDefaultColor[3] = { 50.0f, 250.0f, 50.0f };
 
 static bool Finite( float v ) { return v == v && v - v == 0.0f; }
 
-float MovementFactor( const tf_accuracy::Movement &m )
+float TargetGap( float spreadPx480, float userGap, bool dynamic )
 {
-	if( !m.onGround )
-		return 2.0f;
-	const float k = tf_accuracy::SpeedBlend( m.speed2D );
-	if( m.ducking && k <= 0.0f )
-		return 0.5f;
-	return 1.0f + 0.5f * k;
-}
-
-float TargetGap( float spreadPx480, const tf_accuracy::Movement &m, float userGap, bool dynamic )
-{
-	const float factor = dynamic ? MovementFactor( m ) : 1.0f;
+	(void)dynamic;	// P15dg.2: the movement penalty of the model is in the spread; the CS movement factor (air x2, run x1.5, duck x0.5) would count it twice
 	// [CSC] ammo.cpp GetCrosshairGap: the gap is capped, the user gap is added after the cap
-	float gap = kBaseGap * factor + spreadPx480;
-	if( gap > kMaxGap ) gap = kMaxGap;
+	float gap = kBaseGap + spreadPx480;
+	if( gap > kSpreadMaxGap ) gap = kSpreadMaxGap;
 	return gap + userGap;
 }
 
@@ -152,15 +142,15 @@ bool DetectShot( ShotTracker &t, const LocalAccuracySample &s )
 		else if( s.sampleTime != t.sampleTime )
 		{
 			// a new TFAccuracy message: shots carry lastShotSpread > 0, or (MP5 first shot, spread 0) a higher shot count
-			shot = s.lastShotSpread > 0.0f || s.state.shots > t.shots;
+			shot = s.lastShotSpread > 0.0f || s.accState.shots > t.shots;
 		}
 	}
 
 	t.init = true;
 	t.weaponId = s.weaponId;
 	t.predicted = s.predicted;
-	t.age = s.state.age;
-	t.shots = s.state.shots;
+	t.age = s.accState.age;
+	t.shots = s.accState.shots;
 	t.counter = s.shotCounter;
 	t.sampleTime = s.sampleTime;
 	return shot;
@@ -253,7 +243,6 @@ void StepFrame( FrameState &fs, const FrameIn &in, FrameOut &out )
 	if( s < 0.1f ) s = 0.1f;
 	const float spreadPx = ClampSetting( in.spreadPx, 0.0f, kMaxSpreadPx, 0.0f );
 	const float restPx = ClampSetting( in.restPx, 0.0f, kMaxSpreadPx, 0.0f );
-	const tf_accuracy::Movement still = { true, false, 0.0f };
 
 	// a state damaged by an earlier bad value never survives
 	if( !Finite( fs.shownGap ) || fs.shownGap < 0.0f ) fs.shownGap = 0.0f;
@@ -264,19 +253,21 @@ void StepFrame( FrameState &fs, const FrameIn &in, FrameOut &out )
 	const float userGap = st.gap > 0.0f ? st.gap : 0.0f;
 	const tf_accuracy::CrosshairParams gm = SanitizeGapModel( in.gapModel );
 	const bool range = gm.gap == tf_accuracy::CrosshairGap::Range;
-	const float gapMax = ( range ? gm.maxGap : kMaxGap ) + userGap;
+	const float gapMax = ( range ? gm.maxGap : kSpreadMaxGap ) + userGap;
 	float target, restGap, firedGap = 0.0f;
 	if( range )
 	{
-		// P12n: the gap is proportional to cone x distance. For a Fixed profile spreadPx / restPx is exactly TierBase( mv ) / TierBase( stand )
-		const float coneRatio = st.dynamic && restPx > 0.0f ? spreadPx / restPx : 1.0f;
-		RangeGaps( gm, coneRatio, st.gap, target, firedGap );
-		restGap = gm.anchorGap + userGap;
+		// P12n / P15dg.2: the pellet cone is constant (the range gap is the weapon's own); the aim error of the accuracy (movement, lost accuracy) opens the gap on top of it
+		const float aimGap = st.dynamic ? ClampSetting( in.aimPx, 0.0f, kMaxSpreadPx, 0.0f ) / s : 0.0f;
+		RangeGaps( gm, 1.0f, st.gap, target, firedGap );
+		target += aimGap;
+		firedGap += aimGap;
+		restGap = gm.anchorGap + userGap + restPx / s;
 	}
 	else
 	{
-		target = TargetGap( spreadPx / s, in.movement, st.gap, st.dynamic );
-		restGap = TargetGap( restPx / s, still, st.gap, false );
+		target = TargetGap( spreadPx / s, st.gap, st.dynamic );
+		restGap = TargetGap( restPx / s, st.gap, false );
 	}
 	if( target > gapMax ) target = gapMax;
 	if( target < 0.0f ) target = 0.0f;
@@ -303,7 +294,7 @@ void StepFrame( FrameState &fs, const FrameIn &in, FrameOut &out )
 	const float dotPx = st.dot * s;
 	const float thPx = st.thickness * s > 1.0f ? st.thickness * s : 1.0f;
 	const float rMin = MinRadiusPx( dotPx, thPx, s * CircleSizeFactor( st.size ));	// P15bg.1: a bigger size shows a bigger circle at rest
-	float r = in.hasProfile && !range ? spreadPx + userGap * s : fs.shownGap * s;
+	float r = in.hasAccuracy && !range ? spreadPx + userGap * s : fs.shownGap * s;
 	if( r < rMin ) r = rMin;
 	const float rMax = gapMax * s;
 	if( r > rMax ) r = rMax;

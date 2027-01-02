@@ -223,10 +223,10 @@ void TestJoin( void )
 	Check( ChangeText( listed, Ans( Gameplay::FreeForAll, "0000000000000b01", { 1, 2, 0 } ), t, sizeof( t )) > 0 && !strcmp( t, "This server now plays Free for all (was Bomb defuse) and runs Tactical Force 1.2.0 (was 1.0.0). Join anyway?" ), "ChangeText: both parts" );
 	Check( ChangeText( listed, same, t, sizeof( t )) == 0 && t[0] == '\0' && ChangeText( listed, same, nullptr, 4 ) == 0, "ChangeText: nothing changed gives an empty text" );
 	const tf_version::Range r = tf_version::BuildRange();
-	Check( VersionReason( "2.0.0", Verdict::TooNew, r, t, sizeof( t )) > 0 && !strcmp( t, "Your version 2.0.0 is too new for this server (it accepts 1.1.0 to below 2.0.0)." ), "VersionReason: the too-new text" );
-	Check( VersionReason( "0.9.0", Verdict::TooOld, r, t, sizeof( t )) > 0 && !strcmp( t, "Your version 0.9.0 is too old for this server (it accepts 1.1.0 to below 2.0.0)." )
-		&& VersionReason( "1.1.0", Verdict::Accepted, r, t, sizeof( t )) == 0 && t[0] == '\0', "VersionReason: the too-old text, an empty text for an accepted verdict" );
-	Check( tf_version::Check( "1.0.0", r ) == Verdict::TooOld && VersionReason( "1.0.0", Verdict::TooOld, r, t, sizeof( t )) > 0 && !strcmp( t, "Your version 1.0.0 is too old for this server (it accepts 1.1.0 to below 2.0.0)." ), "VersionReason: a 1.0.0 client (built before P15dc) gets the too-old text (P15dc.2)" );
+	Check( VersionReason( "2.0.0", Verdict::TooNew, r, t, sizeof( t )) > 0 && !strcmp( t, "Your version 2.0.0 is too new for this server (it accepts 1.2.0 to below 2.0.0)." ), "VersionReason: the too-new text" );
+	Check( VersionReason( "0.9.0", Verdict::TooOld, r, t, sizeof( t )) > 0 && !strcmp( t, "Your version 0.9.0 is too old for this server (it accepts 1.2.0 to below 2.0.0)." )
+		&& VersionReason( "1.2.0", Verdict::Accepted, r, t, sizeof( t )) == 0 && t[0] == '\0', "VersionReason: the too-old text, an empty text for an accepted verdict" );
+	Check( tf_version::Check( "1.0.0", r ) == Verdict::TooOld && VersionReason( "1.0.0", Verdict::TooOld, r, t, sizeof( t )) > 0 && !strcmp( t, "Your version 1.0.0 is too old for this server (it accepts 1.2.0 to below 2.0.0)." ), "VersionReason: a 1.0.0 client (built before P15dc) gets the too-old text (P15dc.2)" );
 }
 
 void TestAddress( void )

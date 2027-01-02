@@ -135,6 +135,13 @@ public:
 	int m_burstRounds;
 };
 // one frame of the weapon time base, in the order of the client prediction: switch_fire_mode decision, ItemPostFrame, then the timers count down
+static bool SameAccuracyRow( const CBasePlayerGun &g )
+{
+	const tf_accuracy::WeaponAccuracy *t = tf_accuracy::AccuracyFor( g.m_iId );
+	return g.HasAccuracy() && t && g.m_weaponAccuracy.maxAccuracy == t->maxAccuracy && g.m_weaponAccuracy.minAccuracy == t->minAccuracy && g.m_weaponAccuracy.drop == t->drop
+		&& g.m_weaponAccuracy.burstDrop == t->burstDrop && g.m_weaponAccuracy.restoreTime == t->restoreTime;
+}
+
 struct Sim
 {
 	State state;
@@ -921,7 +928,6 @@ void TestBurstSimulation( void )
 		b.w->m_fSwitchLatched = latch;
 		b.w->m_iBurstLeft = left;
 		b.w->m_flBurstNext = a.w->m_flBurstNext;
-		b.w->m_flBurstSpread = a.w->m_flBurstSpread;
 		b.w->m_iClip = a.w->m_iClip;
 		b.w->m_flNextPrimaryAttack = a.w->m_flNextPrimaryAttack;
 		b.w->m_flShootAnimEnd = a.w->m_flShootAnimEnd;
@@ -1558,9 +1564,8 @@ void TestMP5Burst( void )
 			"MP5: born in Full-Auto, modes Semi, Full-Auto and Burst" );
 		Check( probe.BurstRounds() == 2 && probe.SupportsBurst() && probe.TriggerModeDef().burst.rounds == 2 && MP5_BURST_ROUNDS == 2, "MP5: rounds per burst is 2 (CBasePlayerGun::BurstRounds; the default of the property is 3)" );
 		Check( NextSupported( probe.TriggerModeDef(), kSemi ) == kFullAuto && NextSupported( probe.TriggerModeDef(), kFullAuto ) == kBurst && NextSupported( probe.TriggerModeDef(), kBurst ) == kSemi, "MP5: T cycles Semi -> Full-Auto -> Burst -> Semi (the FAMAS order)" );
-		const tf_accuracy::Sustained su = tf_accuracy::SustainedFor( WEAPON_MP5NAVY );
-		Check( Near( su.drop, 1.0f ) && Near( su.minAccuracy, 70.0f ) && Near( su.stableTime, 1.5f ) && Near( su.burstDrop, 1.0f ) && Near( probe.m_flAccuracyDrop, 1.0f ) && Near( probe.m_flMinAccuracy, 70.0f ) && Near( probe.m_flAccuracyStableTime, 1.5f ),
-			"MP5 sustained-fire accuracy: the defaults (1 % per round, 70 %, 1.5 s); a burst of 2 drops 2 points" );
+		Check( probe.HasAccuracy() && probe.m_weaponAccuracy.maxAccuracy == 93.0f && probe.m_weaponAccuracy.minAccuracy == 76.0f && probe.m_weaponAccuracy.drop == 3.0f && probe.m_weaponAccuracy.restoreTime == 0.15f && tf_accuracy::AccuracyFor( probe.m_iId ) && probe.m_weaponAccuracy.maxAccuracy == tf_accuracy::AccuracyFor( probe.m_iId )->maxAccuracy,
+		"MP5 accuracy (P15dg.2): 93.0 / 76.0 / 3.0 / 0.15, the same as tf_accuracy::AccuracyFor" );
 		using tf_weapon_anim::Role;
 		Check( probe.UsesNamedAnims() && Near( probe.FallbackAnimLength( Role::Shoot ), 14.0 / 30.0 ) && Near( probe.FallbackAnimLength( Role::Draw ), 17.0 / 30.0 ) && Near( probe.FallbackAnimLength( Role::DrawInitial ), 81.0 / 37.0 )
 			&& Near( probe.FallbackAnimLength( Role::Reload ), 70.0 / 40.0 ) && Near( probe.FallbackAnimLength( Role::ReloadEmpty ), 87.0 / 40.0 ) && probe.FallbackAnimLength( Role::Idle ) == 0.0f,
@@ -1641,8 +1646,8 @@ void TestMP5Burst( void )
 	}
 }
 
-// P12u: the sustained-fire properties on the real contexts (defaults, the AR-10 override, clamping, the drop per trigger pull)
-void TestSustainedContext( void )
+// P15dg.2: the accuracy model on the real contexts (the table rows, the drop per shot, the burst rounds, the restore after the gun is ready, the rules that keep the deficit)
+void TestAccuracyContext( void )
 {
 	{
 		State st = State();
@@ -1650,86 +1655,124 @@ void TestSustainedContext( void )
 		CAWPWeaponContext awp( std::make_unique<CClientWeaponLayerImpl>( st ));
 		CM3WeaponContext m3( std::make_unique<CClientWeaponLayerImpl>( st ));
 		CAR10WeaponContext ar( std::make_unique<CClientWeaponLayerImpl>( st ));
-		Check( usp.m_flMinAccuracy == 70.0f && usp.m_flAccuracyDrop == 1.0f && usp.m_flAccuracyStableTime == 1.5f
-			&& awp.m_flMinAccuracy == 70.0f && awp.m_flAccuracyDrop == 1.0f && awp.m_flAccuracyStableTime == 1.5f && m3.m_flAccuracyDrop == 1.0f,
-			"P12u contexts: the CBaseWeaponContext defaults (min 70, drop 1, stable 1.5) for the USP, AWP and M3 (no custom AWP value)" );
-		Check( ar.m_flMinAccuracy == 70.0f && ar.m_flAccuracyDrop == 5.0f && ar.m_flAccuracyStableTime == 1.5f, "P12u contexts: the AR-10 drops 5 per shot, min 70 and stable time 1.5 s" );
-		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_AR10 ), got = ar.GetSustained();
 		CFamasG2WeaponContext famasCtx( std::make_unique<CClientWeaponLayerImpl>( st ));
-		const tf_accuracy::Sustained regU = tf_accuracy::SustainedFor( WEAPON_HKUSP ), gotU = usp.GetSustained();
-		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && regU.drop == gotU.drop && regU.minAccuracy == gotU.minAccuracy && regU.stableTime == gotU.stableTime
-			&& tf_accuracy::SustainedFor( WEAPON_FAMASG2 ).drop == 2.0f && tf_accuracy::SustainedFor( WEAPON_FAMASG2 ).minAccuracy == 70.0f
-			&& tf_accuracy::SustainedFor( WEAPON_FAMASG2 ).burstDrop == 4.0f && tf_accuracy::SustainedFor( WEAPON_AR10 ).burstDrop == 5.0f && tf_accuracy::SustainedFor( WEAPON_HKUSP ).burstDrop == 1.0f
-			&& tf_accuracy::SustainedFor( WEAPON_FAMASG2 ).burstDrop == famasCtx.GetSustained().burstDrop && regU.burstDrop == gotU.burstDrop && reg.burstDrop == got.burstDrop,
-			"P12u contexts: the HUD registry (SustainedFor) agrees with the context properties (AR-10 and USP)" );
-		usp.SetSustainedAccuracy( 140.0f, -4.0f, -1.0f );
-		Check( usp.m_flMinAccuracy == 100.0f && usp.m_flAccuracyDrop == 0.0f && usp.m_flAccuracyStableTime == 0.0f, "P12u contexts: SetSustainedAccuracy clamps (min 100, drop 0, stable 0)" );
-		usp.SetSustainedAccuracy( -1.0f, 300.0f, 2.0f );
-		Check( usp.m_flMinAccuracy == 0.0f && usp.m_flAccuracyDrop == 100.0f && usp.m_flAccuracyStableTime == 2.0f, "P12u contexts: SetSustainedAccuracy clamps (min 0, drop 100)" );
+		CDeagleWeaponContext deagle( std::make_unique<CClientWeaponLayerImpl>( st ));
+		Check( SameAccuracyRow( usp ) && SameAccuracyRow( awp ) && SameAccuracyRow( m3 ) && SameAccuracyRow( ar ) && SameAccuracyRow( famasCtx ) && SameAccuracyRow( deagle ),
+			"P15dg.2 contexts: the USP, AWP, M3, AR-10, FAMAS and Desert Eagle contexts carry their row of tf_accuracy::AccuracyFor" );
+		Check( ar.m_weaponAccuracy.drop == 5.0f && ar.m_weaponAccuracy.minAccuracy == 65.0f && ar.m_weaponAccuracy.maxAccuracy == 88.0f && usp.m_weaponAccuracy.restoreTime == 0.10f && deagle.m_weaponAccuracy.restoreTime == 0.12f
+			&& famasCtx.m_weaponAccuracy.drop == 2.0f && famasCtx.m_weaponAccuracy.burstDrop == 4.0f, "P15dg.2 contexts: the AR-10 drops 5 (88 / 65), the USP restores at 0.10 s per point, the Desert Eagle at 0.12, the FAMAS drops 2 and 4 per Burst round" );
+		bool all = true;
+		for( int id = 0; id < 64; id++ )
+			if( const tf_accuracy::WeaponAccuracy *t = tf_accuracy::AccuracyFor( id ))
+				all = all && t->restoreTime > 0.0f && t->maxAccuracy >= t->minAccuracy;
+		Check( all && tf_accuracy::AccuracyFor( WEAPON_C4 ) == nullptr, "P15dg.2 contexts: the C4 has no accuracy row" );
 	}
 	{
 		AR10Sim s( 0.01f, 30, 90 );
-		Check( s.w->m_accuracy.sustained == 100.0f, "P12u AR-10 context: a new weapon starts at 100 %" );
+		Check( s.w->m_accuracy.deficit == 0.0f && Near( s.w->CurrentAccuracyPercent(), 83.0f ) && Near( s.w->AccuracyRecoveredPercent(), 100.0f ), "P15dg.2 AR-10 context: a new gun stands at 83 (88 - the standing 5) and is fully recovered" );
 		s.Run( 1, IN_ATTACK );
-		Check( s.shotFrames.size() == 1 && Near( s.w->m_accuracy.sustained, 95.0f ), "P12u AR-10 context: a shot drops 5 points (100 -> 95)" );
+		Check( s.shotFrames.size() == 1 && Near( s.w->m_accuracy.deficit, 10.0f ), "P15dg.2 AR-10 context: the first shot drops the deficit 5 -> 10" );
+		AR10Sim q( 0.01f, 30, 90 );
+		Check( Near( q.w->ConsumeShotSpread(), 0.25f * 0.17f, 1e-4f ) && Near( q.w->m_accuracy.deficit, 10.0f ), "P15dg.2 AR-10 context: the first shot fires at 83 (spread 0.0425)" );
 		for( int i = 0; i < 12; i++ ) { s.Run( 1, 0 ); s.Run( 30, 0 ); s.Run( 1, IN_ATTACK ); }
-		Check( s.shotFrames.size() == 13 && Near( s.w->m_accuracy.sustained, 70.0f ), "P12u AR-10 context: thirteen shots, never below the 70 % floor" );
+		Check( s.shotFrames.size() == 13 && Near( s.w->m_accuracy.deficit, 23.0f, 0.5f ) && Near( s.w->CurrentAccuracyPercent(), 65.0f, 0.5f ), "P15dg.2 AR-10 context: thirteen shots floor at 65 (min accuracy)" );
+	}
+	{
+		// no restore while the next shot is not ready (the AWP bolt), then the ready time restores
+		State st = State();
+		st.flags = FL_ONGROUND;
+		CAWPWeaponContext awp( std::make_unique<CClientWeaponLayerImpl>( st ));
+		awp.m_weaponAccuracy = tf_accuracy::MakeWeaponAccuracy( 98.0f, 55.0f, 10.0f, 0.15f );
+		awp.m_accuracy.deficit = 20.0f;
+		awp.m_flNextPrimaryAttack = 1.45f;
+		for( int i = 0; i < 100; i++ ) { awp.m_flNextPrimaryAttack -= 0.01f; awp.AdvanceAccuracy( 0.01f ); }
+		Check( Near( awp.m_accuracy.deficit, 20.0f, 0.01f ), "P15dg.2 AWP context: no restore while the bolt runs (1.0 s of 1.45 s passed)" );
+		for( int i = 0; i < 45; i++ ) { awp.m_flNextPrimaryAttack -= 0.01f; awp.AdvanceAccuracy( 0.01f ); }
+		const float atReady = awp.m_accuracy.deficit;
+		for( int i = 0; i < 150; i++ ) { awp.m_flNextPrimaryAttack -= 0.01f; awp.AdvanceAccuracy( 0.01f ); }
+		Check( Near( atReady, 20.0f, 0.05f ) && Near( awp.m_accuracy.deficit, 10.0f, 0.05f ), "P15dg.2 AWP context: then 1.5 s ready restores 10 points (20 -> 10)" );
 	}
 	{
 		FamasSim f( 0.01f, 30, 90 );
 		f.SetMode( kBurst );
+		f.state.flags = FL_ONGROUND | FL_DUCKING;
 		f.Run( 1, 0 ); f.Run( 1, IN_ATTACK ); f.Run( 100, 0 );
-		Check( f.shotFrames.size() == 3 && Near( f.w->m_accuracy.sustained, 88.0f ), "P12y FAMAS context: a three-round burst is three rounds of 4 points (100 -> 88; 94 in P12x, 97 in P12w, 99 in P12u)" );
-		Check( f.w->m_flMinAccuracy == 70.0f && f.w->m_flAccuracyDrop == 2.0f && f.w->m_flAccuracyBurstDrop == 4.0f && f.w->m_flAccuracyStableTime == 1.5f, "P12y FAMAS context: the drop is 2 per shot and 4 per Burst round; min 70 and stable 1.5 s are the defaults" );
+		Check( f.shotFrames.size() == 3 && Near( f.w->m_accuracy.deficit, 9.0f ), "P15dg.2 FAMAS context: a crouched three-round Burst is three rounds of 4 points (fired at 85, 81, 77; the deficit 4, 8, then the 85 - 76 floor 9)" );
 		{
 			FamasSim c( 0.01f, 2, 90 );	// only 2 rounds in the magazine: the burst of 3 is cut short
-			c.SetMode( kBurst );
+			c.SetMode( kBurst ); c.state.flags = FL_ONGROUND | FL_DUCKING;
 			c.Run( 1, 0 ); c.Run( 1, IN_ATTACK ); c.Run( 100, 0 );
-			Check( c.shotFrames.size() == 2 && Near( c.w->m_accuracy.sustained, 92.0f ), "P12y FAMAS context: a burst cut short by an empty magazine costs only the 2 rounds fired (100 -> 92)" );
+			Check( c.shotFrames.size() == 2 && Near( c.w->m_accuracy.deficit, 8.0f ), "P15dg.2 FAMAS context: a burst cut short by an empty magazine costs only the 2 rounds fired (8)" );
 		}
 		{
-			FamasSim a( 0.01f, 30, 90 );	// Semi: one round per pull
-			a.SetMode( kSemi );
+			FamasSim a( 0.01f, 30, 90 );	// Semi: one round per pull, 2 points
+			a.SetMode( kSemi ); a.state.flags = FL_ONGROUND | FL_DUCKING;
 			a.Run( 1, 0 ); a.Run( 1, IN_ATTACK ); a.Run( 100, 0 );
-			Check( a.shotFrames.size() == 1 && Near( a.w->m_accuracy.sustained, 98.0f ), "P12x FAMAS context: a Semi shot is one shot of 2 points (98)" );
+			Check( a.shotFrames.size() == 1 && Near( a.w->m_accuracy.deficit, 2.0f ), "P15dg.2 FAMAS context: a Semi shot is one shot of 2 points" );
 		}
 		{
 			FamasSim fa( 0.01f, 30, 90 );	// Full-Auto: 2 points per round, the Burst drop does not apply
-			fa.SetMode( kFullAuto );
+			fa.SetMode( kFullAuto ); fa.state.flags = FL_ONGROUND | FL_DUCKING;
 			fa.Run( 1, 0 ); fa.Run( 1, IN_ATTACK ); fa.Run( 1, 0 );
-			const bool one = fa.shotFrames.size() == 1 && Near( fa.w->m_accuracy.sustained, 98.0f );
+			const bool one = fa.shotFrames.size() == 1 && Near( fa.w->m_accuracy.deficit, 2.0f );
 			fa.Run( 40, IN_ATTACK );	// held: several rounds, each 2 points
 			const size_t n = fa.shotFrames.size();
-			Check( one && n >= 4 && Near( fa.w->m_accuracy.sustained, 100.0f - 2.0f * (float)n ) , "P12y FAMAS context: Full-Auto costs 2 points per round (1 round 98; every round of a held trigger 2)" );
+			Check( one && n >= 4 && Near( fa.w->m_accuracy.deficit, 2.0f * (float)n < 9.0f ? 2.0f * (float)n : 9.0f ), "P15dg.2 FAMAS context: Full-Auto costs 2 points per round (to the 85 - 76 floor 9)" );
 		}
 		{
-			FamasSim c1( 0.01f, 1, 90 );	// one round left: a burst cut short after its first round
-			c1.SetMode( kBurst );
-			c1.Run( 1, 0 ); c1.Run( 1, IN_ATTACK ); c1.Run( 100, 0 );
-			Check( c1.shotFrames.size() == 1 && Near( c1.w->m_accuracy.sustained, 96.0f ), "P12y FAMAS context: a burst cut short after one round costs 4 points (100 -> 96)" );
-		}
-		{
-			// the spread inside a burst: each round is fired with the accuracy left by the previous one (100, 98, 96), so the cone widens, capped by the minimum accuracy
+			// the spread inside a burst: each round is fired with the accuracy left by the previous one (85, 81, 77 crouched), so the cone widens 0.01 a round
 			FamasSim g( 0.01f, 30, 90 );
-			g.w->SetTriggerMode( kBurst );	// the per-mode drop follows the trigger mode
-			const float r1 = g.w->ConsumeShotSpread( tf_accuracy::FireMode::Primary );
+			g.state.flags = FL_ONGROUND | FL_DUCKING;
+			g.w->SetTriggerMode( kBurst );
+			const float r1 = g.w->ConsumeShotSpread();
 			g.w->StartBurst();
 			const float r2 = g.w->BurstRoundSpread();
 			const float r3 = g.w->BurstRoundSpread();
-			Check( r3 > r2 && r2 > r1 && Near( r2 - r1, 0.004f, 0.0007f ) && Near( r3 - r2, 0.004f, 1e-5f ) && Near( g.w->m_accuracy.sustained, 88.0f ),
-				"P12y FAMAS burst: the spread of round 3 is greater than round 2, which is greater than round 1 (+0.004 each: 4 points x 0.10); rounds fired at 100, 96, 92 and the accuracy ends at 88" );
-			float maxTerm = 0.0f, lowest = 100.0f;
-			for( int n = 0; n < 30; n++ )
-			{
-				const float a1 = g.w->ConsumeShotSpread( tf_accuracy::FireMode::Primary );
-				g.w->StartBurst();
-				g.w->BurstRoundSpread();
-				const float a3 = g.w->BurstRoundSpread();
-				maxTerm = a3 - a1 > maxTerm ? a3 - a1 : maxTerm;
-				lowest = g.w->m_accuracy.sustained < lowest ? g.w->m_accuracy.sustained : lowest;
-			}
-			Check( lowest >= 70.0f && maxTerm <= 0.0301f && Near( g.w->m_accuracy.sustained, 70.0f ), "P12x FAMAS burst: the extra spread inside a burst is capped by the 70 % minimum accuracy (the accuracy never goes below 70, the term never above 0.03)" );
+			Check( r3 > r2 && r2 > r1 && Near( r1, 0.25f * 0.15f, 1e-4f ) && Near( r2 - r1, 0.01f, 1e-4f ) && Near( r3 - r2, 0.01f, 1e-4f ) && Near( g.w->m_accuracy.deficit, 9.0f ),
+				"P15dg.2 FAMAS burst: rounds 2 and 3 spread wider (85, 81, 77: +0.01 each), the deficit ends at the floor 9" );
 		}
+	}
+	{
+		// the restore rate follows each row's own time: a USP 0.10 s per point, a Desert Eagle 0.12
+		State st = State();
+		st.flags = FL_ONGROUND;
+		CHKUSPWeaponContext usp( std::make_unique<CClientWeaponLayerImpl>( st ));
+		CDeagleWeaponContext deagle( std::make_unique<CClientWeaponLayerImpl>( st ));
+		usp.m_accuracy.deficit = 14.0f; deagle.m_accuracy.deficit = 14.0f;
+		usp.m_flNextPrimaryAttack = -1.0f; deagle.m_flNextPrimaryAttack = -1.0f;
+		for( int i = 0; i < 100; i++ ) { usp.AdvanceAccuracy( 0.01f ); deagle.AdvanceAccuracy( 0.01f ); }
+		Check( Near( usp.m_accuracy.deficit, 5.0f, 0.02f ) && Near( deagle.m_accuracy.deficit, 14.0f - 1.0f / 0.12f, 0.02f ), "P15dg.2 contexts: in 1 s standing a USP restores 10 points (down to the standing 5), a Desert Eagle 8.33 (0.12 s per point)" );
+		usp.m_accuracy.deficit = 0.0f;
+		Check( Near( usp.AccuracyRecoveredPercent(), 100.0f ) && Near( usp.CurrentAccuracyPercent(), 94.0f ), "P15dg.2 contexts: a rested gun standing shows max - 5 and is 100 % recovered" );
+	}
+	{
+		// deploy, holster and reload keep the deficit (R6)
+		AR10Sim s( 0.01f, 10, 90 );
+		s.w->m_accuracy.deficit = 12.0f;
+		s.w->OnDeployed(); s.w->OnHolstered();
+		s.w->m_fInReload = 0;
+		s.w->RefreshAccuracy( "reload" );
+		Check( Near( s.w->m_accuracy.deficit, 12.0f ), "P15dg.2 contexts: deploy, holster and reload keep the deficit" );
+	}
+	{
+		// one context stepped per command (0.01 s) and one per frame (0.016 s) over 3 s of fire and rest end within 0.02 points
+		float end[2];
+		const float steps[2] = { 0.01f, 0.016f };
+		for( int k = 0; k < 2; k++ )
+		{
+			State st = State();
+			st.flags = FL_ONGROUND;
+			CM4A1WeaponContext g( std::make_unique<CClientWeaponLayerImpl>( st ));
+			g.m_flNextPrimaryAttack = -1.0f;
+			const int n = (int)( 3.0f / steps[k] + 0.5f );
+			for( int i = 0; i < n; i++ )
+			{
+				if( i == 0 ) { g.ConsumeShotSpread(); g.ConsumeShotSpread(); g.ConsumeShotSpread(); }
+				g.AdvanceAccuracy( steps[k] );
+			}
+			end[k] = g.m_accuracy.deficit;
+		}
+		Check( Near( end[0], end[1], 0.03f ), "P15dg.2 contexts: stepping per command (0.01 s) or per frame (0.016 s) over 3 s ends within 0.02 points" );
 	}
 }
 
@@ -1818,9 +1861,8 @@ void TestMP7Context( void )
 			"MP7 ItemInfo: id 22, slot 0 (primary, human), position 6, clip 30, weight 25, 46x30, max 120" );
 		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == 3 && Near( probe.GetSpeedPenalty(), 7.867f, 0.01f ), "MP7: born in Full-Auto, modes 3 (Semi + Full-Auto), speed penalty 7.9 (139.6 u/s)" );
 		Check( probe.m_iId == WEAPON_MP7 && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/mp-7/dryfire_mp-7.wav" ), "MP7: weapon id 22, item slot 1, the dry-fire click path" );
-		Check( probe.m_flMinAccuracy == 70.0f && probe.m_flAccuracyDrop == 1.0f && probe.m_flAccuracyStableTime == 1.5f, "MP7 sustained fire: the defaults (min 70, drop 1, stable 1.5 s)" );
-		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_MP7 ), got = probe.GetSustained();
-		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.burstDrop == got.burstDrop, "MP7 sustained fire: the HUD registry agrees with the context" );
+		Check( probe.HasAccuracy() && probe.m_weaponAccuracy.maxAccuracy == 93.0f && probe.m_weaponAccuracy.minAccuracy == 76.0f && probe.m_weaponAccuracy.drop == 3.0f && probe.m_weaponAccuracy.restoreTime == 0.15f && tf_accuracy::AccuracyFor( probe.m_iId ) && probe.m_weaponAccuracy.maxAccuracy == tf_accuracy::AccuracyFor( probe.m_iId )->maxAccuracy,
+		"MP7 accuracy (P15dg.2): 93.0 / 76.0 / 3.0 / 0.15, the same as tf_accuracy::AccuracyFor" );
 		Check( mp7::KickFor( false, false, 0.0f ).dirChange == 6 && mp7::KickFor( true, false, 5.0f ).dirChange == 10 && mp7::KickFor( true, false, 5.0f ).upBase == 0.5f
 			&& mp7::KickFor( true, true, 0.0f ).upBase == 0.225f && mp7::KickFor( true, false, 0.0f ).upBase == 0.25f && mp7::KickFor( false, true, 200.0f ).upBase == 0.9f,
 			"MP7 KickFor: air first (0.9), then moving (0.5), ducking (0.225), standing (0.25)" );
@@ -1843,7 +1885,7 @@ void TestMP7Context( void )
 		s.Run( 100, IN_ATTACK );
 		Check( s.shotFrames.size() >= 12 && s.shotFrames.size() <= 14 && s.Gaps( MP7_CYCLE_TIME ), "MP7 Full-Auto: Fire held 1 s -> 12 to 14 rounds, each at least 0.075 s (+-1 frame) after the last" );
 		Check( s.w->m_accuracy.shots == (int)s.shotFrames.size() || s.w->m_accuracy.shots == 15, "MP7 Full-Auto: every round counts as a shot for the accuracy" );
-		Check( s.w->m_accuracy.sustained < 100.0f && s.w->m_accuracy.sustained >= 70.0f, "MP7 Full-Auto: sustained accuracy fell below 100 % and not below the 70 % floor" );
+		Check( s.w->m_accuracy.deficit > 5.0f && s.w->m_accuracy.deficit <= 17.0f + 0.01f, "MP7 Full-Auto: the deficit grew from the standing 5 and not beyond cap - min (17)" );
 		MP7Sim e( 0.01f, 30, 90 );
 		e.Run( 600, IN_ATTACK );
 		Check( e.w->m_iClip == 0 && e.shotFrames.size() == 30, "MP7 Full-Auto: Fire held to the end fires the 30 rounds and stops (the dry click does not fire)" );
@@ -1984,9 +2026,8 @@ void TestP90Context( void )
 			"P90 ItemInfo: id 23, slot 0 (primary), position 7, clip 50, weight 26, 57mm, max 100" );
 		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == 3 && Near( probe.GetSpeedPenalty(), 11.238f, 0.01f ), "P90: born in Full-Auto, modes 3 (Semi + Full-Auto), speed penalty 11.2 (136.3 u/s)" );
 		Check( probe.m_iId == WEAPON_P90 && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/p-90/dryfire_p-90.wav" ), "P90: weapon id 23, item slot 1, the dry-fire click path" );
-		Check( probe.m_flMinAccuracy == 70.0f && probe.m_flAccuracyDrop == 1.0f && probe.m_flAccuracyStableTime == 1.5f, "P90 sustained fire: the defaults (min 70, drop 1, stable 1.5 s)" );
-		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_P90 ), got = probe.GetSustained();
-		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.burstDrop == got.burstDrop, "P90 sustained fire: the HUD registry agrees with the context" );
+		Check( probe.HasAccuracy() && probe.m_weaponAccuracy.maxAccuracy == 91.0f && probe.m_weaponAccuracy.minAccuracy == 70.0f && probe.m_weaponAccuracy.drop == 2.0f && probe.m_weaponAccuracy.restoreTime == 0.15f && tf_accuracy::AccuracyFor( probe.m_iId ) && probe.m_weaponAccuracy.maxAccuracy == tf_accuracy::AccuracyFor( probe.m_iId )->maxAccuracy,
+		"P90 accuracy (P15dg.2): 91.0 / 70.0 / 2.0 / 0.15, the same as tf_accuracy::AccuracyFor" );
 		Check( p90::KickFor( false, false, 0.0f ).dirChange == 4 && p90::KickFor( true, false, 5.0f ).dirChange == 7 && p90::KickFor( true, false, 5.0f ).upBase == 0.45f
 			&& p90::KickFor( true, true, 0.0f ).upBase == 0.275f && p90::KickFor( true, false, 0.0f ).upBase == 0.3f && p90::KickFor( false, true, 200.0f ).upBase == 0.9f,
 			"P90 KickFor: air first (0.9), then moving (0.45), ducking (0.275), standing (0.3)" );
@@ -2009,7 +2050,7 @@ void TestP90Context( void )
 		s.Run( 100, IN_ATTACK );
 		Check( s.shotFrames.size() >= 13 && s.shotFrames.size() <= 16 && s.Gaps( P90_CYCLE_TIME ), "P90 Full-Auto: Fire held 1 s -> 13 to 16 rounds, each at least 0.066 s (+-1 frame) after the last" );
 		Check( s.w->m_accuracy.shots == (int)s.shotFrames.size() || s.w->m_accuracy.shots == 15, "P90 Full-Auto: every round counts as a shot for the accuracy" );
-		Check( s.w->m_accuracy.sustained < 100.0f && s.w->m_accuracy.sustained >= 70.0f, "P90 Full-Auto: sustained accuracy fell below 100 % and not below the 70 % floor" );
+		Check( s.w->m_accuracy.deficit > 5.0f && s.w->m_accuracy.deficit <= 21.0f + 0.01f, "P90 Full-Auto: the deficit grew from the standing 5 and not beyond cap - min (21)" );
 		P90Sim e( 0.01f, 50, 100 );
 		e.Run( 800, IN_ATTACK );
 		Check( e.w->m_iClip == 0 && e.shotFrames.size() == 50, "P90 Full-Auto: Fire held to the end fires the 50 rounds and stops (the dry click does not fire)" );
@@ -2155,10 +2196,8 @@ void TestDragunovContext( void )
 		Check( probe.m_iId == WEAPON_DRAGUNOV && probe.Scope() == nullptr && !strcmp( probe.EmptySound(), "weapons/dragunov/dryfire_dragunov.wav" ),
 			"Dragunov: weapon id 24, no scope row (bare, P15df.3), the dry-fire click path" );
 		// the sniper rule: all three sustained properties set explicitly, equal to the HUD registry row
-		Check( probe.m_flMinAccuracy == 65.0f && probe.m_flAccuracyDrop == 5.0f && probe.m_flAccuracyStableTime == 1.5f, "Dragunov sustained fire: min 65, drop 5, stable 1.5 s (human)" );
-		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_DRAGUNOV ), got = probe.GetSustained();
-		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.burstDrop == got.burstDrop && reg.minAccuracy == 65.0f && reg.drop == 5.0f && reg.burstDrop == 5.0f,
-			"Dragunov sustained fire: the HUD registry row ( 65, 5, 1.5, burst 5 ) equals the constructor values" );
+		Check( probe.HasAccuracy() && probe.m_weaponAccuracy.maxAccuracy == 88.0f && probe.m_weaponAccuracy.minAccuracy == 65.0f && probe.m_weaponAccuracy.drop == 5.0f && probe.m_weaponAccuracy.restoreTime == 0.15f && tf_accuracy::AccuracyFor( probe.m_iId ) && probe.m_weaponAccuracy.maxAccuracy == tf_accuracy::AccuracyFor( probe.m_iId )->maxAccuracy,
+		"Dragunov accuracy (P15dg.2): 88.0 / 65.0 / 5.0 / 0.15, the same as tf_accuracy::AccuracyFor" );
 	}
 	{
 		DragunovSim s( 0.01f, 10, 30 );
@@ -2266,10 +2305,10 @@ void TestDragunovContext( void )
 		for( int i = 0; i < 10; i++ )
 		{
 			s.Run( 1, IN_ATTACK ); s.Run( 1, 0 ); s.Run( 25, 0 );
-			if( i == 0 ) after1 = s.w->m_accuracy.sustained;
-			if( i == 6 ) after7 = s.w->m_accuracy.sustained;
+			if( i == 0 ) after1 = s.w->m_accuracy.deficit;
+			if( i == 6 ) after7 = s.w->m_accuracy.deficit;
 		}
-		Check( s.shotFrames.size() == 10 && Near( after1, 95.0f ) && Near( after7, 65.0f ) && Near( s.w->m_accuracy.sustained, 65.0f ), "Dragunov sustained fire: 10 shots 0.27 s apart go 95 ... 65 after the 7th and stay at the 65 % floor" );
+		Check( s.shotFrames.size() == 10 && Near( after1, 10.0f ) && Near( after7, 23.0f ) && Near( s.w->m_accuracy.deficit, 23.0f ), "Dragunov accuracy: 10 shots with no restore go deficit 10 (5 + 5) ... 23 after the 5th and stay at cap - min (88 - 65)" );
 	}
 	// the dry click: one per press, the zoom stays
 	{
@@ -2377,7 +2416,8 @@ void TestXM1014Context( void )
 	using namespace tf_shotgun_reload;
 	State st = State();
 	CXM1014WeaponContext x( std::make_unique<CClientWeaponLayerImpl>( st ));
-	Check( x.m_flMinAccuracy == 70.0f && x.m_flAccuracyDrop == 1.0f && x.m_flAccuracyStableTime == 1.5f, "XM1014 context: the default sustained values (70, 1, 1.5), no override" );
+	Check( x.HasAccuracy() && x.m_weaponAccuracy.maxAccuracy == 95.0f && x.m_weaponAccuracy.minAccuracy == 85.0f && x.m_weaponAccuracy.drop == 3.0f && x.m_weaponAccuracy.restoreTime == 0.15f && tf_accuracy::AccuracyFor( x.m_iId ) && x.m_weaponAccuracy.maxAccuracy == tf_accuracy::AccuracyFor( x.m_iId )->maxAccuracy,
+		"XM1014 accuracy (P15dg.2): 95.0 / 85.0 / 3.0 / 0.15, the same as tf_accuracy::AccuracyFor" );
 	ItemInfo ii = {};
 	x.GetItemInfo( &ii );
 	Check( ii.iSlot == 0 && ii.iPosition == 9 && ii.iMaxClip == 7 && !strcmp( ii.pszAmmo1, "12gauge" ) && ii.iId == WEAPON_XM1014 && x.iItemSlot() == 1, "XM1014 GetItemInfo: slot 0, position 9, clip 7, 12gauge, id 25" );
@@ -2408,7 +2448,8 @@ void TestSerbuContext( void )
 	using namespace tf_shotgun_reload;
 	State st = State();
 	CSerbuWeaponContext x( std::make_unique<CClientWeaponLayerImpl>( st ));
-	Check( x.m_flMinAccuracy == 70.0f && x.m_flAccuracyDrop == 1.0f && x.m_flAccuracyStableTime == 1.5f, "Serbu context: the default sustained values (70, 1, 1.5), no override (a 6-pellet pull is one shot)" );
+	Check( x.HasAccuracy() && x.m_weaponAccuracy.maxAccuracy == 95.0f && x.m_weaponAccuracy.minAccuracy == 85.0f && x.m_weaponAccuracy.drop == 3.0f && x.m_weaponAccuracy.restoreTime == 0.15f && tf_accuracy::AccuracyFor( x.m_iId ) && x.m_weaponAccuracy.maxAccuracy == tf_accuracy::AccuracyFor( x.m_iId )->maxAccuracy,
+		"Serbu (a 6-pellet pull is one shot) accuracy (P15dg.2): 95.0 / 85.0 / 3.0 / 0.15, the same as tf_accuracy::AccuracyFor" );
 	ItemInfo ii = {};
 	x.GetItemInfo( &ii );
 	Check( ii.iSlot == 1 && ii.iPosition == 7 && ii.iMaxClip == 3 && !strcmp( ii.pszAmmo1, "12gauge" ) && ii.iId == WEAPON_SERBU && x.iItemSlot() == 2, "Serbu GetItemInfo: slot 1, position 7, clip 3, 12gauge, id 47" );
@@ -2534,9 +2575,8 @@ void TestM4A1Context( void )
 		probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[WEAPON_M4A1] );
 		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == ( kSemi | kFullAuto ) && probe.DefaultTriggerMode() == kFullAuto && !probe.IsSemiAuto()
 			&& Near( probe.GetSpeedPenalty(), 3.4f * tf_speed::kPenaltyPerKg, 0.01f ), "M4A1: born in Full-Auto, modes Semi and Full-Auto, speed penalty 3.4 kg x kPenaltyPerKg (134.8 u/s in hand)" );
-		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_M4A1 ), got = probe.GetSustained();
-		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.drop == 1.0f && reg.minAccuracy == 70.0f && reg.stableTime == 1.5f,
-			"M4A1 sustained fire: the HUD registry row is the default and agrees with the context (1 %, 70 %, 1.5 s)" );
+		Check( probe.HasAccuracy() && probe.m_weaponAccuracy.maxAccuracy == 90.0f && probe.m_weaponAccuracy.minAccuracy == 80.0f && probe.m_weaponAccuracy.drop == 2.0f && probe.m_weaponAccuracy.restoreTime == 0.15f && tf_accuracy::AccuracyFor( probe.m_iId ) && probe.m_weaponAccuracy.maxAccuracy == tf_accuracy::AccuracyFor( probe.m_iId )->maxAccuracy,
+		"M4A1 accuracy (P15dg.2): 90.0 / 80.0 / 2.0 / 0.15, the same as tf_accuracy::AccuracyFor" );
 		Check( m4a1::KickFor( false, false, 200.0f ).upBase == 1.0f && m4a1::KickFor( false, false, 0.0f ).upBase == 1.2f && m4a1::KickFor( true, true, 0.0f ).upBase == 0.6f
 			&& m4a1::KickFor( true, false, 0.0f ).upBase == 0.65f && m4a1::KickFor( true, true, 100.0f ).upBase == 1.0f && m4a1::KickFor( false, true, 100.0f ).upBase == 1.0f,
 			"M4A1 KickFor: moving first (1.0, even in the air or ducking), then air (1.2), ducking (0.6), standing (0.65)" );
@@ -2563,12 +2603,12 @@ void TestM4A1Context( void )
 		M4A1Sim s( 0.01f, 30, 90 );
 		s.Run( 100, IN_ATTACK );
 		Check( s.shotFrames.size() >= 10 && s.shotFrames.size() <= 12 && s.Gaps( M4A1_CYCLE_TIME ), "M4A1 Full-Auto: Fire held 1 s -> 10 to 12 rounds, each at least 0.0875 s (+-1 frame) after the last" );
-		Check( s.w->m_accuracy.sustained < 100.0f && s.w->m_accuracy.sustained >= 70.0f && s.w->m_accuracy.sustained <= 100.0f - (float)s.shotFrames.size() + 0.5f,
-			"M4A1 Full-Auto: sustained accuracy fell 1 per round and not below the 70 % floor" );
+		Check( s.w->m_accuracy.deficit > 5.0f && s.w->m_accuracy.deficit <= 10.0f + 0.01f && s.w->m_accuracy.deficit <= 5.0f + 2.0f * (float)s.shotFrames.size() + 0.5f,
+			"M4A1 Full-Auto: the deficit grew 2 per round from the standing 5 and not beyond cap - min (10)" );
 		M4A1Sim e( 0.01f, 30, 90 );
 		e.Run( 600, IN_ATTACK );
 		Check( e.w->m_iClip == 0 && e.shotFrames.size() == 30, "M4A1 Full-Auto: Fire held to the end fires the 30 rounds and stops (the dry click does not fire)" );
-		Check( e.w->m_accuracy.sustained >= 69.99f && e.w->m_accuracy.sustained <= 71.5f, "M4A1: 30 rounds held reach the 70 % floor and stay there" );
+		Check( Near( e.w->m_accuracy.deficit, 10.0f ), "M4A1: 30 rounds held reach the 80 % floor (deficit 10) and stay there" );
 	}
 	// Semi: one round per press
 	{
@@ -2740,7 +2780,8 @@ void TestGlock18Context( void )
 {
 	State st = State();
 	CGlock18WeaponContext g( std::make_unique<CClientWeaponLayerImpl>( st ));
-	Check( g.m_flMinAccuracy == 70.0f && g.m_flAccuracyDrop == 1.0f && g.m_flAccuracyStableTime == 1.5f, "Glock 18 context: the default sustained values (70, 1, 1.5), no override" );
+	Check( g.HasAccuracy() && g.m_weaponAccuracy.maxAccuracy == 99.0f && g.m_weaponAccuracy.minAccuracy == 85.0f && g.m_weaponAccuracy.drop == 1.0f && g.m_weaponAccuracy.restoreTime == 0.10f && tf_accuracy::AccuracyFor( g.m_iId ) && g.m_weaponAccuracy.maxAccuracy == tf_accuracy::AccuracyFor( g.m_iId )->maxAccuracy,
+		"Glock 18 accuracy (P15dg.2): 99.0 / 85.0 / 1.0 / 0.10, the same as tf_accuracy::AccuracyFor" );
 	ItemInfo ii = {};
 	g.GetItemInfo( &ii );
 	Check( ii.iSlot == 1 && ii.iPosition == 2 && ii.iMaxClip == 20 && !strcmp( ii.pszAmmo1, "9mm" ) && ii.iId == WEAPON_GLOCK18 && g.iItemSlot() == 2 && ii.iMaxAmmo1 == 90,
@@ -2850,10 +2891,8 @@ void TestAK47Context( void )
 			"AK-47: born in Full-Auto, modes 3 (Semi and Full-Auto, P15j), speed penalty 12.9 (105.1 u/s, 4.3 kg, real speeds)" );
 		Check( probe.m_iId == WEAPON_AK47 && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/ak-47/dryfire_ak-47.wav" ) && !strcmp( probe.PlayerWeaponModel(), AK47_P_MODEL ) && probe.m_iDefaultAmmo == 30,
 			"AK-47: weapon id 28, item slot 1, the dry-fire click path, the p_ model, 30 rounds in a new weapon" );
-		Check( probe.m_flMinAccuracy == 70.0f && probe.m_flAccuracyDrop == 2.0f && probe.m_flAccuracyStableTime == 1.5f, "AK-47 sustained fire: the named 2 % override (min 70, drop 2, stable 1.5 s)" );
-		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_AK47 ), got = probe.GetSustained();
-		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.burstDrop == got.burstDrop && reg.drop == 2.0f && reg.burstDrop == 2.0f,
-			"AK-47 sustained fire: the HUD registry agrees with the context (every round is one drop of 2)" );
+		Check( probe.HasAccuracy() && probe.m_weaponAccuracy.maxAccuracy == 88.0f && probe.m_weaponAccuracy.minAccuracy == 74.0f && probe.m_weaponAccuracy.drop == 4.0f && probe.m_weaponAccuracy.restoreTime == 0.15f && tf_accuracy::AccuracyFor( probe.m_iId ) && probe.m_weaponAccuracy.maxAccuracy == tf_accuracy::AccuracyFor( probe.m_iId )->maxAccuracy,
+		"AK-47 accuracy (P15dg.2): 88.0 / 74.0 / 4.0 / 0.15, the same as tf_accuracy::AccuracyFor" );
 		Check( ak47::KickFor( false, false, 200.0f ).upBase == 1.5f && ak47::KickFor( false, false, 0.0f ).upBase == 2.0f && ak47::KickFor( false, false, 0.0f ).dirChange == 5
 			&& ak47::KickFor( true, true, 0.0f ).upBase == 0.9f && ak47::KickFor( true, false, 0.0f ).upBase == 1.0f && ak47::KickFor( true, true, 100.0f ).upBase == 1.5f,
 			"AK-47 KickFor: moving first (1.5, even in the air), then air (2.0), ducking (0.9), standing (1.0)" );
@@ -2881,12 +2920,12 @@ void TestAK47Context( void )
 		s.Run( 100, IN_ATTACK );
 		Check( s.shotFrames.size() >= 9 && s.shotFrames.size() <= 11 && s.Gaps( AK47_CYCLE_TIME ), "AK-47 Full-Auto: Fire held 1 s -> 9 to 11 rounds, each at least 0.0955 s (+-1 frame) after the last" );
 		Check( s.w->m_accuracy.shots == (int)s.shotFrames.size() || s.w->m_accuracy.shots == 15, "AK-47 Full-Auto: every round counts as a shot for the accuracy" );
-		Check( s.w->m_accuracy.sustained < 100.0f && s.w->m_accuracy.sustained >= 70.0f && s.w->m_accuracy.sustained <= 100.0f - 2.0f * (float)s.shotFrames.size() + 0.5f,
-			"AK-47 Full-Auto: sustained accuracy fell 2 per round and not below the 70 % floor" );
+		Check( s.w->m_accuracy.deficit > 5.0f && s.w->m_accuracy.deficit <= 14.0f + 0.01f && s.w->m_accuracy.deficit <= 5.0f + 4.0f * (float)s.shotFrames.size() + 0.5f,
+			"AK-47 Full-Auto: the deficit grew 4 per round from the standing 5 and not beyond cap - min (14)" );
 		AK47Sim e( 0.01f, 30, 90 );
 		e.Run( 600, IN_ATTACK );
 		Check( e.w->m_iClip == 0 && e.shotFrames.size() == 30, "AK-47 Full-Auto: Fire held to the end fires the 30 rounds and stops (the dry click does not fire)" );
-		Check( e.w->m_accuracy.sustained >= 69.99f && e.w->m_accuracy.sustained <= 72.0f, "AK-47: 30 rounds held reach the 70 % floor and stay there" );
+		Check( Near( e.w->m_accuracy.deficit, 14.0f ), "AK-47: 30 rounds held reach the 74 % floor (deficit 14) and stay there" );
 	}
 	// the chamber: reload with rounds left -> 31, from empty -> 30, no reload at 31
 	{
@@ -3001,10 +3040,8 @@ void TestMac10Context( void )
 			"MAC-10: born in Full-Auto, modes 3 (Semi and Full-Auto, P15j), speed penalty 10.5 (107.5 u/s, 3.5 kg, real speeds)" );
 		Check( probe.m_iId == WEAPON_MAC10 && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/mac-10/dryfire_mac-10.wav" ) && !strcmp( probe.PlayerWeaponModel(), MAC10_P_MODEL ) && probe.m_iDefaultAmmo == 30,
 			"MAC-10: weapon id 29, item slot 1, the dry-fire click path, the p_ model, 30 rounds in a new weapon" );
-		Check( probe.m_flMinAccuracy == tf_accuracy::kDefaultMinAccuracy && probe.m_flAccuracyDrop == tf_accuracy::kDefaultAccuracyDrop && probe.m_flAccuracyStableTime == tf_accuracy::kDefaultAccuracyStableTime, "MAC-10 sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no override" );
-		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_MAC10 ), got = probe.GetSustained();
-		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.burstDrop == got.burstDrop && reg.drop == 1.0f && reg.burstDrop == 1.0f,
-			"MAC-10 sustained fire: the HUD registry agrees with the context (every round is one drop of 1)" );
+		Check( probe.HasAccuracy() && probe.m_weaponAccuracy.maxAccuracy == 90.0f && probe.m_weaponAccuracy.minAccuracy == 68.0f && probe.m_weaponAccuracy.drop == 4.0f && probe.m_weaponAccuracy.restoreTime == 0.15f && tf_accuracy::AccuracyFor( probe.m_iId ) && probe.m_weaponAccuracy.maxAccuracy == tf_accuracy::AccuracyFor( probe.m_iId )->maxAccuracy,
+		"MAC-10 accuracy (P15dg.2): 90.0 / 68.0 / 4.0 / 0.15, the same as tf_accuracy::AccuracyFor" );
 		Check( mac10::KickFor( false, false, 200.0f ).upBase == 1.3f && mac10::KickFor( false, false, 0.0f ).upBase == 1.3f && mac10::KickFor( false, false, 0.0f ).dirChange == 5
 			&& mac10::KickFor( true, true, 0.0f ).upBase == 0.75f && mac10::KickFor( true, false, 0.0f ).upBase == 0.775f && mac10::KickFor( true, true, 100.0f ).upBase == 0.9f && mac10::KickFor( true, false, 100.0f ).dirChange == 7,
 			"MAC-10 KickFor: air first (1.3, even moving), then moving (0.9), ducking (0.75), standing (0.775)" );
@@ -3032,12 +3069,12 @@ void TestMac10Context( void )
 		s.Run( 100, IN_ATTACK );
 		Check( s.shotFrames.size() >= 13 && s.shotFrames.size() <= 15 && s.Gaps( MAC10_CYCLE_TIME ), "MAC-10 Full-Auto: Fire held 1 s -> 13 to 15 rounds, each at least 0.07 s (+-1 frame) after the last" );
 		Check( s.w->m_accuracy.shots == (int)s.shotFrames.size() || s.w->m_accuracy.shots == 15, "MAC-10 Full-Auto: every round counts as a shot for the accuracy" );
-		Check( s.w->m_accuracy.sustained < 100.0f && s.w->m_accuracy.sustained >= 70.0f && s.w->m_accuracy.sustained <= 100.0f - 1.0f * (float)s.shotFrames.size() + 0.5f,
-			"MAC-10 Full-Auto: sustained accuracy fell 1 per round and not below the 70 % floor" );
+		Check( s.w->m_accuracy.deficit > 5.0f && s.w->m_accuracy.deficit <= s.w->m_weaponAccuracy.maxAccuracy - s.w->m_weaponAccuracy.minAccuracy + 0.01f,
+			"MAC-10 Full-Auto: accuracy fell under fire (P15dg.2: the deficit grew from the standing 5, never beyond cap - min)" );
 		Mac10Sim e( 0.01f, 30, 90 );
 		e.Run( 600, IN_ATTACK );
 		Check( e.w->m_iClip == 0 && e.shotFrames.size() == 30, "MAC-10 Full-Auto: Fire held to the end fires the 30 rounds and stops (the dry click does not fire)" );
-		Check( e.w->m_accuracy.sustained >= 69.99f && e.w->m_accuracy.sustained <= 72.0f, "MAC-10: 30 rounds held reach the 70 % floor and stay there" );
+		Check( Near( e.w->m_accuracy.deficit, e.w->m_weaponAccuracy.maxAccuracy - e.w->m_weaponAccuracy.minAccuracy ), "MAC-10: 30 rounds held reach the 70 % floor and stay there (P15dg.2: the deficit sits at cap - min)" );
 	}
 	// chambered round (P15j): a reload with rounds left -> 31, from empty -> 30, a reload at 30 loads the chamber round, no reload at 31
 	{
@@ -3080,7 +3117,7 @@ void TestMac10Context( void )
 
 // ---- P15j: Semi + Full-Auto on the AK-47 and the MAC-10, and the MAC-10 chambered round
 
-// one frame of the player-side time base the game runs outside ItemPostFrame (player.cpp / weapon_predicting_context.cpp): the sustained recovery, then the age
+// one frame of the player-side time base the game runs outside ItemPostFrame (player.cpp / weapon_predicting_context.cpp): the accuracy restore (P15dg.2)
 template<class S> void SustFrame( S &s, int buttons )
 {
 	s.Frame( buttons );
@@ -3088,8 +3125,8 @@ template<class S> void SustFrame( S &s, int buttons )
 	mv.onGround = ( s.state.flags & FL_ONGROUND ) != 0;
 	mv.ducking = ( s.state.flags & FL_DUCKING ) != 0;
 	mv.speed2D = sqrtf( s.state.velocity.x * s.state.velocity.x + s.state.velocity.y * s.state.velocity.y );
-	tf_accuracy::AdvanceSustained( s.w->GetSustained(), s.w->m_accuracy, s.dt, mv );
-	tf_accuracy::AdvanceAge( s.w->m_accuracy, s.dt );
+	(void)mv;
+	s.w->AdvanceAccuracy( s.dt );	// P15dg.2: after the frame's timer countdown (the sims count down inside Frame)
 }
 template<class S> void SustRun( S &s, int frames, int buttons ) { for( int i = 0; i < frames; i++ ) SustFrame( s, buttons ); }
 // one click: the trigger down for one frame, up for the rest of `gapFrames`
@@ -3156,35 +3193,38 @@ template<class S> void SemiModeChecks( int weaponId, float cycle, int clipSize, 
 		for( int i = 0; i < 50; i++ ) { s.Run( 1, IN_ATTACK ); s.Run( 1, 0 ); }
 		Check( s.shotFrames.size() >= 7 && s.shotFrames.size() <= 14 && s.Gaps( cycle ), SEMI_MSG( "Semi, a click every 0.02 s for 1 s: rounds never closer than the cycle time" ));
 	}
-	{	// (h) sustained drop: one drop per click, the same as Full-Auto, no exemption
+	{	// (h) accuracy drop: one drop per click, the same as Full-Auto, no exemption
 		S s( 0.01f, clipSize, 90 );
 		s.SetMode( kSemi );
-		const float drop = s.w->m_flAccuracyDrop;
-		const int fired = weaponId == WEAPON_AK47 ? 10 : 30;	// AK-47: 100 -> 80; MAC-10: 100 -> 70 (the floor)
-		for( int i = 0; i < fired; i++ ) SustClick( s, weaponId == WEAPON_AK47 ? 20 : 10 );	// AK-47 0.2 s apart, MAC-10 0.1 s apart: inside the 0.3 s recovery hold
-		const float want = 100.0f - drop * (float)fired;
-		Check( (int)s.shotFrames.size() == fired && Near( s.w->m_accuracy.sustained, want < 70.0f ? 70.0f : want, 0.5 ), SEMI_MSG( "Semi clicks inside the 0.3 s hold lose accuracy exactly like Full-Auto (one drop per click, floor 70)" ));
-		SustRun( s, 200, 0 );
-		Check( Near( s.w->m_accuracy.sustained, 100.0f, 0.01 ), SEMI_MSG( "then 2 s standing still with no shot: back to 100" ));
+		const float drop = s.w->m_weaponAccuracy.drop;
+		SustClick( s, 20 );
+		Check( s.shotFrames.size() == 1 && Near( s.w->m_accuracy.deficit, 5.0f + drop, 1.0 ), SEMI_MSG( "a Semi click costs one drop: the standing 5 + the drop (restore runs only once the gun is ready)" ));
+		for( int i = 0; i < 9; i++ ) SustClick( s, 20 );
+		Check( s.shotFrames.size() == 10 && s.w->m_accuracy.deficit > 5.0f + drop && s.w->m_accuracy.deficit <= s.w->m_weaponAccuracy.maxAccuracy - s.w->m_weaponAccuracy.minAccuracy + 0.01f, SEMI_MSG( "ten clicks 0.2 s apart: the deficit grew past the first drop and never beyond cap - min" ));
+		SustRun( s, 300, 0 );
+		Check( Near( s.w->m_accuracy.deficit, 5.0f, 0.01 ), SEMI_MSG( "then 3 s standing still with no shot: back to the standing 5 (max - 5)" ));
 	}
 	{	// (i) slow clicks recover between shots; moving pauses the recovery
 		S s( 0.01f, clipSize, 90 );
 		s.SetMode( kSemi );
-		const float drop = s.w->m_flAccuracyDrop;
+		const float drop = s.w->m_weaponAccuracy.drop;
 		bool recovered = true;
 		for( int i = 0; i < 4; i++ )
 		{
-			recovered = recovered && Near( s.w->m_accuracy.sustained, 100.0f, 0.01 );	// before the click: fully recovered
+			const float before = s.w->m_accuracy.deficit;
+			recovered = recovered && before < 5.0f + drop;	// before the click: the restore between clicks took back most of the last drop
 			SustFrame( s, IN_ATTACK );
-			recovered = recovered && Near( s.w->m_accuracy.sustained, 100.0f - drop, 0.01 );	// after the click: one drop
+			recovered = recovered && Near( s.w->m_accuracy.deficit, ( before < 5.0f ? 5.0f : before ) + drop, 0.01 );	// after the click: one drop
 			SustRun( s, 59, 0 );
 		}
-		Check( recovered, SEMI_MSG( "Semi clicks 0.6 s apart standing: every click starts from 100 (the recovery ran between clicks)" ));
+		Check( recovered, SEMI_MSG( "Semi clicks 0.6 s apart standing: every click starts less than one drop above the standing 5 (the restore ran between clicks)" ));
 		S m( 0.01f, clipSize, 90 );
 		m.SetMode( kSemi );
 		m.state.velocity = Vector( 200.0f, 0.0f, 0.0f );
 		for( int i = 0; i < 4; i++ ) SustClick( m, 60 );
-		Check( Near( m.w->m_accuracy.sustained, 100.0f - 4.0f * drop, 0.01 ), SEMI_MSG( "Semi clicks 0.6 s apart while moving (200 u/s): no recovery, the drop accumulates" ));
+		const float room = m.w->m_weaponAccuracy.maxAccuracy - m.w->m_weaponAccuracy.minAccuracy;
+		const float want = 5.0f + 4.0f * drop;
+		Check( Near( m.w->m_accuracy.deficit, want < room ? want : room, 0.01 ), SEMI_MSG( "Semi clicks 0.6 s apart while moving (200 u/s): no restore, the drop accumulates (to cap - min)" ));
 	}
 	#undef SEMI_MSG
 }
@@ -3305,10 +3345,7 @@ void TestTMPContext( void )
 			"TMP: born in Full-Auto, modes 3 (Semi and Full-Auto), speed penalty from 1.8 kg (real speeds)" );
 		Check( probe.m_iId == WEAPON_TMP && probe.iItemSlot() == 2 && !strcmp( probe.EmptySound(), "weapons/tmp/dryfire_tmp.wav" ) && !strcmp( probe.PlayerWeaponModel(), TMP_P_MODEL ) && probe.m_iDefaultAmmo == 30,
 			"TMP: weapon id 40, item slot 2 (P15bn.1), the dry-fire click path, the p_ model, 30 rounds in a new weapon" );
-		Check( probe.m_flMinAccuracy == tf_accuracy::kDefaultMinAccuracy && probe.m_flAccuracyDrop == tf_accuracy::kDefaultAccuracyDrop && probe.m_flAccuracyStableTime == tf_accuracy::kDefaultAccuracyStableTime, "TMP sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no override" );
-		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_TMP ), got = probe.GetSustained();
-		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.burstDrop == got.burstDrop && reg.drop == 1.0f && reg.burstDrop == 1.0f,
-			"TMP sustained fire: the HUD registry agrees with the context (every round is one drop of 1)" );
+		Check( SameAccuracyRow( probe ), "WEAPON_TMP accuracy row (P15dg.2): the context's values are the human's table row" );
 		Check( tmp::KickFor( false, false, 200.0f ).upBase == 1.1f && tmp::KickFor( false, false, 0.0f ).upBase == 1.1f && tmp::KickFor( false, false, 0.0f ).dirChange == 6
 			&& tmp::KickFor( true, true, 0.0f ).upBase == 0.7f && tmp::KickFor( true, false, 0.0f ).upBase == 0.725f && tmp::KickFor( true, true, 100.0f ).upBase == 0.8f && tmp::KickFor( true, false, 100.0f ).dirChange == 7
 			&& tmp::KickFor( true, true, 0.0f ).dirChange == 10 && tmp::KickFor( true, false, 0.0f ).dirChange == 9,
@@ -3337,12 +3374,12 @@ void TestTMPContext( void )
 		s.Run( 100, IN_ATTACK );
 		Check( s.shotFrames.size() >= 13 && s.shotFrames.size() <= 15 && s.Gaps( TMP_CYCLE_TIME ), "TMP Full-Auto: Fire held 1 s -> 13 to 15 rounds, each at least 0.07 s (+-1 frame) after the last" );
 		Check( s.w->m_accuracy.shots == (int)s.shotFrames.size() || s.w->m_accuracy.shots == 15, "TMP Full-Auto: every round counts as a shot for the accuracy" );
-		Check( s.w->m_accuracy.sustained < 100.0f && s.w->m_accuracy.sustained >= 70.0f && s.w->m_accuracy.sustained <= 100.0f - 1.0f * (float)s.shotFrames.size() + 0.5f,
-			"TMP Full-Auto: sustained accuracy fell 1 per round and not below the 70 % floor" );
+		Check( s.w->m_accuracy.deficit > 5.0f && s.w->m_accuracy.deficit <= s.w->m_weaponAccuracy.maxAccuracy - s.w->m_weaponAccuracy.minAccuracy + 0.01f,
+			"TMP Full-Auto: accuracy fell under fire (P15dg.2: the deficit grew from the standing 5, never beyond cap - min)" );
 		TMPSim e( 0.01f, 30, 90 );
 		e.Run( 600, IN_ATTACK );
 		Check( e.w->m_iClip == 0 && e.shotFrames.size() == 30, "TMP Full-Auto: Fire held to the end fires the 30 rounds and stops (the dry click does not fire)" );
-		Check( e.w->m_accuracy.sustained >= 69.99f && e.w->m_accuracy.sustained <= 72.0f, "TMP: 30 rounds held reach the 70 % floor and stay there" );
+		Check( Near( e.w->m_accuracy.deficit, e.w->m_weaponAccuracy.maxAccuracy - e.w->m_weaponAccuracy.minAccuracy ), "TMP: 30 rounds held reach the 70 % floor and stay there (P15dg.2: the deficit sits at cap - min)" );
 	}
 	// chambered round (P15j): a reload with rounds left -> 31, from empty -> 30, a reload at 30 loads the chamber round, no reload at 31
 	{
@@ -3499,9 +3536,7 @@ void TestDeagleContext( void )
 			&& Near( probe.GetSpeedPenalty(), 2.2f * tf_speed::kPenaltyPerKg, 0.01f ), "Desert Eagle: Semi only (no Burst), a gun with no burst, speed penalty from 2.2 kg (real speeds)" );
 		Check( probe.m_iId == WEAPON_DEAGLE && probe.iItemSlot() == 2 && !strcmp( probe.EmptySound(), "weapons/deagle/dryfire_deagle.wav" ) && !strcmp( probe.PlayerWeaponModel(), DEAGLE_P_MODEL ) && probe.m_iDefaultAmmo == 7,
 			"Desert Eagle: weapon id 41, server item slot 2, the dry-fire click path, the p_ model, 7 rounds in a new weapon" );
-		Check( probe.m_flMinAccuracy == tf_accuracy::kDefaultMinAccuracy && probe.m_flAccuracyDrop == tf_accuracy::kDefaultAccuracyDrop && probe.m_flAccuracyStableTime == tf_accuracy::kDefaultAccuracyStableTime, "Desert Eagle sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no override" );
-		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_DEAGLE ), got = probe.GetSustained();
-		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.drop == 1.0f, "Desert Eagle sustained fire: the HUD registry agrees with the context" );
+		Check( SameAccuracyRow( probe ), "WEAPON_DEAGLE accuracy row (P15dg.2): the context's values are the human's table row" );
 		using tf_weapon_anim::Role;
 		Check( probe.UsesNamedAnims() && Near( probe.FallbackAnimLength( Role::Shoot ), 32.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::ShootEmpty ), 32.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::Draw ), 32.0f / 30.0f ),
 			"Desert Eagle: named set, the fallback shoot / draw length 1.0667 s" );
@@ -3637,9 +3672,7 @@ void TestFiveSevenContext( void )
 			&& Near( probe.GetSpeedPenalty(), 0.75f * tf_speed::kPenaltyPerKg, 0.01f ), "Five-seveN: Semi only (no Burst), a gun with no burst, speed penalty from 0.75 kg (real speeds)" );
 		Check( probe.m_iId == WEAPON_FIVESEVEN && probe.iItemSlot() == 2 && !strcmp( probe.EmptySound(), "weapons/five-seven/dryfire_five-seven.wav" ) && !strcmp( probe.PlayerWeaponModel(), FIVESEVEN_P_MODEL ) && probe.m_iDefaultAmmo == 20,
 			"Five-seveN: weapon id 45, server item slot 2, the dry-fire click path, the p_ model, 20 rounds in a new weapon" );
-		Check( probe.m_flMinAccuracy == tf_accuracy::kDefaultMinAccuracy && probe.m_flAccuracyDrop == tf_accuracy::kDefaultAccuracyDrop && probe.m_flAccuracyStableTime == tf_accuracy::kDefaultAccuracyStableTime, "Five-seveN sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no override" );
-		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_FIVESEVEN ), got = probe.GetSustained();
-		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.drop == 1.0f, "Five-seveN sustained fire: the HUD registry agrees with the context" );
+		Check( SameAccuracyRow( probe ), "WEAPON_FIVESEVEN accuracy row (P15dg.2): the context's values are the human's table row" );
 		using tf_weapon_anim::Role;
 		Check( probe.UsesNamedAnims() && Near( probe.FallbackAnimLength( Role::Shoot ), 20.0f / 31.3043f ) && Near( probe.FallbackAnimLength( Role::ShootEmpty ), 20.0f / 31.3043f ) && Near( probe.FallbackAnimLength( Role::Draw ), 25.0f / 25.0f ),
 			"Five-seveN: named set, the fallback shoot length 0.6389 s" );
@@ -3775,9 +3808,7 @@ void TestBerettaM9Context( void )
 			&& Near( probe.GetSpeedPenalty(), 1.1f * tf_speed::kPenaltyPerKg, 0.01f ), "Beretta M9: Semi only (no Burst), a gun with no burst, speed penalty from 1.1 kg (real speeds)" );
 		Check( probe.m_iId == WEAPON_BERETTAM9 && probe.iItemSlot() == 2 && !strcmp( probe.EmptySound(), "weapons/beretta-m9/dryfire_beretta-m9.wav" ) && !strcmp( probe.PlayerWeaponModel(), BERETTAM9_P_MODEL ) && probe.m_iDefaultAmmo == 15,
 			"Beretta M9: weapon id 46, server item slot 2, the dry-fire click path, the p_ model, 15 rounds in a new weapon" );
-		Check( probe.m_flMinAccuracy == tf_accuracy::kDefaultMinAccuracy && probe.m_flAccuracyDrop == tf_accuracy::kDefaultAccuracyDrop && probe.m_flAccuracyStableTime == tf_accuracy::kDefaultAccuracyStableTime, "Beretta M9 sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no override" );
-		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_BERETTAM9 ), got = probe.GetSustained();
-		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.drop == 1.0f, "Beretta M9 sustained fire: the HUD registry agrees with the context" );
+		Check( SameAccuracyRow( probe ), "WEAPON_BERETTAM9 accuracy row (P15dg.2): the context's values are the human's table row" );
 		using tf_weapon_anim::Role;
 		Check( probe.UsesNamedAnims() && Near( probe.FallbackAnimLength( Role::Shoot ), 18.0f / 25.0f ) && Near( probe.FallbackAnimLength( Role::ShootEmpty ), 18.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::Draw ), 20.0f / 30.0f ),
 			"Beretta M9: named set, the fallback shoot length 0.72 s, shoot_empty 0.6 s" );
@@ -3923,9 +3954,7 @@ void TestP228Context( void )
 			&& Near( probe.GetSpeedPenalty(), 1.0f * tf_speed::kPenaltyPerKg, 0.01f ), "P228: Semi only (no Burst), a gun with no burst, speed penalty from 1.0 kg (real speeds)" );
 		Check( probe.m_iId == WEAPON_P228 && probe.iItemSlot() == 2 && !strcmp( probe.EmptySound(), "weapons/p228/dryfire_p228.wav" ) && !strcmp( probe.PlayerWeaponModel(), P228_P_MODEL ) && probe.m_iDefaultAmmo == 13,
 			"P228: weapon id 48, server item slot 2, the dry-fire click path, the p_ model, 13 rounds in a new weapon" );
-		Check( probe.m_flMinAccuracy == tf_accuracy::kDefaultMinAccuracy && probe.m_flAccuracyDrop == tf_accuracy::kDefaultAccuracyDrop && probe.m_flAccuracyStableTime == tf_accuracy::kDefaultAccuracyStableTime, "P228 sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no override" );
-		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_P228 ), got = probe.GetSustained();
-		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.drop == 1.0f, "P228 sustained fire: the HUD registry agrees with the context" );
+		Check( SameAccuracyRow( probe ), "WEAPON_P228 accuracy row (P15dg.2): the context's values are the human's table row" );
 		using tf_weapon_anim::Role;
 		Check( probe.UsesNamedAnims() && Near( probe.FallbackAnimLength( Role::Shoot ), 9.0f / 18.0f ) && Near( probe.FallbackAnimLength( Role::ShootEmpty ), 9.0f / 23.0f ) && Near( probe.FallbackAnimLength( Role::Draw ), 30.0f / 30.0f ),
 			"P228: named set, the fallback shoot length 0.5 s, shoot_empty 0.391 s" );
@@ -4074,9 +4103,7 @@ void TestGalilContext( void )
 			&& Near( probe.GetSpeedPenalty(), 4.4f * tf_speed::kPenaltyPerKg, 0.01f ), "P15ay.4 Galil: Semi and Full-Auto, born in Full-Auto (no Burst), a gun with no burst, speed penalty from 4.4 kg (real speeds)" );
 		Check( probe.m_iId == WEAPON_GALIL && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/galil/dryfire_galil.wav" ) && !strcmp( probe.PlayerWeaponModel(), GALIL_P_MODEL ) && probe.m_iDefaultAmmo == 35,
 			"Galil: weapon id 42, item slot 1, the dry-fire click path, the p_ model, 35 rounds in a new weapon" );
-		Check( probe.m_flMinAccuracy == tf_accuracy::kDefaultMinAccuracy && probe.m_flAccuracyDrop == tf_accuracy::kDefaultAccuracyDrop && probe.m_flAccuracyStableTime == tf_accuracy::kDefaultAccuracyStableTime, "Galil sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no override" );
-		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_GALIL ), got = probe.GetSustained();
-		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.drop == 1.0f, "Galil sustained fire: the HUD registry agrees with the context (every round is one drop of 1)" );
+		Check( SameAccuracyRow( probe ), "WEAPON_GALIL accuracy row (P15dg.2): the context's values are the human's table row" );
 		Check( galil::KickFor( true, false, 200.0f ).upBase == 1.0f && galil::KickFor( false, false, 200.0f ).upBase == 1.0f && galil::KickFor( false, true, 200.0f ).dirChange == 7
 			&& galil::KickFor( false, false, 0.0f ).upBase == 1.2f && galil::KickFor( false, false, 0.0f ).dirChange == 6 && galil::KickFor( true, true, 0.0f ).upBase == 0.6f && galil::KickFor( true, false, 0.0f ).upBase == 0.65f
 			&& galil::KickFor( true, true, 0.0f ).dirChange == 7 && galil::KickFor( true, false, 0.0f ).dirChange == 7,
@@ -4105,12 +4132,12 @@ void TestGalilContext( void )
 		s.Run( 100, IN_ATTACK );
 		Check( s.shotFrames.size() >= 11 && s.shotFrames.size() <= 13 && s.Gaps( GALIL_CYCLE_TIME ), "Galil Full-Auto: Fire held 1 s -> 11 to 13 rounds, each at least 0.0875 s (+-1 frame) after the last" );
 		Check( s.w->m_accuracy.shots == (int)s.shotFrames.size(), "Galil Full-Auto: every round counts as a shot for the accuracy" );
-		Check( s.w->m_accuracy.sustained < 100.0f && s.w->m_accuracy.sustained >= 70.0f && s.w->m_accuracy.sustained <= 100.0f - 1.0f * (float)s.shotFrames.size() + 0.5f,
-			"Galil Full-Auto: sustained accuracy fell 1 per round and not below the 70 % floor" );
+		Check( s.w->m_accuracy.deficit > 5.0f && s.w->m_accuracy.deficit <= s.w->m_weaponAccuracy.maxAccuracy - s.w->m_weaponAccuracy.minAccuracy + 0.01f,
+			"Galil Full-Auto: accuracy fell under fire (P15dg.2: the deficit grew from the standing 5, never beyond cap - min)" );
 		GalilSim e( 0.01f, 35, 105 );
 		e.Run( 800, IN_ATTACK );
 		Check( e.w->m_iClip == 0 && e.shotFrames.size() == 35, "Galil Full-Auto: Fire held to the end fires the 35 rounds and stops (the dry click does not fire)" );
-		Check( e.w->m_accuracy.sustained >= 69.99f && e.w->m_accuracy.sustained <= 72.0f, "Galil: 35 rounds held reach the 70 % floor and stay there" );
+		Check( Near( e.w->m_accuracy.deficit, e.w->m_weaponAccuracy.maxAccuracy - e.w->m_weaponAccuracy.minAccuracy ), "Galil: 35 rounds held reach the 70 % floor and stay there (P15dg.2: the deficit sits at cap - min)" );
 	}
 	// chambered round (P11f): a reload with rounds left -> 36, from empty -> 35, a reload at 35 loads the chamber round, no reload at 36
 	{
@@ -4233,9 +4260,7 @@ void TestUMP45Context( void )
 			&& Near( probe.GetSpeedPenalty(), 3.0f * tf_speed::kPenaltyPerKg, 0.01f ), "P15bf.1 UMP-45: Semi and Full-Auto, born in Full-Auto (no Burst), a gun with no burst, speed penalty from 3.0 kg (real speeds)" );
 		Check( probe.m_iId == WEAPON_UMP45 && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/ump-45/dryfire_ump-45.wav" ) && !strcmp( probe.PlayerWeaponModel(), UMP45_P_MODEL ) && probe.m_iDefaultAmmo == 25,
 			"UMP-45: weapon id 44, item slot 1, the dry-fire click path, the p_ model, 25 rounds in a new weapon" );
-		Check( probe.m_flMinAccuracy == tf_accuracy::kDefaultMinAccuracy && probe.m_flAccuracyDrop == tf_accuracy::kDefaultAccuracyDrop && probe.m_flAccuracyStableTime == tf_accuracy::kDefaultAccuracyStableTime, "UMP-45 sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no override" );
-		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_UMP45 ), got = probe.GetSustained();
-		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.drop == 1.0f, "UMP-45 sustained fire: the HUD registry agrees with the context (every round is one drop of 1)" );
+		Check( SameAccuracyRow( probe ), "WEAPON_UMP45 accuracy row (P15dg.2): the context's values are the human's table row" );
 		Check( ump45::KickFor( false, true, 200.0f ).upBase == 0.125f && ump45::KickFor( false, false, 0.0f ).dirChange == 10 && ump45::KickFor( true, true, 200.0f ).upBase == 0.55f && ump45::KickFor( true, false, 1.0f ).upBase == 0.55f
 			&& ump45::KickFor( true, true, 0.0f ).upBase == 0.25f && ump45::KickFor( true, false, 0.0f ).upBase == 0.275f && ump45::KickFor( true, true, 0.0f ).latBase == 0.175f && ump45::KickFor( true, false, 0.0f ).latBase == 0.2f,
 			"UMP-45 KickFor: in the air first (0.125, even moving and ducking), then moving (0.55, even ducking), ducking (0.25), standing (0.275)" );
@@ -4263,12 +4288,12 @@ void TestUMP45Context( void )
 		s.Run( 100, IN_ATTACK );
 		Check( s.shotFrames.size() >= 9 && s.shotFrames.size() <= 11 && s.Gaps( UMP45_CYCLE_TIME ), "UMP-45 Full-Auto: Fire held 1 s -> 9 to 11 rounds, each at least 0.1 s (+-1 frame) after the last" );
 		Check( s.w->m_accuracy.shots == (int)s.shotFrames.size(), "UMP-45 Full-Auto: every round counts as a shot for the accuracy" );
-		Check( s.w->m_accuracy.sustained < 100.0f && s.w->m_accuracy.sustained >= 70.0f && s.w->m_accuracy.sustained <= 100.0f - 1.0f * (float)s.shotFrames.size() + 0.5f,
-			"UMP-45 Full-Auto: sustained accuracy fell 1 per round and not below the 70 % floor" );
+		Check( s.w->m_accuracy.deficit > 5.0f && s.w->m_accuracy.deficit <= s.w->m_weaponAccuracy.maxAccuracy - s.w->m_weaponAccuracy.minAccuracy + 0.01f,
+			"UMP-45 Full-Auto: accuracy fell under fire (P15dg.2: the deficit grew from the standing 5, never beyond cap - min)" );
 		UMP45Sim e( 0.01f, 25, 75 );
 		e.Run( 800, IN_ATTACK );
 		Check( e.w->m_iClip == 0 && e.shotFrames.size() == 25, "UMP-45 Full-Auto: Fire held to the end fires the 25 rounds and stops (the dry click does not fire)" );
-		Check( e.w->m_accuracy.sustained >= 69.99f && e.w->m_accuracy.sustained <= 75.5f, "UMP-45: 25 rounds held drop the sustained accuracy by 1 each (about 75 %, above the 70 % floor)" );
+		Check( Near( e.w->m_accuracy.deficit, e.w->m_weaponAccuracy.maxAccuracy - e.w->m_weaponAccuracy.minAccuracy ), "UMP-45: 25 rounds held drop the sustained accuracy by 1 each (about 75 %, above the 70 % floor) (P15dg.2: the deficit sits at cap - min)" );
 	}
 	// chambered round (P11f): a reload with rounds left -> 26, from empty -> 25, a reload at 25 loads the chamber round, no reload at 26
 	{
@@ -4704,8 +4729,7 @@ void TestRateOfFireAugContext( void )
 		AugSim s( 0.01f, 30, 90 );
 		s.w->ApplyRateOfFireState( 750 );
 		s.Run( 100, IN_ATTACK );
-		const tf_accuracy::Sustained su = s.w->GetSustained();
-		Check( su.drop == 1.0f && su.minAccuracy == 70.0f && s.w->m_accuracy.sustained < 100.0f && s.w->m_accuracy.sustained >= 70.0f, "P15x AUG 750 RPM: sustained accuracy keeps the default row (drop 1, min 70) and drops under fire" );
+		Check( SameAccuracyRow( *s.w ) && s.w->m_weaponAccuracy.drop == 2.0f && s.w->m_accuracy.deficit > 5.0f, "P15x AUG 750 RPM: the accuracy keeps the AUG A3 row (P15dg.2: drop 2) and drops under fire" );
 	}
 	CBaseWeaponContext::ItemInfoArray[WEAPON_AUGA3] = saved;
 }
@@ -4779,7 +4803,7 @@ void TriggerSelfTest_f( void )
 	TestP90ModelLength();
 	TestDragunovContext();
 	TestDragunovModelLength();
-	TestSustainedContext();	// P12u
+	TestAccuracyContext();	// P15dg.2
 	TestLastShotLookup();	// P14i
 	TestLastShotRegistry();
 	TestXM1014Context();

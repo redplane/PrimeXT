@@ -33,6 +33,7 @@ CM3WeaponContext::CM3WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
 {
 	m_iDefaultAmmo = M3_DEFAULT_GIVE;	// P12m: the new-weapon grant is this full magazine plus M3_DEFAULT_CARRY reserve
 	m_iId = WEAPON_M3;
+	SetAccuracy( M3_MAX_ACCURACY, M3_MIN_ACCURACY, M3_ACCURACY_DROP, M3_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	m_usFireM3 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "m3" ));
 }
 
@@ -208,7 +209,7 @@ void CM3WeaponContext::Reload()
 	if( !CanAttack( m_flNextSecondaryAttack ))
 		return;
 
-	ResetAccuracy( "reload" );
+	RefreshAccuracy( "reload" );
 	m_fReloadInterrupt = 0;
 	m_fReloadFromEmpty = Clip() == 0 ? 1 : 0;	// P15ai D4: latched before the start animation
 	const Timing t = ReloadTiming();
@@ -273,7 +274,7 @@ void CM3WeaponContext::PrimaryAttack()
 	}
 
 	// P12i: Semi, one shot per click: the base class latches the trigger after every attack, so a held Fire does not repeat (CS repeats it)
-	const float flSpread = ConsumeShotSpread( tf_accuracy::FireMode::Primary );
+	const float flAimError = ConsumeShotSpread();	// P15dg.2 (R7): the accuracy is an aim error of the whole pattern; the pellet cone is the weapon's fixed one
 	SetClip( Clip() - 1 );
 #ifndef CLIENT_DLL
 	ALERT( at_aiconsole, "TFSHOT fire m3 clip=%d p=%d\n", Clip(), m_pLayer->GetWeaponEntity()->m_pPlayer->entindex() );
@@ -291,9 +292,9 @@ void CM3WeaponContext::PrimaryAttack()
 #endif
 
 	Vector vecSrc = m_pLayer->GetGunPosition();
-	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
+	matrix3x3 aimMatrix = AimWithError( m_pLayer->GetCameraOrientation(), flAimError, seed );	// no autoaim (CS has none); the turned matrix also drives the fire event, so decals and tracers follow the same pattern
 
-	Vector vecDir = m_pLayer->FireBullets( M3_PELLETS, vecSrc, aimMatrix, M3_DISTANCE, flSpread, BULLET_PLAYER_12GAUGE, seed );
+	Vector vecDir = m_pLayer->FireBullets( M3_PELLETS, vecSrc, aimMatrix, M3_DISTANCE, tf_accuracy::PatternFor( m_iId )->cone, BULLET_PLAYER_12GAUGE, seed );
 	NoteShotResult( vecDir );
 
 	m_flNextPrimaryAttack = GetNextPrimaryAttackDelay( M3_CYCLE_TIME );

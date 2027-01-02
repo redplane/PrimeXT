@@ -45,8 +45,8 @@ CMP7WeaponContext::CMP7WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
 {
 	m_iDefaultAmmo = MP7_DEFAULT_GIVE;
 	m_iId = WEAPON_MP7;
+	SetAccuracy( MP7_MAX_ACCURACY, MP7_MIN_ACCURACY, MP7_ACCURACY_DROP, MP7_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
 	PrecacheMountZoom();	// P15db.5: the ACOG's zoom click event
-	// sustained-fire accuracy: the defaults (drop 1 %, min 70 %, stable 1.5 s), no override named by the human (design D13)
 	m_usFireMP7 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "mp7" ));
 }
 
@@ -117,7 +117,7 @@ void CMP7WeaponContext::PrimaryAttack()
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
 
-	const float flSpread = ConsumeShotSpread( tf_accuracy::FireMode::Primary );
+	const float flSpread = ConsumeShotSpread();
 	// damage 26, range modifier 0.84, distance 8192, one hit (no wall penetration). [RGD] weapons.h:596-597, wpn_mp5navy.cpp:123
 	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, MP7_DISTANCE, flSpread, BULLET_PLAYER_46X30_MP7, seed );
 	NoteShotResult( vecDir );
