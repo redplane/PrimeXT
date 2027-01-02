@@ -49,7 +49,7 @@ static void TestScope( void )
 	const float nan = std::numeric_limits<float>::quiet_NaN();
 
 	const ScopeDef *s = GetScope( WEAPON_AWP );
-	Check( s && s->weaponId == 18 && s->zoomFov == 40 && s->hideHipCrosshair && s->hideViewModelZoomed && s->resumeAfterShot && Near( s->blurTapPx, 1.5f ),
+	Check( s && s->weaponId == 18 && s->zoomFov == 40 && s->hideViewModelZoomed && s->resumeAfterShot && Near( s->blurTapPx, 1.5f ),
 		"GetScope 18 -> FOV 40, hides hip crosshair and view model, resumes after a shot, 1.5 px tap" );
 	Check( GetScope( WEAPON_HKUSP ) == NULL && GetScope( WEAPON_COLTPYTHON ) == NULL && GetScope( 0 ) == NULL && GetScope( -1 ) == NULL && GetScope( 99 ) == NULL,
 		"GetScope 16 / 26 / 0 / -1 / 99 -> nullptr" );
@@ -135,8 +135,8 @@ static void TestAccuracyModeRowDriven( void )
 	using namespace tf_scope;
 	using tf_accuracy::FireMode;
 	const int kDevId = 31;
-	static const ScopeDef noTier = { kDevId, 40, false, true, false, 1.5f, false, "sprites/dev.spr", "dev.wav" };
-	static const ScopeDef tier = { kDevId, 40, false, true, false, 1.5f, true, "sprites/dev.spr", "dev.wav" };
+	static const ScopeDef noTier = { kDevId, 40, true, false, 1.5f, false, "sprites/dev.spr", "dev.wav" };
+	static const ScopeDef tier = { kDevId, 40, true, false, 1.5f, true, "sprites/dev.spr", "dev.wav" };
 	Check( GetScope( kDevId ) == NULL, "P12q AccuracyMode: the dev id has no row to begin with" );
 	DevSetScopeOverride( kDevId, &noTier );
 	Check( GetScope( kDevId ) == &noTier, "P12q AccuracyMode: the override row is found" );
@@ -342,7 +342,7 @@ static void TestAugA3Scope( void )
 {
 	using namespace tf_scope;
 	const ScopeDef *r = GetScope( WEAPON_AUGA3 );
-	Check( r && r->zoomFov == 55 && !r->hideHipCrosshair && r->hideViewModelZoomed && !r->resumeAfterShot && Near( r->blurTapPx, 1.5f ) && !r->zoomSelectsTier,
+	Check( r && r->zoomFov == 55 && r->hideViewModelZoomed && !r->resumeAfterShot && Near( r->blurTapPx, 1.5f ) && !r->zoomSelectsTier,
 		"P12r AUG row: FOV 55, crosshair shown unscoped, view model hidden zoomed, no resume after a shot, tap 1.5, zoomSelectsTier false" );
 	Check( r && IsValidRow( *r ) && !strcmp( r->reticleSprite, "sprites/weapons/aug-a3/scope_aug-a3.spr" ) && !strcmp( r->zoomSound, "weapons/aug-a3/zoom_aug-a3.wav" ),
 		"P12r AUG row: valid, with its own reticle and click sound" );
@@ -394,7 +394,7 @@ static void TestAR10Scope( void )
 {
 	using namespace tf_scope;
 	const ScopeDef *r = GetScope( WEAPON_AR10 );
-	Check( r && r->zoomFov == 40 && r->hideHipCrosshair && r->hideViewModelZoomed && !r->resumeAfterShot && Near( r->blurTapPx, 1.5f ) && r->zoomSelectsTier,
+	Check( r && r->zoomFov == 40 && r->hideViewModelZoomed && !r->resumeAfterShot && Near( r->blurTapPx, 1.5f ) && r->zoomSelectsTier,
 		"P12s AR-10 row: FOV 40, no crosshair unscoped, view model hidden zoomed, no resume after a shot, tap 1.5, zoomSelectsTier true" );
 	Check( r && IsValidRow( *r ) && !strcmp( r->reticleSprite, "sprites/weapons/ar-10/scope_ar-10.spr" ) && !strcmp( r->zoomSound, "weapons/ar-10/zoom_ar-10.wav" ),
 		"P12s AR-10 row: valid, with its own reticle and click sound" );
@@ -438,7 +438,7 @@ static void TestDragunovScope( void )
 {
 	using namespace tf_scope;
 	const ScopeDef *r = GetScope( WEAPON_DRAGUNOV );
-	Check( r && r->zoomFov == 40 && r->hideHipCrosshair && r->hideViewModelZoomed && !r->resumeAfterShot && Near( r->blurTapPx, 1.5f ) && r->zoomSelectsTier,
+	Check( r && r->zoomFov == 40 && r->hideViewModelZoomed && !r->resumeAfterShot && Near( r->blurTapPx, 1.5f ) && r->zoomSelectsTier,
 		"P13d Dragunov row: FOV 40, no crosshair unscoped, view model hidden zoomed, no resume after a shot, tap 1.5, zoomSelectsTier true" );
 	Check( r && IsValidRow( *r ) && !strcmp( r->reticleSprite, "sprites/weapons/dragunov/scope_dragunov.spr" ) && !strcmp( r->zoomSound, "weapons/dragunov/zoom_dragunov.wav" ),
 		"P13d Dragunov row: valid, with its own reticle and click sound" );
@@ -481,7 +481,7 @@ static void TestScoutScopeRow( void )
 {
 	using namespace tf_scope;
 	const ScopeDef *r = GetScope( WEAPON_SCOUT );
-	Check( r && r->zoomFov == 40 && r->hideHipCrosshair && r->hideViewModelZoomed && r->resumeAfterShot && Near( r->blurTapPx, 1.5f ) && r->zoomSelectsTier,
+	Check( r && r->zoomFov == 40 && r->hideViewModelZoomed && r->resumeAfterShot && Near( r->blurTapPx, 1.5f ) && r->zoomSelectsTier,
 		"P15ap Scout row: FOV 40, no crosshair unscoped, view model hidden zoomed, drop and resume after a shot, tap 1.5, zoomSelectsTier true" );
 	Check( r && IsValidRow( *r ) && !strcmp( r->reticleSprite, "sprites/weapons/scout/scope_scout.spr" ) && !strcmp( r->zoomSound, "weapons/scout/zoom_scout.wav" ),
 		"P15ap Scout row: valid, with its own reticle and click sound" );

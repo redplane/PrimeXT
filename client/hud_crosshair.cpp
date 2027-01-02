@@ -142,8 +142,6 @@ void CHudCrosshair::UpdateStock( void )
 	}
 	vs.zoomed = gHUD.m_zoomMode;
 	vs.hasZoomSprite = p->hZoom != 0;
-	const tf_scope::ScopeDef *scope = tf_scope::ScopeFor( gHUD.m_iCurWeaponId, tf_attach_client::ViewItem());	// P15db.5
-	vs.hipHidden = scope && scope->hideHipCrosshair;
 	vs.scopeActive = TF_ScopeOverlayActive();
 
 	p->visibility = ComputeVisibility( vs );

@@ -129,8 +129,6 @@ Visibility ComputeVisibility( const VisState &s )
 		return Visibility::Hidden;
 	if( s.zoomed )
 		return s.hasZoomSprite ? Visibility::StockZoom : Visibility::Hidden;
-	if( s.hipHidden )
-		return Visibility::Hidden;
 	return Visibility::Dynamic;
 }
 
