@@ -34,9 +34,9 @@ the Free Software Foundation, either version 3 of the License, or
 #define M3_PELLETS			6	// [human] 2026-11-29 (CS fires 9)
 #define M3_CYCLE_TIME			0.875f	// [RGD] wpn_m3.cpp:162
 #define M3_DISTANCE			3000.0f	// [RGD] wpn_m3.cpp:132; [human] nothing beyond
-#define M3_PELLET_DAMAGE		15	// [human] OQ-M5
+#define M3_PELLET_DAMAGE		38	// [human] 2027-01-03 P15dg.5: 15 x 2.5 = 37.5, rounded up (was 15, OQ-M5); the Serbu fires this row too
 #define M3_MIN_PELLET_DAMAGE		1	// [human] OQ-M5
-#define M3_FULL_DAMAGE_DISTANCE		590.0f	// 15 m x 39.37 (OQ-M4)
+#define M3_FULL_DAMAGE_DISTANCE		( 8.0f * 39.37f )	// 314.96 u: full damage to 8 m (P15dg.5, human 2027-01-03; was 15 m, OQ-M4)
 #define M3_MIN_DAMAGE_DISTANCE		1969.0f	// 50 m x 39.37 (OQ-M4)
 #define M3_DRY_DELAY			0.2f	// TF: one dry click per press, as the USP/Colt/AWP
 #define M3_SHELL_DELAY			0.45f	// [RGD] wpn_m3.cpp:184 m_flEjectBrass

@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define SERBU_AMMO			M3_AMMO	// "12gauge"
 #define SERBU_WEIGHT			5	// every Secondary
 #define SERBU_WEIGHT_KG			2.2f	// P14c: Serbu Super-Shorty about 2.0 kg + 3 shells (speed penalty = weight x tf_speed::kPenaltyPerKg)
+// damage: the M3's (BULLET_PLAYER_12GAUGE), 38 per pellet to 8 m since P15dg.5
 #define SERBU_PELLETS			M3_PELLETS	// [human] damage and pellets the same as the M3
 #define SERBU_DISTANCE			M3_DISTANCE
 #define SERBU_CONE			M3_CONE

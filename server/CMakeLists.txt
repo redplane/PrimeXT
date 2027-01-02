@@ -92,6 +92,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_magazines_server.cpp"	# P15cr.2
 	"tf_loadout_test.cpp"
 	"tf_armour_test.cpp"
+	"tf_shotgun_test.cpp"	# P15dg.5 (test build only inside)
 	"tf_knockback_test.cpp"
 	"tf_vip_test.cpp"
 	"tf_vip_server.cpp"

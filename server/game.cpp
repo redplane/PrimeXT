@@ -2865,6 +2865,7 @@ void TF_Corpse_RegisterTest( void );	// server/tf_corpse_test.cpp (P15bm.1)
 void TF_Gore_RegisterTest( void );	// server/tf_gore_test.cpp (P15bp.1)
 void TF_Knockback_RegisterTest( void );	// server/tf_knockback_test.cpp (P15cd.3)
 namespace tf_hitbox_debug { void Register( void ); void Frame( void ); }	// server/tf_hitbox_debug.cpp (P15ct.2)
+void TF_Shotgun_RegisterTest( void );	// server/tf_shotgun_test.cpp (P15dg.5)
 void TF_Armour_RegisterTest( void );	// server/tf_armour_test.cpp (P15bv.3)
 namespace tf_kill_mark_server { void RegisterTest( void ); }	// server/tf_kill_mark_server.cpp (P15ca.6)
 #endif
@@ -2917,6 +2918,7 @@ void GameDLLInit( void )
 	TF_Corpse_RegisterTest();	// P15bm.1: tf_test_corpse
 	TF_Gore_RegisterTest();	// P15bp.1: tf_test_gore
 	TF_Knockback_RegisterTest();	// P15cd.3: tf_test_knockback
+	TF_Shotgun_RegisterTest();	// P15dg.5: tf_test_shotgun
 	TF_Armour_RegisterTest();	// P15bv.3: tf_test_armour_hit
 	tf_hitbox_debug::Register();	// P15ct.2: tf_dev_hitboxes
 	TF_Hitbox_RegisterTest();	// P15ct.9: tf_test_hitbox
