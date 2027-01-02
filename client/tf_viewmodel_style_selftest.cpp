@@ -293,7 +293,7 @@ bool NearestDepth( const Loaded &m, const Profile &prof, const int *seqs, int nS
 
 void TestInstalledViewModelProfiles( void )
 {
-	static const struct { const char *code; float fov; float znear; } pinned[] = { { "galil", 74.0f, 1.0f }, { "glock-18", 74.0f, 1.0f }, { "five-seven", 74.0f, 1.0f }, { "aug-a3", 74.0f, 1.0f }, { "beretta-m9", 74.0f, 1.0f }, { "serbu-shorty", 74.0f, 1.0f }, { "p228", 74.0f, 1.0f }, { "m4a1", 74.0f, 1.0f } };	// the models that carry the block; a new converted model adds its row
+	static const struct { const char *code; float fov; float znear; } pinned[] = { { "galil", 74.0f, 1.0f }, { "glock-18", 74.0f, 1.0f }, { "five-seven", 74.0f, 1.0f }, { "aug-a3", 74.0f, 1.0f }, { "beretta-m9", 74.0f, 1.0f }, { "serbu-shorty", 74.0f, 1.0f }, { "p228", 74.0f, 1.0f }, { "m4a1", 74.0f, 1.0f }, { "awp", 90.0f, 0.5f } };	// P15dd.3: the AWP is the first GoldSrc model scaled by the designer (goldsrc_scaled, fov 90, znear 0.5)	// the models that carry the block; a new converted model adds its row
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
