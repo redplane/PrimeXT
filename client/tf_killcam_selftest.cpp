@@ -603,7 +603,11 @@ static void TestReplaySound( void )
 // P15cc.4: the scope picture of a replay, for every weapon that has a scope row
 static void TestReplayScope( void )
 {
-	Check( tf_scope::Count() >= 2, "ReplayScope: at least the AR-10 and the Dragunov have a row (P15de.1: the AUG A3 and the Scout zoom through their optics)" );
+	{	// P15df.2 / P15df.3: the AR-10 (id 20) and the Dragunov (id 24) have no row either: a replay scopes them through their optic (16x: 40 and 20)
+		const int k16 = (int)tf_weapon_attach::ItemId::Scope16x;
+		Check( tf_scope::GetScope( 20 ) == nullptr && tf_scope::GetScope( 24 ) == nullptr && ReplayScoped( 20, 40, k16 ) && ReplayScoped( 24, 20, k16 ) && !ReplayScoped( 20, 40 ) && !ReplayScoped( 24, 40 ),
+			"ReplayScope (P15df): the AR-10 and the Dragunov have no row of their own; with the 16x a replay is scoped at 40 and 20, bare never" );
+	}
 	for( int r = 0; r < tf_scope::Count(); r++ )	// every weapon that has a scope row
 	{
 		const tf_scope::ScopeDef &row = tf_scope::At( r );

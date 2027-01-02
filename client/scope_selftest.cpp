@@ -498,47 +498,77 @@ static void TestAR10Scope( void )
 	}
 }
 
-// P13d: the Dragunov row and its live context (the AR-10 scope: the AWP-style overlay that keeps the zoom through shots)
+// P13d, P15df.3: the Dragunov has no built-in scope (no row of its own): bare it cannot zoom; the ACOG, the 8x and the 16x zoom it; it is semi-automatic, so a shot keeps the zoom at either level
 static void TestDragunovScope( void )
 {
 	using namespace tf_scope;
-	const ScopeDef *r = GetScope( WEAPON_DRAGUNOV );
-	Check( r && r->zoomFov == 40 && r->hideViewModelZoomed && !r->resumeAfterShot && Near( r->blurTapPx, 1.5f ) && r->zoomSelectsTier,
-		"P13d Dragunov row: FOV 40, no crosshair unscoped, view model hidden zoomed, no resume after a shot, tap 1.5, zoomSelectsTier true" );
-	Check( r && IsValidRow( *r ) && !strcmp( r->reticleSprite, "sprites/weapons/dragunov/scope_dragunov.spr" ) && !strcmp( r->zoomSound, "weapons/dragunov/zoom_dragunov.wav" ),
-		"P13d Dragunov row: valid, with its own reticle and click sound" );
+	using tf_weapon_attach::ItemId;
+	Check( GetScope( WEAPON_DRAGUNOV ) == NULL && IsZoomTierMount( WEAPON_DRAGUNOV ) && !IsBoltActionMount( WEAPON_DRAGUNOV ) && TierFollowsZoom( WEAPON_DRAGUNOV, ItemId::None ) && TierFollowsZoom( WEAPON_DRAGUNOV, ItemId::Scope16x )
+		&& !ResumesAfterShot( WEAPON_DRAGUNOV, ItemId::Scope16x ) && !ResumesAfterShot( WEAPON_DRAGUNOV, ItemId::Acog ) && ScopeFor( WEAPON_DRAGUNOV, ItemId::None ) == NULL && ScopeFor( WEAPON_DRAGUNOV, ItemId::Scope16x ) == ItemScope( ItemId::Scope16x ),
+		"P15df.3 Dragunov: no own scope row; a zoom-tier gun (not a bolt action), the zoom picks the tier with any optic, a shot never drops the zoom; the optic's row is its scope" );
+	bool noRows = true;
+	for( int id = 0; id < 64; id++ )
+		noRows = noRows && ( id == 60 /* WEAPON_TF_METER */ || GetScope( id ) == NULL );
+	Check( noRows, "P15df.3: no real weapon id has a scope row of its own (every scope is an optic; only the test-build meter has a row)" );
 	bool tier = true;
 	for( int held = 0; held < 2; held++ )
-		tier = tier && AccuracyMode( WEAPON_DRAGUNOV, held != 0, true ) == tf_accuracy::FireMode::Primary && AccuracyMode( WEAPON_DRAGUNOV, held != 0, false ) == tf_accuracy::FireMode::Secondary;
-	Check( tier, "P13d AccuracyMode Dragunov: zoomed -> Primary (scoped tiers), unzoomed -> Secondary, secondaryHeld ignored" );
+		for( ItemId it : { ItemId::None, ItemId::Acog, ItemId::Scope8x, ItemId::Scope16x } )
+			tier = tier && AccuracyModeFor( WEAPON_DRAGUNOV, it, held != 0, true ) == tf_accuracy::FireMode::Primary && AccuracyModeFor( WEAPON_DRAGUNOV, it, held != 0, false ) == tf_accuracy::FireMode::Secondary;
+	Check( tier && AccuracyMode( WEAPON_DRAGUNOV, false, true ) == tf_accuracy::FireMode::Primary && AccuracyMode( WEAPON_DRAGUNOV, true, false ) == tf_accuracy::FireMode::Secondary,
+		"P13d / P15df.3 AccuracyMode Dragunov: zoomed -> Primary (scoped tiers), unzoomed or bare -> Secondary, secondaryHeld ignored, with every optic" );
 
 	typedef CWeaponPredictingContext::PlayerState State;
-	State sa = State();
-	sa.runfuncs = false;
-	sa.time = 0.0;
-	CDragunovWeaponContext a( std::make_unique<CClientWeaponLayerImpl>( sa ));
-	a.m_flNextSecondaryAttack = 0.0f;
-	a.SecondaryAttack();
-	const bool on = sa.fov == 40.0f && a.IsZoomed() && Near( a.m_flNextSecondaryAttack, kToggleDelay );
-	a.SecondaryAttack();
-	Check( on && sa.fov == 0.0f && !a.IsZoomed(), "P13d Dragunov SecondaryAttack: toggles 0 -> 40 -> 0 and sets the next secondary attack +0.3" );
-	sa.fov = 40.0f;
-	a.m_iClip = 10;
-	a.PrimaryAttack();
-	Check( sa.fov == 40.0f && a.m_fResumeZoom == 0 && a.m_iClip == 9, "P13d Dragunov: a shot while zoomed keeps FOV 40 and resume 0" );
-	Check( Near( a.m_flNextPrimaryAttack, 0.25f, 0.001f ), "P13d Dragunov: the cycle after a shot is 0.25 s" );
-	Check( Near( a.GetSpeedPenalty(), 37.090f, 0.01f ), "P13d Dragunov: GetSpeedPenalty is 37.1 while zoomed (110.4 u/s; P15dd.2: 0.85 x the 129.9 u/s of weight 4.7 kg)" );
-	sa.fov = 0.0f;
-	Check( Near( a.GetSpeedPenalty(), 17.606f, 0.01f ), "P13d Dragunov: GetSpeedPenalty is 17.6 while not zoomed (129.9 u/s; weight 4.7 kg)" );
-	sa.fov = 40.0f;
-	a.m_iClip = 5;
-	a.m_iPrimaryAmmoType = 0;
-	sa.ammo[0] = 30;
-	a.Reload();
-	Check( sa.fov == 0.0f && a.m_fInReload && a.m_fResumeZoom == 0, "P13d Dragunov Reload with rounds missing: FOV 0, resume 0" );
-	sa.fov = 40.0f;
-	a.Holster();
-	Check( sa.fov == 0.0f, "P13d Dragunov Holster: FOV 0" );
+	auto mount = []( CBasePlayerGun &w, ItemId item ) { tf_weapon_attach::Mounted m; m.item[0] = item; w.SetAttachments( m ); };
+	{	// bare: the right button does nothing, the hip crosshair shows, the bare tier
+		State sa = State(); sa.runfuncs = false; sa.time = 0.0;
+		CDragunovWeaponContext a( std::make_unique<CClientWeaponLayerImpl>( sa ));
+		a.m_flNextSecondaryAttack = 0.0f;
+		for( int i = 0; i < 3; i++ ) a.SecondaryAttack();
+		Check( sa.fov == 0.0f && !a.IsZoomed() && !a.CanZoomNow() && a.Scope() == NULL && a.m_flNextSecondaryAttack == 0.0f && !a.IsAimingScoped(), "P15df.3 Dragunov: a bare Dragunov's right button does nothing (no zoom, no delay)" );
+		a.m_iClip = 10;
+		a.PrimaryAttack();
+		Check( sa.fov == 0.0f && a.m_iClip == 9 && Near( a.m_flNextPrimaryAttack, 0.25f, 0.001f ), "P15df.3 Dragunov: a bare Dragunov fires (the cycle is 0.25 s)" );
+		Check( Near( a.GetSpeedPenalty(), tf_speed::PenaltyFromWeight( 4.1f ), 0.01f ), "P15df.3 Dragunov: the bare Dragunov weighs 4.1 kg" );
+	}
+	const struct { ItemId item; float fov1; float fov2; const char *name; } optics[] = {
+		{ ItemId::Acog, 55.0f, 0.0f, "ACOG" }, { ItemId::Scope8x, 40.0f, 0.0f, "8x" }, { ItemId::Scope16x, 40.0f, 20.0f, "16x" } };
+	for( const auto &o : optics )
+	{
+		State sa = State(); sa.runfuncs = false; sa.time = 0.0;
+		CDragunovWeaponContext a( std::make_unique<CClientWeaponLayerImpl>( sa ));
+		mount( a, o.item );
+		a.m_flNextSecondaryAttack = 0.0f;
+		a.SecondaryAttack();
+		bool ok = sa.fov == o.fov1 && a.IsZoomed() && Near( a.m_flNextSecondaryAttack, kToggleDelay );
+		if( o.fov2 > 0.0f ) { a.m_flNextSecondaryAttack = 0.0f; a.SecondaryAttack(); ok = ok && sa.fov == o.fov2; }
+		a.m_iClip = 10;
+		a.PrimaryAttack();
+		ok = ok && sa.fov == ( o.fov2 > 0.0f ? o.fov2 : o.fov1 ) && a.m_fResumeZoom == 0 && a.m_iClip == 9;	// a shot keeps the zoom at either level
+		a.m_flNextSecondaryAttack = 0.0f;
+		a.SecondaryAttack();
+		if( o.fov2 > 0.0f ) { ok = ok && sa.fov == 0.0f; }
+		char line[160];
+		snprintf( line, sizeof( line ), "P15df.3 Dragunov + %s: the right button zooms%s, a shot keeps the zoom, the last press unzooms", o.name, o.fov2 > 0.0f ? " 40 -> 20" : "" );
+		Check( ok, line );
+	}
+	{	// the speed with the 16x: 4.1 + 0.6 = today's 4.5 kg; zoomed 0.85 x
+		State sa = State(); sa.runfuncs = false; sa.time = 0.0;
+		CDragunovWeaponContext a( std::make_unique<CClientWeaponLayerImpl>( sa ));
+		mount( a, ItemId::Scope16x );
+		sa.fov = 40.0f;
+		Check( Near( a.GetSpeedPenalty(), 37.090f, 0.01f ), "P15df.3 Dragunov + 16x: GetSpeedPenalty is 36.5 while zoomed (110.4 u/s, today's Dragunov)" );
+		sa.fov = 0.0f;
+		Check( Near( a.GetSpeedPenalty(), 17.606f, 0.01f ), "P15df.3 Dragunov + 16x: GetSpeedPenalty is 16.9 while not zoomed (129.9 u/s, today's Dragunov)" );
+		sa.fov = 20.0f;
+		a.m_iClip = 5;
+		a.m_iPrimaryAmmoType = 0;
+		sa.ammo[0] = 90;
+		a.Reload();
+		Check( sa.fov == 0.0f && a.m_fInReload && a.m_fResumeZoom == 0, "P15df.3 Dragunov + 16x: a reload from level 2 gives FOV 0, resume 0" );
+		sa.fov = 40.0f;
+		a.Holster();
+		Check( sa.fov == 0.0f, "P15df.3 Dragunov + 16x: a holster gives FOV 0" );
+	}
 }
 
 // P15ap: the Scout row (the AWP's row with FOV 40, its own reticle and click: one zoom level) and the live context

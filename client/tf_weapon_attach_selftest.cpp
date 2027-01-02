@@ -104,16 +104,16 @@ void Mount( Loadout &l, int gun, wa::ItemId id ) { l.attach[gun].item[(int)wa::S
 void TestAttachTable( void )
 {
 	// P15de.1 (Q1, Q2), P15df.1: 9 guns x 3 optics
-	bool six = wa::SupportCount() == 30;
-	static const char *const expect[10] = { "weapon_mp5navy", "weapon_mp7", "weapon_tmp", "weapon_galil", "weapon_m4a1", "weapon_sg552", "weapon_awp", "weapon_aug", "weapon_scout", "weapon_ar10" };
-	for( int i = 0; i < 10 && six; i++ )
+	bool six = wa::SupportCount() == 33;
+	static const char *const expect[11] = { "weapon_mp5navy", "weapon_mp7", "weapon_tmp", "weapon_galil", "weapon_m4a1", "weapon_sg552", "weapon_awp", "weapon_aug", "weapon_scout", "weapon_ar10", "weapon_dragunov" };
+	for( int i = 0; i < 11 && six; i++ )
 		six = six && wa::Supports( expect[i], wa::ItemId::Acog ) && wa::Supports( expect[i], wa::ItemId::Scope8x ) && wa::Supports( expect[i], wa::ItemId::Scope16x );
-	Check( six, "P15db.1 / P15dd.3 / P15de.1 / P15df.1 table: exactly the MP5, MP7, TMP, Galil, M4A1, SG 552, AWP, AUG A3, Scout and (P15df.2) AR-10 take the ACOG, the 8x and the 16x (30 rows)" );
+	Check( six, "P15db.1 / P15dd.3 / P15de.1 / P15df.1 table: exactly the MP5, MP7, TMP, Galil, M4A1, SG 552, AWP, AUG A3, Scout, AR-10 and (P15df.3) Dragunov take the ACOG, the 8x and the 16x (33 rows)" );
 	bool nothingElse = true;
 	for( int i = 0; i < Count(); i++ )
 	{
 		bool listed = false;
-		for( int k = 0; k < 10; k++ )
+		for( int k = 0; k < 11; k++ )
 			listed = listed || !strcmp( At( i ).classname, expect[k] );
 		nothingElse = nothingElse && ( wa::Supports( At( i ).classname, wa::ItemId::Acog ) == listed ) && ( wa::Supports( At( i ).classname, wa::ItemId::Scope8x ) == listed ) && ( wa::Supports( At( i ).classname, wa::ItemId::Scope16x ) == listed ) && ( wa::TakesAny( At( i ).classname ) == listed );
 	}
@@ -154,10 +154,10 @@ void TestAttachTable( void )
 	Check( inCatalogue && inRegistry, "P15db.1 table: every supported class is a Primary or Secondary catalogue row and a registry weapon (TestAttachSupport)" );
 	int ids[16];
 	const int n = wa::ScopeItemWeaponIds( ids, 16 );
-	bool idsOk = n == 10;
+	bool idsOk = n == 11;
 	for( int i = 0; i < n; i++ )
 		idsOk = idsOk && wa::SupportsById( ids[i], wa::ItemId::Acog ) && wa::SupportsById( ids[i], wa::ItemId::Scope8x ) && wa::SupportsById( ids[i], wa::ItemId::Scope16x );
-	Check( idsOk && !wa::SupportsById( -5, wa::ItemId::Acog ) && wa::ScopeItemWeaponIds( nullptr, 4 ) == 0, "P15db.1 / P15de.1 table: ScopeItemWeaponIds lists the ten weapon ids once each, SupportsById agrees for both optics" );
+	Check( idsOk && !wa::SupportsById( -5, wa::ItemId::Acog ) && wa::ScopeItemWeaponIds( nullptr, 4 ) == 0, "P15db.1 / P15de.1 table: ScopeItemWeaponIds lists the eleven weapon ids once each, SupportsById agrees for both optics" );
 	wa::SlotKind slots[wa::kSlotKinds];
 	wa::ItemId items[4];
 	Check( wa::SlotsFor( "weapon_m4a1", slots ) == 1 && slots[0] == wa::SlotKind::Scope && wa::SlotsFor( "weapon_ak47", slots ) == 0
@@ -527,7 +527,7 @@ void TestAttachModelsInstalled( void )
 		"P15df.1 models: models/weapons/16x_scope/v_16x_scope.mdl and p_16x_scope.mdl are installed and have the scope_mount bone" );
 	int ids[32];
 	const int n = wa::ScopeItemWeaponIds( ids, 32 );
-	bool all = n == 10;
+	bool all = n == 11;
 	for( int i = 0; i < n; i++ )
 	{
 		const tf_weapon_registry::WeaponEntry *w = tf_weapon_registry::FindById( ids[i] );
@@ -543,7 +543,7 @@ void TestAttachModelsInstalled( void )
 		if( !okP || !okV ) gEngfuncs.Con_Printf( "  P15db.4 models: %s p_=%d v_=%d\n", w->classname, okP ? 1 : 0, okV ? 1 : 0 );
 		all = all && okP && okV;
 	}
-	Check( all, "P15db.4 / P15de.1 models: each of the ten guns' installed v_ and p_ models has the scope_mount bone" );
+	Check( all, "P15db.4 / P15de.1 models: each of the eleven guns' installed v_ and p_ models has the scope_mount bone" );
 	std::vector<uint8_t> old;
 	Check( !fs::LoadFileToBuffer( "models/weapons/attachments/p_acog.mdl", old ) && !fs::LoadFileToBuffer( "models/weapons/attachments/acog.mdl", old ), "P15db.4 models: the hand-copied models/weapons/attachments/ folder is gone" );
 }
@@ -577,7 +577,7 @@ void TestAttachMountRows( void )
 		gEngfuncs.Con_Printf( "SKIP P15db.4 mounts: no data/weapons file is readable\n" );
 		return;
 	}
-	Check( six && withRow == 10, "P15db.4 / P15de.1 / P15df mounts: the ten scope guns have a mounts.scope.acog, 8x and 16x row, each with a view and a player row" );
+	Check( six && withRow == 11, "P15db.4 / P15de.1 / P15df mounts: the eleven scope guns have a mounts.scope.acog, 8x and 16x row, each with a view and a player row" );
 	Check( strays == 0, "P15db.4 mounts: no other weapon data file has a mounts row" );
 	tf_weapon_data::MountsData m;
 	const char *none = "{ \"version\": 1, \"class\": \"weapon_x\" }";
@@ -601,10 +601,10 @@ void TestAttachMountRows( void )
 	Check( !tf_weapon_data::ParseMounts( bad, strlen( bad ), "weapon_x", m ).ok && !tf_weapon_data::ParseMounts( good, strlen( good ), "weapon_y", m ).ok, "P15db.4 mounts: a malformed row and a wrong class are refused" );
 	int ids[32];
 	const int ns = wa::ScopeItemWeaponIds( ids, 32 );
-	bool loaded = ns == 10 && tf_attach_fit::RowCount() == 30;
+	bool loaded = ns == 11 && tf_attach_fit::RowCount() == 33;
 	for( int i = 0; i < ns; i++ ) loaded = loaded && tf_attach_fit::HasRow( ids[i], wa::ItemId::Acog ) && tf_attach_fit::HasRow( ids[i], wa::ItemId::Scope8x ) && tf_attach_fit::HasRow( ids[i], wa::ItemId::Scope16x );
 	const tf_attach_fit::Row *aug8 = tf_attach_fit::RowFor( WEAPON_AUGA3, wa::ItemId::Scope8x );
-	Check( loaded && aug8 && aug8->viewScale > 0.3f && aug8->viewScale < 0.7f, "P15db.4 / P15de.1 mounts: the client loaded a fit row for each of the ten guns and each optic (30); the AUG A3's 8x is scaled down (about 0.5)" );
+	Check( loaded && aug8 && aug8->viewScale > 0.3f && aug8->viewScale < 0.7f, "P15db.4 / P15de.1 mounts: the client loaded a fit row for each of the eleven guns and each optic (33); the AUG A3's 8x is scaled down (about 0.5)" );
 }
 
 void TestAttachViewItem( void )
@@ -645,8 +645,8 @@ void TestAcogScopeRow( void )
 					&& tf_scope::AccuracyModeFor( id, ItemId::Scope8x, held != 0, zoomed != 0 ) == tf_scope::AccuracyMode( id, held != 0, zoomed != 0 )
 					&& tf_scope::AccuracyModeFor( id, ItemId::Scope16x, held != 0, zoomed != 0 ) == tf_scope::AccuracyMode( id, held != 0, zoomed != 0 );
 	}
-	Check( same, "P15db.5 / P15de.1 scope row: the ACOG and the 8x give each of the ten guns the optic's own row (the same row on every gun)" );
-	Check( none, "P15db.5 / P15de.1 scope row: a plain gun of the ten has no scope row (the right button does nothing)" );
+	Check( same, "P15db.5 / P15de.1 scope row: the ACOG and the 8x give each of the eleven guns the optic's own row (the same row on every gun)" );
+	Check( none, "P15db.5 / P15de.1 scope row: a plain gun of the eleven has no scope row (the right button does nothing)" );
 	Check( tf_scope::ScopeFor( WEAPON_AR10, ItemId::Acog ) == tf_scope::ItemScope( ItemId::Acog ) && tf_scope::GetScope( WEAPON_AR10 ) == nullptr && tf_scope::GetScope( WEAPON_AWP ) == nullptr && tf_scope::GetScope( WEAPON_AUGA3 ) == nullptr && tf_scope::GetScope( WEAPON_SCOUT ) == nullptr,
 		"P15dd.3 / P15de.1 scope row: no scope gun has a row of its own (the AR-10 lost it in P15df.2): the optic's row is the scope" );
 	Check( modes, "P15db.5 / P15de.1 scope row: the accuracy tier of an optic gun is today's rule whatever the optic (the AWP and the Scout follow the zoom, the others the firing mode)" );
@@ -803,7 +803,7 @@ void TestZoomedSpeedLive( void )
 	CheckZoomSpeed<CScoutWeaponContext>( "Scout + ACOG", SCOUT_WEIGHT_KG, 113.4f, true, 55.0f, slowest );
 	CheckZoomSpeed<CAugA3WeaponContext>( "AUG A3 + 8x", AUGA3_WEIGHT_KG, 111.7f, true, 40.0f, slowest, wa::ItemId::Scope8x );
 	CheckZoomSpeed<CAR10WeaponContext>( "AR-10 + 16x", AR10_WEIGHT_KG, 111.0f, true, 40.0f, slowest, wa::ItemId::Scope16x );	// P15df.2: 3.9 + 0.6 kg = today's AR-10
-	CheckZoomSpeed<CDragunovWeaponContext>( "Dragunov", DRAGUNOV_WEIGHT_KG, 110.4f, false, 40.0f, slowest );
+	CheckZoomSpeed<CDragunovWeaponContext>( "Dragunov + 16x", DRAGUNOV_WEIGHT_KG, 110.4f, true, 40.0f, slowest, wa::ItemId::Scope16x );	// P15df.3: 4.1 + 0.6 kg = today's Dragunov
 	CheckZoomSpeed<CAugA3WeaponContext>( "AUG A3 + ACOG", AUGA3_WEIGHT_KG, 111.2f, true, 55.0f, slowest );
 	CheckZoomSpeed<CAWPWeaponContext>( "AWP + ACOG", AWP_WEIGHT_KG, 103.2f, true, 55.0f, slowest );	// P15dd.3: the AWP has no scope of its own
 	CheckZoomSpeed<CAWPWeaponContext>( "AWP + 16x (level 2)", AWP_WEIGHT_KG, 102.8f, true, 20.0f, slowest, wa::ItemId::Scope16x );	// P15df.1: the slowest zoomed run, 7.1 kg
@@ -823,7 +823,7 @@ void TestPoolBuild( void )
 {
 	g_poolRoll = 0.0f;
 	const tf_variant_pool::Pool p = tf_variant_pool::BuildFromTable( PoolRoll, nullptr );
-	bool named = p.variants.size() == 30;
+	bool named = p.variants.size() == 33;
 	int nAcog = 0, n8x = 0, n16x = 0;
 	for( const tf_variant_pool::Variant &v : p.variants )
 	{
@@ -832,14 +832,14 @@ void TestPoolBuild( void )
 		n8x += v.name == "8x" ? 1 : 0;
 		n16x += v.name == "16x" ? 1 : 0;
 	}
-	Check( named && nAcog == 10 && n8x == 10 && n16x == 10, "P15db.5 / P15de.1 / P15df pool: built from the table: 30 variants, an ACOG, an 8x and a 16x per scope gun" );
-	wa::Support rows[32];
-	for( int i = 0; i < 30; i++ ) rows[i] = wa::SupportAt( i );
-	rows[30].classname = "weapon_ak47";
-	rows[30].item = wa::ItemId::Acog;
-	rows[31] = rows[0];
-	const tf_variant_pool::Pool q = tf_variant_pool::Build( rows, 32, PoolRoll, nullptr );
-	Check( wa::SupportCount() == 30 && q.variants.size() == 31 && tf_variant_pool::CountFor( q, "weapon_ak47" ) == 1, "P15db.5 / P15de.1 pool: a gun added to the table joins the pool; a repeated row is not doubled" );
+	Check( named && nAcog == 11 && n8x == 11 && n16x == 11, "P15db.5 / P15de.1 / P15df pool: built from the table: 33 variants, an ACOG, an 8x and a 16x per scope gun" );
+	wa::Support rows[35];
+	for( int i = 0; i < 33; i++ ) rows[i] = wa::SupportAt( i );
+	rows[33].classname = "weapon_ak47";
+	rows[33].item = wa::ItemId::Acog;
+	rows[34] = rows[0];
+	const tf_variant_pool::Pool q = tf_variant_pool::Build( rows, 35, PoolRoll, nullptr );
+	Check( wa::SupportCount() == 33 && q.variants.size() == 34 && tf_variant_pool::CountFor( q, "weapon_ak47" ) == 1, "P15db.5 / P15de.1 pool: a gun added to the table joins the pool; a repeated row is not doubled" );
 	Check( tf_variant_pool::Build( nullptr, 0, PoolRoll, nullptr ).variants.empty() && tf_variant_pool::ListText( p ).find( "weapon_m4a1:ACOG" ) != std::string::npos, "P15db.5 pool: no rows, no variants; the log list names gun and variant" );
 }
 
@@ -896,7 +896,7 @@ void TestAttachRowsAreNudges( void )
 {
 	int ids[32];
 	const int n = wa::ScopeItemWeaponIds( ids, 32 );
-	bool all = n == 10;
+	bool all = n == 11;
 	for( int i = 0; i < n; i++ )
 	{
 		const tf_attach_fit::Row *r = tf_attach_fit::RowFor( ids[i], wa::ItemId::Acog );
@@ -987,7 +987,7 @@ void TestAttachSeatInstalled( void )
 	}
 	int ids[32];
 	const int n = wa::ScopeItemWeaponIds( ids, 32 );
-	bool seated = n == 10, unit = n == 10;
+	bool seated = n == 11, unit = n == 11;
 	int measured = 0;
 	for( int i = 0; i < n; i++ )
 	{

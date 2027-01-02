@@ -55,6 +55,10 @@ const Support kSupport[] = {
 	{ "weapon_ar10",     ItemId::Acog },
 	{ "weapon_ar10",     ItemId::Scope8x },
 	{ "weapon_ar10",     ItemId::Scope16x },
+	// P15df.3: the Dragunov (SVD) is the eleventh scope gun (no built-in scope any more): 33 rows
+	{ "weapon_dragunov",  ItemId::Acog },
+	{ "weapon_dragunov",  ItemId::Scope8x },
+	{ "weapon_dragunov",  ItemId::Scope16x },
 };
 }
 

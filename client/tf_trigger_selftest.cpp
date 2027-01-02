@@ -2101,13 +2101,17 @@ struct DragunovSim
 	int lastClip;
 	std::vector<int> shotFrames;	// the frame of every round (the clip dropped)
 
-	DragunovSim( float frameTime, int clip, int reserve ) : state(), dt( frameTime ), frame( 0 ), lastClip( clip )
+	// P15df.3: the Dragunov has no built-in scope: the sim carries the 8x (FOV 40, one level, the old Dragunov zoom) unless told otherwise
+	DragunovSim( float frameTime, int clip, int reserve, tf_weapon_attach::ItemId optic = tf_weapon_attach::ItemId::Scope8x ) : state(), dt( frameTime ), frame( 0 ), lastClip( clip )
 	{
 		state.runfuncs = false;
 		state.time = 0.0;
 		state.flags = FL_ONGROUND;
 		state.randomSeed = 6543;
 		w = std::make_unique<CDragunovWeaponContext>( std::make_unique<CClientWeaponLayerImpl>( state ));
+		tf_weapon_attach::Mounted m;
+		m.item[0] = optic;
+		w->SetAttachments( m );
 		w->m_iClip = clip;
 		w->m_iPrimaryAmmoType = 0;
 		state.ammo[0] = reserve;
@@ -2147,9 +2151,9 @@ void TestDragunovContext( void )
 		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_DRAGUNOV];
 		Check( ii.iId == WEAPON_DRAGUNOV && ii.iSlot == 0 && ii.iPosition == 8 && ii.iMaxClip == 10 && ii.iWeight == 20 && !strcmp( ii.pszAmmo1, "762nato" ) && ii.iMaxAmmo1 == 90,
 			"Dragunov ItemInfo: id 24, slot 0, position 8, clip 10, weight 20, 762nato, max 90" );
-		Check( probe.GetTriggerMode() == kSemi && probe.SupportedTriggerModes() == kSemi && Near( probe.GetSpeedPenalty(), 17.606f, 0.01f ), "Dragunov: born in Semi, modes 1 (Semi only), speed penalty 17.6 (129.9 u/s)" );
-		Check( probe.m_iId == WEAPON_DRAGUNOV && probe.Scope() == tf_scope::GetScope( WEAPON_DRAGUNOV ) && !strcmp( probe.EmptySound(), "weapons/dragunov/dryfire_dragunov.wav" ),
-			"Dragunov: weapon id 24, its own scope row, the dry-fire click path" );
+		Check( probe.GetTriggerMode() == kSemi && probe.SupportedTriggerModes() == kSemi && Near( probe.GetSpeedPenalty(), 15.359f, 0.01f ), "Dragunov: born in Semi, modes 1 (Semi only), speed penalty (bare 4.1 kg, P15df.3) 17.6 (129.9 u/s)" );
+		Check( probe.m_iId == WEAPON_DRAGUNOV && probe.Scope() == nullptr && !strcmp( probe.EmptySound(), "weapons/dragunov/dryfire_dragunov.wav" ),
+			"Dragunov: weapon id 24, no scope row (bare, P15df.3), the dry-fire click path" );
 		// the sniper rule: all three sustained properties set explicitly, equal to the HUD registry row
 		Check( probe.m_flMinAccuracy == 65.0f && probe.m_flAccuracyDrop == 5.0f && probe.m_flAccuracyStableTime == 1.5f, "Dragunov sustained fire: min 65, drop 5, stable 1.5 s (human)" );
 		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_DRAGUNOV ), got = probe.GetSustained();
@@ -2164,11 +2168,11 @@ void TestDragunovContext( void )
 		s.w->TriggerSwitchFrame();
 		Check( s.w->GetTriggerMode() == kSemi && s.w->m_fSwitchLatched == 1, "Dragunov: the T key is refused as single-mode, the mode stays Semi, the latch is set" );
 		using tf_weapon_anim::Role;	// P15ar: the named set
-		Check( s.w->UsesNamedAnims() && Near( s.w->FallbackAnimLength( Role::Shoot ), 31.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::ShootEmpty ), 31.0 / 30.0 )
-			&& Near( s.w->FallbackAnimLength( Role::Draw ), 32.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::DrawEmpty ), 32.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::DrawInitial ), 42.0 / 30.0 )
-			&& Near( s.w->FallbackAnimLength( Role::Reload ), 73.0 / 38.0 ) && Near( s.w->FallbackAnimLength( Role::ReloadEmpty ), 102.0 / 38.0 )
+		Check( s.w->UsesNamedAnims() && Near( s.w->FallbackAnimLength( Role::Shoot ), 30.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::ShootEmpty ), 30.0 / 30.0 )
+			&& Near( s.w->FallbackAnimLength( Role::Draw ), 45.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::DrawEmpty ), 45.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::DrawInitial ), 72.0 / 30.0 )
+			&& Near( s.w->FallbackAnimLength( Role::Reload ), 96.0 / 32.0 ) && Near( s.w->FallbackAnimLength( Role::ReloadEmpty ), 135.0 / 32.0 )
 			&& s.w->FallbackAnimLength( Role::Idle ) == 0.0f && s.w->FallbackAnimLength( Role::Holster ) == 0.0f,
-			"P15ar Dragunov: named set; FallbackAnimLength shoot / shoot_empty 1.033 s, draw / draw_empty 1.067 s, draw_initial 1.4 s, reload 1.921 s, reload_empty 2.684 s, idle and holster 0" );
+			"P15ar / P15df.3 Dragunov: named set; FallbackAnimLength shoot / shoot_empty 1.0 s, draw / draw_empty 1.5 s, draw_initial 2.4 s, reload 3.0 s, reload_empty 4.219 s (the new model), idle and holster 0" );
 		// P15ar: a shot moves the reload block to the end of the shoot animation; the first deploy waits draw_initial, a later one draw
 		DragunovSim sh( 0.01f, 10, 30 );
 		sh.Run( 1, IN_ATTACK );
@@ -2178,7 +2182,7 @@ void TestDragunovContext( void )
 		const float first = dp.state.nextAttack;
 		dp.state.nextAttack = 0.0f;
 		dp.w->Deploy();
-		Check( Near( first, DRAGUNOV_DRAW_INITIAL_ANIM_TIME, 0.015f ) && Near( dp.state.nextAttack, DRAGUNOV_DRAW_ANIM_TIME, 0.015f ), "P15ar Dragunov: the first Deploy waits draw_initial (1.4 s), a second one draw (1.067 s)" );
+		Check( Near( first, DRAGUNOV_DRAW_INITIAL_ANIM_TIME, 0.015f ) && Near( dp.state.nextAttack, DRAGUNOV_DRAW_ANIM_TIME, 0.015f ), "P15ar Dragunov: the first Deploy waits draw_initial (2.4 s), a second one draw (1.5 s)" );
 	}
 	// Semi: Fire held 2 s gives one round; clicks at the maximum rate are 0.25 s apart
 	{
@@ -2193,14 +2197,14 @@ void TestDragunovContext( void )
 	{
 		DragunovSim s( 0.01f, 10, 30 );
 		s.Run( 1, IN_ATTACK2 );
-		Check( s.state.fov == 40.0f && s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 37.090f, 0.01f ), "Dragunov zoom: the secondary attack zooms to FOV 40, the speed penalty is 37.1 (110.4 u/s, P15dd.2: 0.85 x)" );
+		Check( s.state.fov == 40.0f && s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 36.135f, 0.01f ), "Dragunov + 8x zoom: the secondary attack zooms to FOV 40, the speed penalty is 36.1 (111.4 u/s, 4.4 kg, P15dd.2: 0.85 x)" );
 		s.Run( 1, 0 ); s.Run( 10, IN_ATTACK2 );
 		Check( s.state.fov == 40.0f, "Dragunov zoom: a second press 0.1 s later is ignored (0.3 s between toggles)" );
 		s.Run( 1, 0 ); s.Run( 30, 0 );
 		s.Run( 1, IN_ATTACK );
 		Check( s.shotFrames.size() == 1 && s.state.fov == 40.0f && s.w->m_fResumeZoom == 0 && s.w->IsZoomed(), "Dragunov: a zoomed shot keeps FOV 40, no resume flag (no drop-and-resume)" );
 		s.Run( 1, 0 ); s.Run( 30, 0 ); s.Run( 1, IN_ATTACK2 );
-		Check( s.state.fov == 0.0f && !s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 17.606f, 0.01f ), "Dragunov zoom: the next press after 0.3 s zooms out, the penalty is 17.6 (129.9 u/s)" );
+		Check( s.state.fov == 0.0f && !s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 16.483f, 0.01f ), "Dragunov + 8x zoom: the next press after 0.3 s zooms out, the penalty is 16.5 (131.0 u/s)" );
 		DragunovSim r( 0.01f, 5, 30 );
 		r.state.fov = 40.0f;
 		r.Run( 1, IN_RELOAD );
