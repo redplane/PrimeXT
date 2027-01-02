@@ -4727,6 +4727,7 @@ static void TestMuzzleFlash( void )
 	bool paths = true;
 	for( int i = 0; i < kSpriteCount; i++ ) paths = paths && !strncmp( kSprites[i], "sprites/weapons/muzzleflash", 27 ) && strstr( kSprites[i], ".spr" );
 	Check( paths && kWeaponScales[0].weaponId == WEAPON_BERETTAM9 && kWeaponScales[1].weaponId == WEAPON_SERBU && kWeaponScales[2].weaponId == WEAPON_P228 && Near( ScaleForWeapon( WEAPON_P228 ), 0.175f ) && kWeaponScales[3].weaponId == 0 && Near( ScaleForWeapon( WEAPON_BERETTAM9 ), 0.19f ) && ScaleForWeapon( WEAPON_BERETTAM9 ) < ScaleForWeapon( WEAPON_HKUSP ), "P13t the sprite paths are sprites/weapons/muzzleflashN.spr and the override table holds the Beretta M9 (P15ca.10), Serbu (P15ca.9) and P228 (P15ca.13) rows" );
+	Check( kViewModelFactors[0].weaponId == WEAPON_SG552 && kViewModelFactors[1].weaponId == 0 && Near( Scale( WEAPON_SG552, true ), ScaleForWeapon( WEAPON_SG552 ) * kViewModelFactors[0].scale ) && Near( Scale( WEAPON_SG552, false ), ScaleForWeapon( WEAPON_SG552 ) * kThirdPersonFactor ) && Near( Scale( WEAPON_M4A1, true ), ScaleForWeapon( WEAPON_M4A1 ) ), "P15db.8 the SG 552 first-person flash has its own factor, its third-person flash and every other weapon are untouched" );
 }
 
 // P14p: the slot key rule (no weapon menu), the shared "may the weapon in hand be put away" rule, and the empty-weapon flag

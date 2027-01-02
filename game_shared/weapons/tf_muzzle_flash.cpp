@@ -26,6 +26,8 @@ const int kClassScaleCount = (int)( sizeof( kClassScales ) / sizeof( kClassScale
 
 const WeaponScale kWeaponScales[] = { { 46, 0.19f }, { 47, 0.40f }, { 48, 0.175f }, { 0, 0.0f } };	// P15ca.10: the Beretta M9 (46) 0.19 so its first-person flash measures the same area as the USP's (class Pistol 0.20 gave 12 % more: its barrel tip sits nearer the eye)	// P15ca.13: the P228 (48) 0.175: its first-person flash measured 30 % more area than the USP, Glock 18 and Beretta M9 at class Pistol 0.20 (same camera, mean bright area of 8 shots, the P15ca.10 method; its barrel tip sits nearer the eye)	// P15ca.9: the Serbu is class Pistol (0.20) but a shotgun flash (the Shotgun class value)
 
+const WeaponScale kViewModelFactors[] = { { 33, 0.72f }, { 0, 0.0f } };	// P15db.8: the SG 552 (33): its v_ model is at true scale and FOV 74, the muzzle sits nearer the eye; first person only (starting value, tuned on screenshots)
+
 Anchor ChooseAnchor( int tipAgeFrames )
 {
 	if( tipAgeFrames == 0 )
@@ -62,6 +64,11 @@ float ScaleForWeapon( int weaponId )
 
 float Scale( int weaponId, bool viewModel )
 {
-	return ScaleForWeapon( weaponId ) * ( viewModel ? 1.0f : kThirdPersonFactor );
+	float f = viewModel ? 1.0f : kThirdPersonFactor;
+	if( viewModel )
+		for( const WeaponScale *w = kViewModelFactors; w->weaponId != 0; w++ )
+			if( w->weaponId == weaponId )
+				f = w->scale;
+	return ScaleForWeapon( weaponId ) * f;
 }
 }
