@@ -761,7 +761,7 @@ void TestMeleeExemptions( void )
 		exclusive = exclusive && ( (int)x.namedAnims + (int)x.grenadeAnims + (int)x.shotgunAnims + (int)x.meleeAnims ) <= 1;
 	}
 	Check( exclusive, "P15as registry: no row has two animation sets" );
-	Check( !strcmp( tf_weapon_registry::WeaponClassName( WeaponClass::Melee ), "melee" ) && !tf_weapon_registry::HidesCrosshair( WeaponClass::Melee ) && !tf_weapon_registry::HidesHipCrosshair( WeaponClass::Melee ),
+	Check( !strcmp( tf_weapon_registry::WeaponClassName( WeaponClass::Melee ), "melee" ) && !tf_weapon_registry::HidesCrosshair( WeaponClass::Melee ),
 		"P15as registry: the class name is melee and its crosshair is shown" );
 	Check( !tf_player_anim::HasReloadPose( WeaponClass::Melee ) && tf_player_anim::ForClass( WeaponClass::Melee ) != nullptr, "P15as player anim: the knife class has a hold set and no reload pose" );
 	// the auto-select weight differs from every other category (no same-weight collision in GetNextBestWeapon)

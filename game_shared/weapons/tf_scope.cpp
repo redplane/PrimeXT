@@ -20,22 +20,22 @@ namespace tf_scope
 {
 namespace
 {
-// weaponId, zoomFov, hideHipCrosshair, hideViewModelZoomed, resumeAfterShot, blurTapPx, zoomSelectsTier, reticleSprite, zoomSound
+// weaponId, zoomFov, hideViewModelZoomed, resumeAfterShot, blurTapPx, zoomSelectsTier, reticleSprite, zoomSound
 const ScopeDef kScopes[] = {
-	{ WEAPON_AWP, 40, true, true, true, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( AWP_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AWP_CODE, "zoom" ) },
-	// AUG A3 (P12r): FOV 55 ([RGD] wpn_aug.cpp:72); the dynamic crosshair stays while not zoomed; no drop-and-resume after a shot (CS keeps the zoom through
+	{ WEAPON_AWP, 40, true, true, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( AWP_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AWP_CODE, "zoom" ) },
+	// AUG A3 (P12r): FOV 55 ([RGD] wpn_aug.cpp:72); no drop-and-resume after a shot (CS keeps the zoom through
 	// full-auto fire, OQ-R4); the CS spread ignores the zoom, so the accuracy tier does not follow it (the firing mode picks it)
-	{ WEAPON_AUGA3, AUGA3_ZOOM_FOV, false, true, false, 1.5f, false, "sprites/" TF_WEAPON_SPRITE( AUGA3_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AUGA3_CODE, "zoom" ) },
-	// AR-10 (P12s): FOV 40 (the AWP's single level, OQ-S5); no crosshair unscoped; view model hidden zoomed; no drop-and-resume after a shot (the CS SG550 keeps the zoom, OQ-S6);
+	{ WEAPON_AUGA3, AUGA3_ZOOM_FOV, true, false, 1.5f, false, "sprites/" TF_WEAPON_SPRITE( AUGA3_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AUGA3_CODE, "zoom" ) },
+	// AR-10 (P12s): FOV 40 (the AWP's single level, OQ-S5); view model hidden zoomed; no drop-and-resume after a shot (the CS SG550 keeps the zoom, OQ-S6);
 	// the zoom picks the accuracy tier (CS adds 0.025 unscoped)
-	{ WEAPON_AR10, AR10_ZOOM_FOV, true, true, false, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( AR10_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AR10_CODE, "zoom" ) },
-	// Dragunov (P13d): as the AR-10 (FOV 40, one level, OQ-D3): no crosshair unscoped, view model hidden zoomed, a shot keeps the zoom (the CS G3SG1), the zoom picks the accuracy tier
-	{ WEAPON_DRAGUNOV, DRAGUNOV_ZOOM_FOV, true, true, false, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( DRAGUNOV_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( DRAGUNOV_CODE, "zoom" ) },
+	{ WEAPON_AR10, AR10_ZOOM_FOV, true, false, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( AR10_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AR10_CODE, "zoom" ) },
+	// Dragunov (P13d): as the AR-10 (FOV 40, one level, OQ-D3): view model hidden zoomed, a shot keeps the zoom (the CS G3SG1), the zoom picks the accuracy tier
+	{ WEAPON_DRAGUNOV, DRAGUNOV_ZOOM_FOV, true, false, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( DRAGUNOV_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( DRAGUNOV_CODE, "zoom" ) },
 	// Scout (P15ap): the AWP's row with the Scout's FOV, reticle and click: CS 40 / 15 reduced to one level (as the AWP), the drop and resume of a bolt action
-	{ WEAPON_SCOUT, SCOUT_ZOOM_FOV, true, true, true, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( SCOUT_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( SCOUT_CODE, "zoom" ) },
+	{ WEAPON_SCOUT, SCOUT_ZOOM_FOV, true, true, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( SCOUT_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( SCOUT_CODE, "zoom" ) },
 #ifdef TF_DEV_TESTS
-	// P15ae: weapon_meter zooms exactly like the AR-10 (the same FOV, overlay and click sound; the AR-10's scope code is reused, this row only names the weapon): the crosshair stays unzoomed
-	{ WEAPON_TF_METER, AR10_ZOOM_FOV, false, true, false, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( AR10_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AR10_CODE, "zoom" ) },
+	// P15ae: weapon_meter zooms exactly like the AR-10 (the same FOV, overlay and click sound; the AR-10's scope code is reused, this row only names the weapon)
+	{ WEAPON_TF_METER, AR10_ZOOM_FOV, true, false, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( AR10_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AR10_CODE, "zoom" ) },
 #endif
 };
 

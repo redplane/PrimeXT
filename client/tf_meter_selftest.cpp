@@ -230,7 +230,7 @@ void TestMeterContext( void )
 	const tf_scope::ScopeDef *row = tf_scope::GetScope( WEAPON_TF_METER ), *ar = tf_scope::GetScope( WEAPON_AR10 );
 	Check( row && ar && row->zoomFov == AR10_ZOOM_FOV && row->hideViewModelZoomed && !row->resumeAfterShot && row->blurTapPx == ar->blurTapPx && row->zoomSelectsTier == ar->zoomSelectsTier
 		&& !strcmp( row->reticleSprite, ar->reticleSprite ) && !strcmp( row->zoomSound, ar->zoomSound ) && tf_scope::IsValidRow( *row ), "P15ae zoom: the meter's scope row is the AR-10's (FOV, reticle, sound, blur, view model hidden)" );
-	Check( row && !row->hideHipCrosshair && ar && ar->hideHipCrosshair, "P15ae zoom: the one difference: the meter keeps its crosshair unzoomed (the AR-10 hides it)" );
+	Check( row && ar && row->zoomFov == ar->zoomFov, "P15ae zoom: the meter's row equals the AR-10's zoom values (P15dd.1: no crosshair difference any more)" );
 	MeterSim z;
 	z.w->Deploy();
 	z.Run( 300, 0 );
@@ -256,7 +256,7 @@ void TestMeterRegistry( void )
 	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "meter" );
 	Check( e && !strcmp( e->classname, "weapon_meter" ) && e->weaponId == 60 && !strcmp( e->hudName, "METER" ) && e->weaponClass == WeaponClass::Tool && !strcmp( e->playerModel, AR10_P_MODEL )
 		&& e->weightKg == 0.0f && e->namedAnims && !e->grenadeAnims && !strcmp( e->holdExt, AR10_HOLD_EXT ), "P15ae registry: the meter row (class Tool, id 60, the AR-10 p_ model, the named set, 0 kg)" );
-	Check( !strcmp( tf_weapon_registry::WeaponClassName( WeaponClass::Tool ), "tool" ) && !tf_weapon_registry::HidesCrosshair( WeaponClass::Tool ) && !tf_weapon_registry::HidesHipCrosshair( WeaponClass::Tool ), "P15ae registry: class name tool, its crosshair is shown" );
+	Check( !strcmp( tf_weapon_registry::WeaponClassName( WeaponClass::Tool ), "tool" ) && !tf_weapon_registry::HidesCrosshair( WeaponClass::Tool ), "P15ae registry: class name tool, its crosshair is shown" );
 	Check( tf_bot::RateWeapon( (int)WeaponClass::Tool, 200, tf_bot::Difficulty::Normal, tf_bot::Personality::Normal ) == 0.0f, "P15ae registry: a bot rates the tool 0" );
 	Check( tf_player_anim::ForClass( WeaponClass::Tool ) == tf_player_anim::ForClass( WeaponClass::Rifle ) && tf_player_anim::ForClass( WeaponClass::Tool ), "P15ae registry: the tool is held with the rifle set" );
 }

@@ -1056,10 +1056,10 @@ static void TestAugA3( void )
 
 	// the scope row and the class rule
 	const tf_scope::ScopeDef *sc = tf_scope::GetScope( WEAPON_AUGA3 );
-	Check( sc && sc->zoomFov == 55 && !sc->hideHipCrosshair && sc->hideViewModelZoomed && !sc->resumeAfterShot && Near( sc->blurTapPx, 1.5f ) && !sc->zoomSelectsTier
+	Check( sc && sc->zoomFov == 55 && sc->hideViewModelZoomed && !sc->resumeAfterShot && Near( sc->blurTapPx, 1.5f ) && !sc->zoomSelectsTier
 		&& !strcmp( sc->reticleSprite, "sprites/weapons/aug-a3/scope_aug-a3.spr" ) && !strcmp( sc->zoomSound, "weapons/aug-a3/zoom_aug-a3.wav" ) && tf_scope::IsValidRow( *sc ),
 		"AUG scope row: FOV 55, crosshair shown unscoped, view model hidden, no resume after a shot, tap 1.5, no tier from the zoom, reticle and click paths, valid" );
-	Check( e && !tf_weapon_registry::HidesHipCrosshair( e->weaponClass ), "AUG class rule: a marksman rifle shows the dynamic crosshair unscoped" );
+	Check( e && !tf_weapon_registry::HidesCrosshair( e->weaponClass ), "AUG class rule: a marksman rifle shows the dynamic crosshair unscoped" );
 }
 
 // ---- P12s: the AR-10 (constants, registry, bullet 16, chamber, armoury item 21, scope row) ----
@@ -1133,10 +1133,10 @@ static void TestAR10( void )
 
 	// the scope row and the class rule
 	const tf_scope::ScopeDef *sc = tf_scope::GetScope( WEAPON_AR10 );
-	Check( sc && sc->zoomFov == 40 && sc->hideHipCrosshair && sc->hideViewModelZoomed && !sc->resumeAfterShot && Near( sc->blurTapPx, 1.5f ) && sc->zoomSelectsTier
+	Check( sc && sc->zoomFov == 40 && sc->hideViewModelZoomed && !sc->resumeAfterShot && Near( sc->blurTapPx, 1.5f ) && sc->zoomSelectsTier
 		&& !strcmp( sc->reticleSprite, "sprites/weapons/ar-10/scope_ar-10.spr" ) && !strcmp( sc->zoomSound, "weapons/ar-10/zoom_ar-10.wav" ) && tf_scope::IsValidRow( *sc ),
 		"AR-10 scope row: FOV 40, no crosshair unscoped, view model hidden, no resume after a shot, tap 1.5, zoom picks the tier, reticle and click paths, valid" );
-	Check( e && tf_weapon_registry::HidesHipCrosshair( e->weaponClass ), "AR-10 class rule: a sniper rifle shows no crosshair unscoped (P12q)" );
+	Check( e && !tf_weapon_registry::HidesCrosshair( e->weaponClass ), "AR-10 class rule: a sniper rifle shows the crosshair unscoped (P15dd.1)" );
 }
 
 // ---- P13b: the HK MP7 (constants, registry, bullet 17, ammo 21, chamber, armoury item 0) ----
@@ -1220,7 +1220,7 @@ static void TestMP7( void )
 		&& Decide( 1, kPrimary, true, 0, true ) == TouchResult::RefuseAtCap && Decide( 1, kPrimary, false, 1, false ) == TouchResult::RefuseSlotFull && Decide( 0, kPrimary, false, 0, false ) == TouchResult::Empty,
 		"armoury MP7: primary free -> TakeWeapon, held -> TakeAmmo, at the cap -> RefuseAtCap, another primary -> RefuseSlotFull, none left -> Empty" );
 	Check( e && tf_trigger::ArmouryMode( e->triggerModes ) == tf_trigger::kFullAuto, "armoury MP7: a new MP7 from a display starts in Full-Auto (P12p)" );
-	Check( !tf_scope::GetScope( WEAPON_MP7 ) && e && !tf_weapon_registry::HidesHipCrosshair( e->weaponClass ), "MP7: no scope row; a submachine gun shows the dynamic crosshair" );
+	Check( !tf_scope::GetScope( WEAPON_MP7 ) && e && !tf_weapon_registry::HidesCrosshair( e->weaponClass ), "MP7: no scope row; a submachine gun shows the dynamic crosshair" );
 }
 
 // ---- P13c: the HK P90 (constants, registry, bullet 17, ammo 21, chamber, armoury item 0) ----
@@ -1302,7 +1302,7 @@ static void TestP90( void )
 		&& Decide( 1, kPrimary, true, 0, true ) == TouchResult::RefuseAtCap && Decide( 1, kPrimary, false, 1, false ) == TouchResult::RefuseSlotFull && Decide( 0, kPrimary, false, 0, false ) == TouchResult::Empty,
 		"armoury P90: primary free -> TakeWeapon, held -> TakeAmmo, at the cap -> RefuseAtCap, another primary -> RefuseSlotFull, none left -> Empty" );
 	Check( e && tf_trigger::ArmouryMode( e->triggerModes ) == tf_trigger::kFullAuto, "armoury P90: a new P90 from a display starts in Full-Auto (P12p)" );
-	Check( !tf_scope::GetScope( WEAPON_P90 ) && e && !tf_weapon_registry::HidesHipCrosshair( e->weaponClass ), "P90: no scope row; a submachine gun shows the dynamic crosshair" );
+	Check( !tf_scope::GetScope( WEAPON_P90 ) && e && !tf_weapon_registry::HidesCrosshair( e->weaponClass ), "P90: no scope row; a submachine gun shows the dynamic crosshair" );
 }
 
 // ---- P13d: the Dragunov (constants, registry, bullet 19, ammo 23, chamber 10 + 1, armoury item 9, scope row) ----
@@ -1393,10 +1393,10 @@ static void TestDragunov( void )
 
 	// the scope row and the class rule
 	const tf_scope::ScopeDef *sc = tf_scope::GetScope( WEAPON_DRAGUNOV );
-	Check( sc && sc->zoomFov == 40 && sc->hideHipCrosshair && sc->hideViewModelZoomed && !sc->resumeAfterShot && Near( sc->blurTapPx, 1.5f ) && sc->zoomSelectsTier
+	Check( sc && sc->zoomFov == 40 && sc->hideViewModelZoomed && !sc->resumeAfterShot && Near( sc->blurTapPx, 1.5f ) && sc->zoomSelectsTier
 		&& !strcmp( sc->reticleSprite, "sprites/weapons/dragunov/scope_dragunov.spr" ) && !strcmp( sc->zoomSound, "weapons/dragunov/zoom_dragunov.wav" ) && tf_scope::IsValidRow( *sc ),
 		"Dragunov scope row: FOV 40, no crosshair unscoped, view model hidden, no resume after a shot, tap 1.5, zoom picks the tier, reticle and click paths, valid" );
-	Check( e && tf_weapon_registry::HidesHipCrosshair( e->weaponClass ), "Dragunov class rule: a sniper rifle shows no crosshair unscoped (P12q)" );
+	Check( e && !tf_weapon_registry::HidesCrosshair( e->weaponClass ), "Dragunov class rule: a sniper rifle shows the crosshair unscoped (P15dd.1)" );
 }
 
 // ---- P13e: the primary weapon on the player's back (the pure rule and the placement table) ----
@@ -2286,7 +2286,7 @@ static void TestAK47( void )
 		"armoury AK-47: primary free -> TakeWeapon, held -> TakeAmmo, at the cap -> RefuseAtCap, another primary -> RefuseSlotFull (P11d)" );
 
 	// no scope, no NPC use, rifle flash
-	Check( !tf_scope::GetScope( WEAPON_AK47 ) && e && !tf_weapon_registry::HidesHipCrosshair( e->weaponClass ), "AK-47: no scope row; a rifle shows the dynamic crosshair" );
+	Check( !tf_scope::GetScope( WEAPON_AK47 ) && e && !tf_weapon_registry::HidesCrosshair( e->weaponClass ), "AK-47: no scope row; a rifle shows the dynamic crosshair" );
 	Check( tf_npc_weapon::SpecFor( WEAPON_AK47 ) == nullptr, "AK-47: not an NPC weapon (no tf_npc_weapon row)" );
 	Check( tf_occlusion::MuzzleFlashType( WEAPON_AK47 ) == 30 && tf_occlusion::MuzzleFlashType( WEAPON_AK47 ) == tf_occlusion::MuzzleFlashType( WEAPON_FAMASG2 ), "muzzle flash: the AK-47 uses the assault-rifle flash (30)" );
 }
@@ -2958,7 +2958,7 @@ static void TestScout( void )
 	Check( pr && pr->kind == tf_accuracy::ProfileKind::Settle && tf_occlusion::MuzzleFlashType( WEAPON_SCOUT ) == tf_occlusion::MuzzleFlashType( WEAPON_AWP ), "Scout: Settle accuracy profile (the AWP's), rifle muzzle flash like the AWP" );
 	Check( tf_npc_weapon::SpecFor( WEAPON_SCOUT ) == nullptr, "Scout: not an NPC weapon (no tf_npc_weapon row)" );
 	Check( tf_rate_of_fire::RangeFor( WEAPON_SCOUT ).minRpm == 0 && tf_rate_of_fire::RangeFor( WEAPON_SCOUT ).maxRpm == 0, "Scout: no rate-of-fire range" );
-	Check( tf_weapon_registry::HidesHipCrosshair( tf_weapon_registry::WeaponClass::SniperRifle ), "Scout: a SniperRifle hides the hip crosshair" );
+	Check( !tf_weapon_registry::HidesCrosshair( tf_weapon_registry::WeaponClass::SniperRifle ), "Scout: a SniperRifle shows the crosshair unzoomed (P15dd.1)" );
 	{
 		CWeaponPredictingContext::PlayerState st = CWeaponPredictingContext::PlayerState();
 		CScoutWeaponContext sc( std::make_unique<CClientWeaponLayerImpl>( st ));
@@ -3052,7 +3052,7 @@ static void TestMac10( void )
 		"armoury MAC-10: primary free -> TakeWeapon, held -> TakeAmmo, at the cap -> RefuseAtCap, another primary -> RefuseSlotFull (P11d)" );
 
 	// no scope, no NPC use, SMG flash
-	Check( !tf_scope::GetScope( WEAPON_MAC10 ) && e && !tf_weapon_registry::HidesHipCrosshair( e->weaponClass ), "MAC-10: no scope row; a sub-machine gun shows the dynamic crosshair" );
+	Check( !tf_scope::GetScope( WEAPON_MAC10 ) && e && !tf_weapon_registry::HidesCrosshair( e->weaponClass ), "MAC-10: no scope row; a sub-machine gun shows the dynamic crosshair" );
 	Check( tf_npc_weapon::SpecFor( WEAPON_MAC10 ) == nullptr && e && !tf_npc_loadout::NpcCanUse( *e ), "MAC-10: not an NPC weapon (no tf_npc_weapon row)" );
 	Check( tf_occlusion::MuzzleFlashType( WEAPON_MAC10 ) == 30 && tf_occlusion::MuzzleFlashType( WEAPON_MAC10 ) == tf_occlusion::MuzzleFlashType( WEAPON_MP7 ), "muzzle flash: the MAC-10 uses the sub-machine gun flash (30)" );
 }
@@ -3343,25 +3343,25 @@ static void TestArmoury( void )
 static void TestWeaponClasses( void )
 {
 	namespace R = tf_weapon_registry;
-	using R::WeaponClass; using R::WeaponEntry; using R::HidesHipCrosshair; using R::WeaponClassName;
+	using R::WeaponClass; using R::WeaponEntry; using R::HidesCrosshair; using R::WeaponClassName;
 	bool names = true, rule = true, sniperRows = true;
 	for( int i = 0; i < R::Count(); i++ )
 	{
 		const WeaponEntry &e = R::At( i );
 		names = names && *WeaponClassName( e.weaponClass );
 		const tf_scope::ScopeDef *sc = tf_scope::GetScope( e.weaponId );
-		rule = rule && ( sc && sc->hideHipCrosshair ) == HidesHipCrosshair( e.weaponClass );
+		rule = rule && ( HidesCrosshair( e.weaponClass ) == ( e.weaponClass == WeaponClass::Equipment || e.weaponClass == WeaponClass::Shield ));
 		if( e.weaponClass == WeaponClass::SniperRifle )
 			sniperRows = sniperRows && sc != NULL;
 	}
 	Check( names, "P12q classes: every registry row has a class name" );
-	Check( rule, "P12q classes: a weapon hides its crosshair unscoped exactly when it is a sniper rifle (every registry row)" );
+	Check( rule, "P15dd.1 classes: no gun class hides the crosshair when not zoomed; only Equipment and Shield hide it (every registry row)" );
 	Check( sniperRows, "P12q classes: every sniper rifle has a scope row" );
 	Check( R::FindByCode( "hk-usp" )->weaponClass == WeaponClass::Pistol && R::FindByCode( "colt-python" )->weaponClass == WeaponClass::Pistol
 		&& R::FindByCode( "m-3" )->weaponClass == WeaponClass::Shotgun && R::FindByCode( "famas-g2" )->weaponClass == WeaponClass::Rifle
 		&& R::FindByCode( "awp" )->weaponClass == WeaponClass::SniperRifle && R::FindByCode( "mp-7" )->weaponClass == WeaponClass::SubmachineGun, "P12q classes: USP and Colt pistol, M3 shotgun, FAMAS rifle, AWP sniper rifle, MP7 submachine gun" );	// P13b (approved, D 8.1 row 5)
-	Check( HidesHipCrosshair( WeaponClass::SniperRifle ) && !HidesHipCrosshair( WeaponClass::MarksmanRifle ) && !HidesHipCrosshair( WeaponClass::Rifle )
-		&& !HidesHipCrosshair( WeaponClass::Pistol ) && !HidesHipCrosshair( WeaponClass::Shotgun ) && !HidesHipCrosshair( WeaponClass::SubmachineGun ), "P12q classes: only SniperRifle hides the crosshair (a marksman rifle and a submachine gun do not)" );
+	Check( !HidesCrosshair( WeaponClass::SniperRifle ) && !HidesCrosshair( WeaponClass::MarksmanRifle ) && !HidesCrosshair( WeaponClass::Rifle )
+		&& !HidesCrosshair( WeaponClass::Pistol ) && !HidesCrosshair( WeaponClass::Shotgun ) && !HidesCrosshair( WeaponClass::SubmachineGun ), "P15dd.1 classes: no gun class hides the crosshair (snipers included)" );
 	Check( !strcmp( WeaponClassName( WeaponClass::Pistol ), "pistol" ) && !strcmp( WeaponClassName( WeaponClass::Shotgun ), "shotgun" ) && !strcmp( WeaponClassName( WeaponClass::Rifle ), "rifle" )
 		&& !strcmp( WeaponClassName( WeaponClass::MarksmanRifle ), "marksman-rifle" ) && !strcmp( WeaponClassName( WeaponClass::SniperRifle ), "sniper-rifle" )
 		&& !strcmp( WeaponClassName( WeaponClass::SubmachineGun ), "submachine-gun" ),
@@ -4307,7 +4307,7 @@ static void TestC4( void )
 		&& e->lastShotAnim == -1 && !strcmp( e->holdExt, "c4" ), "registry: c4 -> weapon_c4, id 32, C4, Equipment, semi only, p_ model, 0 kg, no last-shot sequence, holdExt c4" );
 	Check( R::Resolve( "c4" ) == e && R::Resolve( "weapon_c4" ) == e && R::Resolve( "C4" ) == e && R::FindById( 32 ) == e && R::FindByClassname( "weapon_c4" ) == e, "registry: Resolve c4, weapon_c4 and a case change -> the row; FindById 32 -> the C4" );
 	Check( !strcmp( R::WeaponClassName( R::WeaponClass::Equipment ), "equipment" ) && R::HidesCrosshair( R::WeaponClass::Equipment ) && !R::HidesCrosshair( R::WeaponClass::Pistol )
-		&& !R::HidesCrosshair( R::WeaponClass::SniperRifle ) && !R::HidesHipCrosshair( R::WeaponClass::Equipment ), "Equipment class: named, hides the crosshair (never the sniper rule)" );
+		&& !R::HidesCrosshair( R::WeaponClass::SniperRifle ), "Equipment class: named, hides the crosshair (never the sniper rule)" );
 	{
 		CWeaponPredictingContext::PlayerState st = CWeaponPredictingContext::PlayerState();
 		CC4WeaponContext c4( std::make_unique<CClientWeaponLayerImpl>( st ));

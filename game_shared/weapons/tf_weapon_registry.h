@@ -15,11 +15,10 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_weapon_registry
 {
 
-// P12q: what a weapon is. Only sniper rifles hide the dynamic crosshair while not zoomed (human 2026-11-29).
+// P12q: what a weapon is. No class hides the dynamic crosshair while not zoomed (P15dd.1); only Equipment and Shield hide it.
 enum class WeaponClass : unsigned char { Pistol = 0, Shotgun, Rifle, MarksmanRifle, SniperRifle, SubmachineGun, Equipment, Grenade, Tool, Melee, Shield };	// P15az.5: Shield = a shield carried in the Primary slot (not a gun: no ammo, no accuracy, no NPC use); P15d: Equipment = the C4 (carried, never fires: no crosshair, no flash, no accuracy profile, no NPC use)
-constexpr bool HidesHipCrosshair( WeaponClass c ) { return c == WeaponClass::SniperRifle; }
 constexpr bool BotMayCarry( WeaponClass c ) { return c != WeaponClass::Shield; }	// P15az.5 (D12): a bot never gets or picks up a shield (it would not fight with only a shield in hand)
-constexpr bool HidesCrosshair( WeaponClass c ) { return c == WeaponClass::Equipment || c == WeaponClass::Shield; }	// P15ac: a Grenade shows the crosshair	// P15d: the C4 shows no crosshair at all (the scope table drives HidesHipCrosshair)
+constexpr bool HidesCrosshair( WeaponClass c ) { return c == WeaponClass::Equipment || c == WeaponClass::Shield; }	// P15ac: a Grenade shows the crosshair	// P15d: the C4 shows no crosshair at all (P15dd.1: the only class rule; every gun shows it unzoomed)
 const char *WeaponClassName( WeaponClass c );	// "pistol", "shotgun", "rifle", "marksman-rifle", "sniper-rifle", "submachine-gun", "equipment", "grenade", "tool", "melee", "shield"; "" out of range
 
 struct WeaponEntry

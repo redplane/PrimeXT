@@ -586,8 +586,7 @@ void TestGrenadeRegistry( void )
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 		exclusive = exclusive && !( tf_weapon_registry::At( i ).namedAnims && tf_weapon_registry::At( i ).grenadeAnims );
 	Check( exclusive, "P15ac registry: no row has both the named gun set and the grenade set" );
-	Check( !strcmp( tf_weapon_registry::WeaponClassName( tf_weapon_registry::WeaponClass::Grenade ), "grenade" ) && !tf_weapon_registry::HidesCrosshair( tf_weapon_registry::WeaponClass::Grenade )
-		&& !tf_weapon_registry::HidesHipCrosshair( tf_weapon_registry::WeaponClass::Grenade ), "P15ac registry: the class name is grenade and its crosshair is shown" );
+	Check( !strcmp( tf_weapon_registry::WeaponClassName( tf_weapon_registry::WeaponClass::Grenade ), "grenade" ) && !tf_weapon_registry::HidesCrosshair( tf_weapon_registry::WeaponClass::Grenade ), "P15ac registry: the class name is grenade and its crosshair is shown" );
 	Check( tf_bot::RateWeapon( (int)tf_weapon_registry::WeaponClass::Grenade, 200, tf_bot::Difficulty::Normal, tf_bot::Personality::Normal ) == 0.0f && tf_bot::kClassGrenade == (int)tf_weapon_registry::WeaponClass::Grenade,
 		"P15ac registry: a bot rates a grenade 0 (bots do not throw yet)" );
 	const tf_armoury::ItemMap *a = tf_armoury::Find( 15 );

@@ -296,7 +296,7 @@ void TestShieldRegistry( void )
 		exclusive = exclusive && ( (int)x.namedAnims + (int)x.grenadeAnims + (int)x.shotgunAnims + (int)x.meleeAnims + (int)x.shieldAnims ) <= 1;
 	}
 	Check( exclusive, "P15az.5 registry: no row has two animation sets" );
-	Check( !strcmp( tf_weapon_registry::WeaponClassName( WeaponClass::Shield ), "shield" ) && tf_weapon_registry::HidesCrosshair( WeaponClass::Shield ) && !tf_weapon_registry::HidesHipCrosshair( WeaponClass::Shield )
+	Check( !strcmp( tf_weapon_registry::WeaponClassName( WeaponClass::Shield ), "shield" ) && tf_weapon_registry::HidesCrosshair( WeaponClass::Shield )
 		&& !tf_weapon_registry::BotMayCarry( WeaponClass::Shield ) && tf_weapon_registry::BotMayCarry( WeaponClass::Rifle ) && tf_weapon_registry::BotMayCarry( WeaponClass::Melee ),
 		"P15az.5 registry: the class is named shield, shows no crosshair, and no bot may carry it" );
 	Check( !tf_player_anim::HasReloadPose( WeaponClass::Shield ) && tf_player_anim::ForClass( WeaponClass::Shield ) != nullptr, "P15az.5 player anim: the shield class has a hold set (the deploy extension) and no reload pose" );

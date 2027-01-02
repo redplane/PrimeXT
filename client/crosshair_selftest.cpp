@@ -31,6 +31,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/p90.h"
 #include "weapons/dragunov.h"
 #include "weapons/tf_scope.h"
+#include "weapons/scout.h"
+#include "weapons/tf_weapon_registry.h"
 #include "tf_crosshair_options.h"
 #include <math.h>
 #include <string.h>
@@ -175,10 +177,6 @@ static void TestVisibility( void )
 	s = ok; s.zoomed = true; s.hasZoomSprite = true; Check( ComputeVisibility( s ) == Visibility::StockZoom, "Visibility zoomed with sprite -> StockZoom" );
 	s = ok; s.zoomed = true; s.hasZoomSprite = false; Check( ComputeVisibility( s ) == Visibility::Hidden, "Visibility zoomed without sprite -> Hidden" );
 	s = ok; s.zoomed = true; s.hasZoomSprite = true; s.dead = true; Check( ComputeVisibility( s ) == Visibility::Hidden, "Visibility zoomed and dead -> Hidden" );
-	// P11o: a sniper weapon shows no dynamic crosshair while not zoomed
-	s = ok; s.hipHidden = true; Check( ComputeVisibility( s ) == Visibility::Hidden, "Visibility hipHidden and not zoomed -> Hidden" );
-	s = ok; s.hipHidden = true; s.zoomed = true; s.hasZoomSprite = false; Check( ComputeVisibility( s ) == Visibility::Hidden, "Visibility hipHidden and zoomed without a zoom sprite -> Hidden" );
-	s = ok; s.hipHidden = false; Check( ComputeVisibility( s ) == Visibility::Dynamic, "Visibility hipHidden false -> Dynamic as before" );
 	// P11o (human 2026-11-29): while the scope is shown no stock or dynamic crosshair is drawn, whatever else is set
 	s = ok; s.scopeActive = true; Check( ComputeVisibility( s ) == Visibility::Hidden, "Visibility scopeActive -> Hidden" );
 	s = ok; s.scopeActive = true; s.zoomed = true; s.hasZoomSprite = true; Check( ComputeVisibility( s ) == Visibility::Hidden, "Visibility scopeActive and a zoom sprite -> Hidden (never the stock crosshair)" );
@@ -356,8 +354,7 @@ static void TestAugCrosshair( void )
 {
 	const tf_scope::ScopeDef *row = tf_scope::GetScope( WEAPON_AUGA3 );
 	VisState ok = { true, true, false, false, false, false, true, false, false };
-	ok.hipHidden = row && row->hideHipCrosshair;	// what the HUD derives from the scope row of the weapon
-	Check( row && !ok.hipHidden && ComputeVisibility( ok ) == Visibility::Dynamic, "P12r AUG crosshair: not zoomed, overlay off -> the dynamic crosshair" );
+	Check( row && ComputeVisibility( ok ) == Visibility::Dynamic, "P12r AUG crosshair: not zoomed, overlay off -> the dynamic crosshair" );
 	VisState on = ok;
 	on.zoomed = true;
 	on.scopeActive = true;
@@ -391,8 +388,7 @@ static void TestAR10Crosshair( void )
 {
 	const tf_scope::ScopeDef *row = tf_scope::GetScope( WEAPON_AR10 );
 	VisState ok = { true, true, false, false, false, false, true, false, false };
-	ok.hipHidden = row && row->hideHipCrosshair;	// what the HUD derives from the scope row of the weapon
-	Check( row && ok.hipHidden && ComputeVisibility( ok ) == Visibility::Hidden, "P12s AR-10 crosshair: not zoomed -> Hidden (hipHidden, no dynamic crosshair)" );
+	Check( row && ComputeVisibility( ok ) == Visibility::Dynamic, "P12s AR-10 crosshair: not zoomed -> the dynamic crosshair (P15dd.1)" );
 	VisState on = ok;
 	on.zoomed = true;
 	on.scopeActive = true;
@@ -405,8 +401,7 @@ static void TestAR10Crosshair( void )
 static void TestMP7Crosshair( void )
 {
 	VisState ok = { true, true, false, false, false, false, true, false, false };
-	ok.hipHidden = tf_scope::GetScope( WEAPON_MP7 ) && tf_scope::GetScope( WEAPON_MP7 )->hideHipCrosshair;	// no scope row: false
-	Check( !tf_scope::GetScope( WEAPON_MP7 ) && !ok.hipHidden && ComputeVisibility( ok ) == Visibility::Dynamic, "P13b MP7 crosshair: no scope row, not hidden -> the dynamic crosshair" );
+	Check( !tf_scope::GetScope( WEAPON_MP7 ) && ComputeVisibility( ok ) == Visibility::Dynamic, "P13b MP7 crosshair: no scope row, not hidden -> the dynamic crosshair" );
 	const tf_accuracy::Profile *a = tf_accuracy::GetProfile( WEAPON_MP7 );
 	Check( a && a->kind == tf_accuracy::ProfileKind::Shots && a->crosshair.gap == tf_accuracy::CrosshairGap::Spread, "P13b MP7 crosshair: a Shots profile with the Spread gap model" );
 	if( !a )
@@ -516,8 +511,7 @@ static void TestDragunovCrosshair( void )
 {
 	const tf_scope::ScopeDef *row = tf_scope::GetScope( WEAPON_DRAGUNOV );
 	VisState ok = { true, true, false, false, false, false, true, false, false };
-	ok.hipHidden = row && row->hideHipCrosshair;	// what the HUD derives from the scope row of the weapon
-	Check( row && ok.hipHidden && ComputeVisibility( ok ) == Visibility::Hidden, "P13d Dragunov crosshair: not zoomed -> Hidden (hipHidden, no dynamic crosshair)" );
+	Check( row && ComputeVisibility( ok ) == Visibility::Dynamic, "P13d Dragunov crosshair: not zoomed -> the dynamic crosshair (P15dd.1)" );
 	VisState on = ok;
 	on.zoomed = true;
 	on.scopeActive = true;
@@ -1153,6 +1147,43 @@ static void TestCustomizeOptions( void )
 	Check( valid, "customize: every type x size frame is valid at 640x480 and 1600x900, firing included" );
 }
 
+// P15dd.1: every gun shows the dynamic crosshair while not zoomed (snipers too); the reticle replaces it zoomed; the shield and the C4 show none
+static void TestEveryGunHipCrosshair( void )
+{
+	namespace R = tf_weapon_registry;
+	bool all = true, observing = true;
+	for( int i = 0; i < R::Count(); i++ )
+	{
+		const R::WeaponEntry &e = R::At( i );
+		VisState vs = { true, true, false, false, false, false, !R::HidesCrosshair( e.weaponClass ), false, false };	// as UpdateStock builds it
+		const bool none = e.weaponClass == R::WeaponClass::Equipment || e.weaponClass == R::WeaponClass::Shield;
+		all = all && ComputeVisibility( vs ) == ( none ? Visibility::Hidden : Visibility::Dynamic );
+		vs.observing = true;
+		observing = observing && ComputeVisibility( vs ) == Visibility::Hidden;
+	}
+	Check( all, "P15dd.1: every registry class shows the dynamic crosshair unzoomed except Equipment and Shield" );
+	Check( observing, "P15dd.1: an observing player sees no crosshair for any weapon (the same rule for every gun)" );
+	const int scoped[] = { WEAPON_AWP, WEAPON_AR10, WEAPON_DRAGUNOV, WEAPON_SCOUT, WEAPON_AUGA3 };
+	bool scopes = true;
+	for( int id : scoped )
+	{
+		VisState vs = { true, true, false, false, false, false, true, false, false };
+		scopes = scopes && tf_scope::GetScope( id ) && ComputeVisibility( vs ) == Visibility::Dynamic;
+		vs.zoomed = true; vs.scopeActive = true; vs.hasZoomSprite = true;
+		scopes = scopes && ComputeVisibility( vs ) == Visibility::Hidden;	// overlay: the reticle only
+		vs.scopeActive = false;
+		scopes = scopes && ComputeVisibility( vs ) == Visibility::StockZoom;
+	}
+	Check( scopes, "P15dd.1: AWP, AR-10, Dragunov, Scout, AUG A3: unzoomed Dynamic, zoomed with overlay Hidden, zoomed with a stock sprite StockZoom" );
+	// switching: zoomed sniper -> other gun -> sniper unzoomed; the function keeps no state
+	VisState z = { true, true, false, false, false, false, true, true, true };
+	z.scopeActive = true;
+	VisState other = { true, true, false, false, false, false, true, false, false };
+	VisState back = other;
+	Check( ComputeVisibility( z ) == Visibility::Hidden && ComputeVisibility( other ) == Visibility::Dynamic && ComputeVisibility( back ) == Visibility::Dynamic,
+		"P15dd.1: zoomed sniper -> other gun -> sniper unzoomed: Dynamic at both unzoomed steps, never stuck hidden" );
+}
+
 static void Crosshair_SelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1176,6 +1207,7 @@ static void Crosshair_SelfTest_f( void )
 	TestAK47Crosshair();	// P14v
 	TestMac10Crosshair();	// P14w
 	TestDragunovCrosshair();
+	TestEveryGunHipCrosshair();	// P15dd.1
 	TestMovingAndFiring();
 	TestHostileValues();
 	TestGapModelSanitize();

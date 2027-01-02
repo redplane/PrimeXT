@@ -19,7 +19,6 @@ struct ScopeDef
 {
 	int weaponId;
 	int zoomFov;			// the single zoom level, degrees (AWP 40, OQ-W1)
-	bool hideHipCrosshair;		// no dynamic crosshair while not zoomed (CS 1.6 snipers, OQ-W4)
 	bool hideViewModelZoomed;	// the v_ model is not drawn while zoomed (human requirement)
 	bool resumeAfterShot;		// fire unzooms; re-zoom when the next shot is allowed (CS m_bResumeZoom, OQ-W2)
 	float blurTapPx;		// moving blur: pixels per gaussian tap at 1080 lines (OQ-W7)
