@@ -53,7 +53,7 @@ const ScopeDef *ScopeFor( int weaponId, tf_weapon_attach::ItemId item );
 const ScopeDef *ItemScope( tf_weapon_attach::ItemId item );	// P15de.1: the optic's own zoom row (the ACOG: FOV 55, the 8x: FOV 40); nullptr for None
 bool IsBoltActionMount( int weaponId );			// P15de.1: the AWP and the Scout (no scope row, the bolt-action optic rules)
 bool TierFollowsZoom( int weaponId, tf_weapon_attach::ItemId item );	// zoomed -> Primary tier, else Secondary: the own row's flag, or a bolt action (AWP, Scout) with any optic
-bool ResumesAfterShot( int weaponId, tf_weapon_attach::ItemId item );	// P15de.1: the own row's flag; a bolt action with the 8x; else false (the zoom stays while firing)
+bool ResumesAfterShot( int weaponId, tf_weapon_attach::ItemId item );	// the own row's flag; P15de.2: a bolt action (AWP, Scout) with any optic; else false (the zoom stays while firing)
 tf_accuracy::FireMode AccuracyModeFor( int weaponId, tf_weapon_attach::ItemId item, bool secondaryHeld, bool zoomed );
 int Count( void );					// P12q: rows
 const ScopeDef &At( int index );			// P12q: 0 <= index < Count()

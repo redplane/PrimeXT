@@ -3,7 +3,7 @@ scout.h - Tactical Force P15ap: the Steyr Scout weapon context (CS 1.6 Scout han
 Primary slot (key 1), bolt action (one shot per press, 1.25 s cycle), 10 rounds plus a chambered round (a tactical reload gives 10 + 1, from empty 10; P11f flag true),
 one 7.62 shell 0.56 s after the shot, none on the round that empties the magazine (the human's shoot_empty has no bolt cycle). P15de.1 (human 2027-01-02): the Scout
 has NO scope of its own (the designer took it off the models: it is the 8x attachment); a bare Scout cannot zoom (the right button does nothing). With the 8x it zooms
-exactly as before (FOV 40; a shot drops the zoom and it returns after the bolt); with the ACOG at FOV 55, the zoom kept after a shot. Accuracy: the AWP's old sniper
+exactly as before (FOV 40; a shot drops the zoom and it returns after the bolt); with the ACOG at FOV 55 (P15de.2: a shot drops that zoom too and it returns after the bolt). Accuracy: the AWP's old sniper
 tiers (human, 2026-12-09: "similar to AWP"), scoped while zoomed with either optic, unscoped otherwise.
 Values: [RGD] ReGameDLL_CS 6433fac2 wpn_scout.cpp / weapons.h / weapontype.h (cited per value).
 

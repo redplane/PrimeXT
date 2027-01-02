@@ -179,7 +179,7 @@ void CAWPWeaponContext::PrimaryAttack()
 	const bool zoomed = IsZoomed();
 	const tf_accuracy::FireMode mode = tf_scope::AccuracyModeFor( WEAPON_AWP, ScopeItem(), false, zoomed );
 	const float flSpread = ConsumeShotSpread( mode );
-	ScopedShot();	// P15de.1: the 8x drops the zoom and arms the resume (a bolt action); the ACOG keeps the zoom
+	ScopedShot();	// P15de.2: a zoomed shot drops the zoom and arms the resume with either optic (a bolt action)
 
 	SetClip( Clip() - 1 );
 #ifndef CLIENT_DLL

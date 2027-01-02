@@ -141,7 +141,7 @@ bool CScopedWeaponContext::ScopedShot()
 {
 	const bool zoomed = IsZoomed();
 	const tf_scope::ScopeDef *scope = Scope();
-	if( zoomed && scope && tf_scope::ResumesAfterShot( m_iId, ScopeItem()))	// P15de.1: own row, or the 8x on a bolt action (Scout, AWP)
+	if( zoomed && scope && tf_scope::ResumesAfterShot( m_iId, ScopeItem()))	// P15de.2: own row, or any optic on a bolt action (Scout, AWP)
 	{
 		m_pLayer->SetPlayerFOV( 0.0f );
 		m_fResumeZoom = 1;
