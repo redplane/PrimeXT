@@ -14,7 +14,6 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_anim.h"
 #include "tf_survivor_rules.h"
 #include "weapons/tf_scoped_weapon.h"
-#include "weapons/tf_attach_zoom.h"
 #include <cmath>
 #include <utility>
 
@@ -228,11 +227,6 @@ void CBasePlayerGun::PrecacheMountZoom()
 float CBasePlayerGun::AttachmentWeightKg() const
 {
 	return tf_weapon_attach::WeightKg( m_attach );
-}
-
-float CBasePlayerGun::ExtraSpeedPenalty() const
-{
-	return IsMountZoomed() ? tf_attach_zoom::ZoomedExtraPenalty( ScopeItem()) : 0.0f;
 }
 
 void CBasePlayerGun::OnHolsterStart()

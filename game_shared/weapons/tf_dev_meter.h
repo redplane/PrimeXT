@@ -45,6 +45,7 @@ public:
 	void WeaponIdle() override;
 	float FallbackAnimLength( tf_weapon_anim::Role r ) const override;	// the AR-10's lengths
 	float WeightKg() const override { return METER_WEIGHT_KG; }
+	bool SlowsAsZoomed() const override { return false; }	// P15dd.2: a measuring tool, no speed penalty zoomed
 };
 
 template<>

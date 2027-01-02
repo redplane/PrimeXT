@@ -140,9 +140,11 @@ public:
 	// Tactical Force P11p: u/s taken from the base speed (tf_speed::kBaseMaxSpeed) while this weapon is the active item.
 	// 0 by default; a negative value counts as 0 and the total is held at the walking floor (tf_speed::SpeedFromPenalty).
 	// P14c (human, 2026-12-01): the penalty comes from the weapon's weight (kg, loaded; tf_speed::PenaltyFromWeight) plus an extra
-	// (a zoomed sniper scope). A weapon overrides WeightKg() (and ExtraSpeedPenalty()), never GetSpeedPenalty().
+	// (P15dd.2: while the weapon says SlowsAsZoomed(), the zoomed rule tf_speed::ZoomPenalty: 0.85 x the unzoomed speed, never below the walk).
+	// A weapon overrides WeightKg() and SlowsAsZoomed(), never ExtraSpeedPenalty() or GetSpeedPenalty().
 	virtual float WeightKg() const { return 0.0f; }
-	virtual float ExtraSpeedPenalty() const { return 0.0f; }
+	virtual bool SlowsAsZoomed() const { return false; }	// P15dd.2: true while a scope (built in or mounted) is zoomed
+	float ExtraSpeedPenalty() const { return SlowsAsZoomed() ? tf_speed::ZoomPenalty( tf_speed::PenaltyFromWeight( WeightKg() + AttachmentWeightKg())) : 0.0f; }
 	virtual float AttachmentWeightKg() const { return 0.0f; }	// P15db.5 (V10): what the mounted attachments add (the ACOG 0.45 kg); only a gun carries any
 	float GetSpeedPenalty() const { return tf_speed::PenaltyFromWeight( WeightKg() + AttachmentWeightKg()) + ExtraSpeedPenalty(); }
 	virtual void WriteNetExtra( WeaponNetExtra &out ) const {}	// P12q: default, nothing to network (out stays zero)

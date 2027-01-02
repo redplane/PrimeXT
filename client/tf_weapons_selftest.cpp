@@ -745,9 +745,9 @@ static void TestAWP( void )
 		Check( ag.loaded == 10 && ag.reserveAdded == 30, "AWP chamber (P15v): ForNewWeapon 10 loaded + 30 reserve (no chambered round on a new weapon)" );
 	}
 
-	Check( Near( awp::SpeedPenaltyFor( false ), 26.222f, 0.001f ) && Near( awp::SpeedPenaltyFor( true ), 65.556f, 0.001f ), "awp::SpeedPenaltyFor false -> 26.22, true -> 65.56 (40 / 100 x 147.5 / 225)" );
-	Check( Near( tf_speed::SpeedFromPenalty( awp::SpeedPenaltyFor( false )), 121.278f, 0.001f ) && Near( tf_speed::SpeedFromPenalty( awp::SpeedPenaltyFor( true )), 81.944f, 0.001f )
-		&& tf_speed::SpeedFromPenalty( awp::SpeedPenaltyFor( true )) > tf_speed::kMinMaxSpeed, "AWP speed through P11p / P14c (25 % faster speeds): 121.3 u/s, scoped 81.9, above the floor 68.75" );
+	Check( Near( awp::SpeedPenaltyFor( false ), 26.222f, 0.001f ) && Near( tf_speed::kBaseMaxSpeed - awp::SpeedPenaltyFor( true ), 103.086f, 0.01f ), "awp::SpeedPenaltyFor false -> 26.22; true -> 103.1 u/s zoomed (P15dd.2: 0.85 x 121.3)" );
+	Check( Near( tf_speed::SpeedFromPenalty( awp::SpeedPenaltyFor( false )), 121.278f, 0.001f ) && Near( tf_speed::SpeedFromPenalty( awp::SpeedPenaltyFor( true )), 103.086f, 0.01f )
+		&& tf_speed::SpeedFromPenalty( awp::SpeedPenaltyFor( true )) > tf_speed::kMinMaxSpeed, "AWP speed through P11p / P14c / P15dd.2: 121.3 u/s, scoped 103.1 (x 0.85), above the floor 68.75" );
 
 	Check( tf_map_filter::Find( "weapon_awp" ) == NULL && tf_map_filter::Find( "ammo_338mag" ) == NULL, "Find: weapon_awp and ammo_338mag are not filtered" );
 }
@@ -1070,7 +1070,7 @@ static void TestAR10( void )
 	Check( Near( AR10_CYCLE_TIME, 0.25f ) && AR10_ZOOM_FOV == 40 && Near( AR10_RELOAD_TIME, 3.35f ) && Near( AR10_DRY_DELAY, 0.2f )
 		&& Near( AR10_WEIGHT_KG, 4.5f ) && AR10_CHAMBER && AR10_EJECTS_SHELLS && Near( AR10_DISTANCE, 8192.0f ),
 		"AR-10 constants: cycle 0.25, FOV 40, reload 3.35 (fallback), dry 0.2, penalties 40 / 100, chamber (30 + 1), ejects shells" );
-	Check( Near( tf_speed::kBaseMaxSpeed - ar10::SpeedPenaltyFor( false ), 130.643f, 0.01f ) && Near( tf_speed::kBaseMaxSpeed - ar10::SpeedPenaltyFor( true ), 91.310f, 0.01f ), "AR-10 SpeedPenaltyFor: 130.6 u/s unzoomed, 91.3 u/s zoomed (4.5 kg)" );
+	Check( Near( tf_speed::kBaseMaxSpeed - ar10::SpeedPenaltyFor( false ), 130.643f, 0.01f ) && Near( tf_speed::kBaseMaxSpeed - ar10::SpeedPenaltyFor( true ), 111.047f, 0.01f ), "AR-10 SpeedPenaltyFor: 130.6 u/s unzoomed, 111.0 u/s zoomed (4.5 kg, P15dd.2)" );
 	Check( AR10_NAMED_ANIMS && AR10_LAST_SHOT_ANIM == -1 && tf_weapon_registry::FindByCode( AR10_CODE ) && tf_weapon_registry::FindByCode( AR10_CODE )->namedAnims,
 		"AR-10: the named 11-animation set (P15ab, no index enum), the registry row says so" );
 	Check( Near( AR10_SHOOT_ANIM_TIME, 31.0f / 35.0f ), "AR-10 fallback shoot animation 0.886 s (32 frames at 35 fps: ( 32 - 1 ) / 35)" );
@@ -1315,7 +1315,7 @@ static void TestDragunov( void )
 		&& Near( DRAGUNOV_DAMAGE, 80.0f ) && Near( DRAGUNOV_RANGE_MODIFIER, 0.98f ),
 		"Dragunov constants: cycle 0.25, FOV 40, reload 3.5 (fallback), dry 0.2, penalties 40 / 100, chamber (10 + 1), ejects shells, damage 80 / 0.98 / 8192" );
 	Check( Near( DRAGUNOV_MIN_ACCURACY, 65.0f ) && Near( DRAGUNOV_ACCURACY_DROP, 5.0f ) && Near( DRAGUNOV_ACCURACY_STABLE_TIME, 1.5f ), "Dragunov sustained fire constants (sniper rule, human): min 65, drop 5, stable 1.5 s" );
-	Check( Near( tf_speed::kBaseMaxSpeed - dragunov::SpeedPenaltyFor( false ), 129.894f, 0.01f ) && Near( tf_speed::kBaseMaxSpeed - dragunov::SpeedPenaltyFor( true ), 90.560f, 0.01f ), "Dragunov SpeedPenaltyFor: 129.9 u/s unzoomed, 90.6 u/s zoomed (4.7 kg)" );
+	Check( Near( tf_speed::kBaseMaxSpeed - dragunov::SpeedPenaltyFor( false ), 129.894f, 0.01f ) && Near( tf_speed::kBaseMaxSpeed - dragunov::SpeedPenaltyFor( true ), 110.410f, 0.01f ), "Dragunov SpeedPenaltyFor: 129.9 u/s unzoomed, 110.4 u/s zoomed (4.7 kg, P15dd.2)" );
 	Check( DRAGUNOV_NAMED_ANIMS && DRAGUNOV_LAST_SHOT_ANIM == -1 && tf_weapon_registry::FindByCode( DRAGUNOV_CODE ) && tf_weapon_registry::FindByCode( DRAGUNOV_CODE )->namedAnims,
 		"Dragunov: the named 11-animation set (P15ar, no index enum), the registry row says so" );
 	Check( Near( DRAGUNOV_SHOOT_ANIM_TIME, 31.0f / 30.0f ) && Near( DRAGUNOV_SHOOT_EMPTY_ANIM_TIME, 31.0f / 30.0f ), "Dragunov fallback shoot and shoot_empty animation 1.033 s (32 frames at 30 fps)" );
@@ -1785,7 +1785,7 @@ static void TestSpeed( void )
 
 	Check( kBaseMaxSpeed == 147.5f, "tf_speed: base is 147.5 (3.75 m/s, 25 % above the real run 118)" );
 	Check( kMinMaxSpeed == 68.75f, "tf_speed: floor is 68.75 (a walk, 1.75 m/s)" );
-	Check( Near( kRealScale, 147.5f / 225.0f, 1e-6f ) && kRunThreshold == 75.0f && kRunThreshold > kMinMaxSpeed && kRunThreshold < SpeedFromPenalty( awp::SpeedPenaltyFor( true )), "tf_speed: the real scale 147.5 / 225; the run threshold 75 is between the walk and the scoped AWP" );
+	Check( Near( kRealScale, 147.5f / 225.0f, 1e-6f ) && kRunThreshold == 75.0f && kRunThreshold > kMinMaxSpeed && kRunThreshold < SpeedFromPenalty( awp::SpeedPenaltyFor( true )), "tf_speed: the real scale 147.5 / 225; the run threshold 75 is between the walk and the zoomed AWP (103.1, the slowest run)" );
 	Check( kMinMaxSpeed < kBaseMaxSpeed, "tf_speed: floor below base" );
 
 	Check( SpeedFromPenalty( 0.0f ) == 147.5f, "tf_speed: penalty 0 -> 147.5" );
@@ -1878,7 +1878,7 @@ static void TestSpeed( void )
 		Check( FootstepHeard( true, 0.0f ) && FootstepHeard( true, 68.75f ), "tf_speed: a ladder step is always heard" );
 		Check( !FootstepHeard( false, 75.0f ) && FootstepHeard( false, 75.1f ), "tf_speed: the footstep split is at 75 (75 silent, 75.1 heard)" );
 		Check( !FootstepHeard( false, 68.75f ) && !FootstepHeard( false, 49.1f ) && !FootstepHeard( false, 0.0f ), "tf_speed: the walk 68.75 and the crouch 49.1 are silent" );
-		Check( FootstepHeard( false, 81.9f ) && FootstepHeard( false, 147.5f ), "tf_speed: the slowest run (scoped AWP 81.9) and the full run are heard" );
+		Check( FootstepHeard( false, 103.1f ) && FootstepHeard( false, 147.5f ), "tf_speed: the slowest run (zoomed AWP 103.1) and the full run are heard" );
 		Check( !FootstepHeard( false, nan ), "tf_speed: a NaN speed is silent" );
 	}
 
@@ -1902,7 +1902,13 @@ static void TestWeightPenalty( void )
 	Check( Near( kAwpCalibrationPenalty, 40.0f * 147.5f / 225.0f, 1e-4f ) && Near( kAwpCalibrationWeightKg, 7.0f ) && Near( kPenaltyPerKg, 3.7460317f, 1e-5f ), "P14c: calibration, the AWP 7 kg at penalty 26.22 (40 x 147.5 / 225) -> 3.746 per kg" );
 	Check( Near( PenaltyFromWeight( kAwpCalibrationWeightKg ), kAwpCalibrationPenalty, 0.001f ), "P14c: the AWP weight gives exactly the calibration penalty" );
 	Check( PenaltyFromWeight( 0.0f ) == 0.0f && PenaltyFromWeight( -3.0f ) == 0.0f && PenaltyFromWeight( nan ) == 0.0f, "P14c: weight 0, negative and NaN -> penalty 0" );
-	Check( Near( kScopeZoomExtraPenalty, 60.0f * 147.5f / 225.0f, 1e-4f ), "P14c: the zoom extra is 39.33 (60 x 147.5 / 225)" );
+	// P15dd.2: the zoomed rule (every zoomed weapon 0.85 x its unzoomed speed, never below the walk)
+	Check( kZoomSpeedFactor == 0.85f, "P15dd.2: the zoom factor is 0.85" );
+	Check( Near( ZoomedSpeed( 147.5f ), 125.375f, 0.001f ) && Near( ZoomedSpeed( 100.0f ), 85.0f, 0.001f ), "P15dd.2: ZoomedSpeed 147.5 -> 125.375, 100 -> 85" );
+	Check( ZoomedSpeed( 80.0f ) == kMinMaxSpeed && ZoomedSpeed( kMinMaxSpeed ) == kMinMaxSpeed && ZoomedSpeed( nan ) == kMinMaxSpeed && ZoomedSpeed( 0.0f ) == kMinMaxSpeed, "P15dd.2: ZoomedSpeed is floored at the walk 68.75 (80, 68.75, 0 and NaN give it)" );
+	Check( Near( ZoomPenalty( 0.0f ), 22.125f, 0.001f ) && ZoomPenalty( 1.0e9f ) == 0.0f && ZoomPenalty( nan ) > 0.0f && Near( ZoomPenalty( nan ), 22.125f, 0.001f ), "P15dd.2: ZoomPenalty( 0 ) 22.125; a huge weight (already at the floor) adds 0" );
+	Check( Near( SpeedFromPenalty( PenaltyFromWeight( 40.0f ) + ZoomPenalty( PenaltyFromWeight( 40.0f ))), kMinMaxSpeed, 0.001f ) && Near( SpeedFromPenalty( PenaltyFromWeight( 0.0f ) + ZoomPenalty( 0.0f )), 125.375f, 0.001f ), "P15dd.2: a very heavy weapon zoomed stays at the walk speed 68.75; no weight zoomed 125.4" );
+	Check( kRunThreshold > kMinMaxSpeed && kRunThreshold < ZoomedSpeed( SpeedFromPenalty( PenaltyFromWeight( kAwpCalibrationWeightKg ))), "P15dd.2: the run threshold 75 is above the walk and below the slowest zoomed run (the 7 kg AWP, 103.1)" );
 
 	struct Row { const char *code; float kg; float penalty; float speed; } rows[] = {
 		{ "hk-usp", 0.9f, 3.371f, 144.13f }, { "colt-python", 1.2f, 4.495f, 143.00f }, { "mp-7", 2.1f, 7.867f, 139.63f }, { "p-90", 3.0f, 11.238f, 136.26f },
@@ -1917,8 +1923,8 @@ static void TestWeightPenalty( void )
 	}
 	Check( Near( HKUSP_WEIGHT_KG, 0.9f ) && Near( COLTPYTHON_WEIGHT_KG, 1.2f ) && Near( MP7_WEIGHT_KG, 2.1f ) && Near( P90_WEIGHT_KG, 3.0f ) && Near( M3_WEIGHT_KG, 3.6f )
 		&& Near( FAMASG2_WEIGHT_KG, 3.8f ) && Near( AUGA3_WEIGHT_KG, 4.0f ) && Near( AR10_WEIGHT_KG, 4.5f ) && Near( DRAGUNOV_WEIGHT_KG, 4.7f ) && Near( AWP_WEIGHT_KG, 7.0f ), "P14c: the header weights" );
-	Check( Near( ar10::SpeedPenaltyFor( true ), 56.190f, 0.01f ) && Near( dragunov::SpeedPenaltyFor( true ), 56.940f, 0.01f ) && Near( awp::SpeedPenaltyFor( true ), 65.556f, 0.001f ), "P14c: zoomed penalties 56.2 / 56.9 / 65.6 (weight + 31.47, real speeds)" );
-	Check( Near( SpeedFromPenalty( awp::SpeedPenaltyFor( true )), 81.944f, 0.001f ) && SpeedFromPenalty( awp::SpeedPenaltyFor( true )) > kMinMaxSpeed, "P14c: the scoped AWP at 81.9 u/s stays above the floor 68.75" );
+	Check( Near( ar10::SpeedPenaltyFor( true ), 36.453f, 0.01f ) && Near( dragunov::SpeedPenaltyFor( true ), 37.090f, 0.01f ) && Near( awp::SpeedPenaltyFor( true ), 44.414f, 0.001f ), "P15dd.2: zoomed penalties 36.5 / 37.1 / 44.4 (0.85 x the unzoomed speed)" );
+	Check( Near( SpeedFromPenalty( awp::SpeedPenaltyFor( true )), 103.086f, 0.01f ) && SpeedFromPenalty( awp::SpeedPenaltyFor( true )) > kMinMaxSpeed, "P15dd.2: the zoomed AWP at 103.1 u/s stays above the floor 68.75" );
 }
 
 // P12m: MaxCarry and DefaultCarry (pure rules; the server glue is covered by the TFCARRY / TFDROP smoke runs)
@@ -2965,8 +2971,8 @@ static void TestScout( void )
 			"Scout context: named set, p_ model, dry-fire sound, a new weapon holds 10, 3.6 kg" );
 		Check( sc.m_iMinRateOfFire == 0 && sc.m_iMaxRateOfFire == 0, "Scout context: no rate-of-fire range (0 / 0)" );
 	}
-	Check( Near( tf_speed::PenaltyFromWeight( SCOUT_WEIGHT_KG ), 3.6f * tf_speed::kPenaltyPerKg, 0.01f ) && Near( tf_speed::kBaseMaxSpeed - scout::SpeedPenaltyFor( false ), 134.0f, 0.1f ) && Near( tf_speed::kBaseMaxSpeed - scout::SpeedPenaltyFor( true ), 94.7f, 0.1f ),
-		"Scout speed: 3.6 kg times the per-kg penalty (134.0 u/s in hand, 94.7 u/s zoomed)" );
+	Check( Near( tf_speed::PenaltyFromWeight( SCOUT_WEIGHT_KG ), 3.6f * tf_speed::kPenaltyPerKg, 0.01f ) && Near( tf_speed::kBaseMaxSpeed - scout::SpeedPenaltyFor( false ), 134.0f, 0.1f ) && Near( tf_speed::kBaseMaxSpeed - scout::SpeedPenaltyFor( true ), 113.9f, 0.1f ),
+		"Scout speed: 3.6 kg times the per-kg penalty (134.0 u/s in hand, 113.9 u/s zoomed)" );
 }
 
 static void TestMac10( void )

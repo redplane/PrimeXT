@@ -67,7 +67,7 @@ static_assert( tf_trigger::IsValidDef( AWP_TRIGGER_MODES ), "P12i A3: the defaul
 namespace awp
 {
 // pure (P14c): the speed penalty = the weight penalty, plus the scope extra while zoomed (the AWP, 7 kg: 40, zoomed 100)
-inline float SpeedPenaltyFor( bool zoomed ) { return tf_speed::PenaltyFromWeight( AWP_WEIGHT_KG ) + ( zoomed ? tf_speed::kScopeZoomExtraPenalty : 0.0f ); }
+inline float SpeedPenaltyFor( bool zoomed ) { const float wp = tf_speed::PenaltyFromWeight( AWP_WEIGHT_KG ); return wp + ( zoomed ? tf_speed::ZoomPenalty( wp ) : 0.0f ); }
 constexpr tf_recoil::KickDef kKick = { AWP_KICK_PITCH, AWP_KICK_YAW_MAX, AWP_KICK_RISE, AWP_KICK_TIME };
 static_assert( AWP_KICK_TIME < AWP_CYCLE_TIME, "P12g A9: the kick is over before the next shot is possible" );
 
@@ -97,7 +97,6 @@ public:
 	float FallbackAnimLength( tf_weapon_anim::Role r ) const override;	// P15aa: used when the model cannot be read
 	const char *EmptySound() const override;
 	float WeightKg() const override { return AWP_WEIGHT_KG; }	// P14c
-	float ExtraSpeedPenalty() const override;	// P14c: the scope extra while zoomed
 
 	uint16_t m_usFireAWP;
 	tf_recoil::Kick m_kick;			// P12g: the running kick (networked: fuser3 = pitch, fuser2 = yaw); { 0, 0 } = none
