@@ -50,7 +50,7 @@ constexpr float kSteadySpeed = 10.0f;	// u/s; [RGD] wpn_awp.cpp:105 (the "> 10" 
 constexpr float kBlurFadeTime = 0.15f;	// s, the blur fades in and out over this time
 constexpr float kToggleDelay = 0.3f;	// [RGD] wpn_awp.cpp:92
 
-const ScopeDef *GetScope( int weaponId );		// nullptr = the weapon has no scope
+const ScopeDef *GetScope( int weaponId );		// nullptr = the weapon has no scope of its own (P15df.3: every real weapon; only the test-build meter has a row)
 bool IsZoomedFov( float fov );				// true when 0 < fov < 90 (0 = default FOV); NaN -> false
 float ToggleFov( float currentFov, int zoomFov );	// zoomed -> 0; otherwise -> zoomFov (one level, no second step)
 // P15df.1: the levels of a row (pure rules, no engine calls)
@@ -62,7 +62,7 @@ float NextFov( const ScopeDef &s, float currentFov );	// the right-button cycle:
 const ScopeDef *ScopeFor( int weaponId, tf_weapon_attach::ItemId item );
 const ScopeDef *ItemScope( tf_weapon_attach::ItemId item );	// P15de.1: the optic's own zoom row (the ACOG: FOV 55, the 8x: FOV 40); nullptr for None
 bool IsBoltActionMount( int weaponId );			// P15de.1: the AWP and the Scout (no scope row, the bolt-action optic rules): a zoomed shot drops the zoom until the bolt is over
-bool IsZoomTierMount( int weaponId );			// P15df.2: the AWP, the Scout and the AR-10 (task 111: the Dragunov): no scope row; the mounted optic's zoom selects the accuracy tier
+bool IsZoomTierMount( int weaponId );			// P15df.2 / P15df.3: the AWP, the Scout, the AR-10 and the Dragunov: no scope row; the mounted optic's zoom selects the accuracy tier
 bool TierFollowsZoom( int weaponId, tf_weapon_attach::ItemId item );	// zoomed -> Primary tier, else Secondary: the own row's flag, or a zoom-tier gun (AWP, Scout, AR-10) with any optic
 bool ResumesAfterShot( int weaponId, tf_weapon_attach::ItemId item );	// the own row's flag; P15de.2: a bolt action (AWP, Scout) with any optic; else false (the zoom stays while firing)
 tf_accuracy::FireMode AccuracyModeFor( int weaponId, tf_weapon_attach::ItemId item, bool secondaryHeld, bool zoomed );

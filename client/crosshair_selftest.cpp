@@ -509,7 +509,7 @@ static void TestMac10Crosshair( void )
 // P13d: the Dragunov crosshair: none while not zoomed (sniper rifle row), none zoomed (the scope overlay), a Settle profile
 static void TestDragunovCrosshair( void )
 {
-	const tf_scope::ScopeDef *row = tf_scope::GetScope( WEAPON_DRAGUNOV );
+	const tf_scope::ScopeDef *row = tf_scope::ScopeFor( WEAPON_DRAGUNOV, tf_weapon_attach::ItemId::Scope16x );	// P15df.3: the Dragunov has no scope row of its own
 	VisState ok = { true, true, false, false, false, false, true, false, false };
 	Check( row && ComputeVisibility( ok ) == Visibility::Dynamic, "P13d Dragunov crosshair: not zoomed -> the dynamic crosshair (P15dd.1)" );
 	VisState on = ok;

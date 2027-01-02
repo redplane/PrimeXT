@@ -21,17 +21,19 @@ namespace tf_scope
 namespace
 {
 // weaponId, zoomFov, hideViewModelZoomed, resumeAfterShot, blurTapPx, zoomSelectsTier, reticleSprite, zoomSound
-const ScopeDef kScopes[] = {
-	// P15dd.3: the AWP has no scope row (the Default AWP cannot zoom). P15de.1: nor the AUG A3 and the Scout (the designer removed their scopes): their old
-	// rows are now the rows of the two optics (kItemScopes below), byte-identical
-	// P15df.2: the AR-10 has no scope row either (its built-in scope became the 16x optic; a bare AR-10 cannot zoom)
-	// Dragunov (P13d): as the AR-10 (FOV 40, one level, OQ-D3): view model hidden zoomed, a shot keeps the zoom (the CS G3SG1), the zoom picks the accuracy tier
-	{ WEAPON_DRAGUNOV, DRAGUNOV_ZOOM_FOV, true, false, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( DRAGUNOV_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( DRAGUNOV_CODE, "zoom" ) },
+// P15dd.3 / P15de.1 / P15df.2 / P15df.3: no real weapon has a scope row of its own any more (the AWP, the AUG A3 and the Scout lost theirs in P15dd / P15de, the AR-10 and the Dragunov in
+// P15df: every scope is an optic, kItemScopes below). The table holds only the test-build meter row; an empty array is not allowed in C++, so the real build's table is (nullptr, 0).
 #ifdef TF_DEV_TESTS
-	// P15ae: weapon_meter zooms exactly like the AR-10 (the same FOV, overlay and click sound; the AR-10's scope code is reused, this row only names the weapon)
+const ScopeDef kScopes[] = {
+	// P15ae: weapon_meter zooms exactly like the old AR-10 (the same FOV, overlay and click sound; the AR-10's scope code is reused, this row only names the weapon)
 	{ WEAPON_TF_METER, METER_ZOOM_FOV, true, false, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( AR10_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AR10_CODE, "zoom" ) },
-#endif
 };
+constexpr int kScopeCount = (int)( sizeof( kScopes ) / sizeof( kScopes[0] ));
+#else
+const ScopeDef *const kScopes = nullptr;
+constexpr int kScopeCount = 0;
+const ScopeDef kNoScope = {};
+#endif
 
 // P15de.1: the optics' own zoom rows (R1, R2). zoomSelectsTier is false on both: an optic never picks the accuracy tier, the gun does (kBoltActionMounts)
 struct ItemScopeDef { tf_weapon_attach::ItemId item; ScopeDef row; };
@@ -47,8 +49,8 @@ const ItemScopeDef kItemScopes[] = {
 
 // P15dd.3 / P15de.1 / P15de.2: the bolt actions with no scope row: their mounted optic (the ACOG or the 8x) selects the accuracy tier (zoomed / not zoomed), and a zoomed shot drops the zoom until the bolt is over
 const int kBoltActionMounts[] = { WEAPON_AWP, WEAPON_SCOUT };
-// P15df.2: the guns with no scope row whose mounted optic's zoom selects the accuracy tier (zoomed -> Primary, else Secondary): the bolt actions and the semi-automatic AR-10, which keeps the zoom while firing
-const int kZoomTierMounts[] = { WEAPON_AWP, WEAPON_SCOUT, WEAPON_AR10 };
+// P15df.2 / P15df.3: the guns with no scope row whose mounted optic's zoom selects the accuracy tier (zoomed -> Primary, else Secondary): the bolt actions and the semi-automatic AR-10 and Dragunov, which keep the zoom while firing
+const int kZoomTierMounts[] = { WEAPON_AWP, WEAPON_SCOUT, WEAPON_AR10, WEAPON_DRAGUNOV };
 
 #ifdef TF_DEV_TESTS
 const int kMaxOverrides = 4;
@@ -58,9 +60,17 @@ int g_overrideCount = 0;
 #endif
 }
 
-int Count( void ) { return (int)( sizeof( kScopes ) / sizeof( kScopes[0] )); }
+int Count( void ) { return kScopeCount; }
 
-const ScopeDef &At( int index ) { return kScopes[index]; }
+const ScopeDef &At( int index )
+{
+#ifdef TF_DEV_TESTS
+	return kScopes[index];
+#else
+	(void)index;	// the real build has no rows: Count() is 0, a caller never gets here
+	return kNoScope;
+#endif
+}
 
 bool IsValidRow( const ScopeDef &s )
 {
@@ -95,9 +105,9 @@ const ScopeDef *GetScope( int weaponId )
 		if( g_overrideId[i] == weaponId && g_overrideRow[i] )
 			return g_overrideRow[i];
 #endif
-	for( const ScopeDef &s : kScopes )
-		if( s.weaponId == weaponId )
-			return &s;
+	for( int i = 0; i < kScopeCount; i++ )
+		if( kScopes[i].weaponId == weaponId )
+			return &kScopes[i];
 	return nullptr;
 }
 

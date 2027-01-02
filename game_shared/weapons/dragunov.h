@@ -34,11 +34,10 @@ the Free Software Foundation, either version 3 of the License, or
 #define DRAGUNOV_DAMAGE		80.0f	// [RGD] weapons.h:1015 G3SG1_DAMAGE (the bullet table row is BULLET_PLAYER_762NATO_DRAGUNOV)
 #define DRAGUNOV_RANGE_MODIFIER	0.98f	// [RGD] weapons.h:1016 G3SG1_RANGE_MODIFER
 #define DRAGUNOV_CYCLE_TIME	0.25f	// [RGD] wpn_g3sg1.cpp:91-106
-#define DRAGUNOV_ZOOM_FOV	40	// the AWP's single level (OQ-D3; CS has 40 / 15)
 #define DRAGUNOV_RELOAD_TIME	3.5f	// [RGD] weapons.h:1017; P15ar: the fallback and the NPC / third-person reload (the player's reload lasts the model's reload sequence)
 #define DRAGUNOV_DRY_DELAY	0.2f	// CS sniper dry-fire delay, as the AR-10 ([RGD] wpn_sg550.cpp:202-218)
 #define DRAGUNOV_DISTANCE	8192.0f	// [RGD] wpn_g3sg1.cpp:168
-#define DRAGUNOV_WEIGHT_KG	4.7f	// P14c: loaded weight, SVD 4.3 kg with PSO-1 + 10 rounds (speed penalty = weight x tf_speed::kPenaltyPerKg)
+#define DRAGUNOV_WEIGHT_KG	4.1f	// P15df.3: no built-in scope (the 16x weighs 0.6 kg, the real PSO-1 about 0.6 kg; with the 16x it weighs today's 4.7 kg); speed penalty = weight x tf_speed::kPenaltyPerKg
 #define DRAGUNOV_UNSCOPED_ADD	0.025f	// [RGD] wpn_g3sg1.cpp:114-117: unscoped adds 0.025 to every tier
 #define DRAGUNOV_ACC_WORST	0.55f	// [RGD] wpn_g3sg1.cpp:119-131: the accuracy right after a shot ...
 #define DRAGUNOV_ACC_BEST	0.98f	// ... rising at 0.3 per second up to 0.98
@@ -55,19 +54,19 @@ the Free Software Foundation, either version 3 of the License, or
 #define DRAGUNOV_EJECTS_SHELLS	true
 #define DRAGUNOV_TRIGGER_MODES	tf_trigger::kSemiOnly	// [human]: semi-automatic only
 static_assert( tf_trigger::IsValidDef( DRAGUNOV_TRIGGER_MODES ), "P13d: the Dragunov mode table is valid" );
-// P15ar: used only when the model cannot be read (the named set reads every length from the v_ model); the human's model (build_dragunov): shoot and
-// shoot_empty 32 frames at 30 fps (1.0333 s), draw / draw_empty 33 at 30 (1.0667 s), draw_initial 43 at 30 (1.4 s, the bolt pull),
-// reload 74 at 38 (1.9211 s), reload_empty 103 at 38 (2.6842 s, the bolt pull)
-#define DRAGUNOV_SHOOT_ANIM_TIME	tf_shoot_anim::FrameLength( 32, 30.0f )	// shoot
-#define DRAGUNOV_SHOOT_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 32, 30.0f )	// shoot_empty
-#define DRAGUNOV_DRAW_ANIM_TIME		tf_shoot_anim::FrameLength( 33, 30.0f )	// draw, draw_empty
-#define DRAGUNOV_DRAW_INITIAL_ANIM_TIME	tf_shoot_anim::FrameLength( 43, 30.0f )	// draw_initial
-#define DRAGUNOV_RELOAD_ANIM_TIME	tf_shoot_anim::FrameLength( 74, 38.0f )	// reload
-#define DRAGUNOV_RELOAD_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 103, 38.0f )	// reload_empty
+// P15ar, P15df.3: used only when the model cannot be read (the named set reads every length from the v_ model); the designer's new model (build_dragunov, the
+// CS:S conversion, the bolt carrier locked back when empty): shoot and shoot_empty 31 frames at 30 fps (1.0 s), draw / draw_empty 46 at 30 (1.5 s),
+// draw_initial 73 at 30 (2.4 s, the bolt pull), reload 97 at 32 (3.0 s), reload_empty 136 at 32 (4.2188 s, the bolt pull and release)
+#define DRAGUNOV_SHOOT_ANIM_TIME	tf_shoot_anim::FrameLength( 31, 30.0f )	// shoot
+#define DRAGUNOV_SHOOT_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 31, 30.0f )	// shoot_empty
+#define DRAGUNOV_DRAW_ANIM_TIME		tf_shoot_anim::FrameLength( 46, 30.0f )	// draw, draw_empty
+#define DRAGUNOV_DRAW_INITIAL_ANIM_TIME	tf_shoot_anim::FrameLength( 73, 30.0f )	// draw_initial
+#define DRAGUNOV_RELOAD_ANIM_TIME	tf_shoot_anim::FrameLength( 97, 32.0f )	// reload
+#define DRAGUNOV_RELOAD_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 136, 32.0f )	// reload_empty
 
 // P15ar: the Dragunov runs on the named 11-animation set (tf_weapon_anim.h): idle, idle_empty, draw, draw_initial, draw_empty, shoot, shoot_empty,
 // reload, reload_empty, holster, holster_empty, found by name in the human's right-handed v_ model (build_dragunov). The index enum of the old
-// CS G3SG1 model is gone. The model plays weapons/g3sg1_{clipout,clipin,boltpull}.wav from baked paths.
+// CS G3SG1 model is gone. P15df.3: the new model plays weapons/dragunov/{cloth,clipout,cliptap,clipin,boltpull,boltrelease}_dragunov.wav from its sequence events.
 #define DRAGUNOV_NAMED_ANIMS	true
 // P11h / P15ar: the shell leaves the ejection port at this offset from the eye (up, forward, right), tuned by eye on first-person screenshots of the right-handed model (P15ar: was -8 / 4 / 6, the shell started inside the view model and was never seen)
 #define DRAGUNOV_SHELL_UP	-6.0f

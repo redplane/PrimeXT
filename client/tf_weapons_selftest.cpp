@@ -1312,15 +1312,15 @@ static void TestP90( void )
 static void TestDragunov( void )
 {
 	Check( WEAPON_DRAGUNOV == 24 && DRAGUNOV_MAX_CLIP == 10 && DRAGUNOV_DEFAULT_GIVE == 10 && DRAGUNOV_DEFAULT_CARRY == 30 && DRAGUNOV_WEIGHT == 20, "Dragunov constants: id 24, clip 10, give 10, carry 30, weight 20" );
-	Check( Near( DRAGUNOV_CYCLE_TIME, 0.25f ) && DRAGUNOV_ZOOM_FOV == 40 && Near( DRAGUNOV_RELOAD_TIME, 3.5f ) && Near( DRAGUNOV_DRY_DELAY, 0.2f )
-		&& Near( DRAGUNOV_WEIGHT_KG, 4.7f ) && DRAGUNOV_CHAMBER && DRAGUNOV_EJECTS_SHELLS && Near( DRAGUNOV_DISTANCE, 8192.0f )
+	Check( Near( DRAGUNOV_CYCLE_TIME, 0.25f ) && Near( DRAGUNOV_RELOAD_TIME, 3.5f ) && Near( DRAGUNOV_DRY_DELAY, 0.2f )
+		&& Near( DRAGUNOV_WEIGHT_KG, 4.1f ) && DRAGUNOV_CHAMBER && DRAGUNOV_EJECTS_SHELLS && Near( DRAGUNOV_DISTANCE, 8192.0f )
 		&& Near( DRAGUNOV_DAMAGE, 80.0f ) && Near( DRAGUNOV_RANGE_MODIFIER, 0.98f ),
-		"Dragunov constants: cycle 0.25, FOV 40, reload 3.5 (fallback), dry 0.2, penalties 40 / 100, chamber (10 + 1), ejects shells, damage 80 / 0.98 / 8192" );
+		"Dragunov constants: cycle 0.25, reload 3.5 (fallback), dry 0.2, penalties 40 / 100, chamber (10 + 1), ejects shells, damage 80 / 0.98 / 8192" );
 	Check( Near( DRAGUNOV_MIN_ACCURACY, 65.0f ) && Near( DRAGUNOV_ACCURACY_DROP, 5.0f ) && Near( DRAGUNOV_ACCURACY_STABLE_TIME, 1.5f ), "Dragunov sustained fire constants (sniper rule, human): min 65, drop 5, stable 1.5 s" );
-	Check( Near( tf_speed::kBaseMaxSpeed - dragunov::SpeedPenaltyFor( false ), 129.894f, 0.01f ) && Near( tf_speed::kBaseMaxSpeed - dragunov::SpeedPenaltyFor( true ), 110.410f, 0.01f ), "Dragunov SpeedPenaltyFor: 129.9 u/s unzoomed, 110.4 u/s zoomed (4.7 kg, P15dd.2)" );
+	Check( Near( tf_speed::kBaseMaxSpeed - dragunov::SpeedPenaltyFor( false ), 132.141f, 0.01f ) && Near( tf_speed::kBaseMaxSpeed - dragunov::SpeedPenaltyFor( true ), 112.320f, 0.01f ), "Dragunov SpeedPenaltyFor: 132.1 u/s unzoomed, 112.3 u/s zoomed (4.1 kg bare weight, P15dd.2, P15df.3)" );
 	Check( DRAGUNOV_NAMED_ANIMS && DRAGUNOV_LAST_SHOT_ANIM == -1 && tf_weapon_registry::FindByCode( DRAGUNOV_CODE ) && tf_weapon_registry::FindByCode( DRAGUNOV_CODE )->namedAnims,
 		"Dragunov: the named 11-animation set (P15ar, no index enum), the registry row says so" );
-	Check( Near( DRAGUNOV_SHOOT_ANIM_TIME, 31.0f / 30.0f ) && Near( DRAGUNOV_SHOOT_EMPTY_ANIM_TIME, 31.0f / 30.0f ), "Dragunov fallback shoot and shoot_empty animation 1.033 s (32 frames at 30 fps)" );
+	Check( Near( DRAGUNOV_SHOOT_ANIM_TIME, 30.0f / 30.0f ) && Near( DRAGUNOV_SHOOT_EMPTY_ANIM_TIME, 30.0f / 30.0f ) && Near( DRAGUNOV_DRAW_INITIAL_ANIM_TIME, 72.0f / 30.0f ) && Near( DRAGUNOV_RELOAD_EMPTY_ANIM_TIME, 135.0f / 32.0f ), "Dragunov fallback lengths of the new model (P15df.3): shoot 1.0 s (31 frames at 30 fps), draw_initial 2.4 s, reload_empty 4.22 s (136 frames at 32 fps)" );
 	Check( DRAGUNOV_SHELL_RIGHT > 0.0f && std::isfinite( DRAGUNOV_SHELL_UP ) && std::isfinite( DRAGUNOV_SHELL_FORWARD ) && std::isfinite( DRAGUNOV_SHELL_RIGHT ), "Dragunov shell ejection offsets are finite, the port is on the right (P15ar)" );
 	Check( Near( DRAGUNOV_SETTLE_TIME, 0.43f / 0.3f ) && Near( DRAGUNOV_KICK_UP_MIN, 0.75f ) && Near( DRAGUNOV_KICK_UP_MAX, 1.75f ) && Near( DRAGUNOV_KICK_SIDE, 0.75f ), "Dragunov settle time 1.433 s, kick up 0.75..1.75, side 0.75" );
 	Check( !strcmp( TF_WEAPON_MODEL( DRAGUNOV_CODE, "v" ), "models/weapons/dragunov/v_dragunov.mdl" ) && !strcmp( TF_WEAPON_MODEL( DRAGUNOV_CODE, "p" ), "models/weapons/dragunov/p_dragunov.mdl" )
@@ -1394,10 +1394,10 @@ static void TestDragunov( void )
 	Check( e && tf_trigger::ArmouryMode( e->triggerModes ) == tf_trigger::kSemi, "armoury Dragunov: a new Dragunov from a display starts in Semi (P12p, Semi-only rule)" );
 
 	// the scope row and the class rule
-	const tf_scope::ScopeDef *sc = tf_scope::GetScope( WEAPON_DRAGUNOV );
-	Check( sc && sc->zoomFov == 40 && sc->hideViewModelZoomed && !sc->resumeAfterShot && Near( sc->blurTapPx, 1.5f ) && sc->zoomSelectsTier
-		&& !strcmp( sc->reticleSprite, "sprites/weapons/dragunov/scope_dragunov.spr" ) && !strcmp( sc->zoomSound, "weapons/dragunov/zoom_dragunov.wav" ) && tf_scope::IsValidRow( *sc ),
-		"Dragunov scope row: FOV 40, no crosshair unscoped, view model hidden, no resume after a shot, tap 1.5, zoom picks the tier, reticle and click paths, valid" );
+	// P15df.3: no scope row of its own; the optics carry the scope (the 16x: FOV 40 then 20)
+	const tf_scope::ScopeDef *sc = tf_scope::ItemScope( tf_weapon_attach::ItemId::Scope16x );
+	Check( tf_scope::GetScope( WEAPON_DRAGUNOV ) == NULL && sc && sc->zoomFov == 40 && sc->zoomFov2 == 20 && tf_scope::TierFollowsZoom( WEAPON_DRAGUNOV, tf_weapon_attach::ItemId::None ) && tf_scope::IsZoomTierMount( WEAPON_DRAGUNOV ) && !tf_scope::IsBoltActionMount( WEAPON_DRAGUNOV ),
+		"Dragunov (P15df.3): no scope row of its own; a zoom-tier gun, not a bolt action; the 16x carries FOV 40 then 20" );
 	Check( e && !tf_weapon_registry::HidesCrosshair( e->weaponClass ), "Dragunov class rule: a sniper rifle shows the crosshair unscoped (P15dd.1)" );
 }
 
@@ -1574,7 +1574,7 @@ static void TestWeaponDataFiles( void )
 		{ "weapon_ar10", WEAPON_AR10, { 4.7f, -48.9f, -55.9f }, { 14.3f, 17.3f, -77.6f } },	// P15ab: refitted for the human's AR-10 p_ model (tf_dev_backweapon_fit, then 3 u lower for the crouch poses; screenshots)
 		{ "weapon_mp7", WEAPON_MP7, { 50.1f, 11.6f, -34.2f }, { -77.8f, -76.4f, 81.0f } },
 		{ "weapon_p90", WEAPON_P90, { 29.2f, -51.1f, 26.0f }, { -14.3f, -164.4f, 88.8f } },
-		{ "weapon_dragunov", WEAPON_DRAGUNOV, { -14.5f, -43.6f, -59.1f }, { 28.2f, 12.9f, -69.2f } },
+		{ "weapon_dragunov", WEAPON_DRAGUNOV, { -12.2f, -37.8f, -64.1f }, { 27.0f, 21.6f, -60.7f } },	// P15df.3: refitted for the designer's new Dragunov p_ model (tf_dev_backweapon_fit dragunov, screenshots), like the AUG and AR-10 rows
 	};
 	char summary[200];
 	const int problems = tf_weapon_data::LoadAll( true, summary, sizeof( summary ));
@@ -1915,7 +1915,7 @@ static void TestWeightPenalty( void )
 	struct Row { const char *code; float kg; float penalty; float speed; } rows[] = {
 		{ "hk-usp", 0.9f, 3.371f, 144.13f }, { "colt-python", 1.2f, 4.495f, 143.00f }, { "mp-7", 2.1f, 7.867f, 139.63f }, { "p-90", 3.0f, 11.238f, 136.26f },
 		{ "m-3", 3.6f, 13.486f, 134.01f }, { "famas-g2", 3.8f, 14.235f, 133.27f }, { "aug-a3", 4.0f, 14.984f, 132.52f }, { "ar-10", 3.9f, 14.609f, 132.89f },
-		{ "dragunov", 4.7f, 17.606f, 129.89f }, { "awp", 6.5f, 24.349f, 123.15f } };
+		{ "dragunov", 4.1f, 15.359f, 132.14f }, { "awp", 6.5f, 24.349f, 123.15f } };
 	for( const Row &r : rows )
 	{
 		const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( r.code );
@@ -1924,8 +1924,8 @@ static void TestWeightPenalty( void )
 		Check( e && Near( e->weightKg, r.kg ) && Near( PenaltyFromWeight( e->weightKg ), r.penalty, 0.01f ) && Near( SpeedFromPenalty( PenaltyFromWeight( e->weightKg )), r.speed, 0.02f ), msg );
 	}
 	Check( Near( HKUSP_WEIGHT_KG, 0.9f ) && Near( COLTPYTHON_WEIGHT_KG, 1.2f ) && Near( MP7_WEIGHT_KG, 2.1f ) && Near( P90_WEIGHT_KG, 3.0f ) && Near( M3_WEIGHT_KG, 3.6f )
-		&& Near( FAMASG2_WEIGHT_KG, 3.8f ) && Near( AUGA3_WEIGHT_KG, 4.0f ) && Near( AR10_WEIGHT_KG, 3.9f ) && Near( DRAGUNOV_WEIGHT_KG, 4.7f ) && Near( AWP_WEIGHT_KG, 6.5f ), "P14c / P15dd.3: the header weights" );
-	Check( Near( ar10::SpeedPenaltyFor( true ), 34.543f, 0.01f ) && Near( dragunov::SpeedPenaltyFor( true ), 37.090f, 0.01f ) && Near( awp::SpeedPenaltyFor( true ), 42.822f, 0.001f ), "P15dd.2: zoomed penalties 36.5 / 37.1 / 42.8 (0.85 x the unzoomed speed)" );
+		&& Near( FAMASG2_WEIGHT_KG, 3.8f ) && Near( AUGA3_WEIGHT_KG, 4.0f ) && Near( AR10_WEIGHT_KG, 3.9f ) && Near( DRAGUNOV_WEIGHT_KG, 4.1f ) && Near( AWP_WEIGHT_KG, 6.5f ), "P14c / P15dd.3: the header weights" );
+	Check( Near( ar10::SpeedPenaltyFor( true ), 34.543f, 0.01f ) && Near( dragunov::SpeedPenaltyFor( true ), 35.180f, 0.01f ) && Near( awp::SpeedPenaltyFor( true ), 42.822f, 0.001f ), "P15dd.2: zoomed penalties 36.5 / 37.1 / 42.8 (0.85 x the unzoomed speed)" );
 	Check( Near( SpeedFromPenalty( awp::SpeedPenaltyFor( true )), 104.678f, 0.01f ) && SpeedFromPenalty( awp::SpeedPenaltyFor( true )) > kMinMaxSpeed, "P15dd.2: the AWP zoomed rule at 104.7 u/s stays above the floor 68.75" );
 }
 

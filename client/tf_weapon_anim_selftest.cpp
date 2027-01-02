@@ -821,10 +821,10 @@ void TestDragunovNamedSet( void )
 {
 	State st = State();
 	CDragunovWeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
-	Check( probe.UsesNamedAnims() && Near( probe.FallbackAnimLength( Role::Draw ), 32.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::DrawEmpty ), 32.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::DrawInitial ), 42.0f / 30.0f )
-		&& Near( probe.FallbackAnimLength( Role::Shoot ), 31.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::ShootEmpty ), 31.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::Reload ), 73.0f / 38.0f )
-		&& Near( probe.FallbackAnimLength( Role::ReloadEmpty ), 102.0f / 38.0f ) && probe.FallbackAnimLength( Role::Idle ) == 0.0f && probe.FallbackAnimLength( Role::Holster ) == 0.0f,
-		"P15ar Dragunov: named set, the fallback lengths per role (draw 1.067, draw_initial 1.4, shoot 1.033, shoot_empty 1.033, reload 1.921, reload_empty 2.684, idle and holster 0)" );
+	Check( probe.UsesNamedAnims() && Near( probe.FallbackAnimLength( Role::Draw ), 45.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::DrawEmpty ), 45.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::DrawInitial ), 72.0f / 30.0f )
+		&& Near( probe.FallbackAnimLength( Role::Shoot ), 30.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::ShootEmpty ), 30.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::Reload ), 96.0f / 32.0f )
+		&& Near( probe.FallbackAnimLength( Role::ReloadEmpty ), 135.0f / 32.0f ) && probe.FallbackAnimLength( Role::Idle ) == 0.0f && probe.FallbackAnimLength( Role::Holster ) == 0.0f,
+		"P15ar / P15df.3 Dragunov: named set, the fallback lengths per role (draw 1.5, draw_initial 2.4, shoot 1.0, shoot_empty 1.0, reload 3.0, reload_empty 4.219, idle and holster 0)" );
 	int idx = 0;
 	gEngfuncs.CL_LoadModel( TF_WEAPON_MODEL( DRAGUNOV_CODE, "v" ), &idx );
 	const studiohdr_t *hdr = TF_ClientStudioHeader( idx );
@@ -834,8 +834,8 @@ void TestDragunovNamedSet( void )
 		return;
 	}
 	const struct { Role role; float len; const char *what; } rows[] = {
-		{ Role::Draw, 1.0667f, "draw" }, { Role::DrawInitial, 1.4f, "draw_initial" }, { Role::DrawEmpty, 1.0667f, "draw_empty" }, { Role::Shoot, 1.0333f, "shoot" }, { Role::ShootEmpty, 1.0333f, "shoot_empty" },
-		{ Role::Reload, 1.9211f, "reload" }, { Role::ReloadEmpty, 2.6842f, "reload_empty" }, { Role::Holster, 0.4333f, "holster" }, { Role::HolsterEmpty, 0.4333f, "holster_empty" },
+		{ Role::Draw, 1.5f, "draw" }, { Role::DrawInitial, 2.4f, "draw_initial" }, { Role::DrawEmpty, 1.5f, "draw_empty" }, { Role::Shoot, 1.0f, "shoot" }, { Role::ShootEmpty, 1.0f, "shoot_empty" },
+		{ Role::Reload, 3.0f, "reload" }, { Role::ReloadEmpty, 4.21875f, "reload_empty" }, { Role::Holster, 0.4333f, "holster" }, { Role::HolsterEmpty, 0.4333f, "holster_empty" },
 	};
 	bool ok = true;
 	for( const auto &r : rows )
@@ -847,7 +847,7 @@ void TestDragunovNamedSet( void )
 			gEngfuncs.Con_Printf( "  Dragunov %s length %.4f, expected %.4f\n", r.what, got, r.len );
 		ok = ok && good;
 	}
-	Check( ok, "P15ar Dragunov installed model: draw 1.067, draw_initial 1.4, draw_empty 1.067, shoot 1.033, shoot_empty 1.033, reload 1.921, reload_empty 2.684, holster 0.433, holster_empty 0.433 s (within 1 ms)" );
+	Check( ok, "P15ar / P15df.3 Dragunov installed model: draw 1.5, draw_initial 2.4, draw_empty 1.5, shoot 1.0, shoot_empty 1.0, reload 3.0, reload_empty 4.219, holster 0.433, holster_empty 0.433 s (within 1 ms)" );
 }
 
 void TestNonMigratedUnchanged( void )
