@@ -24,6 +24,7 @@ extern const ClassScale kClassScales[];			// one row per WeaponClass, starting v
 extern const int kClassScaleCount;
 struct WeaponScale { int weaponId; float scale; };	// a per-weapon override; the sentinel row has weaponId 0
 extern const WeaponScale kWeaponScales[];
+extern const WeaponScale kViewModelFactors[];	// P15db.8: a per-weapon factor on the FIRST-PERSON flash only (scale field = the factor; the third-person flash is never touched); sentinel row weaponId 0
 
 // P13u: no first-person muzzle flash (sprite, light, smoke) while the local player is zoomed; other shooters are unaffected
 bool SuppressedZoomed( bool viewModel, bool zoomed );
