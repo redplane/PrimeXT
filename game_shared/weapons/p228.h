@@ -39,10 +39,6 @@ the Free Software Foundation, either version 3 of the License, or
 #define P228_RELOAD_TIME		2.7f	// [RGD] weapons.h:1501 (NPC / third-person fallback; the named set reads reload / reload_empty from the model)
 #define P228_PUNCH_X			-2.0f	// [RGD] wpn_p228.cpp:182 punchangle.x -= 2
 // spread: [RGD] wpn_p228.cpp:75-90 air 1.5, moving 0.255, ducking 0.075, standing 0.15, each * ( 1 - accuracy ); accuracy 0.9 at rest
-#define P228_ACC_MIN			0.6f	// [RGD] :118 clamp
-#define P228_ACC_MAX			0.9f	// [RGD] Spawn / Deploy / Reload m_flAccuracy = 0.9
-#define P228_ACC_WINDOW			0.325f	// [RGD] :112 acc -= ( 0.325 - dt ) * 0.3
-#define P228_ACC_RATE			0.3f
 #define P228_CHAMBER			true	// [human] 13 + 1: 14 after a reload with a round left, 13 from empty
 // P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
 #define P228_MAX_ACCURACY	99.0f
@@ -52,7 +48,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define P228_EJECTS_SHELLS		true
 #define P228_TRIGGER_MODES		tf_trigger::kSemiOnly	// [RGD] wpn_p228.cpp:105 ++m_iShotsFired > 1 -> return: one round per pull
 static_assert( tf_trigger::IsValidDef( P228_TRIGGER_MODES ), "P15ca.13: the P228 mode table is valid" );
-// sustained-fire accuracy: the defaults (no override named, so no SustainedFor row)
+// accuracy: the human's weapon table row (P15dg; the <W>_*_ACCURACY constants above)
 // used only when the model cannot be read: frame counts and fps of the human's v_p228.qc
 #define P228_DRAW_ANIM_TIME		tf_shoot_anim::FrameLength( 31, 30.0f )	// draw, draw_empty: 1.0 s
 #define P228_DRAW_INITIAL_ANIM_TIME	tf_shoot_anim::FrameLength( 44, 30.0f )	// draw_initial: 1.4333 s

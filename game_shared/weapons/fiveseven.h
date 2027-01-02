@@ -39,10 +39,6 @@ the Free Software Foundation, either version 3 of the License, or
 #define FIVESEVEN_DISTANCE		4096.0f	// [RGD] wpn_fiveseven.cpp:160 FireBullets3( ..., 4096, 1, ... ) (penetration is not modelled by any TF weapon)
 #define FIVESEVEN_PUNCH_X		-2.0f	// [RGD] wpn_fiveseven.cpp:179-183 punchangle.x -= 2 (KickBack( 2.0 ) under REGAMEDLL_ADD, the same pitch)
 // spread: [RGD] wpn_fiveseven.cpp:75-90 air 1.5, moving 0.255, ducking 0.075, standing 0.15, each * ( 1 - accuracy ); accuracy 0.92 at rest
-#define FIVESEVEN_ACC_MIN		0.725f	// [RGD] :110-122 clamp
-#define FIVESEVEN_ACC_MAX		0.92f	// [RGD] Spawn / Deploy / Reload m_flAccuracy = 0.92
-#define FIVESEVEN_ACC_WINDOW		0.275f	// [RGD] acc -= ( 0.275 - dt ) * 0.25
-#define FIVESEVEN_ACC_RATE		0.25f
 #define FIVESEVEN_CHAMBER		true	// CLAUDE.md chamber rule: 20 + 1 after a reload with a round left, 20 from empty
 // P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
 #define FIVESEVEN_MAX_ACCURACY	99.0f
@@ -52,7 +48,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define FIVESEVEN_EJECTS_SHELLS		true
 #define FIVESEVEN_TRIGGER_MODES		tf_trigger::kSemiOnly	// [RGD] :105-108 ++m_iShotsFired > 1 -> return: one round per pull
 static_assert( tf_trigger::IsValidDef( FIVESEVEN_TRIGGER_MODES ), "P15bl.1: the Five-seveN mode table is valid" );
-// sustained-fire accuracy: the defaults (no override named, so no SustainedFor row)
+// accuracy: the human's weapon table row (P15dg; the <W>_*_ACCURACY constants above)
 // used only when the model cannot be read: frame counts and fps of the human's v_five-seven.qc
 #define FIVESEVEN_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 21, 31.3043f )	// shoot, shoot_empty: 0.6389 s
 #define FIVESEVEN_DRAW_ANIM_TIME		tf_shoot_anim::FrameLength( 26, 25.0f )	// draw, draw_empty: 1.0 s

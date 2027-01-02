@@ -48,7 +48,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define UMP45_TRACER		true
 #define UMP45_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto, tf_trigger::kFullAuto, tf_trigger::BurstDef{} }	// [human] Semi and Full-Auto, born in Full-Auto (the CS UMP45 is automatic)
 static_assert( tf_trigger::IsValidDef( UMP45_TRIGGER_MODES ), "P15bf.1: the UMP-45 mode table is valid" );
-// sustained-fire accuracy: the defaults (CLAUDE.md: drop 1 % per round, min 70 %, stable 1.5 s); no override was named, so no SustainedFor row. No rate-of-fire range (0 / 0: the 0.1 s cycle).
+// accuracy: the human's weapon table row (P15dg; the <W>_*_ACCURACY constants above). No rate-of-fire range (0 / 0: the 0.1 s cycle).
 // used only when the model cannot be read (the named set reads every length from the v_ model); frame counts and fps of the human's v_ump45.qc
 #define UMP45_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 22, 30.0f )	// shoot, shoot_empty: 0.7 s
 #define UMP45_DRAW_ANIM_TIME		tf_shoot_anim::FrameLength( 32, 30.0f )	// draw, draw_empty: 1.0333 s

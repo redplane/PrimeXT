@@ -49,7 +49,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define M4A1_TRACER		true
 #define M4A1_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto, tf_trigger::kFullAuto, tf_trigger::BurstDef{} }	// Semi and Full-Auto, born in Full-Auto (as the AK-47 / MAC-10)
 static_assert( tf_trigger::IsValidDef( M4A1_TRIGGER_MODES ), "P15ao: the M4A1 mode table is valid" );
-// sustained-fire accuracy: the defaults (CLAUDE.md: drop 1 %, min 70 %, stable 1.5 s); no override was named, so no SustainedFor row
+// accuracy: the human's weapon table row (P15dg; the <W>_*_ACCURACY constants above).
 // P15p: used only when the model cannot be read (the named set reads every length from the v_ model)
 #define M4A1_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 22, 35.0f )	// shoot: 0.6 s on the human's model
 #define M4A1_SHOOT_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 22, 35.0f )	// shoot_empty

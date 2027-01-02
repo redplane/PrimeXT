@@ -2,8 +2,7 @@
 c4.h - Tactical Force P15d: the C4 weapon context (weapon_c4, as in Counter-Strike; planting is P15e)
 HUD slot 5 (iSlot 4, key 5), position 0, no ammo, no clip, no firing: it is carried, deployed, dropped and picked up here.
 Values: [RGD] ReGameDLL_CS 1f16a7f2 wpn_shared/wpn_c4.cpp / weapons.h / weapontype.h; [human] 2026-12-03 where noted (P15d design Q-D1 to Q-D3).
-Sustained-fire accuracy: exempt by construction. The C4 fires no shot, so the per-shot drop is never applied; it keeps the defaults
-(no SetSustainedAccuracy, no tf_accuracy::SustainedFor row) and TestWeaponSustained asserts it.
+Accuracy: exempt by construction. The C4 fires no shot: it has no tf_accuracy::AccuracyFor row (no SetAccuracy) and the accuracy tests assert it.
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by

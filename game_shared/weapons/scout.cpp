@@ -34,7 +34,6 @@ CScoutWeaponContext::CScoutWeaponContext( std::unique_ptr<IWeaponLayer> &&layer 
 	m_iDefaultAmmo = SCOUT_DEFAULT_GIVE;
 	m_iId = WEAPON_SCOUT;
 	SetAccuracy( SCOUT_MAX_ACCURACY, SCOUT_MIN_ACCURACY, SCOUT_ACCURACY_DROP, SCOUT_ACCURACY_RESTORE_TIME );	// P15dg.2: the human's table row (tf_accuracy::AccuracyFor)
-	// sniper rule: all three sustained-fire values explicit (the defaults, human 2026-12-09); mirrored by a tf_accuracy::SustainedFor row
 	m_usFireScout = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "scout" ));
 }
 

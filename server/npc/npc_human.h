@@ -4,7 +4,7 @@ An ability bit mask (walk, run, jump, swim, ...) decides what it may traverse: e
 else decides. It holds one weapon (shown with that weapon's p_ model) and drops it in a weaponbox when it dies. It never uses the Half-Life
 node graph: BuildRoute and FRefreshRoute feed the standard monster movement from the P14b path.
 P14d: it sees and hears enemies (players and NPCs of another team), chases along waypoints, stops to fire its one weapon with the weapon's
-own damage and accuracy model (the sustained-fire rule included, on top of its own aim error), reloads from a reserve and searches for a
+own damage and accuracy model (the shared one-percentage accuracy model of the weapon table, P15dg.3, on top of its own aim error), reloads from a reserve and searches for a
 lost target. A grenade attack is an extension point (CheckRangeAttack2 returns FALSE).
 
 This program is free software: you can redistribute it and/or modify
@@ -100,8 +100,8 @@ protected:
 	void ApplyFireLegs( tf_npc::AnimAction action );	// P14n: gaitsequence = the row's straight legs for a standing aim, fire or reload; 0 for every other action
 	void TF_FireOnce( CBaseEntity *pEnemy );
 	tf_accuracy::Movement TF_Movement( void ) const;
-	tf_accuracy::State LoadAccuracy( void ) const;
-	void StoreAccuracy( const tf_accuracy::State &s );
+	tf_accuracy::AccuracyState LoadAccuracy( void ) const;
+	void StoreAccuracy( const tf_accuracy::AccuracyState &s );
 	void FinishReload( void );
 	float EnemyDot( CBaseEntity *pEnemy ) const;
 
@@ -111,11 +111,11 @@ protected:
 	float m_flTfSmgChance = 50.0f;
 	const tf_weapon_registry::WeaponEntry *m_pForcedWeapon = nullptr;	// not saved
 
-	// P14d combat state (the accuracy state split into saved scalars)
-	float m_flTfAccuracy = 1.0f;		// tf_accuracy::State
-	int m_iTfShots = 0;
+	// P14d combat state (the accuracy state split into saved scalars; P15dg.3: the player gun's AccuracyState, no optic)
+	float m_flTfDeficit = 0.0f;		// points below the gun's cap (tf_accuracy::AccuracyState::deficit)
+	float m_flTfCrouchIdle = 0.0f;	// s crouched, still and not firing
+	int m_iTfShots = 0;			// informative: an NPC has no recoil kick
 	float m_flTfAge = tf_accuracy::kAgeCap;
-	float m_flTfSustained = 100.0f;
 	float m_flTfMinAccuracy = -1.0f;	// < 0 until Spawn takes the type row default
 	float m_flTfMaxAccuracy = -1.0f;
 	int m_iTfReserve = -2;			// -1 unlimited; -2 until Spawn takes the type row default

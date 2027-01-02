@@ -48,9 +48,6 @@ the Free Software Foundation, either version 3 of the License, or
 #define AK47_EJECTS_SHELLS	true
 #define AK47_TRACER		true
 #define AK47_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto, tf_trigger::kFullAuto, tf_trigger::BurstDef{} }	// [human] 2026-12-03 (P15j): Semi and Full-Auto, born in Full-Auto
-#define AK47_SUSTAINED_MIN	70.0f	// [human] Q8: the default
-#define AK47_SUSTAINED_DROP	2.0f	// [human] Q8: 2 percentage points per shot (the default is 1)
-#define AK47_SUSTAINED_STABLE_TIME	1.5f	// [human] Q8: the default (1.2 s crouched)
 // P15u: used only when the model cannot be read (the named set reads every length from the v_ model): shoot and shoot_empty are 16 frames at 30 fps on the human's model
 #define AK47_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 16, 30.0f )	// shoot
 #define AK47_SHOOT_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 16, 30.0f )	// shoot_empty

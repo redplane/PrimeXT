@@ -4,7 +4,7 @@ Grenade slot 2 (HUD slot 4, key 4), up to 2 carried, 1.5 s fuse from the release
 The explosion gives each affected player a white flash with a fading frozen-frame afterimage and a ringing, muffled tinnitus lasting up to FLASHBANG_EFFECT_TIME.
 Walls: any non-glass wall blocks the screen effect completely; damage and ears fall 10 % per 0.1 m of non-glass wall. Glass does not count. Facing away -5 %.
 Values: [human] 2026-12-07 (description.txt of P15ag); the open questions took the architect's defaults (the human, 2026-12-08: "only care about the final result").
-Sustained-fire accuracy: exempt by construction. A grenade fires no shot (the defaults, no SetSustainedAccuracy, no SustainedFor row).
+Sustained-fire accuracy: exempt by construction. A grenade fires no shot (the defaults, no SetAccuracy, no tf_accuracy::AccuracyFor row).
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by

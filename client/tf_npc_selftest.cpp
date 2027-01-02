@@ -31,6 +31,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "filesystem_utils.h"
 #include <vector>
 #include "weapons/tf_accuracy.h"
+#include "weapons/knife.h"
 #include "weapons/tf_ballistics.h"
 #include "weapons/mp7.h"
 #include "weapons/p90.h"
@@ -301,57 +302,82 @@ void TestNpcReserve( void )
 	Check( OutOfAmmo( 0, 0 ) && !OutOfAmmo( 1, 0 ) && !OutOfAmmo( 0, 5 ) && !OutOfAmmo( 0, -1 ) && !OutOfAmmo( 5, -1 ) && OutOfAmmo( 0, -4 ) && OutOfAmmo( -1, 0 ), "TestNpcReserve: OutOfAmmo" );
 }
 
-void TestNpcSustained( void )
+void TestNpcAccuracy( void )
 {
-	// an NPC drives tf_accuracy exactly as a player's weapon context does: the same rows, no NPC override
-	const tf_accuracy::Sustained dflt = tf_accuracy::kDefaultSustained;
-	const tf_accuracy::Sustained mp7 = tf_accuracy::SustainedFor( WEAPON_MP7 ), ar10 = tf_accuracy::SustainedFor( WEAPON_AR10 );
-	Check( Near( mp7.drop, dflt.drop ) && Near( mp7.minAccuracy, 70.0f ) && Near( mp7.stableTime, 1.5f ), "TestNpcSustained: the MP7 row is the default 1 % / 70 % / 1.5 s" );
-	Check( Near( ar10.drop, 5.0f ), "TestNpcSustained: the AR-10 drops 5 % per shot" );
-	const tf_accuracy::Profile *p = tf_accuracy::GetProfile( WEAPON_MP7 );
-	tf_accuracy::State st;
-	tf_accuracy::ResetState( *p, st );
-	const tf_accuracy::Movement still = { true, false, 0.0f };
-	bool drops = true;
-	float first = 0.0f, last = 0.0f;
+	// P15dg.3: an NPC drives tf_accuracy exactly as a player's gun does: the same row of the weapon table, no optic, never zoomed (the NPC aim error is separate)
+	struct Row { int id; float mx, mn, dr; };
+	const Row rows[] = { { WEAPON_MP7, 93, 76, 3 }, { WEAPON_P90, 91, 70, 2 }, { WEAPON_AWP, 98, 55, 10 }, { WEAPON_AR10, 88, 65, 5 }, { WEAPON_DRAGUNOV, 88, 65, 5 } };
+	bool same = true;
+	for( const Row &r : rows )
+	{
+		const tf_accuracy::WeaponAccuracy *w = tf_accuracy::AccuracyFor( r.id );
+		same = same && w && tf_npc_weapon::SpecFor( r.id ) && Near( w->maxAccuracy, r.mx ) && Near( w->minAccuracy, r.mn ) && Near( w->drop, r.dr ) && Near( w->restoreTime, 0.15f );
+	}
+	Check( same, "TestNpcAccuracy: the five NPC guns (MP7, P90, AWP, AR-10, Dragunov) use the player's rows 93/76/3, 91/70/2, 98/55/10, 88/65/5, 88/65/5 at 0.15 s per point" );
+	const tf_accuracy::WeaponAccuracy *mp7 = tf_accuracy::AccuracyFor( WEAPON_MP7 ), *awp = tf_accuracy::AccuracyFor( WEAPON_AWP );
+	const tf_accuracy::Optic none = tf_accuracy::kNoOptic;
+	const tf_accuracy::Movement still = { true, false, 0.0f }, duck = { true, true, 0.0f }, walk = { true, false, 60.0f }, moving = { true, false, 200.0f };
+
+	// a new weapon is rested (MarkRested at spawn); 10 standing MP7 shots: 88, 85, 82, 79, 76, then the floor
+	tf_accuracy::AccuracyState st;
+	st.deficit = 9.0f; st.shots = 4; st.age = 0.2f;
+	tf_accuracy::MarkRested( st );
+	Check( Near( st.deficit, 0.0f ) && st.shots == 0 && Near( st.age, tf_accuracy::kAgeCap ), "TestNpcAccuracy: MarkRested at spawn: deficit 0, no shots, rested age" );
+	float acc[10];
 	for( int i = 0; i < 10; i++ )
 	{
-		const float before = st.sustained;
-		const float spread = tf_accuracy::ConsumeShot( *p, tf_accuracy::FireMode::Primary, st, still, &mp7 );
-		if( i == 0 ) first = spread;
-		last = spread;
-		drops = drops && Near( st.sustained, before - 1.0f, 0.02f );
+		acc[i] = tf_accuracy::ShotAccuracy( *mp7, none, false, st, still );
+		tf_accuracy::ConsumeAccuracyShot( *mp7, none, false, false, st, still );
 	}
-	Check( drops && Near( st.sustained, 90.0f, 0.1f ), "TestNpcSustained: 10 MP7 shots drop 1 % each" );
-	Check( last > first, "TestNpcSustained: a 100 % aim (no NPC error) still gets a wider spread under sustained fire" );
-	for( int i = 0; i < 60; i++ )
-		tf_accuracy::ConsumeShot( *p, tf_accuracy::FireMode::Primary, st, still, &mp7 );
-	Check( Near( st.sustained, 70.0f, 0.1f ), "TestNpcSustained: the loss floors at the 70 % minimum" );
-	// recovery: still, the whole range takes the stable time (1.2 s crouched); moving pauses it
-	tf_accuracy::State a = st, b = st, m = st;
-	const tf_accuracy::Movement duck = { true, true, 0.0f }, moving = { true, false, 200.0f };
+	Check( Near( acc[0], 88.0f, 0.01f ) && Near( acc[1], 85.0f, 0.01f ) && Near( acc[2], 82.0f, 0.01f ) && Near( acc[3], 79.0f, 0.01f ) && Near( acc[4], 76.0f, 0.01f ) && Near( acc[9], 76.0f, 0.01f ),
+		"TestNpcAccuracy: 10 standing MP7 shots fire at 88, 85, 82, 79, 76 % and then at the 76 % floor" );
+	Check( Near( tf_accuracy::SpreadForPercent( acc[0] ), 0.03f, 1e-4f ) && tf_accuracy::SpreadForPercent( acc[9] ) > tf_accuracy::SpreadForPercent( acc[0] ), "TestNpcAccuracy: the first MP7 spread is 0.03 (88 %), sustained fire is wider" );
+	Check( Near( st.deficit, 17.0f, 0.01f ), "TestNpcAccuracy: the deficit floors at max - min = 17" );
+
+	// the restore waits for the NPC's next-shot time: 1 s of cycle, then 0.3 s ready = 2 points (0.15 s per point)
+	tf_accuracy::AccuracyState a = st;
+	float now = 0.0f;
+	const float nextShot = 1.0f, dt = 0.1f;
+	for( int i = 0; i < 10; i++ )
+	{
+		now += dt;
+		tf_accuracy::AdvanceAccuracy( *mp7, none, false, a, dt, still, tf_accuracy::ReadySeconds( nextShot - now, dt, false ));
+	}
+	Check( Near( a.deficit, 17.0f, 0.01f ), "TestNpcAccuracy: no restore until the NPC's next-shot time" );
+	for( int i = 0; i < 3; i++ )
+	{
+		now += dt;
+		tf_accuracy::AdvanceAccuracy( *mp7, none, false, a, dt, still, tf_accuracy::ReadySeconds( nextShot - now, dt, false ));
+	}
+	Check( Near( a.deficit, 15.0f, 0.05f ), "TestNpcAccuracy: after the next-shot time the MP7 restores 1 point per 0.15 s (0.3 s = 2 points)" );
+	for( int i = 0; i < 100; i++ )
+		tf_accuracy::AdvanceAccuracy( *mp7, none, false, a, dt, still, dt );
+	Check( Near( a.deficit, 5.0f, 0.01f ) && Near( tf_accuracy::Current( *mp7, none, false, a, still ), 88.0f, 0.01f ), "TestNpcAccuracy: standing, the restore stops at max - 5 (88 %)" );
+
+	// a moving NPC restores nothing; a walking shot is 5 points lower, a run 20, the deficit is not touched by the penalty
+	tf_accuracy::AccuracyState m = st;
 	for( int i = 0; i < 30; i++ )
-	{
-		tf_accuracy::AdvanceSustained( mp7, a, 0.1f, still ); tf_accuracy::AdvanceAge( a, 0.1f );
-		tf_accuracy::AdvanceSustained( mp7, b, 0.1f, duck ); tf_accuracy::AdvanceAge( b, 0.1f );
-		tf_accuracy::AdvanceSustained( mp7, m, 0.1f, moving ); tf_accuracy::AdvanceAge( m, 0.1f );
-	}
-	Check( Near( a.sustained, 100.0f, 0.1f ) && Near( b.sustained, 100.0f, 0.1f ) && Near( m.sustained, 70.0f, 0.1f ), "TestNpcSustained: back to 100 % after 3 s standing or crouched, no recovery while moving" );
-	tf_accuracy::State c = st, d = st;
-	for( int i = 0; i < 12; i++ )
-	{
-		tf_accuracy::AdvanceSustained( mp7, c, 0.1f, still ); tf_accuracy::AdvanceAge( c, 0.1f );
-		tf_accuracy::AdvanceSustained( mp7, d, 0.1f, duck ); tf_accuracy::AdvanceAge( d, 0.1f );
-	}
-	Check( d.sustained > c.sustained, "TestNpcSustained: crouching recovers faster" );
-	bool snipers = true;
-	const int ids[] = { WEAPON_AWP, WEAPON_DRAGUNOV, WEAPON_AR10 };
-	for( int id : ids )
-	{
-		const tf_accuracy::Sustained s = tf_accuracy::SustainedFor( id );
-		snipers = snipers && s.minAccuracy < 100.0f && s.drop > 0.0f && s.stableTime > 0.0f;
-	}
-	Check( snipers, "TestNpcSustained: a sniper or marksman row never keeps its accuracy (drop > 0, floor < 100)" );
+		tf_accuracy::AdvanceAccuracy( *mp7, none, false, m, dt, moving, dt );
+	Check( Near( m.deficit, 17.0f, 0.01f ), "TestNpcAccuracy: a moving NPC does not restore (it pauses)" );
+	tf_accuracy::AccuracyState w = a;
+	const float rested = tf_accuracy::ShotAccuracy( *mp7, none, false, w, still );
+	const float walking = tf_accuracy::ShotAccuracy( *mp7, none, false, w, walk );
+	tf_accuracy::ConsumeAccuracyShot( *mp7, none, false, false, w, walk );
+	Check( Near( rested - walking, 5.0f, 0.01f ) && Near( w.deficit, 8.0f, 0.01f ), "TestNpcAccuracy: a walking NPC shot is 5 points lower and the deficit still grows by the drop only (5 -> 8)" );
+
+	// the crouched, still sniper: rested 98 %, the next shot 88 % (drop 10); rested again crouched and idle for 1 s and 1.5 s of restore
+	tf_accuracy::AccuracyState sn;
+	tf_accuracy::MarkRested( sn );
+	const float first = tf_accuracy::ShotAccuracy( *awp, none, false, sn, duck );
+	tf_accuracy::ConsumeAccuracyShot( *awp, none, false, false, sn, duck );
+	const float second = tf_accuracy::ShotAccuracy( *awp, none, false, sn, duck );
+	Check( Near( first, 98.0f, 0.01f ) && Near( second, 88.0f, 0.01f ) && Near( tf_accuracy::SpreadForPercent( first ), 0.005f, 1e-4f ), "TestNpcAccuracy: the crouched still AWP NPC fires its rested shot at 98 % (spread 0.005), the next at 88 %" );
+	for( int i = 0; i < 100; i++ )	// 1.0 s crouched idle, ready the whole time: the slow restore runs down to deficit 5
+		tf_accuracy::AdvanceAccuracy( *awp, none, false, sn, 0.01f, duck, 0.01f );
+	for( int i = 0; i < 100; i++ )	// then the crouched rate (0.12 s per point) down to 0
+		tf_accuracy::AdvanceAccuracy( *awp, none, false, sn, 0.01f, duck, 0.01f );
+	Check( Near( tf_accuracy::Current( *awp, none, false, sn, duck ), 98.0f, 0.01f ), "TestNpcAccuracy: crouched and idle the AWP NPC is back at 98 %" );
+	Check( tf_accuracy::AccuracyFor( WEAPON_KNIFE ) == nullptr && tf_npc_weapon::SpecFor( WEAPON_KNIFE ) == nullptr, "TestNpcAccuracy: a weapon with no accuracy row is not an NPC gun (no spread, nothing to restore)" );
 }
 
 void TestNpcTypeRow( void )
@@ -1094,7 +1120,7 @@ void NpcSelfTest_f( void )
 	TestNpcTeam();
 	TestNpcAim();
 	TestNpcReserve();
-	TestNpcSustained();
+	TestNpcAccuracy();
 	TestNpcTypeRow();
 	TestNpcLocomotionRate();
 	TestNpcGroundDraw();

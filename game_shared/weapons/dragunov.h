@@ -38,18 +38,9 @@ the Free Software Foundation, either version 3 of the License, or
 #define DRAGUNOV_DRY_DELAY	0.2f	// CS sniper dry-fire delay, as the AR-10 ([RGD] wpn_sg550.cpp:202-218)
 #define DRAGUNOV_DISTANCE	8192.0f	// [RGD] wpn_g3sg1.cpp:168
 #define DRAGUNOV_WEIGHT_KG	4.1f	// P15df.3: no built-in scope (the 16x weighs 0.6 kg, the real PSO-1 about 0.6 kg; with the 16x it weighs today's 4.7 kg); speed penalty = weight x tf_speed::kPenaltyPerKg
-#define DRAGUNOV_UNSCOPED_ADD	0.025f	// [RGD] wpn_g3sg1.cpp:114-117: unscoped adds 0.025 to every tier
-#define DRAGUNOV_ACC_WORST	0.55f	// [RGD] wpn_g3sg1.cpp:119-131: the accuracy right after a shot ...
-#define DRAGUNOV_ACC_BEST	0.98f	// ... rising at 0.3 per second up to 0.98
-#define DRAGUNOV_SETTLE_TIME	( ( DRAGUNOV_ACC_BEST - DRAGUNOV_ACC_WORST ) / 0.3f )	// 1.433 s
-#define DRAGUNOV_STILL_SPEED	10.0f	// the AWP / AR-10 blend: "still" up to 10 u/s ...
-#define DRAGUNOV_MOVE_SPEED	80.0f	/* real speeds (2026-12-05): 150 x 118 / 225 = 78.7, rounded so the 10 -> 80 span is exactly half the old 10 -> 150 */	// ... fully moving at the zoomed top speed
 #define DRAGUNOV_KICK_UP_MIN	0.75f	// [RGD] wpn_g3sg1.cpp:193-196 (retail branch): punch.x -= rand( 0.75, 1.75 ) + punch.x * 0.25
 #define DRAGUNOV_KICK_UP_MAX	1.75f
 #define DRAGUNOV_KICK_SIDE	0.75f	// punch.y += rand( -0.75, 0.75 )
-#define DRAGUNOV_SUSTAINED_MIN	65.0f	// P12u sustained-fire accuracy (percent) [human 2026-11-30]: the AR-10's tuning with a 65 % floor
-#define DRAGUNOV_SUSTAINED_DROP	5.0f	// [human 2026-11-30]: 5 percentage points per shot, the AR-10's
-#define DRAGUNOV_SUSTAINED_STABLE_TIME	1.5f	// [human 2026-11-30]: s standing still for min -> 100 % (crouching: x0.8), the AR-10's
 #define DRAGUNOV_CHAMBER	true	// [human] 2026-11-30: a reload with a round loaded gives 10 + 1, from empty 10 (P11f flag)
 // P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
 #define DRAGUNOV_MAX_ACCURACY	88.0f

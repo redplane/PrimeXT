@@ -216,6 +216,12 @@ static void TestIntegrity( void )
 }
 
 static bool Near( float a, float b, float eps = 0.0001f ) { return fabsf( a - b ) <= eps; }
+// P15dg.3: the gun's row of the accuracy table (the only accuracy model) is max / min / drop / restore time
+static bool RowIs( int id, float mx, float mn, float dr, float rt )
+{
+	const tf_accuracy::WeaponAccuracy *r = tf_accuracy::AccuracyFor( id );
+	return r && Near( r->maxAccuracy, mx ) && Near( r->minAccuracy, mn ) && Near( r->drop, dr ) && Near( r->restoreTime, rt );
+}
 
 // ---- P11c: ammo types, ballistics, loadout, asset paths, semi-auto latch ----
 
@@ -1317,13 +1323,13 @@ static void TestDragunov( void )
 		&& Near( DRAGUNOV_WEIGHT_KG, 4.1f ) && DRAGUNOV_CHAMBER && DRAGUNOV_EJECTS_SHELLS && Near( DRAGUNOV_DISTANCE, 8192.0f )
 		&& Near( DRAGUNOV_DAMAGE, 80.0f ) && Near( DRAGUNOV_RANGE_MODIFIER, 0.98f ),
 		"Dragunov constants: cycle 0.25, reload 3.5 (fallback), dry 0.2, penalties 40 / 100, chamber (10 + 1), ejects shells, damage 80 / 0.98 / 8192" );
-	Check( Near( DRAGUNOV_SUSTAINED_MIN, 65.0f ) && Near( DRAGUNOV_SUSTAINED_DROP, 5.0f ) && Near( DRAGUNOV_SUSTAINED_STABLE_TIME, 1.5f ), "Dragunov sustained fire constants (sniper rule, human): min 65, drop 5, stable 1.5 s" );
+	Check( RowIs( WEAPON_DRAGUNOV, 88.0f, 65.0f, 5.0f, 0.15f ), "Dragunov accuracy row (sniper rule, human table): max 88, min 65, drop 5, restore 0.15 s per point" );
 	Check( Near( tf_speed::kBaseMaxSpeed - dragunov::SpeedPenaltyFor( false ), 132.141f, 0.01f ) && Near( tf_speed::kBaseMaxSpeed - dragunov::SpeedPenaltyFor( true ), 112.320f, 0.01f ), "Dragunov SpeedPenaltyFor: 132.1 u/s unzoomed, 112.3 u/s zoomed (4.1 kg bare weight, P15dd.2, P15df.3)" );
 	Check( DRAGUNOV_NAMED_ANIMS && DRAGUNOV_LAST_SHOT_ANIM == -1 && tf_weapon_registry::FindByCode( DRAGUNOV_CODE ) && tf_weapon_registry::FindByCode( DRAGUNOV_CODE )->namedAnims,
 		"Dragunov: the named 11-animation set (P15ar, no index enum), the registry row says so" );
 	Check( Near( DRAGUNOV_SHOOT_ANIM_TIME, 30.0f / 30.0f ) && Near( DRAGUNOV_SHOOT_EMPTY_ANIM_TIME, 30.0f / 30.0f ) && Near( DRAGUNOV_DRAW_INITIAL_ANIM_TIME, 72.0f / 30.0f ) && Near( DRAGUNOV_RELOAD_EMPTY_ANIM_TIME, 135.0f / 32.0f ), "Dragunov fallback lengths of the new model (P15df.3): shoot 1.0 s (31 frames at 30 fps), draw_initial 2.4 s, reload_empty 4.22 s (136 frames at 32 fps)" );
 	Check( DRAGUNOV_SHELL_RIGHT > 0.0f && std::isfinite( DRAGUNOV_SHELL_UP ) && std::isfinite( DRAGUNOV_SHELL_FORWARD ) && std::isfinite( DRAGUNOV_SHELL_RIGHT ), "Dragunov shell ejection offsets are finite, the port is on the right (P15ar)" );
-	Check( Near( DRAGUNOV_SETTLE_TIME, 0.43f / 0.3f ) && Near( DRAGUNOV_KICK_UP_MIN, 0.75f ) && Near( DRAGUNOV_KICK_UP_MAX, 1.75f ) && Near( DRAGUNOV_KICK_SIDE, 0.75f ), "Dragunov settle time 1.433 s, kick up 0.75..1.75, side 0.75" );
+	Check( Near( DRAGUNOV_KICK_UP_MIN, 0.75f ) && Near( DRAGUNOV_KICK_UP_MAX, 1.75f ) && Near( DRAGUNOV_KICK_SIDE, 0.75f ), "Dragunov kick up 0.75..1.75, side 0.75" );
 	Check( !strcmp( TF_WEAPON_MODEL( DRAGUNOV_CODE, "v" ), "models/weapons/dragunov/v_dragunov.mdl" ) && !strcmp( TF_WEAPON_MODEL( DRAGUNOV_CODE, "p" ), "models/weapons/dragunov/p_dragunov.mdl" )
 		&& !strcmp( TF_WEAPON_FIRE_SOUND( DRAGUNOV_CODE ), "weapons/dragunov/dragunov.wav" )
 		&& !strcmp( TF_WEAPON_SOUND( DRAGUNOV_CODE, "dryfire" ), "weapons/dragunov/dryfire_dragunov.wav" ) && !strcmp( TF_WEAPON_SOUND( DRAGUNOV_CODE, "zoom" ), "weapons/dragunov/zoom_dragunov.wav" )
@@ -2235,7 +2241,7 @@ static void TestAK47( void )
 	Check( Near( AK47_CYCLE_TIME, 0.0955f ) && Near( AK47_RELOAD_TIME, 2.45f ) && Near( AK47_DEPLOY_DELAY, 0.75f ) && Near( AK47_DRY_DELAY, 0.2f ) && Near( AK47_WEIGHT_KG, 4.3f )
 		&& AK47_CHAMBER && AK47_EJECTS_SHELLS && AK47_TRACER && Near( AK47_DISTANCE, 8192.0f ) && Near( AK47_RANGE_MODIFIER, 0.98f ),
 		"AK-47 constants: cycle 0.0955, reload 2.45, deploy 0.75, dry 0.2, 4.3 kg, chamber (30 + 1), ejects shells, tracer, 36 / 0.98 / 8192" );
-	Check( Near( AK47_SUSTAINED_MIN, 70.0f ) && Near( AK47_SUSTAINED_DROP, 2.0f ) && Near( AK47_SUSTAINED_STABLE_TIME, 1.5f ), "AK-47 sustained-fire constants (human Q8): min 70, drop 2, stable 1.5 s" );
+	Check( RowIs( WEAPON_AK47, 88.0f, 74.0f, 4.0f, 0.15f ), "AK-47 accuracy row (human table): max 88, min 74, drop 4, restore 0.15 s per point" );
 	Check( AK47_NAMED_ANIMS && AK47_LAST_SHOT_ANIM == -1, "P15u: the AK-47 runs on the named 11-animation set (animations found by name, the registry names no last-shot index)" );
 	Check( Near( AK47_SHOOT_ANIM_TIME, 15.0f / 30.0f ) && Near( AK47_SHOOT_EMPTY_ANIM_TIME, 15.0f / 30.0f ), "AK-47 fallback shoot and shoot_empty 0.5 s (16 frames at 30 fps, the human's model)" );
 	Check( !strcmp( TF_WEAPON_MODEL( AK47_CODE, "v" ), "models/weapons/ak-47/v_ak-47.mdl" ) && !strcmp( AK47_P_MODEL, "models/weapons/ak-47/p_ak-47.mdl" )
@@ -2407,9 +2413,8 @@ static void TestMP5( void )
 	Check( d && d->baseDamage == 26 && Near( d->rangeModifier, 0.84f ) && Near( d->maxDistance, 8192.0f ) && BULLET_PLAYER_762NATO_SCOUT < BULLET_PLAYER_9MM_MP5, "GetBulletDef 9MM_MP5 -> 26 / 0.84 / 8192, appended after the Scout bullet" );
 	const BulletDef *g = GetBulletDef( BULLET_PLAYER_9MM_GLOCK18 );
 	Check( g && g != d && g->baseDamage == 28, "MP5: the Glock 18 bullet row (28 / 0.75) is a different row and stays" );
-	const tf_accuracy::Profile *pMp5 = tf_accuracy::GetProfile( WEAPON_MP5NAVY ), *pMp7 = tf_accuracy::GetProfile( WEAPON_MP7 );
-	Check( pMp5 && pMp7 && pMp5 != pMp7 && pMp5->kind == pMp7->kind && Near( pMp5->shotsDivisor, pMp7->shotsDivisor ) && Near( pMp5->shotsBase, pMp7->shotsBase ) && Near( pMp5->shotsAccMax, pMp7->shotsAccMax ) && !strcmp( pMp5->csName, "MP5" )
-		&& tf_occlusion::MuzzleFlashType( WEAPON_MP5NAVY ) == tf_occlusion::MuzzleFlashType( WEAPON_MP7 ), "MP5: its own accuracy profile with the MP7's CS MP5 Navy numbers; SMG muzzle flash" );
+	Check( RowIs( WEAPON_MP5NAVY, 93.0f, 76.0f, 3.0f, 0.15f ) && RowIs( WEAPON_MP7, 93.0f, 76.0f, 3.0f, 0.15f ) && tf_accuracy::AccuracyFor( WEAPON_MP5NAVY ) != tf_accuracy::AccuracyFor( WEAPON_MP7 )
+		&& tf_occlusion::MuzzleFlashType( WEAPON_MP5NAVY ) == tf_occlusion::MuzzleFlashType( WEAPON_MP7 ), "MP5: its own accuracy row with the MP7's numbers (93 / 76 / 3, 0.15 s); SMG muzzle flash" );
 	// armoury: item 0 is the MP5 (CS MP5 Navy), the MP7 is the Tactical Force item 100
 	const tf_armoury::ItemMap *it = tf_armoury::Find( 0 );
 	Check( it && !strcmp( it->classname, "weapon_mp5navy" ) && !strcmp( tf_armoury::ModelFor( *it ), MP5_P_MODEL ) && !strcmp( it->csName, "MP5 Navy" ) && it == &tf_armoury::At( 19 ) && tf_armoury::Count() == 28,
@@ -2497,9 +2502,7 @@ static void TestTMP( void )
 	Check( d && d->baseDamage == 20 && Near( d->rangeModifier, 0.85f ) && Near( d->maxDistance, 8192.0f ) && BULLET_PLAYER_9MM_MP5 < BULLET_PLAYER_9MM_TMP, "GetBulletDef 9MM_TMP -> 20 / 0.85 / 8192, appended after the MP5 bullet" );
 	const BulletDef *g = GetBulletDef( BULLET_PLAYER_9MM_GLOCK18 ), *m5 = GetBulletDef( BULLET_PLAYER_9MM_MP5 );
 	Check( g && m5 && g != d && m5 != d && g->baseDamage == 28 && m5->baseDamage == 26, "TMP: the Glock 18 (28 / 0.75) and MP5 (26 / 0.84) bullet rows are different rows and stay" );
-	const tf_accuracy::Profile *pTmp = tf_accuracy::GetProfile( WEAPON_TMP );
-	Check( pTmp && pTmp->kind == tf_accuracy::ProfileKind::Rifle && !strcmp( pTmp->csName, "TMP" ) && Near( pTmp->rifle.accRest, 0.2f ) && Near( pTmp->rifle.accBase, 0.55f ) && Near( pTmp->rifle.accDivisor, 200.0f ) && Near( pTmp->rifle.accMax, 1.4f ) && pTmp->rifle.exponent == 3
-		&& Near( pTmp->primary.air, 0.25f ) && Near( pTmp->primary.stand, 0.03f ) && Near( pTmp->primary.move, 0.03f ) && Near( pTmp->primary.duck, 0.03f ) && tf_occlusion::MuzzleFlashType( WEAPON_TMP ) == tf_occlusion::MuzzleFlashType( WEAPON_MP7 ), "TMP: its own Rifle accuracy profile (rest 0.2, 0.55 + shots^3 / 200, max 1.4, air 0.25, ground 0.03); SMG muzzle flash" );
+	Check( RowIs( WEAPON_TMP, 92.0f, 71.0f, 3.0f, 0.15f ) && tf_occlusion::MuzzleFlashType( WEAPON_TMP ) == tf_occlusion::MuzzleFlashType( WEAPON_MP7 ), "TMP: its own accuracy row (92 / 71 / 3, 0.15 s); SMG muzzle flash" );
 	// armoury: CS item 1 is the TMP, appended
 	const tf_armoury::ItemMap *it = tf_armoury::Find( 1 );
 	Check( it && !strcmp( it->classname, "weapon_tmp" ) && !strcmp( tf_armoury::ModelFor( *it ), TMP_P_MODEL ) && !strcmp( it->csName, "TMP" ) && it == &tf_armoury::At( 20 ) && tf_armoury::Count() == 28 && tf_armoury::At( 19 ).item == 0,
@@ -2549,10 +2552,8 @@ static void TestDeagle( void )
 	Check( tf_reload::ReloadTarget( DEAGLE_MAX_CLIP, DEAGLE_CHAMBER, 3 ) == 8 && tf_reload::ReloadTarget( DEAGLE_MAX_CLIP, DEAGLE_CHAMBER, 0 ) == 7, "Desert Eagle chamber: a reload with rounds left gives 8, from empty 7" );
 	const BulletDef *d = GetBulletDef( BULLET_PLAYER_50AE_DEAGLE );
 	Check( d && d->baseDamage == 54 && Near( d->rangeModifier, 0.81f ) && Near( d->maxDistance, 4096.0f ) && BULLET_PLAYER_9MM_TMP < BULLET_PLAYER_50AE_DEAGLE, "GetBulletDef 50AE_DEAGLE -> 54 / 0.81 / 4096, appended after the TMP bullet" );
-	const tf_accuracy::Profile *pd = tf_accuracy::GetProfile( WEAPON_DEAGLE );
-	Check( pd && pd->kind == tf_accuracy::ProfileKind::Pistol && !strcmp( pd->csName, "Desert Eagle" ) && Near( pd->primary.stand, 0.13f ) && Near( pd->primary.duck, 0.115f ) && Near( pd->primary.move, 0.25f ) && Near( pd->primary.air, 1.5f )
-		&& Near( pd->accMin, 0.55f ) && Near( pd->accMax, 0.9f ) && Near( pd->window, 0.4f ) && Near( pd->rate, 0.35f ) && tf_occlusion::MuzzleFlashType( WEAPON_DEAGLE ) == tf_occlusion::MuzzleFlashType( WEAPON_HKUSP ) && tf_occlusion::MuzzleFlashType( WEAPON_DEAGLE ) == 10,
-		"Desert Eagle: its own Pistol accuracy profile (the CS numbers); the pistol muzzle flash (10)" );
+	Check( RowIs( WEAPON_DEAGLE, 99.0f, 80.0f, 1.5f, 0.12f ) && tf_occlusion::MuzzleFlashType( WEAPON_DEAGLE ) == tf_occlusion::MuzzleFlashType( WEAPON_HKUSP ) && tf_occlusion::MuzzleFlashType( WEAPON_DEAGLE ) == 10,
+		"Desert Eagle: its own accuracy row (99 / 80 / 1.5, 0.12 s); the pistol muzzle flash (10)" );
 	// armoury: CS item 29 is the Desert Eagle again (the table row keeps index 3), the Colt Python is the Tactical Force item 101 (checked in TestArmoury)
 	const tf_armoury::ItemMap *it = tf_armoury::Find( 29 );
 	Check( it && !strcmp( it->classname, "weapon_deagle" ) && !strcmp( tf_armoury::ModelFor( *it ), DEAGLE_P_MODEL ) && !strcmp( it->csName, "Desert Eagle" ) && it == &tf_armoury::At( 3 ) && tf_armoury::Count() == 28,
@@ -2583,9 +2584,8 @@ static void TestFiveSeven( void )
 	using namespace tf_ballistics;
 	Check( WEAPON_FIVESEVEN == 45 && FIVESEVEN_MAX_CLIP == 20 && FIVESEVEN_DEFAULT_GIVE == 20 && FIVESEVEN_DEFAULT_CARRY == 60 && FIVESEVEN_WEIGHT == 5 && FIVESEVEN_DAMAGE == 20 && FIVESEVEN_CHAMBER && FIVESEVEN_EJECTS_SHELLS
 		&& Near( FIVESEVEN_CYCLE_TIME, 0.15f ) && Near( FIVESEVEN_RELOAD_TIME, 2.7f ) && Near( FIVESEVEN_RANGE_MODIFIER, 0.885f ) && Near( FIVESEVEN_DISTANCE, 4096.0f ) && Near( FIVESEVEN_DRY_DELAY, 0.2f ) && Near( FIVESEVEN_WEIGHT_KG, 0.75f )
-		&& Near( FIVESEVEN_PUNCH_X, -2.0f ) && !strcmp( FIVESEVEN_AMMO, "57mm" ) && !strcmp( FIVESEVEN_HOLD_EXT, "onehanded" ) && FIVESEVEN_NAMED_ANIMS && FIVESEVEN_LAST_SHOT_ANIM == -1
-		&& Near( FIVESEVEN_ACC_MIN, 0.725f ) && Near( FIVESEVEN_ACC_MAX, 0.92f ) && Near( FIVESEVEN_ACC_WINDOW, 0.275f ) && Near( FIVESEVEN_ACC_RATE, 0.25f ),
-		"Five-seveN constants: id 45, clip 20 (+1 chambered), give 20, carry 60, weight 5 / 0.75 kg, damage 20, range modifier 0.885, distance 4096, cycle 0.15, punch -2, reload 2.7, accuracy 0.725 / 0.92 / 0.275 / 0.25, 5.7x28 mm (ReGameDLL 1f16a7f2 wpn_fiveseven.cpp / weapons.h / weapontype.h)" );
+		&& Near( FIVESEVEN_PUNCH_X, -2.0f ) && !strcmp( FIVESEVEN_AMMO, "57mm" ) && !strcmp( FIVESEVEN_HOLD_EXT, "onehanded" ) && FIVESEVEN_NAMED_ANIMS && FIVESEVEN_LAST_SHOT_ANIM == -1,
+		"Five-seveN constants: id 45, clip 20 (+1 chambered), give 20, carry 60, weight 5 / 0.75 kg, damage 20, range modifier 0.885, distance 4096, cycle 0.15, punch -2, reload 2.7, 5.7x28 mm (ReGameDLL 1f16a7f2 wpn_fiveseven.cpp / weapons.h / weapontype.h)" );
 	Check( !strcmp( TF_WEAPON_MODEL( FIVESEVEN_CODE, "v" ), "models/weapons/five-seven/v_five-seven.mdl" ) && !strcmp( FIVESEVEN_P_MODEL, "models/weapons/five-seven/p_five-seven.mdl" )
 		&& !strcmp( TF_WEAPON_FIRE_SOUND( FIVESEVEN_CODE ), "weapons/five-seven/five-seven.wav" ) && !strcmp( TF_WEAPON_SOUND( FIVESEVEN_CODE, "dryfire" ), "weapons/five-seven/dryfire_five-seven.wav" )
 		&& !strcmp( TF_WEAPON_SPRITE( FIVESEVEN_CODE, "select" ), "weapons/five-seven/select_five-seven" ) && !strcmp( TF_WEAPON_SPRITE( FIVESEVEN_CODE, "select-active" ), "weapons/five-seven/select-active_five-seven" )
@@ -2609,10 +2609,8 @@ static void TestFiveSeven( void )
 	int bt = 0, pel = 0;
 	const bool bullet = BulletForWeapon( WEAPON_FIVESEVEN, bt, pel ) && bt == BULLET_PLAYER_57MM_FIVESEVEN && pel == 1;
 	Check( bullet, "BulletForWeapon: the Five-seveN row (57MM_FIVESEVEN, 1 pellet)" );
-	const tf_accuracy::Profile *pd = tf_accuracy::GetProfile( WEAPON_FIVESEVEN );
-	Check( pd && pd->kind == tf_accuracy::ProfileKind::Pistol && !strcmp( pd->csName, "Five-seveN" ) && Near( pd->primary.stand, 0.15f ) && Near( pd->primary.duck, 0.075f ) && Near( pd->primary.move, 0.255f ) && Near( pd->primary.air, 1.5f )
-		&& Near( pd->accMin, 0.725f ) && Near( pd->accMax, 0.92f ) && Near( pd->window, 0.275f ) && Near( pd->rate, 0.25f ) && tf_occlusion::MuzzleFlashType( WEAPON_FIVESEVEN ) == tf_occlusion::MuzzleFlashType( WEAPON_HKUSP ) && tf_occlusion::MuzzleFlashType( WEAPON_FIVESEVEN ) == 10,
-		"Five-seveN: its own Pistol accuracy profile (the CS numbers); the pistol muzzle flash (10)" );
+	Check( RowIs( WEAPON_FIVESEVEN, 99.0f, 86.0f, 1.0f, 0.10f ) && tf_occlusion::MuzzleFlashType( WEAPON_FIVESEVEN ) == tf_occlusion::MuzzleFlashType( WEAPON_HKUSP ) && tf_occlusion::MuzzleFlashType( WEAPON_FIVESEVEN ) == 10,
+		"Five-seveN: its own accuracy row (99 / 86 / 1, 0.10 s); the pistol muzzle flash (10)" );
 	Check( Near( tf_speed::PenaltyFromWeight( FIVESEVEN_WEIGHT_KG ), 2.81f, 0.05f ), "Five-seveN: 0.75 kg costs about 2.8 u/s (real units)" );
 	// armoury: CS item 27 is the Five-seveN (appended at index 25)
 	const tf_armoury::ItemMap *it = tf_armoury::Find( 27 );
@@ -2644,9 +2642,8 @@ static void TestBerettaM9( void )
 	using namespace tf_ballistics;
 	Check( WEAPON_BERETTAM9 == 46 && BERETTAM9_MAX_CLIP == 15 && BERETTAM9_DEFAULT_GIVE == 15 && BERETTAM9_DEFAULT_CARRY == 90 && BERETTAM9_WEIGHT == 5 && BERETTAM9_DAMAGE == 40 && BERETTAM9_DAMAGE == (int)floorf( 36 * 1.1f + 0.5f ) && BERETTAM9_CHAMBER && BERETTAM9_EJECTS_SHELLS
 		&& Near( BERETTAM9_CYCLE_TIME, 0.15f ) && Near( BERETTAM9_RELOAD_TIME, 4.5f ) && Near( BERETTAM9_RANGE_MODIFIER, 0.75f ) && Near( BERETTAM9_DISTANCE, 8192.0f ) && Near( BERETTAM9_DRY_DELAY, 0.2f ) && Near( BERETTAM9_WEIGHT_KG, 1.1f )
-		&& Near( BERETTAM9_PUNCH_X, -2.0f ) && !strcmp( BERETTAM9_AMMO, "9mm" ) && !strcmp( BERETTAM9_HOLD_EXT, "onehanded" ) && BERETTAM9_NAMED_ANIMS && BERETTAM9_LAST_SHOT_ANIM == -1
-		&& Near( BERETTAM9_ACC_MIN, 0.55f ) && Near( BERETTAM9_ACC_MAX, 0.88f ) && Near( BERETTAM9_ACC_WINDOW, 0.325f ) && Near( BERETTAM9_ACC_RATE, 0.275f ),
-		"Beretta M9 constants: id 46, clip 15 (+1 chambered), give 15, carry 90, weight 5 / 1.1 kg, damage 40 (CS 36 x 1.1), range modifier 0.75, distance 8192, cycle 0.15, punch -2, reload 4.5, accuracy 0.55 / 0.88 / 0.325 / 0.275, 9 mm" );
+		&& Near( BERETTAM9_PUNCH_X, -2.0f ) && !strcmp( BERETTAM9_AMMO, "9mm" ) && !strcmp( BERETTAM9_HOLD_EXT, "onehanded" ) && BERETTAM9_NAMED_ANIMS && BERETTAM9_LAST_SHOT_ANIM == -1,
+		"Beretta M9 constants: id 46, clip 15 (+1 chambered), give 15, carry 90, weight 5 / 1.1 kg, damage 40 (CS 36 x 1.1), range modifier 0.75, distance 8192, cycle 0.15, punch -2, reload 4.5, 9 mm" );
 	Check( !strcmp( TF_WEAPON_MODEL( BERETTAM9_CODE, "v" ), "models/weapons/beretta-m9/v_beretta-m9.mdl" ) && !strcmp( BERETTAM9_P_MODEL, "models/weapons/beretta-m9/p_beretta-m9.mdl" )
 		&& !strcmp( TF_WEAPON_FIRE_SOUND( BERETTAM9_CODE ), "weapons/beretta-m9/beretta-m9.wav" ) && !strcmp( TF_WEAPON_SOUND( BERETTAM9_CODE, "dryfire" ), "weapons/beretta-m9/dryfire_beretta-m9.wav" )
 		&& !strcmp( TF_WEAPON_SPRITE( BERETTAM9_CODE, "select" ), "weapons/beretta-m9/select_beretta-m9" ) && !strcmp( TF_WEAPON_SPRITE( BERETTAM9_CODE, "select-active" ), "weapons/beretta-m9/select-active_beretta-m9" )
@@ -2678,10 +2675,8 @@ static void TestBerettaM9( void )
 	int bt = 0, pel = 0;
 	const bool bullet = BulletForWeapon( WEAPON_BERETTAM9, bt, pel ) && bt == BULLET_PLAYER_9MM_BERETTAM9 && pel == 1;
 	Check( bullet, "BulletForWeapon: the Beretta M9 row (9MM_BERETTAM9, 1 pellet)" );
-	const tf_accuracy::Profile *pd = tf_accuracy::GetProfile( WEAPON_BERETTAM9 );
-	Check( pd && pd->kind == tf_accuracy::ProfileKind::Pistol && !strcmp( pd->csName, "Beretta M9" ) && Near( pd->primary.stand, 0.1f ) && Near( pd->primary.duck, 0.08f ) && Near( pd->primary.move, 0.175f ) && Near( pd->primary.air, 1.3f )
-		&& Near( pd->accMin, 0.55f ) && Near( pd->accMax, 0.88f ) && tf_occlusion::MuzzleFlashType( WEAPON_BERETTAM9 ) == tf_occlusion::MuzzleFlashType( WEAPON_HKUSP ) && tf_occlusion::MuzzleFlashType( WEAPON_BERETTAM9 ) == 10,
-		"Beretta M9: its own Pistol accuracy profile (the CS Elites numbers); the pistol muzzle flash (10)" );
+	Check( RowIs( WEAPON_BERETTAM9, 99.0f, 85.0f, 1.0f, 0.10f ) && tf_occlusion::MuzzleFlashType( WEAPON_BERETTAM9 ) == tf_occlusion::MuzzleFlashType( WEAPON_HKUSP ) && tf_occlusion::MuzzleFlashType( WEAPON_BERETTAM9 ) == 10,
+		"Beretta M9: its own accuracy row (99 / 85 / 1, 0.10 s); the pistol muzzle flash (10)" );
 	Check( Near( tf_speed::PenaltyFromWeight( BERETTAM9_WEIGHT_KG ), 4.1f, 0.1f ), "Beretta M9: 1.1 kg costs about 4.1 u/s (real units)" );
 	// armoury: CS item 26 is the Beretta M9 (appended at index 26)
 	const tf_armoury::ItemMap *it = tf_armoury::Find( 26 );
@@ -2712,9 +2707,8 @@ static void TestP228( void )
 	using namespace tf_ballistics;
 	Check( WEAPON_P228 == 48 && P228_MAX_CLIP == 13 && P228_DEFAULT_GIVE == 13 && P228_DEFAULT_CARRY == 39 && P228_DEFAULT_CARRY == 3 * P228_MAX_CLIP && P228_WEIGHT == 5 && P228_DAMAGE == 32 && P228_CHAMBER && P228_EJECTS_SHELLS
 		&& Near( P228_CYCLE_TIME, 0.15f ) && Near( P228_RELOAD_TIME, 2.7f ) && Near( P228_RANGE_MODIFIER, 0.8f ) && Near( P228_DISTANCE, 4096.0f ) && Near( P228_DRY_DELAY, 0.2f ) && Near( P228_WEIGHT_KG, 1.0f )
-		&& Near( P228_PUNCH_X, -2.0f ) && !strcmp( P228_AMMO, "357sig" ) && !strcmp( P228_HOLD_EXT, "onehanded" ) && P228_NAMED_ANIMS && P228_LAST_SHOT_ANIM == -1
-		&& Near( P228_ACC_MIN, 0.6f ) && Near( P228_ACC_MAX, 0.9f ) && Near( P228_ACC_WINDOW, 0.325f ) && Near( P228_ACC_RATE, 0.3f ),
-		"P228 constants: id 48, clip 13 (+1 chambered), give 13, carry 39 (3 magazines), weight 5 / 1.0 kg, damage 32, range modifier 0.8, distance 4096, cycle 0.15, punch -2, reload 2.7, accuracy 0.6 / 0.9 / 0.325 / 0.3, .357 SIG" );
+		&& Near( P228_PUNCH_X, -2.0f ) && !strcmp( P228_AMMO, "357sig" ) && !strcmp( P228_HOLD_EXT, "onehanded" ) && P228_NAMED_ANIMS && P228_LAST_SHOT_ANIM == -1,
+		"P228 constants: id 48, clip 13 (+1 chambered), give 13, carry 39 (3 magazines), weight 5 / 1.0 kg, damage 32, range modifier 0.8, distance 4096, cycle 0.15, punch -2, reload 2.7, .357 SIG" );
 	Check( !strcmp( TF_WEAPON_MODEL( P228_CODE, "v" ), "models/weapons/p228/v_p228.mdl" ) && !strcmp( P228_P_MODEL, "models/weapons/p228/p_p228.mdl" )
 		&& !strcmp( TF_WEAPON_FIRE_SOUND( P228_CODE ), "weapons/p228/p228.wav" ) && !strcmp( TF_WEAPON_SOUND( P228_CODE, "dryfire" ), "weapons/p228/dryfire_p228.wav" )
 		&& !strcmp( TF_WEAPON_SPRITE( P228_CODE, "select" ), "weapons/p228/select_p228" ) && !strcmp( TF_WEAPON_SPRITE( P228_CODE, "select-active" ), "weapons/p228/select-active_p228" )
@@ -2750,10 +2744,8 @@ static void TestP228( void )
 	int bt = 0, pel = 0;
 	const bool bullet = BulletForWeapon( WEAPON_P228, bt, pel ) && bt == BULLET_PLAYER_357SIG_P228 && pel == 1;
 	Check( bullet, "BulletForWeapon: the P228 row (357SIG_P228, 1 pellet)" );
-	const tf_accuracy::Profile *pd = tf_accuracy::GetProfile( WEAPON_P228 );
-	Check( pd && pd->kind == tf_accuracy::ProfileKind::Pistol && !strcmp( pd->csName, "P228" ) && Near( pd->primary.stand, 0.15f ) && Near( pd->primary.duck, 0.075f ) && Near( pd->primary.move, 0.255f ) && Near( pd->primary.air, 1.5f )
-		&& Near( pd->accMin, 0.6f ) && Near( pd->accMax, 0.9f ) && tf_occlusion::MuzzleFlashType( WEAPON_P228 ) == tf_occlusion::MuzzleFlashType( WEAPON_HKUSP ) && tf_occlusion::MuzzleFlashType( WEAPON_P228 ) == 10,
-		"P228: its own Pistol accuracy profile (the CS P228 numbers); the pistol muzzle flash (10)" );
+	Check( RowIs( WEAPON_P228, 99.0f, 84.0f, 1.5f, 0.10f ) && tf_occlusion::MuzzleFlashType( WEAPON_P228 ) == tf_occlusion::MuzzleFlashType( WEAPON_HKUSP ) && tf_occlusion::MuzzleFlashType( WEAPON_P228 ) == 10,
+		"P228: its own accuracy row (99 / 84 / 1.5, 0.10 s); the pistol muzzle flash (10)" );
 	Check( Near( tf_speed::PenaltyFromWeight( P228_WEIGHT_KG ), 3.75f, 0.1f ), "P228: 1.0 kg costs about 3.75 u/s (real units)" );
 	// armoury: CS item 28 is the P228 (appended at index 27)
 	const tf_armoury::ItemMap *it = tf_armoury::Find( 28 );
@@ -2805,10 +2797,7 @@ static void TestGalil( void )
 	Check( d && d->baseDamage == 30 && Near( d->rangeModifier, 0.98f ) && Near( d->maxDistance, 8192.0f ) && BULLET_PLAYER_50AE_DEAGLE < BULLET_PLAYER_556_GALIL, "GetBulletDef 556_GALIL -> 30 / 0.98 / 8192, appended after the Desert Eagle bullet" );
 	const BulletDef *m4 = GetBulletDef( BULLET_PLAYER_556_M4A1 );
 	Check( m4 && m4 != d && m4->baseDamage == 32, "Galil: the M4A1 bullet row (32 / 0.97) is a different row and stays" );
-	const tf_accuracy::Profile *pGal = tf_accuracy::GetProfile( WEAPON_GALIL );
-	Check( pGal && pGal->kind == tf_accuracy::ProfileKind::Rifle && !strcmp( pGal->csName, "Galil" ) && Near( pGal->rifle.accRest, 0.2f ) && Near( pGal->rifle.accBase, 0.35f ) && Near( pGal->rifle.accDivisor, 200.0f ) && Near( pGal->rifle.accMax, 1.25f ) && pGal->rifle.exponent == 3
-		&& Near( pGal->primary.air, 0.3f ) && Near( pGal->primary.stand, 0.0375f ) && Near( pGal->primary.move, 0.07f ) && Near( pGal->primary.duck, 0.0375f ) && Near( pGal->rifle.offsetPrimary.air, 0.04f ) && Near( pGal->rifle.offsetPrimary.move, 0.04f )
-		&& tf_occlusion::MuzzleFlashType( WEAPON_GALIL ) == tf_occlusion::MuzzleFlashType( WEAPON_AK47 ), "Galil: its own Rifle accuracy profile (rest 0.2, 0.35 + shots^3 / 200, max 1.25, air 0.04 + 0.3, moving 0.04 + 0.07, ground 0.0375); assault-rifle muzzle flash" );
+	Check( RowIs( WEAPON_GALIL, 87.0f, 70.0f, 3.0f, 0.15f ) && tf_occlusion::MuzzleFlashType( WEAPON_GALIL ) == tf_occlusion::MuzzleFlashType( WEAPON_AK47 ), "Galil: its own accuracy row (87 / 70 / 3, 0.15 s); assault-rifle muzzle flash" );
 	// armoury: CS item 22 is the Galil, appended
 	const tf_armoury::ItemMap *it = tf_armoury::Find( 22 );
 	Check( it && !strcmp( it->classname, "weapon_galil" ) && !strcmp( tf_armoury::ModelFor( *it ), GALIL_P_MODEL ) && !strcmp( it->csName, "Galil" ) && it == &tf_armoury::At( 22 ) && tf_armoury::Count() == 28 && tf_armoury::At( 21 ).item == 101,
@@ -2865,9 +2854,7 @@ static void TestUMP45( void )
 		int bullet = -1, pellets = 0;
 		Check( BulletForWeapon( WEAPON_UMP45, bullet, pellets ) && bullet == BULLET_PLAYER_45ACP_UMP45 && pellets == 1, "BulletForWeapon( 44 ) -> the UMP-45 bullet, 1 pellet" );
 	}
-	const tf_accuracy::Profile *pUmp = tf_accuracy::GetProfile( WEAPON_UMP45 );
-	Check( pUmp && pUmp->kind == tf_accuracy::ProfileKind::Rifle && !strcmp( pUmp->csName, "UMP-45" ) && Near( pUmp->rifle.accRest, 0.0f ) && Near( pUmp->rifle.accBase, 0.5f ) && Near( pUmp->rifle.accDivisor, 210.0f ) && Near( pUmp->rifle.accMax, 1.0f ) && pUmp->rifle.exponent == 2
-		&& Near( pUmp->primary.air, 0.24f ) && Near( pUmp->primary.stand, 0.04f ) && Near( pUmp->primary.move, 0.04f ) && Near( pUmp->primary.duck, 0.04f ) && tf_occlusion::MuzzleFlashType( WEAPON_UMP45 ) == tf_occlusion::MuzzleFlashType( WEAPON_MP7 ), "UMP-45: its own Rifle accuracy profile (rest 0, 0.5 + shots^2 / 210, max 1.0, air 0.24, ground 0.04); SMG muzzle flash" );
+	Check( RowIs( WEAPON_UMP45, 92.0f, 72.0f, 3.0f, 0.15f ) && tf_occlusion::MuzzleFlashType( WEAPON_UMP45 ) == tf_occlusion::MuzzleFlashType( WEAPON_MP7 ), "UMP-45: its own accuracy row (92 / 72 / 3, 0.15 s); SMG muzzle flash" );
 	Check( Near( tf_speed::PenaltyFromWeight( 3.0f ), 11.24f, 0.01f ), "UMP-45: the 3.0 kg weight gives a speed penalty of 11.24 u/s (136.3 u/s in hand)" );
 	// armoury: CS item 23 is the UMP-45, appended
 	const tf_armoury::ItemMap *it = tf_armoury::Find( 23 );
@@ -2982,8 +2969,7 @@ static void TestScout( void )
 	}
 	const tf_armoury::ItemMap *it = tf_armoury::Find( 8 );
 	Check( it && !strcmp( it->classname, "weapon_scout" ) && !strcmp( tf_armoury::ModelFor( *it ), SCOUT_P_MODEL ) && !strcmp( it->csName, "Scout" ) && tf_armoury::At( 18 ).item == 8, "armoury: item 8 -> weapon_scout (p_ model, Scout), appended at index 18" );
-	const tf_accuracy::Profile *pr = tf_accuracy::GetProfile( WEAPON_SCOUT );
-	Check( pr && pr->kind == tf_accuracy::ProfileKind::Settle && tf_occlusion::MuzzleFlashType( WEAPON_SCOUT ) == tf_occlusion::MuzzleFlashType( WEAPON_AWP ), "Scout: Settle accuracy profile (the AWP's), rifle muzzle flash like the AWP" );
+	Check( RowIs( WEAPON_SCOUT, 98.0f, 55.0f, 8.0f, 0.15f ) && tf_occlusion::MuzzleFlashType( WEAPON_SCOUT ) == tf_occlusion::MuzzleFlashType( WEAPON_AWP ), "Scout: accuracy row (98 / 55 / 8, 0.15 s), rifle muzzle flash like the AWP" );
 	Check( tf_npc_weapon::SpecFor( WEAPON_SCOUT ) == nullptr, "Scout: not an NPC weapon (no tf_npc_weapon row)" );
 	Check( tf_rate_of_fire::RangeFor( WEAPON_SCOUT ).minRpm == 0 && tf_rate_of_fire::RangeFor( WEAPON_SCOUT ).maxRpm == 0, "Scout: no rate-of-fire range" );
 	Check( !tf_weapon_registry::HidesCrosshair( tf_weapon_registry::WeaponClass::SniperRifle ), "Scout: a SniperRifle shows the crosshair unzoomed (P15dd.1)" );
