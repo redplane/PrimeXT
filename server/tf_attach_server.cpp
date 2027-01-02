@@ -49,8 +49,8 @@ void PrecacheModels( void )
 			PRECACHE_MODEL( it.viewModel );
 		if( it.playerModel && it.playerModel[0] )
 			PRECACHE_MODEL( it.playerModel );
-		// P15db.5 (V9): the item zooms like the scope of ScopeLikeWeaponId (the AUG A3): its click sound comes from that row
-		if( const tf_scope::ScopeDef *row = tf_scope::GetScope( tf_weapon_attach::ScopeLikeWeaponId( it.id )))
+		// P15de.1: the optic's own zoom row (the ACOG: the old AUG A3 click, the 8x: the old Scout click)
+		if( const tf_scope::ScopeDef *row = tf_scope::ItemScope( it.id ))
 			PRECACHE_SOUND( row->zoomSound );
 	}
 }

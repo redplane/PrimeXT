@@ -1056,10 +1056,10 @@ static void TestAugA3( void )
 	Check( e && tf_trigger::ArmouryMode( e->triggerModes ) == tf_trigger::kFullAuto, "armoury AUG: a new AUG from a display starts in Full-Auto (P12p)" );
 
 	// the scope row and the class rule
-	const tf_scope::ScopeDef *sc = tf_scope::GetScope( WEAPON_AUGA3 );
-	Check( sc && sc->zoomFov == 55 && sc->hideViewModelZoomed && !sc->resumeAfterShot && Near( sc->blurTapPx, 1.5f ) && !sc->zoomSelectsTier
+	const tf_scope::ScopeDef *sc = tf_scope::ItemScope( tf_weapon_attach::ItemId::Acog );	// P15de.1 (R1): the AUG A3's old row is the ACOG's
+	Check( tf_scope::GetScope( WEAPON_AUGA3 ) == nullptr && sc && sc->zoomFov == 55 && sc->hideViewModelZoomed && !sc->resumeAfterShot && Near( sc->blurTapPx, 1.5f ) && !sc->zoomSelectsTier
 		&& !strcmp( sc->reticleSprite, "sprites/weapons/aug-a3/scope_aug-a3.spr" ) && !strcmp( sc->zoomSound, "weapons/aug-a3/zoom_aug-a3.wav" ) && tf_scope::IsValidRow( *sc ),
-		"AUG scope row: FOV 55, crosshair shown unscoped, view model hidden, no resume after a shot, tap 1.5, no tier from the zoom, reticle and click paths, valid" );
+		"AUG scope row (P15de.1: now the ACOG's, the AUG A3 has none): FOV 55, crosshair shown unscoped, view model hidden, no resume after a shot, tap 1.5, no tier from the zoom, reticle and click paths, valid" );
 	Check( e && !tf_weapon_registry::HidesCrosshair( e->weaponClass ), "AUG class rule: a marksman rifle shows the dynamic crosshair unscoped" );
 }
 
@@ -2927,8 +2927,8 @@ static void TestScout( void )
 	using namespace tf_carry;
 	using namespace tf_ballistics;
 	Check( WEAPON_SCOUT == 37 && SCOUT_MAX_CLIP == 10 && SCOUT_DEFAULT_GIVE == 10 && SCOUT_DEFAULT_CARRY == 30 && SCOUT_WEIGHT == 30 && SCOUT_DAMAGE == 75 && SCOUT_CHAMBER && SCOUT_EJECTS_SHELLS && SCOUT_ZOOM_FOV == 40
-		&& Near( SCOUT_CYCLE_TIME, 1.25f ) && Near( SCOUT_RELOAD_TIME, 2.0f ) && Near( SCOUT_RANGE_MODIFIER, 0.98f ) && Near( SCOUT_DISTANCE, 8192.0f ) && Near( SCOUT_WEIGHT_KG, 3.6f ) && Near( SCOUT_SHELL_DELAY, 0.56f ) && !strcmp( SCOUT_AMMO, "762nato" ),
-		"Scout constants: id 37, clip 10 (+1 chambered), give 10, carry 30, weight 30 / 3.6 kg, damage 75, range modifier 0.98, cycle 1.25, reload 2.0, zoom FOV 40, shell 0.56 s, 7.62 NATO" );
+		&& Near( SCOUT_CYCLE_TIME, 1.25f ) && Near( SCOUT_RELOAD_TIME, 2.0f ) && Near( SCOUT_RANGE_MODIFIER, 0.98f ) && Near( SCOUT_DISTANCE, 8192.0f ) && Near( SCOUT_WEIGHT_KG, 3.3f ) && Near( SCOUT_SHELL_DELAY, 0.56f ) && !strcmp( SCOUT_AMMO, "762nato" ),
+		"Scout constants: id 37, clip 10 (+1 chambered), give 10, carry 30, weight 30 / 3.3 kg (P15de.1: no scope), damage 75, range modifier 0.98, cycle 1.25, reload 2.0, zoom FOV 40, shell 0.56 s, 7.62 NATO" );
 	Check( !strcmp( TF_WEAPON_MODEL( SCOUT_CODE, "v" ), "models/weapons/scout/v_scout.mdl" ) && !strcmp( SCOUT_P_MODEL, "models/weapons/scout/p_scout.mdl" )
 		&& !strcmp( TF_WEAPON_FIRE_SOUND( SCOUT_CODE ), "weapons/scout/scout.wav" ) && !strcmp( TF_WEAPON_SOUND( SCOUT_CODE, "dryfire" ), "weapons/scout/dryfire_scout.wav" ) && !strcmp( TF_WEAPON_SOUND( SCOUT_CODE, "zoom" ), "weapons/scout/zoom_scout.wav" )
 		&& !strcmp( TF_WEAPON_SPRITE( SCOUT_CODE, "select" ), "weapons/scout/select_scout" ) && !strcmp( TF_WEAPON_SPRITE( SCOUT_CODE, "select-active" ), "weapons/scout/select-active_scout" ) && !strcmp( TF_WEAPON_SPRITE( SCOUT_CODE, "scope" ), "weapons/scout/scope_scout" ),
@@ -2936,8 +2936,8 @@ static void TestScout( void )
 	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( SCOUT_CODE );
 	Check( e && !strcmp( e->classname, "weapon_scout" ) && e->weaponId == 37 && !strcmp( e->hudName, "SCOUT" ) && e->triggerModes.supported == tf_trigger::kSemi && e->triggerModes.defaultMode == tf_trigger::kSemi
 		&& e->weaponClass == tf_weapon_registry::WeaponClass::SniperRifle && e->namedAnims && e->lastShotAnim == -1 && !strcmp( e->holdExt, "ak47" )
-		&& !strcmp( e->playerModel, SCOUT_P_MODEL ) && Near( e->weightKg, 3.6f ) && tf_weapon_registry::Resolve( "weapon_scout" ) == e && tf_weapon_registry::FindById( 37 ) == e,
-		"registry: scout -> weapon_scout, id 37, SCOUT, Semi only, SniperRifle, named set, ak47 hold, p_ model, 3.6 kg" );
+		&& !strcmp( e->playerModel, SCOUT_P_MODEL ) && Near( e->weightKg, 3.3f ) && tf_weapon_registry::Resolve( "weapon_scout" ) == e && tf_weapon_registry::FindById( 37 ) == e,
+		"registry: scout -> weapon_scout, id 37, SCOUT, Semi only, SniperRifle, named set, ak47 hold, p_ model, 3.3 kg (P15de.1)" );
 	Check( WEAPON_SCOUT <= tf_back_weapon::kMaxId && WEAPON_SCOUT <= tf_ground_weapon::kMaxId && tf_weapon_pose::BackIdOf( tf_weapon_pose::PackPlayerClass( WEAPON_SCOUT, 3 )) == WEAPON_SCOUT,
 		"Scout: id 37 fits the back weapon id, the floor tag and the playerclass carrier" );
 	const tf_ammo::AmmoType *a = tf_ammo::ByName( SCOUT_AMMO );
@@ -2968,12 +2968,12 @@ static void TestScout( void )
 		Check( ii.iSlot == 0 && ii.iPosition == 15 && ii.iPosition <= 15 && ii.iMaxClip == 10 && ii.iId == WEAPON_SCOUT && sc.iItemSlot() == 1 && !strcmp( ii.pszAmmo1, "762nato" ) && ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0 && ii.iWeight == 30,
 			"Scout ItemInfo: Primary (slot 0), position 15 (the last), clip 10, id 37, 7.62 NATO, select-on-empty, weight 30" );
 		Check( sc.m_flMinAccuracy == 70.0f && sc.m_flAccuracyDrop == 1.0f && sc.m_flAccuracyStableTime == 1.5f, "Scout sustained-fire accuracy: explicit 70 %, 1 %, 1.5 s (sniper rule)" );
-		Check( sc.UsesNamedAnims() && !strcmp( sc.PlayerWeaponModel(), SCOUT_P_MODEL ) && !strcmp( sc.EmptySound(), "weapons/scout/dryfire_scout.wav" ) && sc.m_iDefaultAmmo == 10 && Near( sc.WeightKg(), 3.6f ),
-			"Scout context: named set, p_ model, dry-fire sound, a new weapon holds 10, 3.6 kg" );
+		Check( sc.UsesNamedAnims() && !strcmp( sc.PlayerWeaponModel(), SCOUT_P_MODEL ) && !strcmp( sc.EmptySound(), "weapons/scout/dryfire_scout.wav" ) && sc.m_iDefaultAmmo == 10 && Near( sc.WeightKg(), 3.3f ),
+			"Scout context: named set, p_ model, dry-fire sound, a new weapon holds 10, 3.3 kg (P15de.1: no scope; the 8x adds 0.3 kg)" );
 		Check( sc.m_iMinRateOfFire == 0 && sc.m_iMaxRateOfFire == 0, "Scout context: no rate-of-fire range (0 / 0)" );
 	}
-	Check( Near( tf_speed::PenaltyFromWeight( SCOUT_WEIGHT_KG ), 3.6f * tf_speed::kPenaltyPerKg, 0.01f ) && Near( tf_speed::kBaseMaxSpeed - scout::SpeedPenaltyFor( false ), 134.0f, 0.1f ) && Near( tf_speed::kBaseMaxSpeed - scout::SpeedPenaltyFor( true ), 113.9f, 0.1f ),
-		"Scout speed: 3.6 kg times the per-kg penalty (134.0 u/s in hand, 113.9 u/s zoomed)" );
+	Check( Near( tf_speed::PenaltyFromWeight( SCOUT_WEIGHT_KG ), 3.3f * tf_speed::kPenaltyPerKg, 0.01f ) && Near( tf_speed::kBaseMaxSpeed - scout::SpeedPenaltyFor( false ), 135.1f, 0.1f ) && Near( tf_speed::kBaseMaxSpeed - scout::SpeedPenaltyFor( true ), 114.9f, 0.1f ),
+		"Scout speed (P15de.1): a bare Scout 3.3 kg times the per-kg penalty (135.1 u/s in hand; 114.9 if zoomed; the 8x Scout, 3.6 kg, is 134.0 / 113.9 as before, in tf_attach_selftest)" );
 }
 
 static void TestMac10( void )

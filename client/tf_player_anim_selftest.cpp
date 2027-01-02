@@ -161,10 +161,16 @@ void TestTorsoYawBlend( void )
 	Check( TorsoYawBlend( nan ) == 128, "TorsoYawBlend( NaN ) = 128" );
 }
 
-template<class T> void CheckScoped( const char *name, int weaponId, float zoomFov, const char *hip = "ak47" )
+template<class T> void CheckScoped( const char *name, int weaponId, float zoomFov, const char *hip = "ak47", tf_weapon_attach::ItemId optic = tf_weapon_attach::ItemId::None )
 {
 	State st = State();
 	T w( std::make_unique<CClientWeaponLayerImpl>( st ));
+	if( optic != tf_weapon_attach::ItemId::None )
+	{
+		tf_weapon_attach::Mounted m;	// P15de.1: the Scout and the AUG A3 zoom through a mounted optic
+		m.item[0] = optic;
+		w.SetAttachments( m );
+	}
 	char msg[160];
 	snprintf( msg, sizeof( msg ), "%s: FOV 0, no resume -> not aiming scoped, %s (deploy ext 'bow' ignored)", name, hip );
 	Check( w.m_iId == weaponId && !w.IsAimingScoped() && !strcmp( w.PlayerAnimExtension( "bow" ), hip ), msg );
@@ -183,9 +189,9 @@ template<class T> void CheckScoped( const char *name, int weaponId, float zoomFo
 
 void TestScopedAim( void )
 {
-	CheckScoped<CScoutWeaponContext>( "Scout", WEAPON_SCOUT, 40.0f );	// P15dd.3: the AWP has no scope of its own (its ACOG zoom is in the scope self-test)
+	CheckScoped<CScoutWeaponContext>( "Scout + 8x", WEAPON_SCOUT, 40.0f, "ak47", tf_weapon_attach::ItemId::Scope8x );	// P15dd.3: the AWP has no scope of its own (its ACOG zoom is in the scope self-test)
 	CheckScoped<CAR10WeaponContext>( "AR-10", WEAPON_AR10, 55.0f );
-	CheckScoped<CAugA3WeaponContext>( "AUG", WEAPON_AUGA3, 55.0f, "carbine" );
+	CheckScoped<CAugA3WeaponContext>( "AUG + ACOG", WEAPON_AUGA3, 55.0f, "carbine", tf_weapon_attach::ItemId::Acog );
 	{
 		State st = State();
 		st.fov = 40.0f;
@@ -978,6 +984,11 @@ void TestDevHold( void )
 	Check( GetDevHold() == nullptr, "SetDevHold( nullptr ): no row" );
 	State st = State();
 	CAugA3WeaponContext aug( std::make_unique<CClientWeaponLayerImpl>( st ));
+	{
+		tf_weapon_attach::Mounted m;	// P15de.1: the AUG A3 zooms through its ACOG
+		m.item[0] = tf_weapon_attach::ItemId::Acog;
+		aug.SetAttachments( m );
+	}
 	Check( !strcmp( aug.PlayerAnimExtension( "bow" ), "carbine" ), "TestDevHold: AUG with no override -> carbine (P14x phase 2)" );
 	DevHold hybrid = {};
 	hybrid.weaponId = WEAPON_AUGA3;

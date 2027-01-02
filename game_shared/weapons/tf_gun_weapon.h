@@ -95,8 +95,8 @@ public:
 	void SetAttachments( const tf_weapon_attach::Mounted &m ) { m_attach = m; }
 	tf_weapon_attach::ItemId ScopeItem() const { return m_attach.item[(int)tf_weapon_attach::SlotKind::Scope]; }
 
-	// ---- P15db.5 (V9, V10): a mounted scope (the ACOG) zooms exactly like the AUG A3's scope (tf_scope::ScopeFor gives the AUG A3's row), and its weight slows the gun while it is in hand ----
-	const tf_scope::ScopeDef *MountedScope() const;	// the scope row of the mounted item; nullptr for a plain gun and for a gun with a scope of its own (a scoped weapon never takes an item)
+	// ---- P15db.5 (V9, V10) / P15de.1: a mounted optic (the ACOG, the 8x) zooms by its own tf_scope item row, and its weight slows the gun while it is in hand ----
+	const tf_scope::ScopeDef *MountedScope() const;	// the scope row of the mounted item (P15de.1: the ACOG's or the 8x's own row); nullptr for a plain gun and for a gun with a scope of its own (the AR-10, the Dragunov: they take no item)
 	bool CanZoomNow() const;			// P15dd.3: the gun has a scope row of its own or a mounted scope (a Default AWP has neither): what a bot asks before it waits for a zoom
 	bool IsMountZoomed() const;			// MountedScope() && the player's FOV is a zoomed one
 	bool MountedScopeSecondary();			// the six guns' SecondaryAttack: one zoom level toggle (AC1); false = nothing (AC2, a plain gun)

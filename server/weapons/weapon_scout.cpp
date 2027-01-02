@@ -40,8 +40,7 @@ void CScout::Precache( void )
 	PRECACHE_MODEL( TF_AMMO_SHELL( SCOUT_AMMO ));	// the big rifle shell the client event ejects
 
 	PRECACHE_SOUND( TF_WEAPON_FIRE_SOUND( SCOUT_CODE ));
-	if( const tf_scope::ScopeDef *scope = tf_scope::GetScope( WEAPON_SCOUT ))
-		PRECACHE_SOUND( scope->zoomSound );	// P12q: the scopezoom click comes from the row
+	// P15de.1: no built-in scope any more; the optics' zoom clicks are precached by tf_attach_server::PrecacheModels
 	PRECACHE_SOUND( TF_WEAPON_SOUND( SCOUT_CODE, "dryfire" ));
 	// sounds the model itself plays (baked into the human's model events, kept under their baked names)
 	PRECACHE_SOUND( "weapons/scout_boltopen.wav" );

@@ -3,8 +3,10 @@ aug_a3.h - Tactical Force P12r: the AUG weapon context (CS 1.6 AUG handling; Sem
 P15w (human, 2026-12-04): the AUG A2 was replaced by the AUG A1. P15ca.1 (human, 2026-12-17): the AUG A1 is replaced by the AUG A3 (class weapon_aug, code aug-a3, the human's right-handed
 CS:GO conversion model on the named 11-animation set; it carries the P15bu.1 view-model block, fov 74).
 Primary slot (key 1), 30 round magazine of 5.56 NATO (a tf_ammo type) plus a chambered round (a tactical reload gives 30 + 1). The secondary attack
-toggles ONE zoom level (FOV 55, CS AUG); the scope overlay, blur, hidden view model and hidden crosshairs are the AWP's (CScopedWeaponContext, tf_scope row).
-A shot keeps the zoom (CS keeps it through full-auto fire); the dynamic crosshair is shown while not zoomed (marksman rifle class).
+toggled ONE zoom level (FOV 55, CS AUG) through its own scope until P15de.1 (human 2027-01-02): the AUG A3 has NO built-in scope any more (the designer removed
+the ACOG bodygroup); a bare AUG A3 cannot zoom (the right button does nothing). It takes either optic (CScopedWeaponContext through the mounted item): the ACOG
+(FOV 55, the old AUG overlay and click) or the 8x (FOV 40, the Scout reticle). A shot keeps the zoom with either optic (CS keeps it through full-auto fire, Q3);
+the accuracy is the AUG's own (the firing mode picks it) with or without an optic; the dynamic crosshair is shown while not zoomed.
 Values: [RGD] ReGameDLL_CS 1f16a7f25c14225931f8df1abc51f68d18ded839 wpn_aug.cpp / weapons.h / weapontype.h / weapons.cpp (cited per value);
 [human] marks Tactical Force decisions (architecture-design.md of P12r).
 

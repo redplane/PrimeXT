@@ -117,7 +117,7 @@ void CAugA3WeaponContext::PrimaryAttack()
 	// the CS spread ignores the zoom: the firing mode picks the cone (Semi and Full-Auto have the same one, tf_accuracy kAugA3)
 	const bool zoomed = IsZoomed();
 	const float flSpread = ConsumeShotSpread( tf_accuracy::ModeForTrigger( *AccuracyProfile(), GetTriggerMode()));
-	ScopedShot();	// no-op for this row (resumeAfterShot false): a shot keeps the zoom, OQ-R4
+	ScopedShot();	// no-op on the AUG A3 (P15de.1: ResumesAfterShot is false with either optic): a shot keeps the zoom, OQ-R4, Q3
 
 	SetClip( Clip() - 1 );
 	const float shotGap = auga3::ShotCycle( zoomed, RateOfFire());	// P15x: 60 / RPM once picked (zoom does not matter), else the CS cycle

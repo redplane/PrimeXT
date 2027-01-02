@@ -22,25 +22,30 @@ namespace
 {
 // weaponId, zoomFov, hideViewModelZoomed, resumeAfterShot, blurTapPx, zoomSelectsTier, reticleSprite, zoomSound
 const ScopeDef kScopes[] = {
-	// P15dd.3: the AWP has no scope row (the Default AWP cannot zoom); its ACOG takes the AUG A3 row through tf_weapon_attach::ScopeLikeWeaponId
-	// AUG A3 (P12r): FOV 55 ([RGD] wpn_aug.cpp:72); no drop-and-resume after a shot (CS keeps the zoom through
-	// full-auto fire, OQ-R4); the CS spread ignores the zoom, so the accuracy tier does not follow it (the firing mode picks it)
-	{ WEAPON_AUGA3, AUGA3_ZOOM_FOV, true, false, 1.5f, false, "sprites/" TF_WEAPON_SPRITE( AUGA3_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AUGA3_CODE, "zoom" ) },
+	// P15dd.3: the AWP has no scope row (the Default AWP cannot zoom). P15de.1: nor the AUG A3 and the Scout (the designer removed their scopes): their old
+	// rows are now the rows of the two optics (kItemScopes below), byte-identical
 	// AR-10 (P12s): FOV 40 (the AWP's single level, OQ-S5); view model hidden zoomed; no drop-and-resume after a shot (the CS SG550 keeps the zoom, OQ-S6);
 	// the zoom picks the accuracy tier (CS adds 0.025 unscoped)
 	{ WEAPON_AR10, AR10_ZOOM_FOV, true, false, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( AR10_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AR10_CODE, "zoom" ) },
 	// Dragunov (P13d): as the AR-10 (FOV 40, one level, OQ-D3): view model hidden zoomed, a shot keeps the zoom (the CS G3SG1), the zoom picks the accuracy tier
 	{ WEAPON_DRAGUNOV, DRAGUNOV_ZOOM_FOV, true, false, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( DRAGUNOV_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( DRAGUNOV_CODE, "zoom" ) },
-	// Scout (P15ap): the AWP's row with the Scout's FOV, reticle and click: CS 40 / 15 reduced to one level (as the AWP), the drop and resume of a bolt action
-	{ WEAPON_SCOUT, SCOUT_ZOOM_FOV, true, true, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( SCOUT_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( SCOUT_CODE, "zoom" ) },
 #ifdef TF_DEV_TESTS
 	// P15ae: weapon_meter zooms exactly like the AR-10 (the same FOV, overlay and click sound; the AR-10's scope code is reused, this row only names the weapon)
 	{ WEAPON_TF_METER, AR10_ZOOM_FOV, true, false, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( AR10_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AR10_CODE, "zoom" ) },
 #endif
 };
 
-// P15dd.3: guns with no scope row whose mounted scope selects the accuracy tier
-const int kMountedTierFollowsZoom[] = { WEAPON_AWP };
+// P15de.1: the optics' own zoom rows (R1, R2). zoomSelectsTier is false on both: an optic never picks the accuracy tier, the gun does (kBoltActionMounts)
+struct ItemScopeDef { tf_weapon_attach::ItemId item; ScopeDef row; };
+const ItemScopeDef kItemScopes[] = {
+	// the ACOG (R1): today's zoom exactly, the old AUG A3 row: FOV 55 ([RGD] wpn_aug.cpp:72), view model hidden, a shot keeps the zoom, the AUG A3 overlay and click
+	{ tf_weapon_attach::ItemId::Acog, { 0, AUGA3_ZOOM_FOV, true, false, 1.5f, false, "sprites/" TF_WEAPON_SPRITE( AUGA3_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AUGA3_CODE, "zoom" ) } },
+	// the 8x (R2): the old Scout row: FOV 40, view model hidden, the bolt-action drop and resume (honoured only on kBoltActionMounts), the Scout reticle and click
+	{ tf_weapon_attach::ItemId::Scope8x, { 0, SCOUT_ZOOM_FOV, true, true, 1.5f, false, "sprites/" TF_WEAPON_SPRITE( SCOUT_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( SCOUT_CODE, "zoom" ) } },
+};
+
+// P15dd.3 / P15de.1: the bolt actions with no scope row: their mounted optic selects the accuracy tier (zoomed / not zoomed) and the 8x drops and resumes after a shot
+const int kBoltActionMounts[] = { WEAPON_AWP, WEAPON_SCOUT };
 
 #ifdef TF_DEV_TESTS
 const int kMaxOverrides = 4;
@@ -92,26 +97,45 @@ const ScopeDef *GetScope( int weaponId )
 	return nullptr;
 }
 
+bool IsBoltActionMount( int weaponId )
+{
+	for( int id : kBoltActionMounts )
+		if( id == weaponId )
+			return true;
+	return false;
+}
+
+const ScopeDef *ItemScope( tf_weapon_attach::ItemId item )
+{
+	for( const ItemScopeDef &s : kItemScopes )
+		if( s.item == item && item != tf_weapon_attach::ItemId::None )
+			return &s.row;
+	return nullptr;
+}
+
 const ScopeDef *ScopeFor( int weaponId, tf_weapon_attach::ItemId item )
 {
 	if( const ScopeDef *own = GetScope( weaponId ))
 		return own;
-	if( item == tf_weapon_attach::ItemId::None )
-		return nullptr;
-	return GetScope( tf_weapon_attach::ScopeLikeWeaponId( item ));
+	return ItemScope( item );
 }
 
 bool TierFollowsZoom( int weaponId, tf_weapon_attach::ItemId item )
 {
+	(void)item;	// P15de.1 (R3): the optic never decides; a bolt action follows the zoom with either optic, every other gun keeps its firing mode
 	if( const ScopeDef *own = GetScope( weaponId ))
 		return own->zoomSelectsTier;
-	for( int id : kMountedTierFollowsZoom )
-		if( id == weaponId )
-			return true;	// P15dd.3: the AWP's mounted scope picks its accuracy tier (zoomed 85 %, not zoomed 75 %)
-	if( item == tf_weapon_attach::ItemId::None )
-		return false;
-	const ScopeDef *like = GetScope( tf_weapon_attach::ScopeLikeWeaponId( item ));
-	return like && like->zoomSelectsTier;
+	return IsBoltActionMount( weaponId );	// the AWP (zoomed 85 %, not zoomed 75 %) and the Scout (today's scoped / unscoped tiers)
+}
+
+bool ResumesAfterShot( int weaponId, tf_weapon_attach::ItemId item )
+{
+	if( const ScopeDef *own = GetScope( weaponId ))
+		return own->resumeAfterShot;
+	if( !IsBoltActionMount( weaponId ))
+		return false;	// P15de.1 (Q3, R2): the AUG A3 and every other gun keep the zoom while firing, with either optic
+	const ScopeDef *row = ItemScope( item );
+	return row && row->resumeAfterShot;	// the 8x on the Scout or the AWP: drop and resume; the ACOG: keeps the zoom
 }
 
 tf_accuracy::FireMode AccuracyModeFor( int weaponId, tf_weapon_attach::ItemId item, bool secondaryHeld, bool zoomed )

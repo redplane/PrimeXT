@@ -781,7 +781,7 @@ static CBasePlayer *TestClientArg( int argIndex )
 	return (CBasePlayer *)CBaseEntity::Instance( pent );
 }
 
-// tf_test_give <client#> <classname> [acog]: P15db.1: with acog the gun is given and the ACOG mounted on it (refused and logged when the class does not take it)
+// tf_test_give <client#> <classname> [acog|8x]: P15db.1 / P15de.1: with an optic token the gun is given and that optic mounted on it (refused and logged when the class does not take it)
 static void Cmd_TestGive_f( void )
 {
 	if ( CMD_ARGC() < 3 )

@@ -16,8 +16,11 @@ namespace
 {
 const Item kItems[] = {
 	{ ItemId::Acog, SlotKind::Scope, 'a', "acog", "ACOG", 0, 0.45f, "models/weapons/acog/v_acog.mdl", "models/weapons/acog/p_acog.mdl", "scope_mount" },
+	// P15de.1 (human 2027-01-02): the 8x, the Scout's old scope taken off its model (the designer's build_8x_scope); 0 points, 0.3 kg (Q4)
+	{ ItemId::Scope8x, SlotKind::Scope, 'b', "8x", "8x", 0, 0.30f, "models/weapons/8x_scope/v_8x_scope.mdl", "models/weapons/8x_scope/p_8x_scope.mdl", "scope_mount" },
 };
 
+// P15de.1 (Q1, Q2): the 9 scope-capable guns take both optics
 const Support kSupport[] = {
 	{ "weapon_mp5navy", ItemId::Acog },
 	{ "weapon_mp7",     ItemId::Acog },
@@ -25,7 +28,18 @@ const Support kSupport[] = {
 	{ "weapon_galil",   ItemId::Acog },
 	{ "weapon_m4a1",    ItemId::Acog },
 	{ "weapon_sg552",   ItemId::Acog },
-	{ "weapon_awp",     ItemId::Acog },	// P15dd.3: the seventh ACOG gun
+	{ "weapon_awp",     ItemId::Acog },	// P15dd.3
+	{ "weapon_aug",     ItemId::Acog },	// P15de.1: the AUG A3 has no built-in scope
+	{ "weapon_scout",   ItemId::Acog },	// P15de.1: the Scout has no built-in scope
+	{ "weapon_mp5navy", ItemId::Scope8x },
+	{ "weapon_mp7",     ItemId::Scope8x },
+	{ "weapon_tmp",     ItemId::Scope8x },
+	{ "weapon_galil",   ItemId::Scope8x },
+	{ "weapon_m4a1",    ItemId::Scope8x },
+	{ "weapon_sg552",   ItemId::Scope8x },
+	{ "weapon_awp",     ItemId::Scope8x },
+	{ "weapon_aug",     ItemId::Scope8x },
+	{ "weapon_scout",   ItemId::Scope8x },
 };
 }
 

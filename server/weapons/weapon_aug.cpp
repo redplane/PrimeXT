@@ -40,8 +40,7 @@ void CAug::Precache( void )
 	PRECACHE_MODEL( TF_AMMO_SHELL( "556nato" ));	// the rifle shell the client event ejects
 
 	PRECACHE_SOUND( TF_WEAPON_FIRE_SOUND( AUGA3_CODE ));
-	if( const tf_scope::ScopeDef *scope = tf_scope::GetScope( WEAPON_AUGA3 ))
-		PRECACHE_SOUND( scope->zoomSound );	// P12q: the scopezoom click comes from the row
+	// P15de.1: no built-in scope any more; the optics' zoom clicks are precached by tf_attach_server::PrecacheModels
 	PRECACHE_SOUND( TF_WEAPON_SOUND( AUGA3_CODE, "dryfire" ));
 	// P15ca.1: sounds the AUG A3 v_ model plays from its baked paths (draw, draw_initial, reload, reload_empty), installed under the download's names
 	PRECACHE_SOUND( "weapons/aug-a3/aug_draw.wav" );

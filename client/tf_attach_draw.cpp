@@ -1,5 +1,5 @@
 /*
-tf_attach_draw.cpp - Tactical Force P15db.4: see tf_attach_draw.h
+tf_attach_draw.cpp - Tactical Force P15db.4 / P15de.1: see tf_attach_draw.h
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -43,6 +43,7 @@ struct Slot
 	const cl_entity_t *parent;
 	const cl_entity_t *player;
 	int weaponId;
+	tf_weapon_attach::ItemId item;	// P15de.1
 };
 Slot g_hand[kSlots], g_back[kSlots], g_floor[kFloors], g_view;
 
@@ -53,7 +54,9 @@ struct FloorNote { const cl_entity_t *ent; int weaponId; tf_weapon_attach::ItemI
 FloorNote g_floorNotes[kNotes];
 int g_floorNoteCount;
 
-model_t *g_viewModel, *g_playerModel;	// models/weapons/acog/v_acog.mdl, p_acog.mdl (the server's precache list)
+// P15de.1: one model pair per optic (item code): models/weapons/acog/{v,p}_acog.mdl, models/weapons/8x_scope/{v,p}_8x_scope.mdl (the server's precache list)
+constexpr int kItemSlots = tf_weapon_attach::kMaxItemCode + 1;
+model_t *g_viewModel[kItemSlots], *g_playerModel[kItemSlots];
 double g_nextModelTry;
 
 struct MountEntry { model_t *model; int bone; };
@@ -70,7 +73,24 @@ tf_weapon_attach::ItemId g_itemById[64];
 double g_predictedTime = -100.0;
 
 #ifdef TF_DEV_TESTS
-cvar_t *g_pDevId, *g_pDevRow, *g_pDevOfs, *g_pDevAng, *g_pDevForce, *g_pDevDebug;
+cvar_t *g_pDevId, *g_pDevRow, *g_pDevOfs, *g_pDevAng, *g_pDevForce, *g_pDevDebug, *g_pDevItem, *g_pDevScale;
+
+// P15de.1: tf_dev_attach_force <item code> (1 = ACOG, 2 = 8x; 0 = off): the optic the weapon in hand shows whatever the server says
+tf_weapon_attach::ItemId DevForcedItem( void )
+{
+	if( !g_pDevForce || g_pDevForce->value == 0.0f ) return tf_weapon_attach::ItemId::None;
+	const tf_weapon_attach::Item *it = tf_weapon_attach::FindItem( (tf_weapon_attach::ItemId)(int)g_pDevForce->value );
+	return it ? it->id : tf_weapon_attach::ItemId::Acog;
+}
+
+// P15de.1: tf_dev_attach_item <token|code>: the optic whose row is tuned (default acog)
+tf_weapon_attach::ItemId DevItem( void )
+{
+	if( !g_pDevItem || !g_pDevItem->string[0] ) return tf_weapon_attach::ItemId::Acog;
+	if( const tf_weapon_attach::Item *it = tf_weapon_attach::FindItemByToken( g_pDevItem->string )) return it->id;
+	if( const tf_weapon_attach::Item *it = tf_weapon_attach::FindItem( (tf_weapon_attach::ItemId)atoi( g_pDevItem->string ))) return it->id;
+	return tf_weapon_attach::ItemId::Acog;
+}
 #endif
 
 void ClearSlot( Slot &s )
@@ -85,7 +105,7 @@ void ClearAll( void )
 	for( int i = 0; i < kFloors; i++ ) ClearSlot( g_floor[i] );
 	ClearSlot( g_view );
 	g_backNoteCount = g_floorNoteCount = 0;
-	g_viewModel = g_playerModel = nullptr;
+	for( int k = 0; k < kItemSlots; k++ ) g_viewModel[k] = g_playerModel[k] = nullptr;
 	g_nextModelTry = 0.0;
 	g_mountCount = 0;
 	g_idCount = 0;
@@ -103,26 +123,43 @@ const Slot *SlotOf( const cl_entity_t *e )
 	return nullptr;
 }
 
-// the acog models of the server's precache list; tried again every 2 s while missing
+// the optics' models of the server's precache list; tried again every 2 s while one is missing
 void EnsureModels( void )
 {
-	if( g_viewModel && g_playerModel ) return;
+	bool all = true;
+	for( int i = 0; i < tf_weapon_attach::ItemCount(); i++ )
+	{
+		const int c = (int)tf_weapon_attach::ItemAt( i ).id;
+		all = all && c > 0 && c < kItemSlots && g_viewModel[c] && g_playerModel[c];
+	}
+	if( all ) return;
 	const double now = gEngfuncs.GetClientTime();
 	if( now < g_nextModelTry ) return;
 	g_nextModelTry = now + 2.0;
-	const tf_weapon_attach::Item *it = tf_weapon_attach::FindItem( tf_weapon_attach::ItemId::Acog );
-	if( !it ) return;
-	int idx = 0;
-	if( !g_viewModel )
+	for( int i = 0; i < tf_weapon_attach::ItemCount(); i++ )
 	{
-		model_t *m = gEngfuncs.CL_LoadModel( it->viewModel, &idx );
-		if( m && idx > 0 && m->type == mod_studio ) g_viewModel = m;
+		const tf_weapon_attach::Item &it = tf_weapon_attach::ItemAt( i );
+		const int c = (int)it.id;
+		if( c <= 0 || c >= kItemSlots ) continue;
+		int idx = 0;
+		if( !g_viewModel[c] )
+		{
+			model_t *m = gEngfuncs.CL_LoadModel( it.viewModel, &idx );
+			if( m && idx > 0 && m->type == mod_studio ) g_viewModel[c] = m;
+		}
+		if( !g_playerModel[c] )
+		{
+			model_t *m = gEngfuncs.CL_LoadModel( it.playerModel, &idx );
+			if( m && idx > 0 && m->type == mod_studio ) g_playerModel[c] = m;
+		}
 	}
-	if( !g_playerModel )
-	{
-		model_t *m = gEngfuncs.CL_LoadModel( it->playerModel, &idx );
-		if( m && idx > 0 && m->type == mod_studio ) g_playerModel = m;
-	}
+}
+
+model_t *ModelOf( tf_weapon_attach::ItemId item, bool view )
+{
+	const int c = (int)item;
+	if( c <= 0 || c >= kItemSlots ) return nullptr;
+	return view ? g_viewModel[c] : g_playerModel[c];
 }
 
 // copies the look of the parent: the attachment is lit and faded as its gun (AC7); a camera-only render code hides it
@@ -137,7 +174,7 @@ bool CopyLook( cl_entity_t *e, const cl_entity_t *src )
 	return true;
 }
 
-void Prepare( Slot &s, int kind, model_t *mod, const cl_entity_t *parent, const cl_entity_t *player, int weaponId, const cl_entity_t *look )
+void Prepare( Slot &s, int kind, model_t *mod, const cl_entity_t *parent, const cl_entity_t *player, int weaponId, tf_weapon_attach::ItemId item, const cl_entity_t *look )
 {
 	cl_entity_t *e = &s.ent;
 	const int handle = e->modelhandle;
@@ -146,6 +183,7 @@ void Prepare( Slot &s, int kind, model_t *mod, const cl_entity_t *parent, const 
 	s.parent = parent;
 	s.player = player;
 	s.weaponId = weaponId;
+	s.item = item;
 	e->index = 0;
 	e->player = false;
 	e->model = mod;
@@ -176,19 +214,25 @@ bool Dev3( const cvar_t *cv, float v[3] )
 
 bool DevRowIsView( void ) { return !g_pDevRow || strcmp( g_pDevRow->string, "player" ) != 0; }
 
-void EffectiveFit( int weaponId, bool view, float o[3], float a[3] )
+void EffectiveFit( int weaponId, tf_weapon_attach::ItemId item, bool view, float o[3], float a[3], float *scale )
 {
-	const tf_attach_fit::Row *r = tf_attach_fit::RowFor( weaponId );
+	const tf_attach_fit::Row *r = tf_attach_fit::RowFor( weaponId, item );
 	for( int k = 0; k < 3; k++ )
 	{
 		o[k] = r ? ( view ? r->viewOrigin[k] : r->playerOrigin[k] ) : 0.0f;
 		a[k] = r ? ( view ? r->viewAngles[k] : r->playerAngles[k] ) : 0.0f;
 	}
-	if( g_pDevId && (int)g_pDevId->value == weaponId && weaponId > 0 && view == DevRowIsView())
+	*scale = r ? ( view ? r->viewScale : r->playerScale ) : 1.0f;
+	if( g_pDevId && (int)g_pDevId->value == weaponId && weaponId > 0 && view == DevRowIsView() && item == DevItem())
 	{
 		float v[3];
 		if( Dev3( g_pDevOfs, v )) for( int k = 0; k < 3; k++ ) o[k] = v[k];
 		if( Dev3( g_pDevAng, v )) for( int k = 0; k < 3; k++ ) a[k] = v[k];
+		if( g_pDevScale && g_pDevScale->string[0] )
+		{
+			const float f = (float)atof( g_pDevScale->string );
+			if( f >= tf_attach_fit::kMinScale && f <= tf_attach_fit::kMaxScale ) *scale = f;
+		}
 	}
 }
 
@@ -220,20 +264,22 @@ void PrintCmd_f( void )
 {
 	const int id = g_pDevId ? (int)g_pDevId->value : 0;
 	const tf_weapon_registry::WeaponEntry *w = tf_weapon_registry::FindById( id );
-	if( !w || !tf_weapon_attach::Supports( w->classname, tf_weapon_attach::ItemId::Acog ))
+	const tf_weapon_attach::ItemId item = DevItem();
+	const tf_weapon_attach::Item *itRow = tf_weapon_attach::FindItem( item );
+	if( !w || !itRow || !tf_weapon_attach::Supports( w->classname, item ))
 	{
-		gEngfuncs.Con_Printf( "tf_dev_attach_print: set tf_dev_attach_id to the id of a gun that takes the ACOG first\n" );
+		gEngfuncs.Con_Printf( "tf_dev_attach_print: set tf_dev_attach_id to the id of a gun that takes the optic of tf_dev_attach_item first\n" );
 		return;
 	}
 	const bool view = DevRowIsView();
-	float o[3], a[3];
-	EffectiveFit( id, view, o, a );
-	gEngfuncs.Con_Printf( "TFATTACH fit %s %s origin=[%.1f, %.1f, %.1f] angles=[%.1f, %.1f, %.1f]\n", w->classname, view ? "view" : "player", o[0], o[1], o[2], a[0], a[1], a[2] );
+	float o[3], a[3], sc = 1.0f;
+	EffectiveFit( id, item, view, o, a, &sc );
+	gEngfuncs.Con_Printf( "TFATTACH fit %s %s %s origin=[%.3f, %.3f, %.3f] angles=[%.1f, %.1f, %.1f] scale=%.3f\n", w->classname, itRow->token, view ? "view" : "player", o[0], o[1], o[2], a[0], a[1], a[2], sc );
 	for( int i = 1; i < gEngfuncs.Cmd_Argc(); i++ )
 		if( !strcmp( gEngfuncs.Cmd_Argv( i ), "save" ))
 		{
 			char path[260];
-			if( tf_weapon_data::SaveMountRow( w->classname, view ? "view" : "player", o, a, path, sizeof( path )))
+			if( tf_weapon_data::SaveMountRow( w->classname, itRow->token, view ? "view" : "player", o, a, sc, path, sizeof( path )))
 			{
 				tf_weapon_data::LoadAllMounts( true, nullptr, 0 );
 				gEngfuncs.Con_Printf( "TFDATA saved %s (copy it to content/tactical-force/data/weapons/ to commit)\n", path );
@@ -252,7 +298,9 @@ void TF_Attach_Init( void )
 	g_pDevRow = gEngfuncs.pfnRegisterVariable( "tf_dev_attach_row", "view", FCVAR_CLIENTDLL );	// view or player
 	g_pDevOfs = gEngfuncs.pfnRegisterVariable( "tf_dev_attach_ofs", "", FCVAR_CLIENTDLL );		// "x y z" override of the tuned row's origin
 	g_pDevAng = gEngfuncs.pfnRegisterVariable( "tf_dev_attach_ang", "", FCVAR_CLIENTDLL );		// "p y r" override of its angles
-	g_pDevForce = gEngfuncs.pfnRegisterVariable( "tf_dev_attach_force", "0", FCVAR_CLIENTDLL );	// 1 = the weapon in hand shows the ACOG whatever the server says (a model without the bone logs TFATTACH nobone once)
+	g_pDevForce = gEngfuncs.pfnRegisterVariable( "tf_dev_attach_force", "0", FCVAR_CLIENTDLL );	// an item code (1 = ACOG, 2 = 8x): the weapon in hand shows that optic whatever the server says (a model without the bone logs TFATTACH nobone once)
+	g_pDevItem = gEngfuncs.pfnRegisterVariable( "tf_dev_attach_item", "acog", FCVAR_CLIENTDLL );	// P15de.1: the optic whose row is tuned and printed (acog, 8x)
+	g_pDevScale = gEngfuncs.pfnRegisterVariable( "tf_dev_attach_scale", "", FCVAR_CLIENTDLL );	// P15de.1: override of the tuned row's scale (0.05..4)
 	g_pDevDebug = gEngfuncs.pfnRegisterVariable( "tf_dev_attach_debug", "0", FCVAR_CLIENTDLL );	// 1 = TFATTACH skip lines: why an attachment entity was not drawn
 	gEngfuncs.pfnAddCommand( "tf_dev_attach_print", PrintCmd_f );
 	gEngfuncs.pfnAddCommand( "tf_dev_attach_fps", FpsCmd_f );
@@ -303,6 +351,7 @@ bool TF_Attach_Info( const cl_entity_t *e, TfAttachInfo &out )
 	out.parent = s->parent;
 	out.player = s->player;
 	out.weaponId = s->weaponId;
+	out.item = s->item;
 	return true;
 }
 
@@ -314,7 +363,7 @@ int TF_Attach_MountBone( model_t *m )
 	int bone = -1;
 	const studiohdr_t *hdr = (const studiohdr_t *)IEngineStudio.Mod_Extradata( m );
 	if( !hdr ) return -1;	// not loaded yet: ask again
-	const tf_weapon_attach::Item *it = tf_weapon_attach::FindItem( tf_weapon_attach::ItemId::Acog );
+	const tf_weapon_attach::Item *it = tf_weapon_attach::ItemCount() > 0 ? &tf_weapon_attach::ItemAt( 0 ) : nullptr;	// every Scope item mounts on scope_mount
 	const char *want = it && it->mountBone ? it->mountBone : "scope_mount";
 	const mstudiobone_t *bones = (const mstudiobone_t *)( (const byte *)hdr + hdr->boneindex );
 	for( int i = 0; i < hdr->numbones; i++ )
@@ -330,23 +379,29 @@ int TF_Attach_MountBone( model_t *m )
 	return bone;
 }
 
-void TF_Attach_Fit( const cl_entity_t *e, float origin[3], float angles[3] )
+void TF_Attach_Fit( const cl_entity_t *e, float origin[3], float angles[3], float *scale )
 {
 	const Slot *s = SlotOf( e );
 	for( int k = 0; k < 3; k++ ) { origin[k] = 0.0f; angles[k] = 0.0f; }
+	if( scale ) *scale = 1.0f;
 	if( !s ) return;
 	const bool view = s->kind == TF_ATTACH_VIEW;
+	float sc = 1.0f;
 #ifdef TF_DEV_TESTS
-	EffectiveFit( s->weaponId, view, origin, angles );
+	EffectiveFit( s->weaponId, s->item, view, origin, angles, &sc );
 #else
-	const tf_attach_fit::Row *r = tf_attach_fit::RowFor( s->weaponId );
-	if( !r ) return;
-	for( int k = 0; k < 3; k++ )
+	const tf_attach_fit::Row *r = tf_attach_fit::RowFor( s->weaponId, s->item );
+	if( r )
 	{
-		origin[k] = view ? r->viewOrigin[k] : r->playerOrigin[k];
-		angles[k] = view ? r->viewAngles[k] : r->playerAngles[k];
+		for( int k = 0; k < 3; k++ )
+		{
+			origin[k] = view ? r->viewOrigin[k] : r->playerOrigin[k];
+			angles[k] = view ? r->viewAngles[k] : r->playerAngles[k];
+		}
+		sc = view ? r->viewScale : r->playerScale;
 	}
 #endif
+	if( scale ) *scale = sc;
 }
 
 namespace tf_attach_client
@@ -399,8 +454,8 @@ void NotePredictedWeapon( int weaponId, tf_weapon_attach::ItemId item )
 tf_weapon_attach::ItemId ViewItemFor( int weaponId )
 {
 #ifdef TF_DEV_TESTS
-	if( g_pDevForce && g_pDevForce->value != 0.0f )
-		return tf_weapon_attach::ItemId::Acog;
+	if( DevForcedItem() != tf_weapon_attach::ItemId::None )
+		return DevForcedItem();
 #endif
 	int killcamItem = 0;
 	if( tf_killcam_client::Active())
@@ -415,8 +470,8 @@ tf_weapon_attach::ItemId ViewItemFor( int weaponId )
 tf_weapon_attach::ItemId ViewItem( void )
 {
 #ifdef TF_DEV_TESTS
-	if( g_pDevForce && g_pDevForce->value != 0.0f )
-		return tf_weapon_attach::ItemId::Acog;
+	if( DevForcedItem() != tf_weapon_attach::ItemId::None )
+		return DevForcedItem();
 #endif
 	int killcamItem = 0;
 	if( tf_killcam_client::Active())
@@ -453,10 +508,12 @@ cl_entity_t *TF_Attach_ViewEntity( const cl_entity_t *view )
 {
 	if( !view || !view->model || view->model->type != mod_studio ) return nullptr;
 	const int wid = tf_attach_client::WeaponIdForModel( view->model, true );
-	if( tf_attach_client::ViewItemFor( wid ) == tf_weapon_attach::ItemId::None ) return nullptr;
+	const tf_weapon_attach::ItemId item = tf_attach_client::ViewItemFor( wid );
+	if( item == tf_weapon_attach::ItemId::None ) return nullptr;
 	EnsureModels();
-	if( !g_viewModel || TF_Attach_MountBone( view->model ) < 0 ) return nullptr;
-	Prepare( g_view, TF_ATTACH_VIEW, g_viewModel, nullptr, nullptr, wid, view );
+	model_t *optic = ModelOf( item, true );
+	if( !optic || TF_Attach_MountBone( view->model ) < 0 ) return nullptr;
+	Prepare( g_view, TF_ATTACH_VIEW, optic, nullptr, nullptr, wid, item, view );
 	cl_entity_t *e = &g_view.ent;
 	e->curstate.effects = 0;
 	e->curstate.rendermode = view->curstate.rendermode;
@@ -475,7 +532,6 @@ void TF_Attach_CreateEntities( void )
 	FpsTick();
 #endif
 	EnsureModels();
-	if( !g_playerModel ) return;
 
 	cl_entity_t *local = gEngfuncs.GetLocalPlayer();
 	if( !local ) return;
@@ -490,14 +546,14 @@ void TF_Attach_CreateEntities( void )
 			continue;
 		tf_weapon_attach::ItemId item = tf_attach_net::HandOf( pl->curstate.iuser4 );
 #ifdef TF_DEV_TESTS
-		if( g_pDevForce && g_pDevForce->value != 0.0f && i == local->index ) item = tf_weapon_attach::ItemId::Acog;
+		if( DevForcedItem() != tf_weapon_attach::ItemId::None && i == local->index ) item = DevForcedItem();
 #endif
-		if( item == tf_weapon_attach::ItemId::None ) continue;
+		if( item == tf_weapon_attach::ItemId::None || !ModelOf( item, false )) continue;
 		model_t *gun = IEngineStudio.GetModelByIndex( pl->curstate.weaponmodel );
 		if( !gun || gun->type != mod_studio ) continue;
 		if( TF_Attach_MountBone( gun ) < 0 ) continue;
 		Slot &s = g_hand[i];
-		Prepare( s, TF_ATTACH_HAND, g_playerModel, pl, pl, tf_attach_client::WeaponIdForModel( gun, false ), pl );
+		Prepare( s, TF_ATTACH_HAND, ModelOf( item, false ), pl, pl, tf_attach_client::WeaponIdForModel( gun, false ), item, pl );
 		if( !CopyLook( &s.ent, pl )) continue;
 		gEngfuncs.CL_CreateVisibleEntity( ET_NORMAL, &s.ent );
 	}
@@ -507,13 +563,14 @@ void TF_Attach_CreateEntities( void )
 	{
 		const BackNote &b = g_backNotes[n];
 		const cl_entity_t *pl = b.player;
-		if( tf_attach_net::BackOf( pl->curstate.iuser4 ) == tf_weapon_attach::ItemId::None ) { TF_ATTACH_SKIP( TF_ATTACH_BACK, "no-item-in-state" ); continue; }
+		const tf_weapon_attach::ItemId backItem = tf_attach_net::BackOf( pl->curstate.iuser4 );
+		if( backItem == tf_weapon_attach::ItemId::None || !ModelOf( backItem, false )) { TF_ATTACH_SKIP( TF_ATTACH_BACK, "no-item-in-state" ); continue; }
 		if( !b.ent->model || TF_Attach_MountBone( b.ent->model ) < 0 ) { TF_ATTACH_SKIP( TF_ATTACH_BACK, "no-bone-on-back-model" ); continue; }
 		const int idx = pl->index;
 		if( idx < 1 || idx > kMaxSlot ) continue;
 		TF_ATTACH_SKIP( TF_ATTACH_BACK, "created" );
 		Slot &s = g_back[idx];
-		Prepare( s, TF_ATTACH_BACK, g_playerModel, b.ent, pl, b.weaponId, b.ent );
+		Prepare( s, TF_ATTACH_BACK, ModelOf( backItem, false ), b.ent, pl, b.weaponId, backItem, b.ent );
 		if( !CopyLook( &s.ent, b.ent )) continue;
 		gEngfuncs.CL_CreateVisibleEntity( ET_NORMAL, &s.ent );
 	}
@@ -522,9 +579,9 @@ void TF_Attach_CreateEntities( void )
 	for( int n = 0; n < nFloor && n < kFloors; n++ )
 	{
 		const FloorNote &f = g_floorNotes[n];
-		if( TF_Attach_MountBone( f.ent->model ) < 0 ) continue;
+		if( !ModelOf( f.item, false ) || TF_Attach_MountBone( f.ent->model ) < 0 ) continue;
 		Slot &s = g_floor[n];
-		Prepare( s, TF_ATTACH_FLOOR, g_playerModel, f.ent, nullptr, f.weaponId, f.ent );
+		Prepare( s, TF_ATTACH_FLOOR, ModelOf( f.item, false ), f.ent, nullptr, f.weaponId, f.item, f.ent );
 		if( !CopyLook( &s.ent, f.ent )) continue;
 		gEngfuncs.CL_CreateVisibleEntity( ET_NORMAL, &s.ent );
 	}

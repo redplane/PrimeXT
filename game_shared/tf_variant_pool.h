@@ -16,7 +16,6 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_variant_pool
 {
-constexpr int kVariantsPerGun = 1;	// R3
 
 struct Variant
 {
@@ -28,7 +27,7 @@ struct Pool { std::vector<Variant> variants; };
 
 using RollFn = float (*)( void *user );	// a number in [0, 1)
 
-// one variant per class of `rows` that takes an item (each slot of the variant: a random item of the class's rows in that slot)
+// P15de.1: one one-item variant per row of `rows` (a class and an item); a repeated row is skipped; roll / user are unused (kept for the callers)
 Pool Build( const tf_weapon_attach::Support *rows, int count, RollFn roll, void *user );
 Pool BuildFromTable( RollFn roll, void *user );	// Build over the attachment table's own rows
 int CountFor( const Pool &p, const char *classname );

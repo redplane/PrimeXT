@@ -1218,6 +1218,9 @@ struct AugSim
 		state.flags = FL_ONGROUND;
 		state.randomSeed = 4321;
 		w = std::make_unique<CAugA3WeaponContext>( std::make_unique<CClientWeaponLayerImpl>( state ));
+		tf_weapon_attach::Mounted m;	// P15de.1: the AUG A3 of these checks carries the ACOG (its old scope)
+		m.item[0] = tf_weapon_attach::ItemId::Acog;
+		w->SetAttachments( m );
 		w->m_iClip = clip;
 		w->m_iPrimaryAmmoType = 0;
 		state.ammo[0] = reserve;
@@ -1259,8 +1262,8 @@ void TestAugContext( void )
 		Check( ii.iId == WEAPON_AUGA3 && ii.iSlot == 0 && ii.iPosition == 4 && ii.iMaxClip == 30 && ii.iWeight == 25 && !strcmp( ii.pszAmmo1, "556nato" ) && ii.iMaxAmmo1 == 180,
 			"AUG ItemInfo: id 19, slot 0, position 4, clip 30, weight 25, 556nato, max 180" );
 		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == 3 && Near( probe.GetSpeedPenalty(), 14.984f, 0.01f ), "AUG: born in Full-Auto, modes 3 (Semi + Full-Auto), speed penalty 12.0 (4.0 kg, real speeds)" );
-		Check( probe.m_iId == WEAPON_AUGA3 && probe.Scope() == tf_scope::GetScope( WEAPON_AUGA3 ) && !strcmp( probe.EmptySound(), "weapons/aug-a3/dryfire_aug-a3.wav" ),
-			"AUG: weapon id 19, its own scope row, the dry-fire click path" );
+		Check( probe.m_iId == WEAPON_AUGA3 && probe.Scope() == nullptr && !strcmp( probe.EmptySound(), "weapons/aug-a3/dryfire_aug-a3.wav" ),
+			"AUG: weapon id 19, no built-in scope (P15de.1: a bare AUG A3 has no row), the dry-fire click path" );
 	}
 	{
 		AugSim s( 0.01f, 30, 90 );
