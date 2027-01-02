@@ -860,7 +860,7 @@ static void TestDelayedShells( void )
 	Clear();
 }
 
-// P15dd.3: the AWP has no scope of its own; with the ACOG it zooms exactly like the AUG A3 and stays zoomed after a shot
+// P15dd.3: the AWP has no scope of its own; with the ACOG it zooms at the ACOG's FOV 55 (P15de.2: a shot drops the zoom and it returns after the bolt)
 static void TestAwpMountedScope( void )
 {
 	typedef CWeaponPredictingContext::PlayerState State;
@@ -884,7 +884,13 @@ static void TestAwpMountedScope( void )
 	acog.m_iPrimaryAmmoType = 0;
 	sa.ammo[0] = 30;
 	acog.PrimaryAttack();
-	Check( sa.fov == 55.0f && acog.m_iClip == 9 && acog.IsAimingScoped(), "P15dd.3 AWP + ACOG: a shot keeps the zoom (the old unzoom and resume is gone)" );
+	Check( sa.fov == 0.0f && acog.m_fResumeZoom == 1 && acog.m_iClip == 9 && acog.IsAimingScoped(), "P15de.2 AWP + ACOG: a zoomed shot drops the zoom and arms the resume (a bolt action, either optic)" );
+	for( int i = 0; i < 200; i++ )
+	{
+		acog.ItemPostFrameBegin();
+		acog.m_flNextPrimaryAttack -= 0.01f;
+	}
+	Check( sa.fov == 55.0f && acog.m_fResumeZoom == 0, "P15de.2 AWP + ACOG: the zoom (FOV 55) comes back after the bolt" );
 	acog.m_flNextSecondaryAttack = 0.0f;
 	acog.SecondaryAttack();
 	Check( sa.fov == 0.0f, "P15dd.3 AWP + ACOG: the right button toggles the zoom off again" );
@@ -918,10 +924,10 @@ static void TestAwpMountedScope( void )
 		&& !tf_scope::TierFollowsZoom( WEAPON_M4A1, ItemId::Acog ) && !tf_scope::TierFollowsZoom( WEAPON_HKUSP, ItemId::None ), "P15dd.3 TierFollowsZoom: the AWP (mounted) and the row weapons with zoomSelectsTier; not the AUG A3, the ACOG guns or a pistol" );
 	Check( tf_scope::TierFollowsZoom( WEAPON_SCOUT, ItemId::Acog ) && tf_scope::TierFollowsZoom( WEAPON_SCOUT, ItemId::Scope8x ) && tf_scope::TierFollowsZoom( WEAPON_AWP, ItemId::Scope8x ) && !tf_scope::TierFollowsZoom( WEAPON_AUGA3, ItemId::Scope8x ) && !tf_scope::TierFollowsZoom( WEAPON_M4A1, ItemId::Scope8x )
 		&& tf_scope::TierFollowsZoom( WEAPON_AR10, ItemId::None ), "P15de.1 TierFollowsZoom (R3): the Scout and the AWP follow the zoom with either optic; the AUG A3 and the M4A1 never, with the 8x too; the AR-10's own row" );
-	Check( tf_scope::ResumesAfterShot( WEAPON_SCOUT, ItemId::Scope8x ) && tf_scope::ResumesAfterShot( WEAPON_AWP, ItemId::Scope8x ) && !tf_scope::ResumesAfterShot( WEAPON_SCOUT, ItemId::Acog ) && !tf_scope::ResumesAfterShot( WEAPON_AWP, ItemId::Acog )
+	Check( tf_scope::ResumesAfterShot( WEAPON_SCOUT, ItemId::Scope8x ) && tf_scope::ResumesAfterShot( WEAPON_AWP, ItemId::Scope8x ) && tf_scope::ResumesAfterShot( WEAPON_SCOUT, ItemId::Acog ) && tf_scope::ResumesAfterShot( WEAPON_AWP, ItemId::Acog ) && !tf_scope::ResumesAfterShot( WEAPON_AUGA3, ItemId::Acog )
 		&& !tf_scope::ResumesAfterShot( WEAPON_AUGA3, ItemId::Scope8x ) && !tf_scope::ResumesAfterShot( WEAPON_M4A1, ItemId::Scope8x ) && !tf_scope::ResumesAfterShot( WEAPON_SCOUT, ItemId::None ) && !tf_scope::ResumesAfterShot( WEAPON_AR10, ItemId::None )
 		&& tf_scope::IsBoltActionMount( WEAPON_SCOUT ) && tf_scope::IsBoltActionMount( WEAPON_AWP ) && !tf_scope::IsBoltActionMount( WEAPON_AUGA3 ),
-		"P15de.1 ResumesAfterShot (R2): the 8x on the Scout and the AWP drops and resumes; the ACOG never; the 8x on the AUG A3 and the M4A1 keeps the zoom; a bare gun and the AR-10 row never" );
+		"P15de.2 ResumesAfterShot: the Scout and the AWP drop and resume with either optic; the 8x (and the ACOG) on the AUG A3 and the M4A1 keep the zoom; a bare gun and the AR-10 row never" );
 }
 
 // P15de.1: the two optics on the guns that lost their scope (AUG A3, Scout) and on the M4A1 and the AWP, live
@@ -936,13 +942,19 @@ static void TestOpticsLive( void )
 		w.m_flNextSecondaryAttack = 0.0f;
 		w.SecondaryAttack();
 		Check( st.fov == 0.0f && !w.CanZoomNow() && w.Scope() == NULL && w.m_flNextSecondaryAttack == 0.0f, "P15de.1 Scout: a bare Scout's right button does nothing" );
-		mount( w, ItemId::Acog );	// the ACOG on the Scout: FOV 55, a shot keeps the zoom
+		mount( w, ItemId::Acog );	// P15de.2: the ACOG on the Scout: FOV 55, a shot drops it, it comes back after the bolt
 		w.m_flNextSecondaryAttack = 0.0f;
 		w.SecondaryAttack();
 		const bool on = st.fov == 55.0f;
 		w.m_iClip = 10;
 		w.PrimaryAttack();
-		Check( on && st.fov == 55.0f && w.m_fResumeZoom == 0 && w.m_iClip == 9, "P15de.1 Scout + ACOG: FOV 55, a shot keeps the zoom (no resume)" );
+		const bool dropped = st.fov == 0.0f && w.m_fResumeZoom == 1 && w.m_iClip == 9;
+		for( int i = 0; i < 200; i++ )
+		{
+			w.ItemPostFrameBegin();
+			w.m_flNextPrimaryAttack -= 0.01f;
+		}
+		Check( on && dropped && st.fov == 55.0f && w.m_fResumeZoom == 0, "P15de.2 Scout + ACOG: FOV 55; a shot drops the zoom and it resumes after the bolt" );
 	}
 	{	// the 8x on the AWP: drop after the shot, resume after the bolt
 		State st = State(); st.runfuncs = false; st.time = 0.0;

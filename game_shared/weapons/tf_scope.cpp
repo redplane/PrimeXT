@@ -40,11 +40,11 @@ struct ItemScopeDef { tf_weapon_attach::ItemId item; ScopeDef row; };
 const ItemScopeDef kItemScopes[] = {
 	// the ACOG (R1): today's zoom exactly, the old AUG A3 row: FOV 55 ([RGD] wpn_aug.cpp:72), view model hidden, a shot keeps the zoom, the AUG A3 overlay and click
 	{ tf_weapon_attach::ItemId::Acog, { 0, AUGA3_ZOOM_FOV, true, false, 1.5f, false, "sprites/" TF_WEAPON_SPRITE( AUGA3_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AUGA3_CODE, "zoom" ) } },
-	// the 8x (R2): the old Scout row: FOV 40, view model hidden, the bolt-action drop and resume (honoured only on kBoltActionMounts), the Scout reticle and click
+	// the 8x (R2): the old Scout row: FOV 40, view model hidden, the Scout reticle and click. P15de.2: the drop and resume after a shot is the gun's rule (kBoltActionMounts), for either optic
 	{ tf_weapon_attach::ItemId::Scope8x, { 0, SCOUT_ZOOM_FOV, true, true, 1.5f, false, "sprites/" TF_WEAPON_SPRITE( SCOUT_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( SCOUT_CODE, "zoom" ) } },
 };
 
-// P15dd.3 / P15de.1: the bolt actions with no scope row: their mounted optic selects the accuracy tier (zoomed / not zoomed) and the 8x drops and resumes after a shot
+// P15dd.3 / P15de.1 / P15de.2: the bolt actions with no scope row: their mounted optic (the ACOG or the 8x) selects the accuracy tier (zoomed / not zoomed), and a zoomed shot drops the zoom until the bolt is over
 const int kBoltActionMounts[] = { WEAPON_AWP, WEAPON_SCOUT };
 
 #ifdef TF_DEV_TESTS
@@ -133,9 +133,8 @@ bool ResumesAfterShot( int weaponId, tf_weapon_attach::ItemId item )
 	if( const ScopeDef *own = GetScope( weaponId ))
 		return own->resumeAfterShot;
 	if( !IsBoltActionMount( weaponId ))
-		return false;	// P15de.1 (Q3, R2): the AUG A3 and every other gun keep the zoom while firing, with either optic
-	const ScopeDef *row = ItemScope( item );
-	return row && row->resumeAfterShot;	// the 8x on the Scout or the AWP: drop and resume; the ACOG: keeps the zoom
+		return false;	// P15de.1 (Q3): the AUG A3 and every other gun keep the zoom while firing, with either optic
+	return ItemScope( item ) != nullptr;	// P15de.2 (human 2027-01-02): a bolt action (Scout, AWP) drops the zoom after a shot and resumes it after the bolt with EITHER optic
 }
 
 tf_accuracy::FireMode AccuracyModeFor( int weaponId, tf_weapon_attach::ItemId item, bool secondaryHeld, bool zoomed )

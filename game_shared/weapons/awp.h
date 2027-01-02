@@ -2,8 +2,8 @@
 awp.h - Tactical Force P11o: the AWP weapon context (CS 1.6 AWP handling, one-level scope, .338 Lapua Magnum; P15aa: the named 11-animation set)
 Primary slot (key 1), bolt action (one shot per press, 1.45 s cycle), 10 rounds plus a chambered round (a tactical reload gives 10 + 1, from empty 10; P11f flag true, P15v),
 one big rifle shell 0.55 s after the shot (P11h flag true). P15dd.3 (human 2027-01-02): the AWP has NO scope of its own (the right button does nothing).
-P15de.1: it takes either optic (CScopedWeaponContext through the mounted item): the ACOG zooms at FOV 55 and stays zoomed after a shot; the 8x zooms at FOV 40
-and, as on the Scout, a shot drops the zoom and it returns after the bolt. Values: [RGD] ReGameDLL_CS 1f16a7f2 wpn_awp.cpp /
+P15de.1: it takes either optic (CScopedWeaponContext through the mounted item): the ACOG zooms at FOV 55, the 8x at FOV 40. P15de.2 (human 2027-01-02): with either
+optic a zoomed shot drops the zoom and it returns after the bolt, as on the old scoped Scout. Values: [RGD] ReGameDLL_CS 1f16a7f2 wpn_awp.cpp /
 weapons.h / weapontype.h (cited per value).
 
 This program is free software: you can redistribute it and/or modify
