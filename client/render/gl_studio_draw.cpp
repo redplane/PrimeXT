@@ -2702,9 +2702,9 @@ bool CStudioModelRenderer :: StudioAttachRoot( matrix3x4 &root )
 		return false;
 	}
 
-	float ofs[3], ang[3];
-	TF_Attach_Fit( RI->currententity, ofs, ang );
-	root = bones[bone].ConcatTransforms( matrix3x4( Vector( ofs[0], ofs[1], ofs[2] ), Vector( ang[0], ang[1], ang[2] ), Vector( 1.0f, 1.0f, 1.0f )));
+	float ofs[3], ang[3], sc = 1.0f;
+	TF_Attach_Fit( RI->currententity, ofs, ang, &sc );	// P15de.1: the row of this gun and optic, with its uniform scale (the 8x is resized on the smaller guns)
+	root = bones[bone].ConcatTransforms( matrix3x4( Vector( ofs[0], ofs[1], ofs[2] ), Vector( ang[0], ang[1], ang[2] ), Vector( sc, sc, sc )));
 	TF_ATTACH_SKIP( ai.kind, "drawn" );
 	return true;
 }

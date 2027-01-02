@@ -1,8 +1,10 @@
 /*
 scout.h - Tactical Force P15ap: the Steyr Scout weapon context (CS 1.6 Scout handling, one-level scope, 7.62 NATO; the named 11-animation set)
 Primary slot (key 1), bolt action (one shot per press, 1.25 s cycle), 10 rounds plus a chambered round (a tactical reload gives 10 + 1, from empty 10; P11f flag true),
-one 7.62 shell 0.56 s after the shot, none on the round that empties the magazine (the human's shoot_empty has no bolt cycle). The secondary attack toggles
-ONE zoom level (FOV 40). A scoped shot drops the zoom and it returns after the bolt. Accuracy: the AWP's (human, 2026-12-09: "similar to AWP").
+one 7.62 shell 0.56 s after the shot, none on the round that empties the magazine (the human's shoot_empty has no bolt cycle). P15de.1 (human 2027-01-02): the Scout
+has NO scope of its own (the designer took it off the models: it is the 8x attachment); a bare Scout cannot zoom (the right button does nothing). With the 8x it zooms
+exactly as before (FOV 40; a shot drops the zoom and it returns after the bolt); with the ACOG at FOV 55, the zoom kept after a shot. Accuracy: the AWP's old sniper
+tiers (human, 2026-12-09: "similar to AWP"), scoped while zoomed with either optic, unscoped otherwise.
 Values: [RGD] ReGameDLL_CS 6433fac2 wpn_scout.cpp / weapons.h / weapontype.h (cited per value).
 
 This program is free software: you can redistribute it and/or modify
@@ -32,14 +34,14 @@ the Free Software Foundation, either version 3 of the License, or
 #define SCOUT_DEFAULT_CARRY		30	// the P12m pattern (AWP, Dragunov): 3 magazines of 10 (7.62 NATO carry limit 90)
 #define SCOUT_AMMO			"762nato"	// the existing tf_ammo row (Dragunov); [RGD] wpn_scout.cpp:43 762Nato
 #define SCOUT_WEIGHT			30	// [RGD] weapontype.h:220
-#define SCOUT_WEIGHT_KG			3.6f	// Steyr Scout ~3.0 kg + scope and rings ~0.3 kg + a loaded 10-round magazine ~0.3 kg (penalty = weight x tf_speed::kPenaltyPerKg)
+#define SCOUT_WEIGHT_KG			3.3f	// P15de.1 Q4 (human 2027-01-02): Steyr Scout ~3.0 kg + a loaded 10-round magazine ~0.3 kg, no scope (the 8x adds its 0.3 kg: 3.6 kg as before)
 #define SCOUT_CYCLE_TIME		1.25f	// [RGD] wpn_scout.cpp:98-110 (48 RPM); no rate-of-fire range
 #define SCOUT_RELOAD_TIME		2.0f	// [RGD] weapons.h:1619 (fallback only; the named set reads reload / reload_empty from the model)
 #define SCOUT_DRY_DELAY			0.2f	// [RGD] wpn_scout.cpp:137
 #define SCOUT_DAMAGE			75	// [RGD] weapons.h:1617
 #define SCOUT_RANGE_MODIFIER		0.98f	// [RGD] weapons.h:1618
 #define SCOUT_DISTANCE			8192.0f	// [RGD] wpn_scout.cpp:165 (penetration 3 is not modelled)
-#define SCOUT_ZOOM_FOV			40	// the single level ([RGD] wpn_scout.cpp:74; CS's second level 15 is dropped, as for the AWP)
+#define SCOUT_ZOOM_FOV			40	// the 8x's single level (P15de.1: the 8x item row in tf_scope) ([RGD] wpn_scout.cpp:74; CS's second level 15 is dropped, as for the AWP)
 #define SCOUT_UNSCOPED_ADD		0.08f	// human 2026-12-09: accuracy like the AWP, so the AWP's unscoped add ([RGD] wpn_awp.cpp:133-137)
 #define SCOUT_STILL_SPEED		10.0f	// the sniper blend (AWP / AR-10 / Dragunov), fixed, not scaled
 #define SCOUT_MOVE_SPEED		80.0f

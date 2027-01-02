@@ -1,8 +1,9 @@
 /*
 awp.h - Tactical Force P11o: the AWP weapon context (CS 1.6 AWP handling, one-level scope, .338 Lapua Magnum; P15aa: the named 11-animation set)
 Primary slot (key 1), bolt action (one shot per press, 1.45 s cycle), 10 rounds plus a chambered round (a tactical reload gives 10 + 1, from empty 10; P11f flag true, P15v),
-one big rifle shell 0.55 s after the shot (P11h flag true). P15dd.3 (human 2027-01-02): the AWP has NO scope of its own (the right button does nothing);
-it takes the ACOG (the seventh ACOG gun), which zooms exactly like the AUG A3's scope and stays zoomed after a shot. Values: [RGD] ReGameDLL_CS 1f16a7f2 wpn_awp.cpp /
+one big rifle shell 0.55 s after the shot (P11h flag true). P15dd.3 (human 2027-01-02): the AWP has NO scope of its own (the right button does nothing).
+P15de.1: it takes either optic (CScopedWeaponContext through the mounted item): the ACOG zooms at FOV 55 and stays zoomed after a shot; the 8x zooms at FOV 40
+and, as on the Scout, a shot drops the zoom and it returns after the bolt. Values: [RGD] ReGameDLL_CS 1f16a7f2 wpn_awp.cpp /
 weapons.h / weapontype.h (cited per value).
 
 This program is free software: you can redistribute it and/or modify
@@ -19,7 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_trigger_mode.h"
 #include "weapons/tf_shoot_anim.h"
 #include "weapons/tf_scope.h"
-#include "weapons/tf_gun_weapon.h"
+#include "weapons/tf_scoped_weapon.h"
 #include <memory>
 
 #define WEAPON_AWP			18	// [RGD] weapontype.h WEAPON_AWP (TF reuses the CS id, as the USP 16 and the Colt 26)
@@ -79,7 +80,7 @@ constexpr tf_recoil::KickDef kKick = { AWP_KICK_PITCH, AWP_KICK_YAW_MAX, AWP_KIC
 static_assert( AWP_KICK_TIME < AWP_CYCLE_TIME, "P12g A9: the kick is over before the next shot is possible" );
 }
 
-class CAWPWeaponContext : public CBasePlayerGun
+class CAWPWeaponContext : public CScopedWeaponContext
 {
 public:
 	CAWPWeaponContext() = delete;
@@ -92,11 +93,10 @@ public:
 	const char *PlayerWeaponModel() const override { return AWP_P_MODEL; }	// P13m
 	void Holster() override;
 	void PrimaryAttack() override;
-	void SecondaryAttack() override { MountedScopeSecondary(); }	// P15dd.3: the ACOG zooms like the AUG A3's scope; a Default AWP does nothing
 	void Reload() override;
 	void WeaponIdle() override;
-	void ItemPostFrameBegin() override;		// UpdateKick(), then the base
-	void WriteNetExtra( WeaponNetExtra &out ) const override;	// the kick (fuser2 = yaw, fuser3 = pitch)
+	void ItemPostFrameBegin() override;		// UpdateKick(), then the shared zoom resume (the 8x, P15de.1)
+	void WriteNetExtra( WeaponNetExtra &out ) const override;	// the resume (iuser3) + the kick (fuser2 = yaw, fuser3 = pitch)
 	void ReadNetExtra( const WeaponNetExtra &in ) override;
 	float FallbackAnimLength( tf_weapon_anim::Role r ) const override;	// P15aa: used when the model cannot be read
 	const char *EmptySound() const override;

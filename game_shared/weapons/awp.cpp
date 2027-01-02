@@ -29,12 +29,11 @@ the Free Software Foundation, either version 3 of the License, or
 #endif
 
 CAWPWeaponContext::CAWPWeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBasePlayerGun( std::move( layer ), AWP_CHAMBER, AWP_EJECTS_SHELLS, AWP_TRIGGER_MODES ),
+	CScopedWeaponContext( std::move( layer ), AWP_CHAMBER, AWP_EJECTS_SHELLS, AWP_TRIGGER_MODES ),
 	m_kick{ 0.0f, 0.0f }
 {
 	m_iDefaultAmmo = AWP_DEFAULT_GIVE;
 	m_iId = WEAPON_AWP;
-	PrecacheMountZoom();	// P15dd.3: the ACOG's zoom click event
 	m_usFireAWP = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "awp" ));
 }
 
@@ -68,6 +67,7 @@ bool CAWPWeaponContext::Deploy()
 	if( !DefaultDeploy( TF_WEAPON_MODEL( AWP_CODE, "v" ), AWP_P_MODEL, tf_weapon_anim::kFromSet, AWP_HOLD_EXT ))
 		return false;
 
+	ScopedDeploy();	// P15de.1: no pending 8x resume (Holster left the FOV at 0)
 	m_kick = tf_recoil::Kick{ 0.0f, 0.0f };	// P12g: a redeployed AWP never resumes an old kick
 	return true;
 }
@@ -75,7 +75,7 @@ bool CAWPWeaponContext::Deploy()
 void CAWPWeaponContext::Holster()
 {
 	m_kick = tf_recoil::Kick{ 0.0f, 0.0f };	// P12g: the leftover punch decays by the engine's normal rule
-	CBasePlayerGun::Holster();	// the ACOG zoom drop (logged)
+	CScopedWeaponContext::Holster();	// the zoom drop (logged), the resume flag
 }
 
 // P12g: while a kick runs, SET the view punch from the curve of the time since the shot (the shared accuracy clock). Setting, not
@@ -119,17 +119,19 @@ void CAWPWeaponContext::UpdateKick()
 void CAWPWeaponContext::ItemPostFrameBegin()
 {
 	UpdateKick();
-	CBasePlayerGun::ItemPostFrameBegin();
+	CScopedWeaponContext::ItemPostFrameBegin();	// P15de.1: the 8x resume once the bolt cycle is over
 }
 
 void CAWPWeaponContext::WriteNetExtra( WeaponNetExtra &out ) const
 {
+	CScopedWeaponContext::WriteNetExtra( out );	// P15de.1: iuser3 = the 8x resume flag
 	out.fuser2 = m_kick.yaw;	// P12g: the running kick (exact: whole 1/128 degrees)
 	out.fuser3 = m_kick.pitch;
 }
 
 void CAWPWeaponContext::ReadNetExtra( const WeaponNetExtra &in )
 {
+	CScopedWeaponContext::ReadNetExtra( in );
 	m_kick.yaw = in.fuser2;
 	m_kick.pitch = in.fuser3;
 }
@@ -173,10 +175,11 @@ void CAWPWeaponContext::PrimaryAttack()
 
 	m_fTriggerLatched = tf_semiauto::NextTriggerLatch( m_fTriggerLatched, true, true );
 
-	// P15dd.3: a Default AWP fires the unzoomed tiers (75 %); with the ACOG zoomed the zoomed tiers (85 %); the zoom stays after the shot (R2)
-	const bool zoomed = IsMountZoomed();
+	// P15dd.3: a Default AWP fires the unzoomed tiers (75 %); zoomed with either optic the zoomed tiers (85 %, P15de.1 R3). The mode is taken BEFORE the 8x unzoom
+	const bool zoomed = IsZoomed();
 	const tf_accuracy::FireMode mode = tf_scope::AccuracyModeFor( WEAPON_AWP, ScopeItem(), false, zoomed );
 	const float flSpread = ConsumeShotSpread( mode );
+	ScopedShot();	// P15de.1: the 8x drops the zoom and arms the resume (a bolt action); the ACOG keeps the zoom
 
 	SetClip( Clip() - 1 );
 #ifndef CLIENT_DLL
@@ -241,6 +244,7 @@ void CAWPWeaponContext::Reload()
 	if( !tf_reload::CanReload( AWP_MAX_CLIP, AWP_CHAMBER, Clip(), ReserveAmmo()))
 		return;
 
+	ScopedReload();	// the zoom drop (logged), the resume flag
 	m_kick = tf_recoil::Kick{ 0.0f, 0.0f };	// P12g: the engine's punch decay takes the rest of the kick down smoothly
 	DefaultReload( AWP_MAX_CLIP, tf_weapon_anim::kFromSet, AWP_RELOAD_TIME );	// P15aa: reload / reload_empty, the time is the animation's length
 }

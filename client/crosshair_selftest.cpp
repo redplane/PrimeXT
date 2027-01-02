@@ -352,7 +352,7 @@ static void TestFiringKeepsCrosshair( void )
 // P12r: the AUG A3 crosshair: shown while not zoomed (marksman rifle row), hidden by the scope overlay, the cone never follows the zoom
 static void TestAugCrosshair( void )
 {
-	const tf_scope::ScopeDef *row = tf_scope::GetScope( WEAPON_AUGA3 );
+	const tf_scope::ScopeDef *row = tf_scope::ItemScope( tf_weapon_attach::ItemId::Acog );	// P15de.1: the AUG A3 zooms through its optic
 	VisState ok = { true, true, false, false, false, false, true, false, false };
 	Check( row && ComputeVisibility( ok ) == Visibility::Dynamic, "P12r AUG crosshair: not zoomed, overlay off -> the dynamic crosshair" );
 	VisState on = ok;
@@ -1168,7 +1168,7 @@ static void TestEveryGunHipCrosshair( void )
 	for( int id : scoped )
 	{
 		VisState vs = { true, true, false, false, false, false, true, false, false };
-		scopes = scopes && tf_scope::GetScope( id ) && ComputeVisibility( vs ) == Visibility::Dynamic;
+		scopes = scopes && tf_scope::ScopeFor( id, tf_weapon_attach::ItemId::Scope8x ) && ComputeVisibility( vs ) == Visibility::Dynamic;	// P15de.1: the Scout and the AUG A3 with the 8x
 		vs.zoomed = true; vs.scopeActive = true; vs.hasZoomSprite = true;
 		scopes = scopes && ComputeVisibility( vs ) == Visibility::Hidden;	// overlay: the reticle only
 		vs.scopeActive = false;

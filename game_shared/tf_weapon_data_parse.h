@@ -40,8 +40,14 @@ ParseResult ParsePlayerCorrection( const char *json, size_t length, const char *
 // P15db.4: the optional top-level "mounts" row of a gun that takes an attachment: where the ACOG sits on the gun's scope_mount bone, in that bone's frame (units and degrees), once for
 // the first person view model ("view") and once for every third person model ("player": in hand, on the back, on the floor):
 // "mounts": { "scope": { "view": { "origin": [x, y, z], "angles": [p, y, r] }, "player": { ... } } }. A missing row = zero (exactly on the bone).
-struct MountRow { float origin[3]; float angles[3]; };
-struct MountsData { int version; char className[64]; bool hasScope; bool hasView, hasPlayer; MountRow view, player; };
-// Pure: ok = a JSON object with a version >= 1 and the expected class; a "mounts.scope" that is present but malformed makes ok false with the reason; hasScope is false when it is absent.
+// P15de.1: one pair per optic, keyed by the item token, with an optional uniform "scale" (default 1, 0.05..4):
+// "mounts": { "scope": { "acog": { "view": { "origin": [..], "angles": [..], "scale": 1.0 }, "player": { .. } }, "8x": { .. } } }.
+// The P15db form ("scope": { "view": .., "player": .. }) is still read, as the ACOG's rows.
+struct MountRow { float origin[3]; float angles[3]; float scale; };
+struct MountItemRows { bool has; bool hasView, hasPlayer; MountRow view, player; };
+constexpr int kMountItems = 4;		// indexed by tf_weapon_attach::ItemId (2 bits)
+struct MountsData { int version; char className[64]; bool hasScope; MountItemRows item[kMountItems]; };
+// Pure: ok = a JSON object with a version >= 1 and the expected class; a "mounts.scope" that is present but malformed (or names an unknown optic) makes ok false with
+// the reason; hasScope is false when it is absent. A row without "scale" has scale 1.
 ParseResult ParseMounts( const char *json, size_t length, const char *expectedClass, MountsData &out );
 }

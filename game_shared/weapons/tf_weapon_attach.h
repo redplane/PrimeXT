@@ -1,6 +1,6 @@
 /*
 tf_weapon_attach.h - Tactical Force P15db.1: the attachment table (pure, no engine calls, no weapon ids)
-One table for the whole game (menu, loadout check, server, drawing, tests): the attachment slots (Scope), the attachments (the ACOG, in the Scope slot) and which
+One table for the whole game (menu, loadout check, server, drawing, tests): the attachment slots (Scope), the attachments (the ACOG and the 8x, in the Scope slot) and which
 weapon classes take which attachment. Compiled into the server, the client and the menu DLL. The menu works by class name only.
 
 This program is free software: you can redistribute it and/or modify
@@ -18,7 +18,7 @@ constexpr int kSlotKinds = 1;
 const char *SlotLabel( SlotKind s );			// "Scope"; "" out of range
 const char *SlotToken( SlotKind s );			// "scope" (profile file key, logs); "" out of range
 
-enum class ItemId : unsigned char { None = 0, Acog = 1 };	// the value is the network code (hand / back / floor / weapon data, task 96)
+enum class ItemId : unsigned char { None = 0, Acog = 1, Scope8x = 2 };	// P15de.1: the 8x (the Scout's old scope)	// the value is the network code (hand / back / floor / weapon data, task 96)
 constexpr int kMaxItemCode = 3;				// 2 bits per slot on the network today
 struct Item
 {
@@ -39,7 +39,8 @@ const Item *FindItem( ItemId id );			// nullptr for None / unknown
 const Item *FindItemByCode( char code );		// '0' and unknown -> nullptr
 const Item *FindItemByToken( const char *token );	// exact, lower case; nullptr for null / unknown
 
-// which weapon class takes which item: exactly weapon_mp5navy, weapon_mp7, weapon_tmp, weapon_galil, weapon_m4a1, weapon_sg552 x Acog today
+// which weapon class takes which item: P15de.1 (human 2027-01-02): exactly 9 guns (weapon_mp5navy, weapon_mp7, weapon_tmp, weapon_galil, weapon_m4a1, weapon_sg552,
+// weapon_awp, weapon_aug, weapon_scout) x the two optics (the ACOG and the 8x): 18 rows
 struct Support { const char *classname; ItemId item; };
 int SupportCount( void );
 const Support &SupportAt( int index );

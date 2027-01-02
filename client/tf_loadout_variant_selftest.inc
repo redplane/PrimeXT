@@ -174,14 +174,14 @@ void TestVariantFileRead( void )
 	Check( r.variantFallbacks == 1 && s.profiles[0].loadouts[0].variant[0].empty(), "P15db.2 read: a variant of another gun reads Default" );
 	r = Read( kOneOk, "\"primary\":\"\",\"primaryVariant\":\"Long range\"", s );
 	Check( r.variantFallbacks == 1, "P15db.2 read: a variant on an empty slot reads Default" );
-	// a retired class moves its variants to its replacement (the AUG A1 -> AUG A3 takes no ACOG, so they are then dropped)
+	// a retired class moves its variants to its replacement (the AUG A1 -> AUG A3; P15de.1: the AUG A3 takes the ACOG, so they are kept)
 	Store moved;
 	moved.variants.push_back( std::make_pair( std::string( "weapon_auga1" ), std::vector<Variant>( 1, Variant())));
 	moved.variants.push_back( std::make_pair( std::string( "weapon_aug" ), std::vector<Variant>( 1, Variant())));
 	RenameRetiredAll( moved );
 	Check( moved.variants.size() == 1 && moved.variants[0].first == "weapon_aug" && moved.variants[0].second.size() == 2, "P15db.2 read: a retired class's variants move to the replacement (after its own)" );
 	r = Read( "{\"weapon_auga1\":[{\"name\":\"A\",\"attachments\":{\"scope\":\"acog\"}}]}", "", s );
-	Check( r.droppedVariants == 1 && s.variants.empty(), "P15db.2 read: the moved variants are checked against the replacement gun" );
+	Check( r.droppedVariants == 0 && s.variants.size() == 1 && s.variants[0].first == "weapon_aug", "P15db.2 / P15de.1 read: the moved variants are checked against the replacement gun (the AUG A3 takes the ACOG: kept)" );
 	// the relocation carries the variant name with the gun (the TMP moves Primary -> Secondary)
 	r = Read( "{\"weapon_tmp\":[{\"name\":\"T\",\"attachments\":{\"scope\":\"acog\"}}]}", "\"primary\":\"weapon_tmp\",\"primaryVariant\":\"T\"", s );
 	Check( s.profiles[0].loadouts[0].slot[(int)Slot::Secondary] == "weapon_tmp" && s.profiles[0].loadouts[0].variant[1] == "T" && s.profiles[0].loadouts[0].variant[0].empty() && r.variantFallbacks == 0, "P15db.2 read: a misplaced gun takes its variant to its own slot" );

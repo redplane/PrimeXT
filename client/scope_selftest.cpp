@@ -50,9 +50,9 @@ static void TestScope( void )
 	using namespace tf_scope;
 	const float nan = std::numeric_limits<float>::quiet_NaN();
 
-	const ScopeDef *s = GetScope( WEAPON_SCOUT );
-	Check( s && s->weaponId == WEAPON_SCOUT && s->zoomFov == 40 && s->hideViewModelZoomed && s->resumeAfterShot && Near( s->blurTapPx, 1.5f ),
-		"GetScope Scout -> FOV 40, hides hip crosshair and view model, resumes after a shot, 1.5 px tap" );
+	const ScopeDef *s = ItemScope( tf_weapon_attach::ItemId::Scope8x );	// P15de.1: the Scout's old row is the 8x's
+	Check( s && s->zoomFov == 40 && s->hideViewModelZoomed && s->resumeAfterShot && Near( s->blurTapPx, 1.5f ) && GetScope( WEAPON_SCOUT ) == NULL && GetScope( WEAPON_AUGA3 ) == NULL,
+		"P15de.1 ItemScope 8x -> FOV 40, hides the view model, drop and resume after a shot (on a bolt action), 1.5 px tap; the Scout and the AUG A3 have no row of their own" );
 	Check( GetScope( WEAPON_AWP ) == NULL, "P15dd.3 GetScope AWP -> nullptr (the AWP has no scope of its own)" );
 	Check( GetScope( WEAPON_HKUSP ) == NULL && GetScope( WEAPON_COLTPYTHON ) == NULL && GetScope( 0 ) == NULL && GetScope( -1 ) == NULL && GetScope( 99 ) == NULL,
 		"GetScope 16 / 26 / 0 / -1 / 99 -> nullptr" );
@@ -93,9 +93,9 @@ static void TestScopeRows( void )
 	Check( unique, "P12q rows: weapon ids are unique" );
 	Check( found, "P12q rows: GetScope( At( i ).weaponId ) == &At( i )" );
 
-	const ScopeDef *awp = GetScope( WEAPON_SCOUT );	// P15dd.3: the AWP has no row; the Scout's row is the exemplar
-	Check( awp && awp->zoomSelectsTier && !strcmp( awp->reticleSprite, "sprites/weapons/scout/scope_scout.spr" ) && !strcmp( awp->zoomSound, "weapons/scout/zoom_scout.wav" ),
-		"P12q rows: the Scout row has zoomSelectsTier, the scope_scout.spr reticle and the zoom_scout.wav click" );
+	const ScopeDef *awp = ItemScope( tf_weapon_attach::ItemId::Scope8x );	// P15de.1: the 8x row (the Scout's old row) is the exemplar
+	Check( awp && !awp->zoomSelectsTier && !strcmp( awp->reticleSprite, "sprites/weapons/scout/scope_scout.spr" ) && !strcmp( awp->zoomSound, "weapons/scout/zoom_scout.wav" ) && IsValidRow( *ItemScope( tf_weapon_attach::ItemId::Acog )) && ItemScope( tf_weapon_attach::ItemId::None ) == NULL,
+		"P12q / P15de.1 rows: the 8x row has the scope_scout.spr reticle and the zoom_scout.wav click (an optic never picks the tier: the gun does); the ACOG row is valid; None has no row" );
 
 	ScopeDef r = *awp;
 	Check( IsValidRow( r ), "P12q IsValidRow: a copy of the Scout row is valid" );
@@ -176,6 +176,10 @@ static void TestScopedContext( void )
 	sa.time = sb.time = 0.0;
 	CScoutWeaponContext a( std::make_unique<CClientWeaponLayerImpl>( sa ));
 	CScoutWeaponContext b( std::make_unique<CClientWeaponLayerImpl>( sb ));
+	tf_weapon_attach::Mounted m8;
+	m8.item[0] = tf_weapon_attach::ItemId::Scope8x;	// P15de.1: the Scout zooms through its 8x
+	a.SetAttachments( m8 );
+	b.SetAttachments( m8 );
 
 	a.m_fResumeZoom = 1;
 	a.m_kick.pitch = -8.0f;
@@ -224,6 +228,9 @@ struct ScoutEmptySim
 		w->m_iPrimaryAmmoType = 0;
 		st.ammo[0] = reserve;
 		w->m_iClip = 1;
+		tf_weapon_attach::Mounted m8;
+		m8.item[0] = tf_weapon_attach::ItemId::Scope8x;	// P15de.1: the Scout's old scope is the 8x
+		w->SetAttachments( m8 );
 		w->m_flNextSecondaryAttack = 0.0f;
 		w->SecondaryAttack();	// zoom in: FOV 40
 	}
@@ -344,11 +351,11 @@ static void TestAWPChamberReload( void )
 static void TestAugA3Scope( void )
 {
 	using namespace tf_scope;
-	const ScopeDef *r = GetScope( WEAPON_AUGA3 );
+	const ScopeDef *r = ItemScope( tf_weapon_attach::ItemId::Acog );	// P15de.1 (R1): the AUG A3's old row is the ACOG's, byte for byte
 	Check( r && r->zoomFov == 55 && r->hideViewModelZoomed && !r->resumeAfterShot && Near( r->blurTapPx, 1.5f ) && !r->zoomSelectsTier,
-		"P12r AUG row: FOV 55, crosshair shown unscoped, view model hidden zoomed, no resume after a shot, tap 1.5, zoomSelectsTier false" );
+		"P12r / P15de.1 ACOG row (the old AUG row): FOV 55, view model hidden zoomed, no resume after a shot, tap 1.5, zoomSelectsTier false" );
 	Check( r && IsValidRow( *r ) && !strcmp( r->reticleSprite, "sprites/weapons/aug-a3/scope_aug-a3.spr" ) && !strcmp( r->zoomSound, "weapons/aug-a3/zoom_aug-a3.wav" ),
-		"P12r AUG row: valid, with its own reticle and click sound" );
+		"P12r / P15de.1 ACOG row: valid, with the AUG A3's reticle and click sound" );
 	Check( ToggleFov( 0.0f, r ? r->zoomFov : 55 ) == 55.0f && ToggleFov( 55.0f, 55 ) == 0.0f && IsZoomedFov( 55.0f ), "P12r AUG: ToggleFov 0 -> 55 -> 0, 55 counts as zoomed" );
 	bool same = true;
 	for( int zoomed = 0; zoomed < 2; zoomed++ )
@@ -361,6 +368,12 @@ static void TestAugA3Scope( void )
 	sa.runfuncs = false;
 	sa.time = 0.0;
 	CAugA3WeaponContext a( std::make_unique<CClientWeaponLayerImpl>( sa ));
+	a.m_flNextSecondaryAttack = 0.0f;
+	a.SecondaryAttack();
+	Check( sa.fov == 0.0f && !a.IsZoomed() && !a.CanZoomNow() && a.Scope() == NULL, "P15de.1 AUG A3: a bare AUG A3's right button does nothing (no built-in scope)" );
+	tf_weapon_attach::Mounted ma;
+	ma.item[0] = tf_weapon_attach::ItemId::Acog;
+	a.SetAttachments( ma );
 	a.m_flNextSecondaryAttack = 0.0f;
 	a.SecondaryAttack();
 	const bool on = sa.fov == 55.0f && a.IsZoomed() && Near( a.m_flNextSecondaryAttack, kToggleDelay );
@@ -483,11 +496,11 @@ static void TestDragunovScope( void )
 static void TestScoutScopeRow( void )
 {
 	using namespace tf_scope;
-	const ScopeDef *r = GetScope( WEAPON_SCOUT );
-	Check( r && r->zoomFov == 40 && r->hideViewModelZoomed && r->resumeAfterShot && Near( r->blurTapPx, 1.5f ) && r->zoomSelectsTier,
-		"P15ap Scout row: FOV 40, no crosshair unscoped, view model hidden zoomed, drop and resume after a shot, tap 1.5, zoomSelectsTier true" );
+	const ScopeDef *r = ItemScope( tf_weapon_attach::ItemId::Scope8x );	// P15de.1 (R2): the Scout's old row is the 8x's
+	Check( r && r->zoomFov == 40 && r->hideViewModelZoomed && r->resumeAfterShot && Near( r->blurTapPx, 1.5f ) && TierFollowsZoom( WEAPON_SCOUT, tf_weapon_attach::ItemId::Scope8x ),
+		"P15ap / P15de.1 8x row: FOV 40, view model hidden zoomed, drop and resume after a shot, tap 1.5; the Scout's tier follows the zoom" );
 	Check( r && IsValidRow( *r ) && !strcmp( r->reticleSprite, "sprites/weapons/scout/scope_scout.spr" ) && !strcmp( r->zoomSound, "weapons/scout/zoom_scout.wav" ),
-		"P15ap Scout row: valid, with its own reticle and click sound" );
+		"P15ap / P15de.1 8x row: valid, with the Scout's reticle and click sound" );
 	float f = ToggleFov( 0.0f, 40 );
 	const float f2 = ToggleFov( f, 40 );
 	const float f3 = ToggleFov( f2, 40 );
@@ -520,6 +533,9 @@ struct ScoutSim
 		st.ammo[0] = reserve;
 		w->m_iClip = clip;
 		w->m_flNextSecondaryAttack = 0.0f;
+		tf_weapon_attach::Mounted m8;
+		m8.item[0] = tf_weapon_attach::ItemId::Scope8x;	// P15de.1: the Scout of these checks carries the 8x (its old scope)
+		w->SetAttachments( m8 );
 	}
 	void Frame( int buttons )
 	{
@@ -862,8 +878,8 @@ static void TestAwpMountedScope( void )
 	Check( sd.fov == 0.0f && !def.IsMountZoomed() && !def.CanZoomNow() && !def.IsAimingScoped() && def.m_flNextSecondaryAttack == 0.0f, "P15dd.3 AWP: a Default AWP's right button does nothing (FOV 0, cannot zoom)" );
 	acog.SecondaryAttack();
 	aug.SecondaryAttack();
-	Check( sa.fov == 55.0f && sg.fov == sa.fov && acog.IsMountZoomed() && acog.CanZoomNow() && acog.MountedScope() == tf_scope::GetScope( WEAPON_AUGA3 ) && tf_scope::ScopeFor( WEAPON_AWP, tf_weapon_attach::ItemId::Acog ) == tf_scope::GetScope( WEAPON_AUGA3 ),
-		"P15dd.3 AWP + ACOG: the right button gives the AUG A3's FOV 55 and its scope row" );
+	Check( sa.fov == 55.0f && sg.fov == 0.0f && acog.IsMountZoomed() && acog.CanZoomNow() && acog.MountedScope() == tf_scope::ItemScope( tf_weapon_attach::ItemId::Acog ) && tf_scope::ScopeFor( WEAPON_AWP, tf_weapon_attach::ItemId::Acog ) == tf_scope::ItemScope( tf_weapon_attach::ItemId::Acog ),
+		"P15dd.3 / P15de.1 AWP + ACOG: the right button gives the ACOG's FOV 55 and its row (a bare AUG A3 stays at FOV 0)" );
 	acog.m_iClip = 10;
 	acog.m_iPrimaryAmmoType = 0;
 	sa.ammo[0] = 30;
@@ -889,7 +905,7 @@ static void TestAwpMountedScope( void )
 	acog.WriteNetExtra( x );
 	CAWPWeaponContext other( std::make_unique<CClientWeaponLayerImpl>( sd ));
 	other.ReadNetExtra( x );
-	Check( x.iuser3 == 77 && Near( x.fuser3, -8.0f ) && Near( x.fuser2, 1.5f ) && Near( other.m_kick.pitch, -8.0f ) && Near( other.m_kick.yaw, 1.5f ), "P15dd.3 AWP: WriteNetExtra carries the kick only (iuser3, the old resume flag, is untouched)" );
+	Check( x.iuser3 == 0 && Near( x.fuser3, -8.0f ) && Near( x.fuser2, 1.5f ) && Near( other.m_kick.pitch, -8.0f ) && Near( other.m_kick.yaw, 1.5f ), "P15de.1 AWP: WriteNetExtra carries the 8x resume flag (iuser3, 0 here) and the kick" );
 	using tf_accuracy::FireMode;
 	using tf_weapon_attach::ItemId;
 	Check( tf_scope::AccuracyMode( WEAPON_AWP, false, false ) == FireMode::Secondary && tf_scope::AccuracyMode( WEAPON_AWP, true, false ) == FireMode::Secondary
@@ -900,6 +916,79 @@ static void TestAwpMountedScope( void )
 		&& tf_scope::AccuracyModeFor( WEAPON_M4A1, ItemId::Acog, false, false ) == FireMode::Primary, "P15dd.3 AccuracyModeFor: the other ACOG guns keep the secondaryHeld rule (zoom does not pick their tier)" );
 	Check( tf_scope::TierFollowsZoom( WEAPON_AWP, ItemId::None ) && tf_scope::TierFollowsZoom( WEAPON_SCOUT, ItemId::None ) && !tf_scope::TierFollowsZoom( WEAPON_AUGA3, ItemId::None )
 		&& !tf_scope::TierFollowsZoom( WEAPON_M4A1, ItemId::Acog ) && !tf_scope::TierFollowsZoom( WEAPON_HKUSP, ItemId::None ), "P15dd.3 TierFollowsZoom: the AWP (mounted) and the row weapons with zoomSelectsTier; not the AUG A3, the ACOG guns or a pistol" );
+	Check( tf_scope::TierFollowsZoom( WEAPON_SCOUT, ItemId::Acog ) && tf_scope::TierFollowsZoom( WEAPON_SCOUT, ItemId::Scope8x ) && tf_scope::TierFollowsZoom( WEAPON_AWP, ItemId::Scope8x ) && !tf_scope::TierFollowsZoom( WEAPON_AUGA3, ItemId::Scope8x ) && !tf_scope::TierFollowsZoom( WEAPON_M4A1, ItemId::Scope8x )
+		&& tf_scope::TierFollowsZoom( WEAPON_AR10, ItemId::None ), "P15de.1 TierFollowsZoom (R3): the Scout and the AWP follow the zoom with either optic; the AUG A3 and the M4A1 never, with the 8x too; the AR-10's own row" );
+	Check( tf_scope::ResumesAfterShot( WEAPON_SCOUT, ItemId::Scope8x ) && tf_scope::ResumesAfterShot( WEAPON_AWP, ItemId::Scope8x ) && !tf_scope::ResumesAfterShot( WEAPON_SCOUT, ItemId::Acog ) && !tf_scope::ResumesAfterShot( WEAPON_AWP, ItemId::Acog )
+		&& !tf_scope::ResumesAfterShot( WEAPON_AUGA3, ItemId::Scope8x ) && !tf_scope::ResumesAfterShot( WEAPON_M4A1, ItemId::Scope8x ) && !tf_scope::ResumesAfterShot( WEAPON_SCOUT, ItemId::None ) && !tf_scope::ResumesAfterShot( WEAPON_AR10, ItemId::None )
+		&& tf_scope::IsBoltActionMount( WEAPON_SCOUT ) && tf_scope::IsBoltActionMount( WEAPON_AWP ) && !tf_scope::IsBoltActionMount( WEAPON_AUGA3 ),
+		"P15de.1 ResumesAfterShot (R2): the 8x on the Scout and the AWP drops and resumes; the ACOG never; the 8x on the AUG A3 and the M4A1 keeps the zoom; a bare gun and the AR-10 row never" );
+}
+
+// P15de.1: the two optics on the guns that lost their scope (AUG A3, Scout) and on the M4A1 and the AWP, live
+static void TestOpticsLive( void )
+{
+	typedef CWeaponPredictingContext::PlayerState State;
+	using tf_weapon_attach::ItemId;
+	auto mount = []( CBasePlayerGun &g, ItemId id ) { tf_weapon_attach::Mounted m; m.item[0] = id; g.SetAttachments( m ); };
+	{	// a bare Scout: no zoom
+		State st = State(); st.runfuncs = false; st.time = 0.0;
+		CScoutWeaponContext w( std::make_unique<CClientWeaponLayerImpl>( st ));
+		w.m_flNextSecondaryAttack = 0.0f;
+		w.SecondaryAttack();
+		Check( st.fov == 0.0f && !w.CanZoomNow() && w.Scope() == NULL && w.m_flNextSecondaryAttack == 0.0f, "P15de.1 Scout: a bare Scout's right button does nothing" );
+		mount( w, ItemId::Acog );	// the ACOG on the Scout: FOV 55, a shot keeps the zoom
+		w.m_flNextSecondaryAttack = 0.0f;
+		w.SecondaryAttack();
+		const bool on = st.fov == 55.0f;
+		w.m_iClip = 10;
+		w.PrimaryAttack();
+		Check( on && st.fov == 55.0f && w.m_fResumeZoom == 0 && w.m_iClip == 9, "P15de.1 Scout + ACOG: FOV 55, a shot keeps the zoom (no resume)" );
+	}
+	{	// the 8x on the AWP: drop after the shot, resume after the bolt
+		State st = State(); st.runfuncs = false; st.time = 0.0;
+		CAWPWeaponContext w( std::make_unique<CClientWeaponLayerImpl>( st ));
+		mount( w, ItemId::Scope8x );
+		w.m_flNextSecondaryAttack = 0.0f;
+		w.SecondaryAttack();
+		const bool on = st.fov == 40.0f;
+		w.m_iClip = 10;
+		w.PrimaryAttack();
+		const bool dropped = st.fov == 0.0f && w.m_fResumeZoom == 1;
+		for( int i = 0; i < 200; i++ )
+		{
+			w.ItemPostFrameBegin();
+			w.m_flNextPrimaryAttack -= 0.01f;
+		}
+		Check( on && dropped && st.fov == 40.0f && w.m_fResumeZoom == 0, "P15de.1 AWP + 8x: FOV 40; a shot drops the zoom and it resumes after the bolt (the Scout's rule)" );
+	}
+	{	// the 8x on the AUG A3: FOV 40, full-auto shots keep the zoom
+		State st = State(); st.runfuncs = false; st.time = 0.0;
+		CAugA3WeaponContext w( std::make_unique<CClientWeaponLayerImpl>( st ));
+		mount( w, ItemId::Scope8x );
+		w.m_flNextSecondaryAttack = 0.0f;
+		w.SecondaryAttack();
+		const bool on = st.fov == 40.0f;
+		w.m_iClip = 30;
+		bool kept = true;
+		for( int i = 0; i < 5; i++ )
+		{
+			w.m_flNextPrimaryAttack = 0.0f;
+			w.PrimaryAttack();
+			kept = kept && st.fov == 40.0f && w.m_fResumeZoom == 0;
+		}
+		Check( on && kept && w.m_iClip == 25 && w.GetTriggerMode() == tf_trigger::kFullAuto, "P15de.1 AUG A3 + 8x (Q3): FOV 40, five full-auto shots keep the zoom" );
+	}
+	{	// the 8x on the M4A1: FOV 40 through the mount path, a shot keeps it
+		State st = State(); st.runfuncs = false; st.time = 0.0;
+		CM4A1WeaponContext w( std::make_unique<CClientWeaponLayerImpl>( st ));
+		mount( w, ItemId::Scope8x );
+		w.m_flNextSecondaryAttack = 0.0f;
+		w.SecondaryAttack();
+		const bool on = st.fov == 40.0f && w.IsMountZoomed() && w.MountedScope() == tf_scope::ItemScope( ItemId::Scope8x );
+		w.m_iClip = 30;
+		w.PrimaryAttack();
+		Check( on && st.fov == 40.0f, "P15de.1 M4A1 + 8x: FOV 40 and the 8x row; a shot keeps the zoom" );
+	}
 }
 
 static void ScopeSelfTest_f( void )
@@ -912,6 +1001,7 @@ static void ScopeSelfTest_f( void )
 	TestReticleSlot();
 	TestScopedContext();
 	TestAwpMountedScope();	// P15dd.3
+	TestOpticsLive();	// P15de.1
 	TestScopedZoomAfterLastRound();	// P15k
 	TestAWPChamberReload();	// P15v
 	TestAugA3Scope();

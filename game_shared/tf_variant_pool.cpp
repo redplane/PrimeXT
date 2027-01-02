@@ -12,42 +12,27 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_variant_pool
 {
-namespace
-{
-int Pick( RollFn roll, void *user, int n )
-{
-	const float r = roll ? roll( user ) : 0.0f;
-	int k = (int)( r * (float)n );
-	return k < 0 ? 0 : ( k >= n ? n - 1 : k );
-}
-}
-
 Pool Build( const tf_weapon_attach::Support *rows, int count, RollFn roll, void *user )
 {
+	// P15de.1 (R6): one variant per support row (a class and one of its items), each with that one item: the 9 scope guns get an ACOG and an 8x variant.
+	// The draw then gives Default or one of them with equal chance. `roll` is kept in the signature (the P15db per-slot pick) but no longer needed.
+	(void)roll; (void)user;
 	Pool pool;
 	if( !rows || count <= 0 )
 		return pool;
 	for( int i = 0; i < count; i++ )
 	{
-		if( !rows[i].classname || CountFor( pool, rows[i].classname ) >= kVariantsPerGun )
-			continue;	// one variant per gun
+		const tf_weapon_attach::Item *it = tf_weapon_attach::FindItem( rows[i].item );
+		if( !rows[i].classname || !it )
+			continue;
 		Variant var;
 		var.classname = rows[i].classname;
-		for( int s = 0; s < tf_weapon_attach::kSlotKinds; s++ )
-		{
-			tf_weapon_attach::ItemId list[8];
-			int n = 0;
-			for( int j = 0; j < count && n < 8; j++ )
-			{
-				const tf_weapon_attach::Item *it = tf_weapon_attach::FindItem( rows[j].item );
-				if( rows[j].classname && !strcmp( rows[j].classname, rows[i].classname ) && it && (int)it->slot == s )
-					list[n++] = rows[j].item;
-			}
-			if( n > 0 )
-				var.attach.item[s] = list[Pick( roll, user, n )];
-		}
-		if( tf_weapon_attach::IsEmpty( var.attach ))
-			continue;
+		var.attach.item[(int)it->slot] = rows[i].item;
+		bool dup = false;
+		for( const Variant &v : pool.variants )
+			dup = dup || ( v.classname == var.classname && tf_weapon_attach::Same( v.attach, var.attach ));
+		if( dup )
+			continue;	// a repeated support row
 		var.name = tf_weapon_attach::NameFor( var.attach );
 		pool.variants.push_back( var );
 	}

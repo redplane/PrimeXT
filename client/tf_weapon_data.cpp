@@ -256,7 +256,7 @@ bool SaveGroundRow( const char *className, const tf_ground_weapon::Row &row, cha
 	rj::StringBuffer sb;
 	rj::PrettyWriter<rj::StringBuffer> w( sb );
 	w.SetIndent( ' ', 2 );
-	w.SetMaxDecimalPlaces( 1 );
+	w.SetMaxDecimalPlaces( 3 );	// P15de.1: the mounts rows keep 3 decimals (scale, small offsets); the rows written here are rounded to 1 decimal anyway
 	w.SetFormatOptions( rj::kFormatSingleLineArray );
 	d.Accept( w );
 	std::string out( sb.GetString(), sb.GetSize());
@@ -328,7 +328,7 @@ bool SaveBackRow( const char *className, const tf_back_weapon::Placement &row, c
 	rj::StringBuffer sb;
 	rj::PrettyWriter<rj::StringBuffer> w( sb );
 	w.SetIndent( ' ', 2 );
-	w.SetMaxDecimalPlaces( 1 );
+	w.SetMaxDecimalPlaces( 3 );	// P15de.1: the mounts rows keep 3 decimals (scale, small offsets); the rows written here are rounded to 1 decimal anyway
 	w.SetFormatOptions( rj::kFormatSingleLineArray );
 	d.Accept( w );
 	std::string out( sb.GetString(), sb.GetSize());
@@ -345,14 +345,14 @@ bool SaveBackRow( const char *className, const tf_back_weapon::Placement &row, c
 
 int LoadAllMounts( bool keepPrevious, char *summary, int summarySize )
 {
-	int ids[32];
-	const int n = tf_weapon_attach::ScopeItemWeaponIds( ids, 32 );
 	std::vector<tf_attach_fit::Row> rows;
 	int problems = 0;
-	for( int t = 0; t < n; t++ )
+	for( int t = 0; t < tf_weapon_attach::SupportCount(); t++ )
 	{
-		const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( ids[t] );
-		if( !e )
+		const tf_weapon_attach::Support &sup = tf_weapon_attach::SupportAt( t );
+		const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( sup.classname );
+		const tf_weapon_attach::Item *item = tf_weapon_attach::FindItem( sup.item );
+		if( !e || !item )
 			continue;
 		const char *cls = e->classname;
 		char why[160];
@@ -364,16 +364,21 @@ int LoadAllMounts( bool keepPrevious, char *summary, int summarySize )
 		{
 			MountsData m;
 			const ParseResult r = ParseMounts( (const char *)buf.data(), buf.size(), cls, m );
+			const int code = (int)sup.item;
 			if( !r.ok )
 				snprintf( why, sizeof( why ), "%s", r.error );
-			else if( !m.hasScope )
-				snprintf( why, sizeof( why ), "no mounts.scope row" );
+			else if( code >= kMountItems || !m.item[code].has )
+				snprintf( why, sizeof( why ), "no mounts.scope.%s row", item->token );
 			else
 			{
+				const MountItemRows &ir = m.item[code];
 				tf_attach_fit::Row row;
 				memset( &row, 0, sizeof( row ));
-				row.weaponId = ids[t];
-				for( int k = 0; k < 3; k++ ) { row.viewOrigin[k] = m.view.origin[k]; row.viewAngles[k] = m.view.angles[k]; row.playerOrigin[k] = m.player.origin[k]; row.playerAngles[k] = m.player.angles[k]; }
+				row.weaponId = e->weaponId;
+				row.item = sup.item;
+				for( int k = 0; k < 3; k++ ) { row.viewOrigin[k] = ir.view.origin[k]; row.viewAngles[k] = ir.view.angles[k]; row.playerOrigin[k] = ir.player.origin[k]; row.playerAngles[k] = ir.player.angles[k]; }
+				row.viewScale = ir.hasView ? ir.view.scale : 1.0f;
+				row.playerScale = ir.hasPlayer ? ir.player.scale : 1.0f;
 				rows.push_back( row );
 				ok = true;
 			}
@@ -383,10 +388,10 @@ int LoadAllMounts( bool keepPrevious, char *summary, int summarySize )
 		bool kept = false;
 		if( keepPrevious )
 		{
-			const tf_attach_fit::Row *old = tf_attach_fit::RowFor( ids[t] );
+			const tf_attach_fit::Row *old = tf_attach_fit::RowFor( e->weaponId, sup.item );
 			if( old ) { rows.push_back( *old ); kept = true; }
 		}
-		gEngfuncs.Con_DPrintf( "Warning: TFDATA %s: %s; %s %s\n", RelPath( cls ).c_str(), why, cls, kept ? "keeps its previous mount row" : "draws the ACOG exactly on the bone" );
+		gEngfuncs.Con_DPrintf( "Warning: TFDATA %s: %s; %s %s\n", RelPath( cls ).c_str(), why, cls, kept ? "keeps its previous mount row" : ( sup.item == tf_weapon_attach::ItemId::Acog ? "draws the ACOG exactly on the bone" : "draws the 8x exactly on the bone" ));
 	}
 	tf_attach_fit::SetLoadedRows( rows.data(), (int)rows.size());
 	char line[200];
@@ -396,9 +401,9 @@ int LoadAllMounts( bool keepPrevious, char *summary, int summarySize )
 	return problems;
 }
 
-bool SaveMountRow( const char *className, const char *which, const float origin[3], const float angles[3], char *pathOut, int pathSize )
+bool SaveMountRow( const char *className, const char *itemToken, const char *which, const float origin[3], const float angles[3], float scale, char *pathOut, int pathSize )
 {
-	if( !className || !*className || !which || ( strcmp( which, "view" ) && strcmp( which, "player" )))
+	if( !className || !*className || !which || ( strcmp( which, "view" ) && strcmp( which, "player" )) || !tf_weapon_attach::FindItemByToken( itemToken ))
 		return false;
 	namespace rj = rapidjson;
 	rj::Document d;
@@ -421,31 +426,50 @@ bool SaveMountRow( const char *className, const char *which, const float origin[
 	if( !d.HasMember( "mounts" ) || !d["mounts"].IsObject()) { rj::Value v( rj::kObjectType ); setMember( d, "mounts", v ); }
 	rj::Value &mounts = d["mounts"];
 	if( !mounts.HasMember( "scope" ) || !mounts["scope"].IsObject()) { rj::Value v( rj::kObjectType ); setMember( mounts, "scope", v ); }
-	rj::Value &scope = mounts["scope"];
+	rj::Value &slot = mounts["scope"];
+	// P15de.1: a P15db-form file (view / player directly under scope) moves those rows under "acog" first
+	if( slot.HasMember( "view" ) || slot.HasMember( "player" ))
+	{
+		rj::Value acog( rj::kObjectType );
+		for( const char *k : { "view", "player" } )
+			if( slot.HasMember( k ))
+			{
+				rj::Value v( slot[k], al );
+				acog.AddMember( rj::Value( k, al ).Move(), v, al );
+				slot.RemoveMember( k );
+			}
+		if( !slot.HasMember( "acog" ))
+			slot.AddMember( rj::Value( "acog", al ).Move(), acog, al );
+	}
+	if( !slot.HasMember( itemToken ) || !slot[itemToken].IsObject()) { rj::Value v( rj::kObjectType ); setMember( slot, itemToken, v ); }
+	rj::Value &scope = slot[itemToken];
 	auto round1 = []( float f ) { return (double)llround( (double)f * 10.0 ) / 10.0; };
-	auto makeVec = [&]( const float v[3] ) {
+	auto round3 = []( float f ) { return (double)llround( (double)f * 1000.0 ) / 1000.0; };
+	auto makeVec = [&]( const float v[3], bool fine ) {
 		rj::Value arr( rj::kArrayType );
-		for( int k = 0; k < 3; k++ ) arr.PushBack( round1( v[k] ), al );
+		for( int k = 0; k < 3; k++ ) arr.PushBack( fine ? round3( v[k] ) : round1( v[k] ), al );
 		return arr;
 	};
 	rj::Value row( rj::kObjectType );
-	row.AddMember( "origin", makeVec( origin ), al );
-	row.AddMember( "angles", makeVec( angles ), al );
+	row.AddMember( "origin", makeVec( origin, true ), al );
+	row.AddMember( "angles", makeVec( angles, false ), al );
+	if( fabsf( scale - 1.0f ) > 0.0005f )
+		row.AddMember( "scale", round3( scale ), al );
 	setMember( scope, which, row );
-	// a row of the other kind that does not exist yet is written as zero, so the file always has both
+	// a row of the other kind that does not exist yet is written as zero, so the optic always has both
 	const char *other = strcmp( which, "view" ) ? "view" : "player";
 	if( !scope.HasMember( other ))
 	{
 		const float zero[3] = { 0.0f, 0.0f, 0.0f };
 		rj::Value z( rj::kObjectType );
-		z.AddMember( "origin", makeVec( zero ), al );
-		z.AddMember( "angles", makeVec( zero ), al );
+		z.AddMember( "origin", makeVec( zero, false ), al );
+		z.AddMember( "angles", makeVec( zero, false ), al );
 		setMember( scope, other, z );
 	}
 	rj::StringBuffer sb;
 	rj::PrettyWriter<rj::StringBuffer> w( sb );
 	w.SetIndent( ' ', 2 );
-	w.SetMaxDecimalPlaces( 1 );
+	w.SetMaxDecimalPlaces( 3 );
 	w.SetFormatOptions( rj::kFormatSingleLineArray );
 	d.Accept( w );
 	std::string out( sb.GetString(), sb.GetSize());

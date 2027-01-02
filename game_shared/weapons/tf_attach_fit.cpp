@@ -1,5 +1,5 @@
 /*
-tf_attach_fit.cpp - Tactical Force P15db.4: see tf_attach_fit.h
+tf_attach_fit.cpp - Tactical Force P15db.4 / P15de.1: see tf_attach_fit.h
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -12,32 +12,39 @@ namespace tf_attach_fit
 {
 namespace
 {
-Row g_rows[kMaxId + 1];
-bool g_has[kMaxId + 1];
+Row g_rows[kMaxId + 1][kItems];
+bool g_has[kMaxId + 1][kItems];
+
+bool Valid( int weaponId, tf_weapon_attach::ItemId item )
+{
+	const int code = (int)item;
+	return weaponId >= 1 && weaponId <= kMaxId && code >= 1 && code < kItems;
+}
 }
 
 void SetLoadedRows( const Row *rows, int count )
 {
 	for( int i = 0; i <= kMaxId; i++ )
-		g_has[i] = false;
+		for( int k = 0; k < kItems; k++ )
+			g_has[i][k] = false;
 	for( int i = 0; rows && i < count; i++ )
 	{
-		const int id = rows[i].weaponId;
-		if( id < 1 || id > kMaxId )
+		if( !Valid( rows[i].weaponId, rows[i].item ))
 			continue;
-		g_rows[id] = rows[i];
-		g_has[id] = true;
+		g_rows[rows[i].weaponId][(int)rows[i].item] = rows[i];
+		g_has[rows[i].weaponId][(int)rows[i].item] = true;
 	}
 }
 
-bool HasRow( int weaponId ) { return weaponId >= 1 && weaponId <= kMaxId && g_has[weaponId]; }
-const Row *RowFor( int weaponId ) { return HasRow( weaponId ) ? &g_rows[weaponId] : nullptr; }
+bool HasRow( int weaponId, tf_weapon_attach::ItemId item ) { return Valid( weaponId, item ) && g_has[weaponId][(int)item]; }
+const Row *RowFor( int weaponId, tf_weapon_attach::ItemId item ) { return HasRow( weaponId, item ) ? &g_rows[weaponId][(int)item] : nullptr; }
 
 int RowCount( void )
 {
 	int n = 0;
 	for( int i = 1; i <= kMaxId; i++ )
-		if( g_has[i] ) n++;
+		for( int k = 1; k < kItems; k++ )
+			if( g_has[i][k] ) n++;
 	return n;
 }
 }

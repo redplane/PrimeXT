@@ -87,8 +87,9 @@ void tf_scope_zoom::Drop( CBaseWeaponContext &w, const char *why )
 
 const tf_scope::ScopeDef *CScopedWeaponContext::Scope() const
 {
-	const tf_scope::ScopeDef *row = tf_scope::GetScope( m_iId );
-	if( !row && !m_fMissingRowLogged )
+	// P15de.1: the weapon's own row (AR-10, Dragunov) or the row of its mounted optic (the AUG A3, the Scout, the AWP); a bare gun has none and that is normal
+	const tf_scope::ScopeDef *row = tf_scope::ScopeFor( m_iId, ScopeItem());
+	if( !row && ScopeItem() != tf_weapon_attach::ItemId::None && !m_fMissingRowLogged )
 	{
 		m_fMissingRowLogged = true;
 #ifdef CLIENT_DLL
@@ -102,7 +103,8 @@ const tf_scope::ScopeDef *CScopedWeaponContext::Scope() const
 
 bool CScopedWeaponContext::IsZoomed() const
 {
-	return tf_scope::IsZoomedFov( m_pLayer->GetPlayerFOV());
+	// P15de.1: a bare AUG A3, Scout or AWP (no row) is never zoomed, whatever FOV is left
+	return tf_scope::ScopeFor( m_iId, ScopeItem()) != nullptr && tf_scope::IsZoomedFov( m_pLayer->GetPlayerFOV());
 }
 
 bool CScopedWeaponContext::IsAimingScoped() const
@@ -139,7 +141,7 @@ bool CScopedWeaponContext::ScopedShot()
 {
 	const bool zoomed = IsZoomed();
 	const tf_scope::ScopeDef *scope = Scope();
-	if( zoomed && scope && scope->resumeAfterShot )
+	if( zoomed && scope && tf_scope::ResumesAfterShot( m_iId, ScopeItem()))	// P15de.1: own row, or the 8x on a bolt action (Scout, AWP)
 	{
 		m_pLayer->SetPlayerFOV( 0.0f );
 		m_fResumeZoom = 1;
@@ -199,5 +201,5 @@ void CScopedWeaponContext::SecondaryAttack()
 		return;
 
 	m_fResumeZoom = 0;	// a manual toggle cancels a pending resume
-	tf_scope_zoom::Toggle( *this, *scope, m_usScopeZoom, 0 );
+	tf_scope_zoom::Toggle( *this, *scope, m_usScopeZoom, (int)ScopeItem());	// P15de.1: the click of the mounted optic (0 = the own row)
 }

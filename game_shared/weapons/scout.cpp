@@ -179,11 +179,11 @@ void CScoutWeaponContext::PrimaryAttack()
 	m_fTriggerLatched = tf_semiauto::NextTriggerLatch( m_fTriggerLatched, true, true );
 
 	// the spread mode is taken BEFORE the unzoom, so a scoped shot uses the scoped tiers
-	const bool zoomed = IsZoomed();
-	const tf_accuracy::FireMode mode = tf_scope::AccuracyMode( WEAPON_SCOUT, false, zoomed );
+	const bool zoomed = IsZoomed();	// P15de.1: zoomed through the mounted optic (a bare Scout never is)
+	const tf_accuracy::FireMode mode = tf_scope::AccuracyModeFor( WEAPON_SCOUT, ScopeItem(), false, zoomed );
 	const float flSpread = ConsumeShotSpread( mode );
 
-	ScopedShot();	// a scoped shot drops the zoom and arms the resume (row.resumeAfterShot)
+	ScopedShot();	// P15de.1: the 8x drops the zoom and arms the resume (a bolt action); the ACOG keeps the zoom
 
 	SetClip( Clip() - 1 );
 #ifndef CLIENT_DLL

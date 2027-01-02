@@ -1,5 +1,5 @@
 /*
-tf_attach_draw.h - Tactical Force P15db.4: the client side of an attachment on a gun (the ACOG), see game_shared/weapons/tf_weapon_attach.h
+tf_attach_draw.h - Tactical Force P15db.4: the client side of an attachment on a gun (the ACOG; P15de.1 also the 8x: one model pair per optic), see game_shared/weapons/tf_weapon_attach.h
 The ACOG model is drawn on the `scope_mount` bone of the gun model wherever an ACOG gun is drawn: the first person view model, a player's hand, his back, the floor, the kill cams and the
 spectator views. Every ACOG is a client-only "attachment entity" (a persistent cl_entity_t added every frame like the back weapon, never networked, marked by a tag in curstate.iuser4);
 the renderer (gl_studio_draw.cpp, StudioAttachRoot) places it on the parent's mount bone times the gun's fit row (data/weapons/<class>.json "mounts.scope"), lit and faded as the gun.
@@ -23,6 +23,7 @@ struct TfAttachInfo
 	const struct cl_entity_s *parent;	// HAND: the player; BACK: the back weapon entity; FLOOR: the floor item; VIEW: null (the view model entity)
 	const struct cl_entity_s *player;	// HAND and BACK: the player the gun belongs to
 	int weaponId;				// the gun's id (its fit row); 0 = unknown gun (zero row)
+	tf_weapon_attach::ItemId item;		// P15de.1: the optic drawn (its model and its fit row)
 };
 
 void TF_Attach_Init( void );			// test build commands and cvars (HUD_Init)
@@ -41,7 +42,7 @@ void TF_Attach_Skip( int kind, const char *why );	// test build: tf_dev_attach_d
 #else
 #define TF_ATTACH_SKIP( kind, why ) ( (void)0 )
 #endif
-void TF_Attach_Fit( const struct cl_entity_s *e, float origin[3], float angles[3] );	// the fit row of this attachment entity (view or player row of its gun; a dev override wins)
+void TF_Attach_Fit( const struct cl_entity_s *e, float origin[3], float angles[3], float *scale );	// the fit row of this attachment entity (view or player row of its gun and optic, P15de.1 with its scale; a dev override wins)
 
 namespace tf_attach_client
 {

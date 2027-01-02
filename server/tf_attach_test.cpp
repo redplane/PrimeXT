@@ -45,15 +45,15 @@ void Run( CBasePlayer *pl, const char *stage )
 	{
 		const ItemId gunItem = pl->m_pActiveItem ? tf_attach_server::ScopeOf( pl->m_pActiveItem ) : ItemId::None;
 		const float wd = tf_attach_net::WeaponDataValue( gunItem );
-		const bool pass = gunItem == ItemId::Acog && handItem == ItemId::Acog && tf_attach_net::HandOf( packed ) == ItemId::Acog
-			&& tf_attach_net::FromWeaponData( wd ) == ItemId::Acog;
+		const bool pass = gunItem != ItemId::None && handItem == gunItem && tf_attach_net::HandOf( packed ) == gunItem	// P15de.1: either optic
+			&& tf_attach_net::FromWeaponData( wd ) == gunItem;
 		ALERT( at_console, "TFATTACHTEST stage=hand player=%d hand=%d packed=%d vuser2z=%d weapondata=%.0f pass=%d\n", player, (int)handItem, packed, (int)handItem, wd, pass ? 1 : 0 );
 	}
 	else if( !strcmp( stage, "back" ))
 	{
 		const int backId = pl->TF_BackWeaponId();
 		const ItemId back = tf_attach_net::BackOf( packed );
-		const bool pass = backId != 0 && back == ItemId::Acog && handItem == ItemId::None && tf_attach_net::HandOf( packed ) == ItemId::None;
+		const bool pass = backId != 0 && back != ItemId::None && handItem == ItemId::None && tf_attach_net::HandOf( packed ) == ItemId::None;
 		ALERT( at_console, "TFATTACHTEST stage=back player=%d backId=%d back=%d hand=%d packed=%d pass=%d\n", player, backId, (int)back, (int)handItem, packed, pass ? 1 : 0 );
 	}
 	else if( !strcmp( stage, "floor" ))
@@ -69,7 +69,7 @@ void Run( CBasePlayer *pl, const char *stage )
 		const int tag = item->pev->iuser2;
 		item->TF_SetGroundTag( false );
 		const int id = item->iWeaponID();
-		const bool pass = gunItem == ItemId::Acog && tf_ground_weapon::TagScopeItem( tag ) == ItemId::Acog && tf_ground_weapon::TagWeaponId( tag ) == id
+		const bool pass = gunItem != ItemId::None && tf_ground_weapon::TagScopeItem( tag ) == gunItem && tf_ground_weapon::TagWeaponId( tag ) == id
 			&& tf_ground_weapon::TagScopeItem( tf_ground_weapon::MakeTag( id )) == ItemId::None;	// an armoury item's tag (MakeTag( id )) never has one
 		ALERT( at_console, "TFATTACHTEST stage=floor player=%d weapon=%d tag=0x%x tagItem=%d armouryItem=%d pass=%d\n", player, id, tag, (int)tf_ground_weapon::TagScopeItem( tag ),
 			(int)tf_ground_weapon::TagScopeItem( tf_ground_weapon::MakeTag( id )), pass ? 1 : 0 );
@@ -152,13 +152,13 @@ void Run( CBasePlayer *pl, const char *stage )
 		{
 		if( !strcmp( stage, "zoom" ))
 		{
-			// P15db.5: tf_test_attach <client#> zoom [off]: the gun in hand carries the ACOG and the player's FOV is the AUG A3's scope FOV (run after the right button was pressed); `off` wants FOV 0
+			// P15db.5 / P15de.1: tf_test_attach <client#> zoom [off]: the gun in hand carries an optic and the player's FOV is that optic's FOV (run after the right button was pressed); `off` wants FOV 0
 			CBasePlayerWeapon *aw = pl->m_pActiveItem ? (CBasePlayerWeapon *)pl->m_pActiveItem->GetWeaponPtr() : nullptr;
 			const CBasePlayerGun *gun = ( aw && aw->m_pWeaponContext ) ? aw->m_pWeaponContext->AsGun() : nullptr;
 			const tf_scope::ScopeDef *row = gun ? gun->MountedScope() : nullptr;
 			const bool off = CMD_ARGC() > 3 && !strcmp( CMD_ARGV( 3 ), "off" );
 			const float want = off ? 0.0f : ( row ? (float)row->zoomFov : -1.0f );
-			const bool pass = gun && pl->pev->fov == want && gun->IsMountZoomed() == !off && ( off || ( row && row == tf_scope::GetScope( tf_weapon_attach::ScopeLikeWeaponId( ItemId::Acog ))));
+			const bool pass = gun && pl->pev->fov == want && gun->IsMountZoomed() == !off && ( off || ( row && row == tf_scope::ItemScope( tf_attach_server::ScopeOf( pl->m_pActiveItem ))));
 			ALERT( at_console, "TFATTACHTEST stage=zoom player=%d weapon=%s item=%d fov=%g want=%g mountZoomed=%d aimingScoped=%d pass=%d\n", player, pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none", (int)tf_attach_server::ScopeOf( pl->m_pActiveItem ),
 				pl->pev->fov, want, gun && gun->IsMountZoomed() ? 1 : 0, gun && gun->IsAimingScoped() ? 1 : 0, pass ? 1 : 0 );
 		}
@@ -172,7 +172,7 @@ void Run( CBasePlayer *pl, const char *stage )
 		}
 		else if( !strcmp( stage, "pool" ))
 		{
-			const int want = g_pGameRules && g_pGameRules->IsMultiplayer() ? tf_weapon_attach::SupportCount() : 0;	// P15dd.3: seven with the AWP
+			const int want = g_pGameRules && g_pGameRules->IsMultiplayer() ? tf_weapon_attach::SupportCount() : 0;	// P15de.1: one variant per (gun, optic): 18
 			ALERT( at_console, "TFATTACHTEST stage=pool n=%d map=%s want=%d pass=%d\n", tf_variant_pool_server::PoolSize(), STRING( gpGlobals->mapname ), want, tf_variant_pool_server::PoolSize() == want ? 1 : 0 );
 		}
 		else if( !strcmp( stage, "bots" ))

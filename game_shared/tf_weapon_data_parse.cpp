@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 
 #include "tf_weapon_data_parse.h"
+#include "weapons/tf_weapon_attach.h"
 #include <rapidjson/document.h>
 #include <rapidjson/error/en.h>
 #include <string>
@@ -346,25 +347,79 @@ ParseResult ParseMounts( const char *json, size_t length, const char *expectedCl
 				SetError( r, "mounts.scope is not an object" );
 				return r;
 			}
-			const char *const names[2] = { "view", "player" };
-			MountRow *const rows[2] = { &out.view, &out.player };
-			bool *const has[2] = { &out.hasView, &out.hasPlayer };
-			for( int k = 0; k < 2; k++ )
+			// P15de.1: the P15db form (view / player directly under scope) is the ACOG's rows
+			const bool legacy = sc.HasMember( "view" ) || sc.HasMember( "player" );
+			for( rapidjson::Value::ConstMemberIterator m2 = sc.MemberBegin(); m2 != sc.MemberEnd(); ++m2 )
 			{
-				if( !sc.HasMember( names[k] ))
+				const char *key = m2->name.GetString();
+				const bool legacyKey = !strcmp( key, "view" ) || !strcmp( key, "player" );
+				if( legacyKey )
 					continue;
-				const rapidjson::Value &v = sc[names[k]];
-				if( !v.IsObject() || !v.HasMember( "origin" ) || !ReadVec3( v["origin"], -200.0f, 200.0f, true, rows[k]->origin ))
+				const tf_weapon_attach::Item *it = tf_weapon_attach::FindItemByToken( key );
+				if( !it || (int)it->id >= kMountItems )
 				{
-					SetError( r, "mounts.scope.%s bad origin (3 finite numbers in -200..200 expected)", names[k] );
+					SetError( r, "mounts.scope.%s is not an optic (acog, 8x expected)", key );
 					return r;
 				}
-				if( !v.HasMember( "angles" ) || !ReadVec3( v["angles"], -360.0f, 360.0f, false, rows[k]->angles ))
+				if( !m2->value.IsObject())
 				{
-					SetError( r, "mounts.scope.%s bad angles (3 finite numbers in -360..360 expected)", names[k] );
+					SetError( r, "mounts.scope.%s is not an object", key );
 					return r;
 				}
-				*has[k] = true;
+			}
+			for( int itemCode = 1; itemCode < kMountItems; itemCode++ )
+			{
+				const tf_weapon_attach::Item *it = tf_weapon_attach::FindItem( (tf_weapon_attach::ItemId)itemCode );
+				if( !it )
+					continue;
+				const rapidjson::Value *obj = nullptr;
+				char where[48];
+				if( sc.HasMember( it->token ))
+				{
+					obj = &sc[it->token];
+					snprintf( where, sizeof( where ), "mounts.scope.%s", it->token );
+				}
+				else if( legacy && it->id == tf_weapon_attach::ItemId::Acog )
+				{
+					obj = &sc;
+					snprintf( where, sizeof( where ), "mounts.scope" );
+				}
+				if( !obj )
+					continue;
+				MountItemRows &ir = out.item[itemCode];
+				const char *const names[2] = { "view", "player" };
+				MountRow *const rows[2] = { &ir.view, &ir.player };
+				bool *const has[2] = { &ir.hasView, &ir.hasPlayer };
+				ir.view.scale = ir.player.scale = 1.0f;
+				for( int k = 0; k < 2; k++ )
+				{
+					if( !obj->HasMember( names[k] ))
+						continue;
+					const rapidjson::Value &v = (*obj)[names[k]];
+					if( !v.IsObject() || !v.HasMember( "origin" ) || !ReadVec3( v["origin"], -200.0f, 200.0f, true, rows[k]->origin ))
+					{
+						SetError( r, "%s.%s bad origin (3 finite numbers in -200..200 expected)", where, names[k] );
+						return r;
+					}
+					if( !v.HasMember( "angles" ) || !ReadVec3( v["angles"], -360.0f, 360.0f, false, rows[k]->angles ))
+					{
+						SetError( r, "%s.%s bad angles (3 finite numbers in -360..360 expected)", where, names[k] );
+						return r;
+					}
+					if( v.HasMember( "scale" ))
+					{
+						const rapidjson::Value &sv = v["scale"];
+						const float f = sv.IsNumber() ? (float)sv.GetDouble() : -1.0f;
+						if( !( f >= 0.05f && f <= 4.0f ))
+						{
+							SetError( r, "%s.%s bad scale (a number in 0.05..4 expected)", where, names[k] );
+							return r;
+						}
+						rows[k]->scale = f;
+					}
+					*has[k] = true;
+				}
+				ir.has = true;
 			}
 			out.hasScope = true;
 		}

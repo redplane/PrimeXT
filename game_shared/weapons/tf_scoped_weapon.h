@@ -36,7 +36,7 @@ public:
 	CScopedWeaponContext( std::unique_ptr<IWeaponLayer> &&layer, bool canChamberRound, bool ejectsShells, tf_trigger::ModeDef modes );
 	~CScopedWeaponContext() = default;
 
-	const tf_scope::ScopeDef *Scope() const;	// GetScope( m_iId ); a scoped weapon without a row logs once and behaves unscoped
+	const tf_scope::ScopeDef *Scope() const;	// P15de.1: ScopeFor( m_iId, ScopeItem()): the own row or the mounted optic's; nullptr = a bare gun (no zoom)
 	bool IsAimingScoped() const override;	// P12z: IsZoomed() || m_fResumeZoom: the shouldered pose stays through the bolt cycle
 	bool IsZoomed() const;				// tf_scope::IsZoomedFov( player FOV )
 	bool SlowsAsZoomed() const override { return IsZoomed(); }	// P15dd.2: the shared zoomed speed rule (Scout, AR-10, Dragunov, AUG A3, AWP)
@@ -51,7 +51,7 @@ public:
 
 protected:
 	void ScopedDeploy();				// after DefaultDeploy: resume 0 (Holster left the FOV at 0)
-	bool ScopedShot();				// after ConsumeShotSpread, before the bullet: zoomed && row.resumeAfterShot -> FOV 0, resume 1; returns "was zoomed"
+	bool ScopedShot();				// after ConsumeShotSpread, before the bullet: zoomed && tf_scope::ResumesAfterShot -> FOV 0, resume 1; returns "was zoomed"
 	void ScopedReload();				// once a reload is certain to start: FOV 0 (logged when zoomed), resume 0
 	bool ReloadPending();				// P12i A12: a reload is queued, or the magazine is empty with reserve
 	static void ScopeLog( bool runs, const char *what, float fov ) { tf_scope_zoom::Log( runs, what, fov ); }	// the TFSCOPE line

@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/awp.h"
 #include "weapons/scout.h"
 #include "weapons/tf_weapon_attach.h"
+#include "weapons/aug_a3.h"
 #include "weapons/ak47.h"
 #include "weapons/mp7.h"
 #include "weapons/hk_usp.h"
@@ -602,7 +603,7 @@ static void TestReplaySound( void )
 // P15cc.4: the scope picture of a replay, for every weapon that has a scope row
 static void TestReplayScope( void )
 {
-	Check( tf_scope::Count() >= 5, "ReplayScope: at least the five scoped weapons have a row" );
+	Check( tf_scope::Count() >= 2, "ReplayScope: at least the AR-10 and the Dragunov have a row (P15de.1: the AUG A3 and the Scout zoom through their optics)" );
 	for( int r = 0; r < tf_scope::Count(); r++ )	// every weapon that has a scope row
 	{
 		const tf_scope::ScopeDef &row = tf_scope::At( r );
@@ -612,8 +613,10 @@ static void TestReplayScope( void )
 		snprintf( name, sizeof( name ), "ReplayScoped: weapon %d at fov 0 and 90 -> false", row.weaponId );
 		Check( !ReplayScoped( row.weaponId, 0 ) && !ReplayScoped( row.weaponId, 90 ), name );
 	}
-	Check( ReplayScoped( WEAPON_SCOUT, 40 ) && ReplayScoped( WEAPON_SCOUT, 15 ), "ReplayScoped: Scout at 40 and 15 (P15dd.3: the AWP has no scope row)" );
-	Check( !ReplayScoped( WEAPON_SCOUT, 0 ) && !ReplayScoped( WEAPON_SCOUT, 90 ), "ReplayScoped: Scout at 0 and 90 false" );
+	const int k8x = (int)tf_weapon_attach::ItemId::Scope8x;	// P15de.1: the Scout's old scope is the 8x
+	Check( ReplayScoped( WEAPON_SCOUT, 40, k8x ) && ReplayScoped( WEAPON_SCOUT, 15, k8x ) && !ReplayScoped( WEAPON_SCOUT, 40 ), "ReplayScoped: an 8x Scout at 40 and 15; a bare Scout is never scoped (P15de.1)" );
+	Check( !ReplayScoped( WEAPON_SCOUT, 0, k8x ) && !ReplayScoped( WEAPON_SCOUT, 90, k8x ) && ReplayScoped( WEAPON_AUGA3, 40, k8x ) && ReplayScoped( WEAPON_AUGA3, 55, (int)tf_weapon_attach::ItemId::Acog ) && !ReplayScoped( WEAPON_AUGA3, 55 ),
+		"ReplayScoped: an 8x Scout at 0 and 90 false; the AUG A3 with the 8x or the ACOG is scoped, bare it is not (P15de.1)" );
 	Check( !ReplayScoped( WEAPON_AWP, 40 ) && ReplayScoped( WEAPON_AWP, 55, (int)tf_weapon_attach::ItemId::Acog ) && !ReplayScoped( WEAPON_AWP, 0, (int)tf_weapon_attach::ItemId::Acog ),
 		"P15dd.3 ReplayScoped: a Default AWP at 40 is not scoped, an ACOG AWP at 55 is, at 0 it is not" );
 	Check( !ReplayScoped( WEAPON_MP7, 40 ) && !ReplayScoped( WEAPON_HKUSP, 40 ) && !ReplayScoped( WEAPON_AK47, 40 ), "ReplayScoped: a weapon without a scope row at 40 -> false" );

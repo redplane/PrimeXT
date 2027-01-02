@@ -35,11 +35,12 @@ int LoadAllGround( bool keepPrevious, char *summary, int summarySize );
 // Writes the ground row of a weapon to data/weapons/<className>.json in the game directory, preserving every other key (dev tooling).
 bool SaveGroundRow( const char *className, const tf_ground_weapon::Row &row, char *pathOut, int pathSize );
 
-// P15db.4: loads the "mounts.scope" rows of the guns that take an attachment (the six of tf_weapon_attach) into tf_attach_fit. A missing file or row = zero (the ACOG exactly on the bone);
-// with `keepPrevious` (a reload) the row of a file that fails is kept. Returns the number of problems.
+// P15db.4 / P15de.1: loads the "mounts.scope.<optic>" rows of every (gun, optic) of the tf_weapon_attach support table into tf_attach_fit. A missing file or row = zero at
+// scale 1 (the optic exactly on the bone); with `keepPrevious` (a reload) the row of a file that fails is kept. Returns the number of problems.
 int LoadAllMounts( bool keepPrevious, char *summary, int summarySize );
-// Writes one of the two mount rows ( which = "view" or "player" ) of a gun to data/weapons/<className>.json in the game directory, keeping every other key (dev tooling).
-bool SaveMountRow( const char *className, const char *which, const float origin[3], const float angles[3], char *pathOut, int pathSize );
+// Writes one of the two mount rows ( which = "view" or "player" ) of one optic ( itemToken "acog" / "8x" ) of a gun to data/weapons/<className>.json in the game directory,
+// keeping every other key (dev tooling). A P15db-form file (view / player directly under mounts.scope) is converted: those rows move under "acog".
+bool SaveMountRow( const char *className, const char *itemToken, const char *which, const float origin[3], const float angles[3], float scale, char *pathOut, int pathSize );
 
 // Reads data/players/<modelKey>.json; false when it is missing or invalid (invalid warns once). A model without a file has no correction (identity).
 bool LoadPlayerCorrection( const char *modelKey, PlayerCorrection &out );
