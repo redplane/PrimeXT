@@ -39,6 +39,11 @@ the Free Software Foundation, either version 3 of the License, or
 #define P90_DISTANCE		8192.0f	// [RGD] wpn_p90.cpp:133
 #define P90_WEIGHT_KG	3.0f	// P14c: loaded weight, FN P90 2.6 kg + 50 rounds (speed penalty = weight x tf_speed::kPenaltyPerKg)
 #define P90_CHAMBER		true	// [human] P13c OQ-M5: a reload with a round loaded gives 50 + 1, from empty 50 (P11f flag)
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define P90_MAX_ACCURACY	91.0f
+#define P90_MIN_ACCURACY	70.0f
+#define P90_ACCURACY_DROP	2.0f
+#define P90_ACCURACY_RESTORE_TIME	0.15f
 #define P90_EJECTS_SHELLS	true
 #define P90_TRACER		true	// not suppressed (the model is v_p90_nosil)
 #define P90_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto, tf_trigger::kFullAuto, tf_trigger::BurstDef{} }	// [human] OQ-M4: born in Full-Auto

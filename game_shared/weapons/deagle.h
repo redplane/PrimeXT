@@ -44,6 +44,11 @@ the Free Software Foundation, either version 3 of the License, or
 #define DEAGLE_ACC_WINDOW	0.4f	// [RGD] acc -= ( 0.4 - dt ) * 0.35
 #define DEAGLE_ACC_RATE		0.35f
 #define DEAGLE_CHAMBER		true	// CLAUDE.md chamber rule: 7 + 1 after a reload with a round left, 7 from empty
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define DEAGLE_MAX_ACCURACY	99.0f
+#define DEAGLE_MIN_ACCURACY	80.0f
+#define DEAGLE_ACCURACY_DROP	1.5f
+#define DEAGLE_ACCURACY_RESTORE_TIME	0.12f
 #define DEAGLE_EJECTS_SHELLS	true
 #define DEAGLE_TRIGGER_MODES	tf_trigger::kSemiOnly	// [RGD] ++m_iShotsFired > 1 -> return: one round per pull
 static_assert( tf_trigger::IsValidDef( DEAGLE_TRIGGER_MODES ), "P15ay.1: the Desert Eagle mode table is valid" );

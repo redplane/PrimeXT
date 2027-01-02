@@ -40,6 +40,11 @@ the Free Software Foundation, either version 3 of the License, or
 #define GALIL_RANGE_MODIFIER	0.98f	// [RGD] weapons.h GALIL_RANGE_MODIFER
 #define GALIL_DISTANCE		8192.0f	// [RGD] wpn_galil.cpp FireBullets3( ..., 8192, 2, ... ) (penetration is not modelled)
 #define GALIL_CHAMBER		true	// CLAUDE.md chamber rule: 35 + 1 after a reload with a round left, 35 from empty (P11f)
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define GALIL_MAX_ACCURACY	87.0f
+#define GALIL_MIN_ACCURACY	70.0f
+#define GALIL_ACCURACY_DROP	3.0f
+#define GALIL_ACCURACY_RESTORE_TIME	0.15f
 #define GALIL_EJECTS_SHELLS	true
 #define GALIL_TRACER		true	// not suppressed
 #define GALIL_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto, tf_trigger::kFullAuto, tf_trigger::BurstDef{} }	// [human 2026-12-11, P15ay.4] Semi and Full-Auto, born in Full-Auto (the CS Galil is automatic); supersedes the P15ay.2 Full-Auto-only row

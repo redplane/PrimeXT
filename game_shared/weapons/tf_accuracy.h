@@ -159,4 +159,50 @@ void MarkRested( State &s );	// age = kAgeCap: a newly obtained weapon (pick-up)
 FireMode ModeForTrigger( const Profile &p, int triggerMode );	// P12o-B: Rifle: kFullAuto (2) -> Secondary, else Primary; every other kind: Primary
 const char *TierNameFor( const Profile &p, const Movement &mv );	// TierName using MoveBlend
 
+// ---- P15dg.1: one accuracy percentage per gun instance (human 2027-01-02 / 2027-01-03; decisions in plans/.../weapon-accuracy-p15dg/requirement.md) ----
+// Nothing in the game uses this section yet (task 113 switches the player guns, task 114 the NPCs and deletes the old formulas above).
+// A gun has a max, a min, a drop per shot and a restore time (seconds per point, a per-gun value). The instance stores a DEFICIT: how many points
+// it is below its cap (cap = min( 100, max + the zoomed optic's bonus )). Accuracy = max( min, cap - deficit ); spread = kAccuracyRefSpread x ( 1 - accuracy ).
+// A shot fires at the accuracy minus the movement penalty (which never changes the stored value), then the deficit grows by drop x ( 1 - the optic's cut ).
+// Restore only while the next shot is ready and the player is still: +1 point per restoreTime down to a deficit of kStandingMargin; crouched and idle for
+// kCrouchIdleTime: +1 point per restoreTime x kCrouchRecoveryFactor down to 0. Moving or in the air: the restore pauses.
+// The deficit is NOT quantised inside AdvanceAccuracy (quantising every small step drifts: 0.67 points per 200 steps of 0.01 s); the network seam quantises
+// it with QuantizePercent. ConsumeAccuracyShot quantises (once per shot).
+constexpr float kDefaultRestoreTime = 0.15f;	// s per point: only the default argument of MakeWeaponAccuracy; the model reads WeaponAccuracy::restoreTime
+constexpr float kStandingMargin = 5.0f;		// points: standing restores only up to max - 5
+constexpr float kCrouchIdleTime = 1.0f;		// s crouched, still, not firing before the fast restore to max
+constexpr float kCrouchIdleCap = 10.0f;		// s (network range)
+constexpr float kWalkPenalty = 5.0f, kRunPenalty = 20.0f, kAirPenalty = 40.0f;	// points, on the shot only
+constexpr float kRecoilDecayDelay = 0.4f, kRecoilDecayStep = 0.0225f;	// the P10a shots-fired decay (the Counter-Strike kick input, not accuracy)
+constexpr int kRecoilShotsCap = 15;
+
+struct WeaponAccuracy { float maxAccuracy; float minAccuracy; float drop; float burstDrop; float restoreTime; };	// percent, percent, points, points per Burst round, s per point
+struct Optic { float maxBonus; float dropCut; };	// points added to the max while zoomed, fraction 0..1 cut from the drop while zoomed
+constexpr Optic kNoOptic = { 0.0f, 0.0f };
+struct AccuracyState { float deficit = 0.0f; float crouchIdle = 0.0f; int shots = 0; float age = kAgeCap; };
+enum class MoveClass { Still, Walk, Run, Air };
+
+WeaponAccuracy MakeWeaponAccuracy( float maxAccuracy, float minAccuracy, float drop, float restoreTime = kDefaultRestoreTime, float burstDrop = -1.0f );	// clamps: max [0,100], min [0,max], drops [0,100] (burstDrop < 0 = drop), restoreTime >= 0.01
+const WeaponAccuracy *AccuracyFor( int weaponId );	// the human's table; nullptr = not a gun that fires with a spread (C4, knife, shield, grenades, tools, dev weapons)
+float Cap( const WeaponAccuracy &w, const Optic &o, bool zoomed );
+float DeficitFloor( const Movement &mv );	// 0 ducking, kStandingMargin otherwise
+float Current( const WeaponAccuracy &w, const Optic &o, bool zoomed, const AccuracyState &s, const Movement &mv );	// max( min, cap - deficit ), the deficit clamped to the stance floor and to cap - min at once
+MoveClass ClassOf( const Movement &mv );
+const char *MoveClassName( MoveClass c );	// "still" | "walk" | "run" | "air"
+float MovementPenalty( const Movement &mv );
+float ShotAccuracy( const WeaponAccuracy &w, const Optic &o, bool zoomed, const AccuracyState &s, const Movement &mv );	// max( 0, Current - penalty )
+float SpreadForPercent( float percent );	// kAccuracyRefSpread x ( 1 - clamp( percent, 0, 100 ) / 100 )
+float NextShotSpread( const WeaponAccuracy &w, const Optic &o, bool zoomed, const AccuracyState &s, const Movement &mv );
+float ConsumeAccuracyShot( const WeaponAccuracy &w, const Optic &o, bool zoomed, bool burstMode, AccuracyState &s, const Movement &mv );	// returns the shot's spread
+void AdvanceAccuracy( const WeaponAccuracy &w, const Optic &o, bool zoomed, AccuracyState &s, float dt, const Movement &mv, float readySeconds );
+float ReadySeconds( float nextAttackAfterStep, float dt, bool burstRunning );	// the part of dt after the gun's next-shot timer ran out (0 while a burst runs)
+float RecoveredPercent( const WeaponAccuracy &w, const Optic &o, bool zoomed, const AccuracyState &s, const Movement &mv );	// 100 = back at the best value the stance can reach
+void MarkRested( AccuracyState &s );	// a newly obtained instance: deficit 0, no recoil
+float QuantizePercent( float points );	// round to 0.01 (the network scale)
+int RecoilShots( const AccuracyState &s );	// the shots-fired count after the P10a decay (the Counter-Strike kick input)
+
+// Shotgun pellet patterns: the weapon's fixed cone (the standing value of the old Fixed profile) and its range crosshair. The accuracy adds an aim error to the whole pattern.
+struct ShotgunPattern { int weaponId; float cone; CrosshairParams crosshair; };
+const ShotgunPattern *PatternFor( int weaponId );	// M3, XM1014, Serbu; nullptr for every other gun
+
 }

@@ -47,15 +47,20 @@ the Free Software Foundation, either version 3 of the License, or
 #define SCOUT_MOVE_SPEED		80.0f
 #define SCOUT_SETTLE_HOLD		SCOUT_CYCLE_TIME	// like the AWP (P12g A3): settle stays 0 for the bolt cycle
 #define SCOUT_SETTLE_TIME		1.0f	// then 0 -> 1 over 1.0 s
-#define SCOUT_MIN_ACCURACY		70.0f	// sniper rule: explicit
-#define SCOUT_ACCURACY_DROP		1.0f
-#define SCOUT_ACCURACY_STABLE_TIME	1.5f
+#define SCOUT_SUSTAINED_MIN		70.0f	// sniper rule: explicit
+#define SCOUT_SUSTAINED_DROP		1.0f
+#define SCOUT_SUSTAINED_STABLE_TIME	1.5f
 #define SCOUT_KICK_PITCH		-8.0f	// the AWP's P12g values (CS gives both -2)
 #define SCOUT_KICK_YAW_MAX		1.5f
 #define SCOUT_KICK_RISE			0.03f
 #define SCOUT_KICK_TIME			1.20f	// before the 1.25 s bolt end
 #define SCOUT_SHELL_DELAY		0.56f	// [RGD] wpn_scout.cpp:153
 #define SCOUT_CHAMBER			true	// CLAUDE.md (2026-12-04): 10 + 1 after a reload with a round loaded, 10 from empty (P11f)
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define SCOUT_MAX_ACCURACY	98.0f
+#define SCOUT_MIN_ACCURACY	55.0f
+#define SCOUT_ACCURACY_DROP	8.0f
+#define SCOUT_ACCURACY_RESTORE_TIME	0.15f
 #define SCOUT_EJECTS_SHELLS		true	// P11h; delayed, and none on the last round
 #define SCOUT_TRIGGER_MODES		tf_trigger::kSemiOnly	// a bolt action is a Semi weapon (the AWP)
 static_assert( tf_trigger::IsValidDef( SCOUT_TRIGGER_MODES ), "P15ap: the Scout mode table is valid" );

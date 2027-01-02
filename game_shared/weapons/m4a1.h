@@ -40,6 +40,11 @@ the Free Software Foundation, either version 3 of the License, or
 #define M4A1_RANGE_MODIFIER	0.97f	// [RGD] weapons.h M4A1_RANGE_MODIFIER (unsilenced)
 #define M4A1_DISTANCE		8192.0f	// [RGD] wpn_m4a1.cpp FireBullets3 (penetration 2 is not modelled)
 #define M4A1_CHAMBER		true	// [human] 2026-12-04: a reload with a round loaded gives 30 + 1, from empty 30 (P11f flag)
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define M4A1_MAX_ACCURACY	90.0f
+#define M4A1_MIN_ACCURACY	80.0f
+#define M4A1_ACCURACY_DROP	2.0f
+#define M4A1_ACCURACY_RESTORE_TIME	0.15f
 #define M4A1_EJECTS_SHELLS	true
 #define M4A1_TRACER		true
 #define M4A1_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto, tf_trigger::kFullAuto, tf_trigger::BurstDef{} }	// Semi and Full-Auto, born in Full-Auto (as the AK-47 / MAC-10)

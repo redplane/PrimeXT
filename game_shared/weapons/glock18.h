@@ -25,6 +25,11 @@ the Free Software Foundation, either version 3 of the License, or
 #define GLOCK18_HOLD_EXT	"onehanded"	// P14w: the third-person hold extension, the one source of this weapon's Deploy and its tf_weapon_registry row
 #define GLOCK18_MAX_CLIP	20	// [human] 2026-12-16 = [RGD] weapontype.h:191
 #define GLOCK18_CHAMBER		true	// a reload with a round loaded gives 20 + 1
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define GLOCK18_MAX_ACCURACY	99.0f
+#define GLOCK18_MIN_ACCURACY	85.0f
+#define GLOCK18_ACCURACY_DROP	1.0f
+#define GLOCK18_ACCURACY_RESTORE_TIME	0.10f
 #define GLOCK18_EJECTS_SHELLS	true
 #define GLOCK18_DEFAULT_GIVE	20	// a new weapon is loaded
 #define GLOCK18_DEFAULT_CARRY	90	// [human] 2026-12-16: "make 90 for all": the reserve a new Glock 18 brings, as the MP5 / TMP; = the 9mm carry limit 90

@@ -40,6 +40,11 @@ the Free Software Foundation, either version 3 of the License, or
 #define MP5_RANGE_MODIFIER	0.84f	// [RGD] weapons.h:597 MP5N_RANGE_MODIFER
 #define MP5_DISTANCE		8192.0f	// [RGD] wpn_mp5navy.cpp:123 (penetration is not modelled)
 #define MP5_CHAMBER		true	// P11f flag: a reload with a round loaded gives 30 + 1, from empty 30
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define MP5_MAX_ACCURACY	93.0f
+#define MP5_MIN_ACCURACY	76.0f
+#define MP5_ACCURACY_DROP	3.0f
+#define MP5_ACCURACY_RESTORE_TIME	0.15f
 #define MP5_EJECTS_SHELLS	true
 #define MP5_TRACER		true
 #define MP5_BURST_ROUNDS	2	// [human] 2026-12-10: a 2-round burst (CBasePlayerGun::BurstRounds; the default is 3)

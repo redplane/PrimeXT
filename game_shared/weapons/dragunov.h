@@ -47,10 +47,15 @@ the Free Software Foundation, either version 3 of the License, or
 #define DRAGUNOV_KICK_UP_MIN	0.75f	// [RGD] wpn_g3sg1.cpp:193-196 (retail branch): punch.x -= rand( 0.75, 1.75 ) + punch.x * 0.25
 #define DRAGUNOV_KICK_UP_MAX	1.75f
 #define DRAGUNOV_KICK_SIDE	0.75f	// punch.y += rand( -0.75, 0.75 )
-#define DRAGUNOV_MIN_ACCURACY	65.0f	// P12u sustained-fire accuracy (percent) [human 2026-11-30]: the AR-10's tuning with a 65 % floor
-#define DRAGUNOV_ACCURACY_DROP	5.0f	// [human 2026-11-30]: 5 percentage points per shot, the AR-10's
-#define DRAGUNOV_ACCURACY_STABLE_TIME	1.5f	// [human 2026-11-30]: s standing still for min -> 100 % (crouching: x0.8), the AR-10's
+#define DRAGUNOV_SUSTAINED_MIN	65.0f	// P12u sustained-fire accuracy (percent) [human 2026-11-30]: the AR-10's tuning with a 65 % floor
+#define DRAGUNOV_SUSTAINED_DROP	5.0f	// [human 2026-11-30]: 5 percentage points per shot, the AR-10's
+#define DRAGUNOV_SUSTAINED_STABLE_TIME	1.5f	// [human 2026-11-30]: s standing still for min -> 100 % (crouching: x0.8), the AR-10's
 #define DRAGUNOV_CHAMBER	true	// [human] 2026-11-30: a reload with a round loaded gives 10 + 1, from empty 10 (P11f flag)
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define DRAGUNOV_MAX_ACCURACY	88.0f
+#define DRAGUNOV_MIN_ACCURACY	65.0f
+#define DRAGUNOV_ACCURACY_DROP	5.0f
+#define DRAGUNOV_ACCURACY_RESTORE_TIME	0.15f
 #define DRAGUNOV_EJECTS_SHELLS	true
 #define DRAGUNOV_TRIGGER_MODES	tf_trigger::kSemiOnly	// [human]: semi-automatic only
 static_assert( tf_trigger::IsValidDef( DRAGUNOV_TRIGGER_MODES ), "P13d: the Dragunov mode table is valid" );

@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "scope_math.h"
 #include "tf_delayed_shells.h"
 #include "weapons/tf_scope.h"
+#include "weapons/tf_dev_meter.h"
 #include "weapons/awp.h"
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
@@ -724,6 +725,19 @@ static void TestScoutContext( void )
 	}
 }
 
+static void TestOpticAccuracy( void )
+{
+	using namespace tf_scope;
+	using tf_weapon_attach::ItemId;
+	const ScopeDef *acog = ItemScope( ItemId::Acog ), *x8 = ItemScope( ItemId::Scope8x ), *x16 = ItemScope( ItemId::Scope16x );
+	const tf_accuracy::Optic a = OpticFor( WEAPON_M4A1, ItemId::Acog ), b = OpticFor( WEAPON_AWP, ItemId::Scope8x ), c = OpticFor( WEAPON_AR10, ItemId::Scope16x );
+	Check( acog && x8 && x16 && Near( a.maxBonus, 10.0f ) && Near( a.dropCut, 0.20f ) && Near( b.maxBonus, 15.0f ) && Near( b.dropCut, 0.30f ) && Near( c.maxBonus, 20.0f ) && Near( c.dropCut, 0.40f ),
+		"P15dg.1 OpticFor: ACOG +10 / 20 %, 8x +15 / 30 %, 16x +20 / 40 %" );
+	const tf_accuracy::Optic none = OpticFor( WEAPON_M4A1, ItemId::None ), own = OpticFor( WEAPON_TF_METER, ItemId::Scope16x );
+	Check( Near( none.maxBonus, 0.0f ) && Near( none.dropCut, 0.0f ) && Near( own.maxBonus, kOwnScopeOptic.maxBonus ) && Near( own.dropCut, kOwnScopeOptic.dropCut ) && Near( kOwnScopeOptic.maxBonus, 10.0f ) && Near( kOwnScopeOptic.dropCut, 0.20f ),
+		"P15dg.1 OpticFor: no item = no optic; a gun with a scope row of its own (the meter) counts as the ACOG whatever the item" );
+}
+
 static void TestScopeMath( void )
 {
 	using namespace scope_math;
@@ -1159,6 +1173,7 @@ static void ScopeSelfTest_f( void )
 	TestScoutShellRule();	// P15ap
 	TestScoutContext();	// P15ap
 	TestScopeMath();
+	TestOpticAccuracy();	// P15dg.1
 	TestCrosshairSprite();
 	TestDelayedShells();
 	TestDelayedShellKeys();

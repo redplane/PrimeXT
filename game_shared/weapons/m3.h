@@ -51,6 +51,11 @@ the Free Software Foundation, either version 3 of the License, or
 #define M3_XHAIR_MAX_GAP		48.0f	// P12n: = airborne fired (4 x 2 x 6), so every fired state is visible
 #define M3_CONE				0.0675f	// [RGD] wpn_m3.cpp:3 M3_CONE_VECTOR
 #define M3_CHAMBER			false	// [human] OQ-M11; one of the three exceptions to the chamber rule (M3, XM1014, Colt Python; 2026-12-04)
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define M3_MAX_ACCURACY	95.0f
+#define M3_MIN_ACCURACY	85.0f
+#define M3_ACCURACY_DROP	3.0f
+#define M3_ACCURACY_RESTORE_TIME	0.15f
 #define M3_EJECTS_SHELLS		true	// P11h flag; the shell is delayed (client event queues it)
 #define M3_TRIGGER_MODES		tf_trigger::kSemiOnly	// P12i A4: supported Semi, default Semi (a pump shotgun: one shot per click)
 static_assert( tf_trigger::IsValidDef( M3_TRIGGER_MODES ), "P12i A3: the default mode is in the supported mask" );

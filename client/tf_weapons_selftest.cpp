@@ -1317,7 +1317,7 @@ static void TestDragunov( void )
 		&& Near( DRAGUNOV_WEIGHT_KG, 4.1f ) && DRAGUNOV_CHAMBER && DRAGUNOV_EJECTS_SHELLS && Near( DRAGUNOV_DISTANCE, 8192.0f )
 		&& Near( DRAGUNOV_DAMAGE, 80.0f ) && Near( DRAGUNOV_RANGE_MODIFIER, 0.98f ),
 		"Dragunov constants: cycle 0.25, reload 3.5 (fallback), dry 0.2, penalties 40 / 100, chamber (10 + 1), ejects shells, damage 80 / 0.98 / 8192" );
-	Check( Near( DRAGUNOV_MIN_ACCURACY, 65.0f ) && Near( DRAGUNOV_ACCURACY_DROP, 5.0f ) && Near( DRAGUNOV_ACCURACY_STABLE_TIME, 1.5f ), "Dragunov sustained fire constants (sniper rule, human): min 65, drop 5, stable 1.5 s" );
+	Check( Near( DRAGUNOV_SUSTAINED_MIN, 65.0f ) && Near( DRAGUNOV_SUSTAINED_DROP, 5.0f ) && Near( DRAGUNOV_SUSTAINED_STABLE_TIME, 1.5f ), "Dragunov sustained fire constants (sniper rule, human): min 65, drop 5, stable 1.5 s" );
 	Check( Near( tf_speed::kBaseMaxSpeed - dragunov::SpeedPenaltyFor( false ), 132.141f, 0.01f ) && Near( tf_speed::kBaseMaxSpeed - dragunov::SpeedPenaltyFor( true ), 112.320f, 0.01f ), "Dragunov SpeedPenaltyFor: 132.1 u/s unzoomed, 112.3 u/s zoomed (4.1 kg bare weight, P15dd.2, P15df.3)" );
 	Check( DRAGUNOV_NAMED_ANIMS && DRAGUNOV_LAST_SHOT_ANIM == -1 && tf_weapon_registry::FindByCode( DRAGUNOV_CODE ) && tf_weapon_registry::FindByCode( DRAGUNOV_CODE )->namedAnims,
 		"Dragunov: the named 11-animation set (P15ar, no index enum), the registry row says so" );
@@ -2235,7 +2235,7 @@ static void TestAK47( void )
 	Check( Near( AK47_CYCLE_TIME, 0.0955f ) && Near( AK47_RELOAD_TIME, 2.45f ) && Near( AK47_DEPLOY_DELAY, 0.75f ) && Near( AK47_DRY_DELAY, 0.2f ) && Near( AK47_WEIGHT_KG, 4.3f )
 		&& AK47_CHAMBER && AK47_EJECTS_SHELLS && AK47_TRACER && Near( AK47_DISTANCE, 8192.0f ) && Near( AK47_RANGE_MODIFIER, 0.98f ),
 		"AK-47 constants: cycle 0.0955, reload 2.45, deploy 0.75, dry 0.2, 4.3 kg, chamber (30 + 1), ejects shells, tracer, 36 / 0.98 / 8192" );
-	Check( Near( AK47_MIN_ACCURACY, 70.0f ) && Near( AK47_ACCURACY_DROP, 2.0f ) && Near( AK47_ACCURACY_STABLE_TIME, 1.5f ), "AK-47 sustained-fire constants (human Q8): min 70, drop 2, stable 1.5 s" );
+	Check( Near( AK47_SUSTAINED_MIN, 70.0f ) && Near( AK47_SUSTAINED_DROP, 2.0f ) && Near( AK47_SUSTAINED_STABLE_TIME, 1.5f ), "AK-47 sustained-fire constants (human Q8): min 70, drop 2, stable 1.5 s" );
 	Check( AK47_NAMED_ANIMS && AK47_LAST_SHOT_ANIM == -1, "P15u: the AK-47 runs on the named 11-animation set (animations found by name, the registry names no last-shot index)" );
 	Check( Near( AK47_SHOOT_ANIM_TIME, 15.0f / 30.0f ) && Near( AK47_SHOOT_EMPTY_ANIM_TIME, 15.0f / 30.0f ), "AK-47 fallback shoot and shoot_empty 0.5 s (16 frames at 30 fps, the human's model)" );
 	Check( !strcmp( TF_WEAPON_MODEL( AK47_CODE, "v" ), "models/weapons/ak-47/v_ak-47.mdl" ) && !strcmp( AK47_P_MODEL, "models/weapons/ak-47/p_ak-47.mdl" )

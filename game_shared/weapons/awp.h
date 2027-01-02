@@ -56,6 +56,11 @@ the Free Software Foundation, either version 3 of the License, or
 #define AWP_DRY_DELAY			0.2f	// [RGD] wpn_awp.cpp: dry fire delays the next attack 0.2 s
 #define AWP_WEIGHT_KG	6.5f	// P15dd.3 D5 (human 2027-01-02): without a scope (7.0 kg with it before); the ACOG adds its 0.45 kg (speed penalty = weight x tf_speed::kPenaltyPerKg)
 #define AWP_CHAMBER			true	// [human] 2026-12-04 (P15v): a reload with a round loaded gives 10 + 1, from empty 10 (P11f flag); replaces OQ-W10
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define AWP_MAX_ACCURACY	98.0f
+#define AWP_MIN_ACCURACY	55.0f
+#define AWP_ACCURACY_DROP	10.0f
+#define AWP_ACCURACY_RESTORE_TIME	0.15f
 #define AWP_EJECTS_SHELLS		true	// P11h flag; the shell is delayed (client event queues it)
 #define AWP_TRIGGER_MODES		tf_trigger::kSemiOnly	// P12i A4: supported Semi, default Semi (a bolt action is a Semi weapon with a long shoot animation)
 static_assert( tf_trigger::IsValidDef( AWP_TRIGGER_MODES ), "P12i A3: the default mode is in the supported mask" );

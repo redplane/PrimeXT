@@ -46,7 +46,7 @@ CAK47WeaponContext::CAK47WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) 
 	m_iDefaultAmmo = AK47_DEFAULT_GIVE;
 	m_iId = WEAPON_AK47;
 	// sustained-fire accuracy ([human] Q8): 2 % per shot, the default minimum and stable time; the same constants are the tf_accuracy::SustainedFor row
-	SetSustainedAccuracy( AK47_MIN_ACCURACY, AK47_ACCURACY_DROP, AK47_ACCURACY_STABLE_TIME );
+	SetSustainedAccuracy( AK47_SUSTAINED_MIN, AK47_SUSTAINED_DROP, AK47_SUSTAINED_STABLE_TIME );
 	m_usFireAK47 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "ak47" ));
 }
 

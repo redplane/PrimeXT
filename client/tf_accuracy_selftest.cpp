@@ -40,6 +40,15 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/dragunov.h"
 #include "weapons/c4.h"
 #include "weapons/tf_recoil.h"
+#include "weapons/tf_pellets.h"
+#include "weapons/tf_weapon_registry.h"
+#include "weapons/knife.h"
+#include "weapons/ballistic_shield.h"
+#include "weapons/mp5.h"
+#include "weapons/sg552.h"
+#include "weapons/tmp.h"
+#include "weapons/ump45.h"
+#include "crosshair_math.h"
 #include "seeded_random_generator.h"
 #include <math.h>
 #include <string.h>
@@ -1661,7 +1670,7 @@ static void TestScoutProfile( void )
 static void TestScoutSustained( void )
 {
 	const Sustained su = SustainedFor( WEAPON_SCOUT );
-	Check( Near( su.minAccuracy, SCOUT_MIN_ACCURACY ) && Near( su.drop, SCOUT_ACCURACY_DROP ) && Near( su.stableTime, SCOUT_ACCURACY_STABLE_TIME ) && Near( su.minAccuracy, 70.0f ) && Near( su.drop, 1.0f ) && Near( su.stableTime, 1.5f ),
+	Check( Near( su.minAccuracy, SCOUT_SUSTAINED_MIN ) && Near( su.drop, SCOUT_SUSTAINED_DROP ) && Near( su.stableTime, SCOUT_SUSTAINED_STABLE_TIME ) && Near( su.minAccuracy, 70.0f ) && Near( su.drop, 1.0f ) && Near( su.stableTime, 1.5f ),
 		"P15ap SustainedFor( Scout ) = { 70, 1, 1.5 }, the explicit row (sniper rule)" );
 	State s;
 	s.accuracy = 0.0f; s.shots = 0; s.age = 0.0f; s.sustained = 100.0f;
@@ -2085,6 +2094,309 @@ static void TestSustained( void )
 }
 
 
+// ---- P15dg.1: the one-percentage accuracy model and the human's weapon table (nothing in the game uses it yet) ----
+namespace {
+struct TableRow { int id; float mx, mn, dr, rt; };
+constexpr TableRow kHumanTable[] = {	// requirement item 8, final (human 2027-01-03)
+	{ WEAPON_HKUSP, 99, 85, 1, 0.10f }, { WEAPON_GLOCK18, 99, 85, 1, 0.10f }, { WEAPON_BERETTAM9, 99, 85, 1, 0.10f }, { WEAPON_FIVESEVEN, 99, 86, 1, 0.10f },
+	{ WEAPON_P228, 99, 84, 1.5f, 0.10f }, { WEAPON_DEAGLE, 99, 80, 1.5f, 0.12f }, { WEAPON_COLTPYTHON, 100, 80, 1.5f, 0.12f },
+	{ WEAPON_MP5NAVY, 93, 76, 3, 0.15f }, { WEAPON_MP7, 93, 76, 3, 0.15f }, { WEAPON_UMP45, 92, 72, 3, 0.15f }, { WEAPON_TMP, 92, 71, 3, 0.15f },
+	{ WEAPON_P90, 91, 70, 2, 0.15f }, { WEAPON_MAC10, 90, 68, 4, 0.15f },
+	{ WEAPON_AUGA3, 90, 80, 2, 0.15f }, { WEAPON_M4A1, 90, 80, 2, 0.15f }, { WEAPON_AK47, 88, 74, 4, 0.15f }, { WEAPON_GALIL, 87, 70, 3, 0.15f },
+	{ WEAPON_SG552, 85, 80, 2, 0.15f }, { WEAPON_FAMASG2, 85, 76, 2, 0.15f },
+	{ WEAPON_AWP, 98, 55, 10, 0.15f }, { WEAPON_SCOUT, 98, 55, 8, 0.15f }, { WEAPON_AR10, 88, 65, 5, 0.15f }, { WEAPON_DRAGUNOV, 88, 65, 5, 0.15f },
+	{ WEAPON_M3, 95, 85, 3, 0.15f }, { WEAPON_XM1014, 95, 85, 3, 0.15f }, { WEAPON_SERBU, 95, 85, 3, 0.15f },
+};
+const Optic kAcog = { 10.0f, 0.20f }, k8x = { 15.0f, 0.30f }, k16x = { 20.0f, 0.40f };
+const Movement kWalk10 = { true, false, 10.0f };
+
+// `seconds` in steps of `dt`, the gun ready the whole time
+void Rest( const WeaponAccuracy &w, const Optic &o, bool zoomed, AccuracyState &s, float seconds, const Movement &mv, float dt = 0.01f )
+{
+	for( int i = 0; i < (int)floorf( seconds / dt + 0.5f ); i++ )
+		AdvanceAccuracy( w, o, zoomed, s, dt, mv, dt );
+}
+}
+
+static void TestWeaponAccuracyTable( void )
+{
+	bool all = true, burst = true, valid = true;
+	for( const TableRow &r : kHumanTable )
+	{
+		const WeaponAccuracy *w = AccuracyFor( r.id );
+		if( !w ) { all = false; continue; }
+		all = all && Near( w->maxAccuracy, r.mx ) && Near( w->minAccuracy, r.mn ) && Near( w->drop, r.dr ) && Near( w->restoreTime, r.rt );
+		burst = burst && Near( w->burstDrop, r.id == WEAPON_FAMASG2 ? 4.0f : r.dr );
+		valid = valid && w->drop > 0.0f && w->minAccuracy < w->maxAccuracy;
+	}
+	Check( sizeof( kHumanTable ) / sizeof( kHumanTable[0] ) == 26 && all, "P15dg.1: every row of the human's table (26 guns: max, min, drop, own restore time)" );
+	Check( burst, "P15dg.1: the FAMAS Burst round drops 4, every other row's burst drop is its drop" );
+	Check( valid, "P15dg.1: every row has drop > 0 and min < max (no gun keeps its accuracy)" );
+	Check( Near( AccuracyFor( WEAPON_P228 )->drop, 1.5f, 0.0f ) && Near( AccuracyFor( WEAPON_COLTPYTHON )->drop, 1.5f, 0.0f ), "P15dg.1: the fractional drops are exact (1.5)" );
+	Check( AccuracyFor( WEAPON_C4 ) == nullptr && AccuracyFor( WEAPON_KNIFE ) == nullptr && AccuracyFor( WEAPON_BALLISTICSHIELD ) == nullptr && AccuracyFor( 0 ) == nullptr
+		&& AccuracyFor( 63 ) == nullptr, "P15dg.1: no row for the C4, the knife, the ballistic shield and the dev weapons" );
+	bool noGrenade = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		if( e.weaponClass == tf_weapon_registry::WeaponClass::Grenade || e.weaponClass == tf_weapon_registry::WeaponClass::Melee || e.weaponClass == tf_weapon_registry::WeaponClass::Shield
+			|| e.weaponClass == tf_weapon_registry::WeaponClass::Equipment || e.weaponClass == tf_weapon_registry::WeaponClass::Tool )
+			noGrenade = noGrenade && AccuracyFor( e.weaponId ) == nullptr;
+	}
+	Check( noGrenade, "P15dg.1: no row for any grenade, melee, shield, equipment or tool weapon" );
+}
+
+static void TestWeaponAccuracyCoversGuns( void )
+{
+	using tf_weapon_registry::WeaponClass;
+	bool covered = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		const WeaponClass c = e.weaponClass;
+		if( c == WeaponClass::Pistol || c == WeaponClass::Shotgun || c == WeaponClass::Rifle || c == WeaponClass::MarksmanRifle || c == WeaponClass::SniperRifle || c == WeaponClass::SubmachineGun )
+		{
+			if( !AccuracyFor( e.weaponId ))
+			{
+				covered = false;
+				gEngfuncs.Con_Printf( "P15dg.1: gun %s has no accuracy row\n", e.code );
+			}
+		}
+	}
+	Check( covered, "P15dg.1: every registered gun has a tf_accuracy weapon row (a new gun must add its row)" );
+}
+
+static void TestMakeWeaponAccuracy( void )
+{
+	WeaponAccuracy a = MakeWeaponAccuracy( 150.0f, 200.0f, 500.0f, 0.0f, 300.0f );
+	Check( Near( a.maxAccuracy, 100.0f ) && Near( a.minAccuracy, 100.0f ) && Near( a.drop, 100.0f ) && Near( a.burstDrop, 100.0f ) && Near( a.restoreTime, 0.01f ), "P15dg.1 MakeWeaponAccuracy: max to 100, min to max, drops to 100, restoreTime to 0.01" );
+	WeaponAccuracy b = MakeWeaponAccuracy( -5.0f, -1.0f, -2.0f );
+	Check( Near( b.maxAccuracy, 0.0f ) && Near( b.minAccuracy, 0.0f ) && Near( b.drop, 0.0f ) && Near( b.burstDrop, 0.0f ) && Near( b.restoreTime, kDefaultRestoreTime ), "P15dg.1 MakeWeaponAccuracy: negatives clamp to 0, the default restore time is 0.15" );
+	WeaponAccuracy c = MakeWeaponAccuracy( 75.0f, 55.0f, 10.0f, 0.2f, -1.0f ), d = MakeWeaponAccuracy( 75.0f, 55.0f, 10.0f, 0.2f, 4.0f );
+	Check( Near( c.burstDrop, 10.0f ) && Near( d.burstDrop, 4.0f ) && Near( c.restoreTime, 0.2f ), "P15dg.1 MakeWeaponAccuracy: burstDrop < 0 = drop, else its own value" );
+}
+
+static void TestAccuracyCap( void )
+{
+	const WeaponAccuracy *awp = AccuracyFor( WEAPON_AWP ), *m4 = AccuracyFor( WEAPON_M4A1 ), *sg = AccuracyFor( WEAPON_SG552 ), *ar = AccuracyFor( WEAPON_AR10 );
+	Check( Near( Cap( *awp, kNoOptic, false ), 98.0f ) && Near( Cap( *awp, kAcog, false ), 98.0f ) && Near( Cap( *m4, k8x, false ), 90.0f ), "P15dg.1 Cap: no optic or unzoomed = max (an optic unzoomed adds nothing)" );
+	Check( Near( Cap( *awp, kAcog, true ), 100.0f ) && Near( Cap( *m4, kAcog, true ), 100.0f ) && Near( Cap( *m4, k8x, true ), 100.0f ), "P15dg.1 Cap: AWP + ACOG, M4A1 + ACOG and M4A1 + 8x zoomed are capped at 100" );
+	Check( Near( Cap( *sg, kAcog, true ), 95.0f ) && Near( Cap( *ar, k16x, true ), 100.0f ) && Near( Cap( *ar, kAcog, true ), 98.0f ), "P15dg.1 Cap: SG 552 + ACOG 95, AR-10 + 16x 100, AR-10 + ACOG 98" );
+}
+
+static void TestAccuracyShotSequence( void )
+{
+	const WeaponAccuracy *awp = AccuracyFor( WEAPON_AWP );
+	AccuracyState s; MarkRested( s );
+	const float bare[] = { 98, 88, 78, 68, 58, 55, 55 };
+	bool ok = true;
+	for( float e : bare )
+		ok = ok && Near( ShotAccuracy( *awp, kNoOptic, false, s, DUCK ), e, 0.01f ) && ( ConsumeAccuracyShot( *awp, kNoOptic, false, false, s, DUCK ), true );
+	Check( ok, "P15dg.1 sequence: AWP bare crouched 98, 88, 78, 68, 58, 55, 55" );
+	MarkRested( s );
+	const float standing[] = { 93, 83, 73, 63, 55 };
+	ok = true;
+	for( float e : standing )
+		ok = ok && Near( ShotAccuracy( *awp, kNoOptic, false, s, STILL ), e, 0.01f ) && ( ConsumeAccuracyShot( *awp, kNoOptic, false, false, s, STILL ), true );
+	Check( ok, "P15dg.1 sequence: AWP bare standing 93, 83, 73, 63, 55" );
+	MarkRested( s );
+	const float acog[] = { 100, 92, 84, 76, 68, 60, 55 };
+	ok = true;
+	for( float e : acog )
+		ok = ok && Near( ShotAccuracy( *awp, kAcog, true, s, DUCK ), e, 0.01f ) && ( ConsumeAccuracyShot( *awp, kAcog, true, false, s, DUCK ), true );
+	Check( ok, "P15dg.1 sequence: AWP + ACOG zoomed 100, 92, 84, 76, 68, 60, 55 (drop 8)" );
+	MarkRested( s );
+	const float x8[] = { 100, 93, 86 };
+	ok = true;
+	for( float e : x8 )
+		ok = ok && Near( ShotAccuracy( *awp, k8x, true, s, DUCK ), e, 0.01f ) && ( ConsumeAccuracyShot( *awp, k8x, true, false, s, DUCK ), true );
+	MarkRested( s );
+	ConsumeAccuracyShot( *awp, k16x, true, false, s, DUCK );
+	Check( ok && Near( s.deficit, 6.0f, 0.001f ), "P15dg.1 sequence: AWP + 8x zoomed drop 7 (100, 93, 86), + 16x drop 6" );
+	const WeaponAccuracy fix = MakeWeaponAccuracy( 75.0f, 55.0f, 10.0f );
+	MarkRested( s );
+	const float human[] = { 85, 77, 69, 61, 55 };
+	ok = true;
+	for( float e : human )
+		ok = ok && Near( ShotAccuracy( fix, kAcog, true, s, DUCK ), e, 0.01f ) && ( ConsumeAccuracyShot( fix, kAcog, true, false, s, DUCK ), true );
+	MarkRested( s );
+	ConsumeAccuracyShot( fix, kAcog, false, false, s, DUCK );
+	Check( ok && Near( s.deficit, 10.0f, 0.001f ), "P15dg.1 sequence: the human's fixture (75 / 55 / 10, ACOG zoomed) 85, 77, 69, 61, 55; unzoomed the drop is not cut" );
+}
+
+static void TestAccuracyMovementPenalty( void )
+{
+	const Movement m0 = { true, false, 0.0f }, m99 = { true, false, 9.9f }, m10 = { true, false, 10.0f }, m75 = { true, false, 75.0f }, m751 = { true, false, 75.1f }, m250 = { true, false, 250.0f };
+	const Movement air = { false, false, 0.0f }, air300 = { false, false, 300.0f };
+	Check( Near( MovementPenalty( m0 ), 0.0f ) && Near( MovementPenalty( m99 ), 0.0f ) && Near( MovementPenalty( m10 ), 5.0f ) && Near( MovementPenalty( m75 ), 5.0f )
+		&& Near( MovementPenalty( m751 ), 20.0f ) && Near( MovementPenalty( m250 ), 20.0f ) && Near( MovementPenalty( air ), 40.0f ) && Near( MovementPenalty( air300 ), 40.0f ), "P15dg.1 penalty: 0 below 10, 5 to 75, 20 above, 40 in the air" );
+	Check( ClassOf( m99 ) == MoveClass::Still && ClassOf( m10 ) == MoveClass::Walk && ClassOf( m751 ) == MoveClass::Run && ClassOf( air ) == MoveClass::Air
+		&& !strcmp( MoveClassName( MoveClass::Still ), "still" ) && !strcmp( MoveClassName( MoveClass::Walk ), "walk" ) && !strcmp( MoveClassName( MoveClass::Run ), "run" ) && !strcmp( MoveClassName( MoveClass::Air ), "air" ), "P15dg.1 penalty: the move classes and their names" );
+	const WeaponAccuracy w = MakeWeaponAccuracy( 40.0f, 30.0f, 5.0f );
+	AccuracyState s; MarkRested( s );
+	Check( Near( ShotAccuracy( w, kNoOptic, false, s, air ), 0.0f ) && Near( NextShotSpread( w, kNoOptic, false, s, air ), 0.25f ), "P15dg.1 penalty: a shot's accuracy is never below 0 (35 in the air -> 0 %, spread 0.25)" );
+	const WeaponAccuracy *awp = AccuracyFor( WEAPON_AWP );
+	MarkRested( s );
+	ConsumeAccuracyShot( *awp, kNoOptic, false, false, s, RUN );	// fired running: deficit 5 (standing floor) + 10
+	Check( Near( s.deficit, 15.0f, 0.001f ), "P15dg.1 penalty: the penalty leaves the stored value as it was before the drop" );
+}
+
+static void TestAccuracyRestore( void )
+{
+	const WeaponAccuracy *awp = AccuracyFor( WEAPON_AWP );
+	AccuracyState s; MarkRested( s );
+	ConsumeAccuracyShot( *awp, kNoOptic, false, false, s, STILL );
+	bool paused = Near( s.deficit, 15.0f, 0.001f );
+	for( int i = 0; i < 145; i++ )
+		AdvanceAccuracy( *awp, kNoOptic, false, s, 0.01f, STILL, 0.0f );	// the bolt: 1.45 s, not ready
+	Check( paused && Near( s.deficit, 15.0f, 0.001f ), "P15dg.1 restore: nothing restores while the next shot is not ready (1.45 s)" );
+	Rest( *awp, kNoOptic, false, s, 1.5f, STILL );
+	Check( Near( s.deficit, 5.0f, 0.02f ) && Near( Current( *awp, kNoOptic, false, s, STILL ), 93.0f, 0.02f ), "P15dg.1 restore: standing, 1.5 s ready -> deficit 5 (93 %)" );
+	Rest( *awp, kNoOptic, false, s, 5.0f, STILL );
+	Check( Near( s.deficit, 5.0f, 0.001f ), "P15dg.1 restore: standing never goes below max - 5" );
+	s.deficit = 15.0f; s.crouchIdle = 0.0f;
+	Rest( *awp, kNoOptic, false, s, 1.0f, DUCK );
+	const bool a = Near( s.deficit, 8.333f, 0.03f ) && Near( Current( *awp, kNoOptic, false, s, DUCK ), 89.667f, 0.03f );
+	Rest( *awp, kNoOptic, false, s, 1.0f, DUCK );
+	Check( a && Near( s.deficit, 0.0f, 0.03f ) && Near( Current( *awp, kNoOptic, false, s, DUCK ), 98.0f, 0.03f ), "P15dg.1 restore: crouched from 15: 1 s -> 8.33 (89.67 %), 2 s -> 0 (98 %)" );
+	s.deficit = 5.0f; s.crouchIdle = 0.0f;
+	Rest( *awp, kNoOptic, false, s, 1.0f, DUCK );
+	const bool b = Near( Current( *awp, kNoOptic, false, s, DUCK ), 93.0f, 0.02f );
+	Rest( *awp, kNoOptic, false, s, 0.6f, DUCK );
+	Check( b && Near( Current( *awp, kNoOptic, false, s, DUCK ), 98.0f, 0.03f ), "P15dg.1 restore: a rested standing gun crouched: 93 for 1 s, 98 at 1.6 s" );
+	s.deficit = 15.0f; s.crouchIdle = 3.0f;
+	Rest( *awp, kNoOptic, false, s, 5.0f, kWalk10 );
+	const bool m = Near( s.deficit, 15.0f, 0.001f ) && Near( s.crouchIdle, 0.0f );
+	s.crouchIdle = 3.0f;
+	Rest( *awp, kNoOptic, false, s, 5.0f, AIR );
+	Check( m && Near( s.deficit, 15.0f, 0.001f ) && Near( s.crouchIdle, 0.0f ), "P15dg.1 restore: moving (10 u/s) or in the air: no restore, the crouch clock is 0" );
+	s.crouchIdle = 2.0f;
+	ConsumeAccuracyShot( *awp, kNoOptic, false, false, s, DUCK );
+	Check( Near( s.crouchIdle, 0.0f ), "P15dg.1 restore: a shot sets crouchIdle to 0" );
+	const WeaponAccuracy *usp = AccuracyFor( WEAPON_HKUSP ), *deagle = AccuracyFor( WEAPON_DEAGLE );
+	AccuracyState u; u.deficit = 10.0f;
+	Rest( *usp, kNoOptic, false, u, 0.5f, STILL );
+	const bool uStand = Near( u.deficit, 5.0f, 0.02f );
+	u.deficit = 5.0f; u.crouchIdle = 0.0f;
+	Rest( *usp, kNoOptic, false, u, 1.0f, DUCK );
+	Rest( *usp, kNoOptic, false, u, 0.4f, DUCK );
+	AccuracyState d; d.deficit = 10.0f;
+	Rest( *deagle, kNoOptic, false, d, 0.6f, STILL );
+	const bool dStand = Near( d.deficit, 5.0f, 0.02f );
+	d.deficit = 5.0f; d.crouchIdle = 0.0f;
+	Rest( *deagle, kNoOptic, false, d, 1.0f, DUCK );
+	Rest( *deagle, kNoOptic, false, d, 0.48f, DUCK );
+	Check( uStand && Near( u.deficit, 0.0f, 0.03f ) && dStand && Near( d.deficit, 0.0f, 0.03f ), "P15dg.1 restore: the rate follows the row (USP 0.10 / crouched 0.08, Desert Eagle 0.12 / 0.096)" );
+	AccuracyState whole, parts, wholeEdge, partsEdge;
+	whole.deficit = parts.deficit = wholeEdge.deficit = partsEdge.deficit = 20.0f;
+	AdvanceAccuracy( *awp, kNoOptic, false, whole, 2.0f, DUCK, 2.0f );
+	for( int i = 0; i < 200; i++ )
+		AdvanceAccuracy( *awp, kNoOptic, false, parts, 0.01f, DUCK, 0.01f );
+	AdvanceAccuracy( *awp, kNoOptic, false, wholeEdge, 2.0f, DUCK, 1.0f );
+	for( int i = 0; i < 200; i++ )
+		AdvanceAccuracy( *awp, kNoOptic, false, partsEdge, 0.01f, DUCK, i >= 100 ? 0.01f : 0.0f );
+	Check( Near( whole.deficit, parts.deficit, 0.02f ) && Near( whole.deficit, 5.0f, 0.02f ) && Near( wholeEdge.deficit, partsEdge.deficit, 0.02f ) && Near( wholeEdge.deficit, 11.667f, 0.03f ),
+		"P15dg.1 restore: one step of 2 s equals 200 steps of 0.01 s within 0.02 points, the ready edge inside the step too" );
+}
+
+static void TestAccuracyStanceAndZoomClamp( void )
+{
+	const WeaponAccuracy *awp = AccuracyFor( WEAPON_AWP );
+	AccuracyState s; MarkRested( s );
+	const bool crouched = Near( Current( *awp, kNoOptic, false, s, DUCK ), 98.0f );
+	const bool standAtOnce = Near( Current( *awp, kNoOptic, false, s, STILL ), 93.0f );
+	AdvanceAccuracy( *awp, kNoOptic, false, s, 0.001f, STILL, 0.0f );
+	Check( crouched && standAtOnce && Near( s.deficit, 5.0f ), "P15dg.1 stance: a crouched rested gun standing up shows max - 5 at once (deficit 5)" );
+	MarkRested( s );
+	Check( Near( Current( *awp, kAcog, false, s, DUCK ), 98.0f ) && Near( Current( *awp, kAcog, true, s, DUCK ), 100.0f ), "P15dg.1 zoom: zooming in raises the value by the bonus at once (capped at 100)" );
+	const WeaponAccuracy *m4 = AccuracyFor( WEAPON_M4A1 );
+	MarkRested( s );
+	for( int i = 0; i < 20; i++ )
+		ConsumeAccuracyShot( *m4, k16x, true, false, s, DUCK );
+	const bool zoomedMin = Near( Current( *m4, k16x, true, s, DUCK ), 80.0f );
+	Check( zoomedMin && Near( Current( *m4, k16x, false, s, DUCK ), 80.0f ) && Near( s.deficit, 20.0f, 0.01f ), "P15dg.1 zoom: unzooming after zoomed shots leaves the value at min (the deficit is clamped to cap - min)" );
+	AdvanceAccuracy( *m4, k16x, false, s, 0.01f, DUCK, 0.0f );
+	Check( Near( s.deficit, 10.0f, 0.01f ), "P15dg.1 zoom: the next advance clamps the stored deficit to the unzoomed cap - min" );
+}
+
+static void TestAccuracyBurst( void )
+{
+	const WeaponAccuracy *f = AccuracyFor( WEAPON_FAMASG2 );
+	AccuracyState s; MarkRested( s );
+	float v[3];
+	for( int i = 0; i < 3; i++ ) { v[i] = ShotAccuracy( *f, kNoOptic, false, s, STILL ); ConsumeAccuracyShot( *f, kNoOptic, false, true, s, STILL ); }
+	Check( Near( v[0], 80.0f ) && Near( v[1], 76.0f ) && Near( v[2], 76.0f ), "P15dg.1 burst: FAMAS Burst from standing rested 80, 76, 76 (4 per round, floor 76)" );
+	MarkRested( s );
+	for( int i = 0; i < 3; i++ ) { v[i] = ShotAccuracy( *f, kNoOptic, false, s, DUCK ); ConsumeAccuracyShot( *f, kNoOptic, false, true, s, DUCK ); }
+	Check( Near( v[0], 85.0f ) && Near( v[1], 81.0f ) && Near( v[2], 77.0f ), "P15dg.1 burst: FAMAS Burst crouched rested 85, 81, 77" );
+	MarkRested( s );
+	for( int i = 0; i < 3; i++ ) { v[i] = ShotAccuracy( *f, kNoOptic, false, s, DUCK ); ConsumeAccuracyShot( *f, kNoOptic, false, false, s, DUCK ); }
+	Check( Near( v[0], 85.0f ) && Near( v[1], 83.0f ) && Near( v[2], 81.0f ), "P15dg.1 burst: Semi and Full-Auto drop 2" );
+	const WeaponAccuracy *p228 = AccuracyFor( WEAPON_P228 );
+	MarkRested( s );
+	for( int i = 0; i < 4; i++ )
+		ConsumeAccuracyShot( *p228, kNoOptic, false, false, s, DUCK );
+	Check( Near( s.deficit, 6.0f, 0.0001f ), "P15dg.1 burst: a 1.5-point drop (P228) accumulates exactly" );
+}
+
+static void TestRecoveredPercent( void )
+{
+	const WeaponAccuracy *awp = AccuracyFor( WEAPON_AWP ), *sg = AccuracyFor( WEAPON_SG552 );
+	AccuracyState s;
+	s.deficit = 5.0f;
+	const bool best = Near( RecoveredPercent( *awp, kNoOptic, false, s, STILL ), 100.0f );
+	s.deficit = 43.0f;
+	const bool worst = Near( RecoveredPercent( *awp, kNoOptic, false, s, STILL ), 0.0f );
+	s.deficit = 24.0f;
+	const bool mid = Near( RecoveredPercent( *awp, kNoOptic, false, s, STILL ), 50.0f, 0.01f );
+	s.deficit = 0.0f;
+	Check( best && worst && mid && Near( RecoveredPercent( *awp, kNoOptic, false, s, DUCK ), 100.0f ), "P15dg.1 RecoveredPercent: 100 at the stance's best, 0 at min, linear between" );
+	s.deficit = 5.0f;
+	Check( Near( RecoveredPercent( *sg, kNoOptic, false, s, STILL ), 100.0f ), "P15dg.1 RecoveredPercent: 100 when the stance's best is at or below min (SG 552 standing)" );
+}
+
+static void TestReadySeconds( void )
+{
+	Check( Near( ReadySeconds( 0.5f, 0.05f, false ), 0.0f ) && Near( ReadySeconds( -0.02f, 0.05f, false ), 0.02f ) && Near( ReadySeconds( -1.0f, 0.05f, false ), 0.05f ) && Near( ReadySeconds( -1.0f, 0.05f, true ), 0.0f ),
+		"P15dg.1 ReadySeconds: not ready 0, the part after the timer ran out, a long-ready step gives dt, a running burst 0" );
+}
+
+static void TestSpreadForPercent( void )
+{
+	Check( Near( SpreadForPercent( 100.0f ), 0.0f ) && Near( SpreadForPercent( 0.0f ), 0.25f ) && Near( SpreadForPercent( 85.0f ), 0.0375f ) && Near( SpreadForPercent( 93.0f ), 0.0175f )
+		&& Near( SpreadForPercent( -20.0f ), 0.25f ) && Near( SpreadForPercent( 140.0f ), 0.0f ), "P15dg.1 SpreadForPercent: 100 -> 0, 0 -> 0.25, 85 -> 0.0375, 93 -> 0.0175, clamped" );
+	AccuracyState s;
+	Check( s.shots == 0 && Near( s.age, kAgeCap ) && RecoilShots( s ) == 0, "P15dg.1 state: a fresh instance is rested with no recoil shots" );
+	const WeaponAccuracy *m4 = AccuracyFor( WEAPON_M4A1 );
+	for( int i = 0; i < 20; i++ )
+		ConsumeAccuracyShot( *m4, kNoOptic, false, false, s, STILL );
+	const int full = RecoilShots( s );
+	s.age = 0.4f + 0.0225f * 3.5f;
+	Check( full == kRecoilShotsCap && RecoilShots( s ) == kRecoilShotsCap - 3, "P15dg.1 recoil: the shots-fired counter caps at 15 and decays 1 per 0.0225 s after 0.4 s" );
+}
+
+static void TestShotgunPatterns( void )
+{
+	const ShotgunPattern *m3 = PatternFor( WEAPON_M3 ), *xm = PatternFor( WEAPON_XM1014 ), *sb = PatternFor( WEAPON_SERBU );
+	Check( m3 && xm && sb && Near( m3->cone, 0.0675f ) && Near( xm->cone, 0.0725f ) && Near( sb->cone, m3->cone ), "P15dg.1 shotgun patterns: M3 0.0675, XM1014 0.0725, Serbu = M3" );
+	bool valid = true;
+	for( const ShotgunPattern *p : { m3, xm, sb } )
+	{
+		const CrosshairParams o = crosshair_math::SanitizeGapModel( p->crosshair );
+		valid = valid && o.gap == CrosshairGap::Range && Near( o.restRange, p->crosshair.restRange, 1e-3f ) && Near( o.shotRange, p->crosshair.shotRange, 1e-3f ) && Near( o.anchorGap, p->crosshair.anchorGap ) && Near( o.maxGap, p->crosshair.maxGap );
+	}
+	Check( valid && !PatternFor( WEAPON_M4A1 ) && !PatternFor( WEAPON_AWP ), "P15dg.1 shotgun patterns: every crosshair row is a valid Range row; a rifle has no pattern" );
+	bool distinct = true;
+	for( int pellet = 1; pellet <= 12; pellet++ )
+		for( int part = 1; part <= 4; part++ )
+			for( int a = 1; a <= 4; a++ )
+				distinct = distinct && tf_pellets::AimSeed( 7u, a ) != tf_pellets::Seed( 7u, pellet, part );
+	for( int a = 1; a <= 4; a++ )
+		distinct = distinct && tf_pellets::AimSeed( 7u, a ) != tf_recoil::KickSeed( 7u );
+	Check( distinct && tf_pellets::AimSeed( 7u, 1 ) == 1008u, "P15dg.1 shotgun patterns: AimSeed is clear of every pellet seed of 12 pellets and of KickSeed" );
+}
+
+
 static void AccuracySelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -2135,6 +2447,19 @@ static void AccuracySelfTest_f( void )
 	TestDragunovPunch();
 	TestCsSniperPunch();
 	TestSustained();	// P12u
+	TestWeaponAccuracyTable();	// P15dg.1
+	TestWeaponAccuracyCoversGuns();
+	TestMakeWeaponAccuracy();
+	TestAccuracyCap();
+	TestAccuracyShotSequence();
+	TestAccuracyMovementPenalty();
+	TestAccuracyRestore();
+	TestAccuracyStanceAndZoomClamp();
+	TestAccuracyBurst();
+	TestRecoveredPercent();
+	TestReadySeconds();
+	TestSpreadForPercent();
+	TestShotgunPatterns();
 	gEngfuncs.Con_Printf( "tf_accuracy_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

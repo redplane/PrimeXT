@@ -39,6 +39,11 @@ the Free Software Foundation, either version 3 of the License, or
 #define UMP45_RANGE_MODIFIER	0.82f	// [RGD] weapons.h:1932 UMP45_RANGE_MODIFER
 #define UMP45_DISTANCE		8192.0f	// [RGD] wpn_ump45.cpp:126 FireBullets3 (penetration is not modelled)
 #define UMP45_CHAMBER		true	// CLAUDE.md chamber rule: 25 + 1 after a reload with a round left, 25 from empty (P11f)
+// P15dg.1 accuracy model [human 2027-01-03]: max / min accuracy (percent), drop per shot (points), restore time (s per point)
+#define UMP45_MAX_ACCURACY	92.0f
+#define UMP45_MIN_ACCURACY	72.0f
+#define UMP45_ACCURACY_DROP	3.0f
+#define UMP45_ACCURACY_RESTORE_TIME	0.15f
 #define UMP45_EJECTS_SHELLS	true
 #define UMP45_TRACER		true
 #define UMP45_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto, tf_trigger::kFullAuto, tf_trigger::BurstDef{} }	// [human] Semi and Full-Auto, born in Full-Auto (the CS UMP45 is automatic)
