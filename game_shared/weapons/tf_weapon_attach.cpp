@@ -18,6 +18,8 @@ const Item kItems[] = {
 	{ ItemId::Acog, SlotKind::Scope, 'a', "acog", "ACOG", 0, 0.45f, "models/weapons/acog/v_acog.mdl", "models/weapons/acog/p_acog.mdl", "scope_mount" },
 	// P15de.1 (human 2027-01-02): the 8x, the Scout's old scope taken off its model (the designer's build_8x_scope); 0 points, 0.3 kg (Q4)
 	{ ItemId::Scope8x, SlotKind::Scope, 'b', "8x", "8x", 0, 0.30f, "models/weapons/8x_scope/v_8x_scope.mdl", "models/weapons/8x_scope/p_8x_scope.mdl", "scope_mount" },
+	// P15df.1 (human 2027-01-02): the 16x, made from the old AR-10 scope; 0 points, 0.6 kg; two zoom levels (tf_scope::kItemScopes)
+	{ ItemId::Scope16x, SlotKind::Scope, 'c', "16x", "16x", 0, 0.60f, "models/weapons/16x_scope/v_16x_scope.mdl", "models/weapons/16x_scope/p_16x_scope.mdl", "scope_mount" },
 };
 
 // P15de.1 (Q1, Q2): the 9 scope-capable guns take both optics
@@ -40,6 +42,15 @@ const Support kSupport[] = {
 	{ "weapon_awp",     ItemId::Scope8x },
 	{ "weapon_aug",     ItemId::Scope8x },
 	{ "weapon_scout",   ItemId::Scope8x },
+	{ "weapon_mp5navy",  ItemId::Scope16x },
+	{ "weapon_mp7",      ItemId::Scope16x },
+	{ "weapon_tmp",      ItemId::Scope16x },
+	{ "weapon_galil",    ItemId::Scope16x },
+	{ "weapon_m4a1",     ItemId::Scope16x },
+	{ "weapon_sg552",    ItemId::Scope16x },
+	{ "weapon_awp",      ItemId::Scope16x },
+	{ "weapon_aug",      ItemId::Scope16x },
+	{ "weapon_scout",    ItemId::Scope16x },
 };
 }
 

@@ -51,9 +51,9 @@ bool tf_scope_zoom::IsZoomed( const CBaseWeaponContext &w )
 
 float tf_scope_zoom::Toggle( CBaseWeaponContext &w, const tf_scope::ScopeDef &scope, unsigned short zoomEvent, int itemCode )
 {
-	const float fov = tf_scope::ToggleFov( w.m_pLayer->GetPlayerFOV(), scope.zoomFov );
+	const float fov = tf_scope::NextFov( scope, w.m_pLayer->GetPlayerFOV());	// P15df.1: the 16x has two levels; a one-level row is exactly the old toggle
 	w.m_pLayer->SetPlayerFOV( fov );
-	Log( w.m_pLayer->ShouldRunFuncs(), fov > 0.0f ? "zoom=1" : "zoom=0", fov );
+	Log( w.m_pLayer->ShouldRunFuncs(), fov > 0.0f ? ( tf_scope::LevelOf( scope, fov ) == 2 ? "zoom=2" : "zoom=1" ) : "zoom=0", fov );
 
 	WeaponEventParams params;
 	params.flags = WeaponEventFlags::NotHost;
@@ -143,8 +143,10 @@ bool CScopedWeaponContext::ScopedShot()
 	const tf_scope::ScopeDef *scope = Scope();
 	if( zoomed && scope && tf_scope::ResumesAfterShot( m_iId, ScopeItem()))	// P15de.2: own row, or any optic on a bolt action (Scout, AWP)
 	{
+		m_fResumeZoom = tf_scope::LevelOf( *scope, m_pLayer->GetPlayerFOV());	// P15df.1: the level to return to after the bolt (1 or 2)
+		if( m_fResumeZoom <= 0 )
+			m_fResumeZoom = 1;
 		m_pLayer->SetPlayerFOV( 0.0f );
-		m_fResumeZoom = 1;
 		ScopeLog( m_pLayer->ShouldRunFuncs(), "zoom=0 (shot)", 0.0f );
 	}
 	return zoomed;
@@ -175,11 +177,13 @@ void CScopedWeaponContext::ItemPostFrameBegin()
 	case tf_scope::ZoomResume::Resume:
 		{
 			const tf_scope::ScopeDef *scope = Scope();
+			const int level = m_fResumeZoom;
 			m_fResumeZoom = 0;
 			if( scope )
 			{
-				m_pLayer->SetPlayerFOV( (float)scope->zoomFov );
-				ScopeLog( m_pLayer->ShouldRunFuncs(), "resume", (float)scope->zoomFov );
+				const float fov = (float)tf_scope::LevelFov( *scope, level );	// P15df.1: back to the level the shot left
+				m_pLayer->SetPlayerFOV( fov );
+				ScopeLog( m_pLayer->ShouldRunFuncs(), "resume", fov );
 			}
 		}
 		break;

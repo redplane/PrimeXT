@@ -358,7 +358,7 @@ ParseResult ParseMounts( const char *json, size_t length, const char *expectedCl
 				const tf_weapon_attach::Item *it = tf_weapon_attach::FindItemByToken( key );
 				if( !it || (int)it->id >= kMountItems )
 				{
-					SetError( r, "mounts.scope.%s is not an optic (acog, 8x expected)", key );
+					SetError( r, "mounts.scope.%s is not an optic (acog, 8x, 16x expected)", key );
 					return r;
 				}
 				if( !m2->value.IsObject())

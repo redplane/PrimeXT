@@ -619,6 +619,8 @@ static void TestReplayScope( void )
 		"ReplayScoped: an 8x Scout at 0 and 90 false; the AUG A3 with the 8x or the ACOG is scoped, bare it is not (P15de.1)" );
 	Check( !ReplayScoped( WEAPON_AWP, 40 ) && ReplayScoped( WEAPON_AWP, 55, (int)tf_weapon_attach::ItemId::Acog ) && !ReplayScoped( WEAPON_AWP, 0, (int)tf_weapon_attach::ItemId::Acog ),
 		"P15dd.3 ReplayScoped: a Default AWP at 40 is not scoped, an ACOG AWP at 55 is, at 0 it is not" );
+	Check( ReplayScoped( WEAPON_AUGA3, 20, (int)tf_weapon_attach::ItemId::Scope16x ) && ReplayScoped( WEAPON_AUGA3, 40, (int)tf_weapon_attach::ItemId::Scope16x ) && !ReplayScoped( WEAPON_AUGA3, 20 ) && ReplayFov( 20, 90 ) == 20,
+		"P15df.1 ReplayScoped: a 16x AUG A3 at 20 and 40 is scoped, bare it is not; ReplayFov replays 20 as 20" );
 	Check( !ReplayScoped( WEAPON_MP7, 40 ) && !ReplayScoped( WEAPON_HKUSP, 40 ) && !ReplayScoped( WEAPON_AK47, 40 ), "ReplayScoped: a weapon without a scope row at 40 -> false" );
 	Check( !ReplayScoped( 0, 40 ) && !ReplayScoped( -1, 40 ) && !ReplayScoped( 255, 40 ), "ReplayScoped: weapon 0, -1, 255 -> false" );
 	Check( ReplayFov( 0, 90 ) == 90 && ReplayFov( 40, 90 ) == 40 && ReplayFov( 0, 100 ) == 100 && ReplayFov( 15, 100 ) == 15, "ReplayFov: recorded 0 -> the watcher's default, else the recorded" );

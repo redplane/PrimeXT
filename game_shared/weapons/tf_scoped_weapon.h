@@ -47,7 +47,7 @@ public:
 	void WriteNetExtra( WeaponNetExtra &out ) const override { out.iuser3 = m_fResumeZoom; }
 	void ReadNetExtra( const WeaponNetExtra &in ) override { m_fResumeZoom = in.iuser3; }
 
-	int m_fResumeZoom;				// 1 = re-zoom when the next shot is allowed (networked in weapon_data_t.iuser3)
+	int m_fResumeZoom;				// 0 = none; else the zoom level (1 or 2, P15df.1) to return to when the next shot is allowed (networked in weapon_data_t.iuser3)
 
 protected:
 	void ScopedDeploy();				// after DefaultDeploy: resume 0 (Holster left the FOV at 0)

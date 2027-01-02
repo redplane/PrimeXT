@@ -157,7 +157,9 @@ void Run( CBasePlayer *pl, const char *stage )
 			const CBasePlayerGun *gun = ( aw && aw->m_pWeaponContext ) ? aw->m_pWeaponContext->AsGun() : nullptr;
 			const tf_scope::ScopeDef *row = gun ? gun->MountedScope() : nullptr;
 			const bool off = CMD_ARGC() > 3 && !strcmp( CMD_ARGV( 3 ), "off" );
-			const float want = off ? 0.0f : ( row ? (float)row->zoomFov : -1.0f );
+			// P15df.1: `zoom 2` wants level 2 (the 16x: FOV 20), `zoom 1` or no argument level 1 (the optic's first FOV)
+			const int level = ( CMD_ARGC() > 3 && CMD_ARGV( 3 )[0] == '2' ) ? 2 : 1;
+			const float want = off ? 0.0f : ( row ? (float)tf_scope::LevelFov( *row, level ) : -1.0f );
 			const bool pass = gun && pl->pev->fov == want && gun->IsMountZoomed() == !off && ( off || ( row && row == tf_scope::ItemScope( tf_attach_server::ScopeOf( pl->m_pActiveItem ))));
 			ALERT( at_console, "TFATTACHTEST stage=zoom player=%d weapon=%s item=%d fov=%g want=%g mountZoomed=%d aimingScoped=%d pass=%d\n", player, pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none", (int)tf_attach_server::ScopeOf( pl->m_pActiveItem ),
 				pl->pev->fov, want, gun && gun->IsMountZoomed() ? 1 : 0, gun && gun->IsAimingScoped() ? 1 : 0, pass ? 1 : 0 );
@@ -172,7 +174,7 @@ void Run( CBasePlayer *pl, const char *stage )
 		}
 		else if( !strcmp( stage, "pool" ))
 		{
-			const int want = g_pGameRules && g_pGameRules->IsMultiplayer() ? tf_weapon_attach::SupportCount() : 0;	// P15de.1: one variant per (gun, optic): 18
+			const int want = g_pGameRules && g_pGameRules->IsMultiplayer() ? tf_weapon_attach::SupportCount() : 0;	// P15de.1: one variant per (gun, optic): 27 with the 16x (P15df.1)
 			ALERT( at_console, "TFATTACHTEST stage=pool n=%d map=%s want=%d pass=%d\n", tf_variant_pool_server::PoolSize(), STRING( gpGlobals->mapname ), want, tf_variant_pool_server::PoolSize() == want ? 1 : 0 );
 		}
 		else if( !strcmp( stage, "bots" ))

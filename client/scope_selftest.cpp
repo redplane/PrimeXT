@@ -54,6 +54,30 @@ static void TestScope( void )
 	Check( s && s->zoomFov == 40 && s->hideViewModelZoomed && s->resumeAfterShot && Near( s->blurTapPx, 1.5f ) && GetScope( WEAPON_SCOUT ) == NULL && GetScope( WEAPON_AUGA3 ) == NULL,
 		"P15de.1 ItemScope 8x -> FOV 40, hides the view model, drop and resume after a shot (on a bolt action), 1.5 px tap; the Scout and the AUG A3 have no row of their own" );
 	Check( GetScope( WEAPON_AWP ) == NULL, "P15dd.3 GetScope AWP -> nullptr (the AWP has no scope of its own)" );
+	{	// P15df.1: the 16x row and the level rules
+		const ScopeDef *x16 = ItemScope( tf_weapon_attach::ItemId::Scope16x );
+		Check( x16 && x16->zoomFov == 40 && x16->zoomFov2 == 20 && x16->hideViewModelZoomed && !x16->resumeAfterShot && !x16->zoomSelectsTier && IsValidRow( *x16 )
+			&& !strcmp( x16->reticleSprite, "sprites/weapons/ar-10/scope_ar-10.spr" ) && !strcmp( x16->zoomSound, "weapons/ar-10/zoom_ar-10.wav" ),
+			"P15df.1 ItemScope 16x -> FOV 40 then 20, the AR-10 reticle and click, valid" );
+		ScopeDef bad = *x16;
+		bad.zoomFov2 = 40;
+		ScopeDef bad2 = *x16;
+		bad2.zoomFov2 = -3;
+		Check( !IsValidRow( bad ) && !IsValidRow( bad2 ), "P15df.1 IsValidRow refuses a second level at or above the first, or negative" );
+		const ScopeDef *acog = ItemScope( tf_weapon_attach::ItemId::Acog );
+		Check( x16 && acog && LevelCount( *x16 ) == 2 && LevelCount( *acog ) == 1 && LevelFov( *x16, 1 ) == 40 && LevelFov( *x16, 2 ) == 20 && LevelFov( *acog, 2 ) == 55 && LevelFov( *x16, 0 ) == 0 && LevelFov( *x16, 3 ) == 0,
+			"P15df.1 LevelCount / LevelFov: the 16x has two levels (40, 20), a one-level row answers its FOV" );
+		Check( x16 && LevelOf( *x16, 0.0f ) == 0 && LevelOf( *x16, 40.0f ) == 1 && LevelOf( *x16, 31.0f ) == 1 && LevelOf( *x16, 30.0f ) == 2 && LevelOf( *x16, 20.0f ) == 2 && LevelOf( *x16, nan ) == 0 && LevelOf( *x16, 90.0f ) == 0 && acog && LevelOf( *acog, 55.0f ) == 1,
+			"P15df.1 LevelOf: 0 -> 0, 40 -> 1, 31 -> 1, 30 -> 2, 20 -> 2, NaN -> 0, 90 -> 0; a one-level row is 1" );
+		float c = 0.0f;
+		bool cyc = x16 != NULL;
+		if( x16 ) { c = NextFov( *x16, c ); cyc = cyc && c == 40.0f; c = NextFov( *x16, c ); cyc = cyc && c == 20.0f; c = NextFov( *x16, c ); cyc = cyc && c == 0.0f; }
+		bool same = acog != NULL;
+		if( acog )
+			for( float f : { 0.0f, 40.0f, 55.0f, 90.0f, 10.0f } )
+				same = same && NextFov( *acog, f ) == ToggleFov( f, acog->zoomFov );
+		Check( cyc && same, "P15df.1 NextFov: the 16x cycles 0 -> 40 -> 20 -> 0; a one-level row equals ToggleFov" );
+	}
 	Check( GetScope( WEAPON_HKUSP ) == NULL && GetScope( WEAPON_COLTPYTHON ) == NULL && GetScope( 0 ) == NULL && GetScope( -1 ) == NULL && GetScope( 99 ) == NULL,
 		"GetScope 16 / 26 / 0 / -1 / 99 -> nullptr" );
 
@@ -1003,6 +1027,62 @@ static void TestOpticsLive( void )
 	}
 }
 
+// P15df.1: the 16x with the bolt actions (the resume returns to the level the shot left), the AUG A3 (full-auto keeps level 2) and a holster
+static void Test16xLive( void )
+{
+	using tf_weapon_attach::ItemId;
+	typedef CWeaponPredictingContext::PlayerState State;
+	auto mount = []( CBasePlayerGun &w, ItemId item ) { tf_weapon_attach::Mounted m; m.item[0] = item; w.SetAttachments( m ); };
+	for( int level = 1; level <= 2; level++ )
+	{
+		State st = State(); st.runfuncs = false; st.time = 0.0;
+		CAWPWeaponContext w( std::make_unique<CClientWeaponLayerImpl>( st ));
+		mount( w, ItemId::Scope16x );
+		w.m_flNextSecondaryAttack = 0.0f;
+		w.SecondaryAttack();
+		if( level == 2 ) { w.m_flNextSecondaryAttack = 0.0f; w.SecondaryAttack(); }
+		const float want = level == 1 ? 40.0f : 20.0f;
+		const bool on = st.fov == want;
+		w.m_iClip = 10;
+		w.PrimaryAttack();
+		const bool dropped = st.fov == 0.0f && w.m_fResumeZoom == level;
+		for( int i = 0; i < 200; i++ )
+		{
+			w.ItemPostFrameBegin();
+			w.m_flNextPrimaryAttack -= 0.01f;
+		}
+		Check( on && dropped && st.fov == want && w.m_fResumeZoom == 0, level == 1 ? "P15df.1 AWP + 16x at level 1: a shot drops the zoom and it resumes at FOV 40" : "P15df.1 AWP + 16x at level 2: a shot drops the zoom and it resumes at FOV 20" );
+	}
+	{
+		State st = State(); st.runfuncs = false; st.time = 0.0;
+		CScoutWeaponContext w( std::make_unique<CClientWeaponLayerImpl>( st ));
+		mount( w, ItemId::Scope16x );
+		for( int i = 0; i < 2; i++ ) { w.m_flNextSecondaryAttack = 0.0f; w.SecondaryAttack(); }
+		w.m_iClip = 10;
+		w.PrimaryAttack();
+		const bool dropped = st.fov == 0.0f && w.m_fResumeZoom == 2;
+		w.OnHolsterStart();
+		Check( dropped && st.fov == 0.0f && w.m_fResumeZoom == 0, "P15df.1 Scout + 16x: a holster start clears the resume of level 2" );
+	}
+	{
+		State st = State(); st.runfuncs = false; st.time = 0.0;
+		CAugA3WeaponContext w( std::make_unique<CClientWeaponLayerImpl>( st ));
+		mount( w, ItemId::Scope16x );
+		for( int i = 0; i < 2; i++ ) { w.m_flNextSecondaryAttack = 0.0f; w.SecondaryAttack(); }
+		const bool on = st.fov == 20.0f;
+		w.m_iClip = 30;
+		bool kept = true;
+		for( int i = 0; i < 5; i++ )
+		{
+			w.m_flNextPrimaryAttack = 0.0f;
+			w.PrimaryAttack();
+			kept = kept && st.fov == 20.0f && w.m_fResumeZoom == 0;
+		}
+		w.Holster();
+		Check( on && kept && st.fov == 0.0f, "P15df.1 AUG A3 + 16x: five full-auto shots at level 2 keep FOV 20; a holster gives 0" );
+	}
+}
+
 static void ScopeSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1014,6 +1094,7 @@ static void ScopeSelfTest_f( void )
 	TestScopedContext();
 	TestAwpMountedScope();	// P15dd.3
 	TestOpticsLive();	// P15de.1
+	Test16xLive();	// P15df.1
 	TestScopedZoomAfterLastRound();	// P15k
 	TestAWPChamberReload();	// P15v
 	TestAugA3Scope();
