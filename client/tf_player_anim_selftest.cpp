@@ -183,7 +183,7 @@ template<class T> void CheckScoped( const char *name, int weaponId, float zoomFo
 
 void TestScopedAim( void )
 {
-	CheckScoped<CAWPWeaponContext>( "AWP", WEAPON_AWP, 40.0f );
+	CheckScoped<CScoutWeaponContext>( "Scout", WEAPON_SCOUT, 40.0f );	// P15dd.3: the AWP has no scope of its own (its ACOG zoom is in the scope self-test)
 	CheckScoped<CAR10WeaponContext>( "AR-10", WEAPON_AR10, 55.0f );
 	CheckScoped<CAugA3WeaponContext>( "AUG", WEAPON_AUGA3, 55.0f, "carbine" );
 	{
@@ -989,7 +989,7 @@ void TestDevHold( void )
 	st.fov = 55.0f;
 	Check( aug.IsAimingScoped() && !strcmp( aug.PlayerAnimExtension( "bow" ), "rifle" ), "TestDevHold: AUG with the override, scoped -> rifle" );
 	CAWPWeaponContext awp( std::make_unique<CClientWeaponLayerImpl>( st ));
-	Check( !strcmp( awp.PlayerAnimExtension( "bow" ), "rifle" ), "TestDevHold: the AWP is not affected by the AUG override" );
+	Check( !strcmp( awp.PlayerAnimExtension( "bow" ), AWP_HOLD_EXT ), "TestDevHold: the AWP is not affected by the AUG override (P15dd.3: a Default AWP cannot zoom, so even at FOV 55 it keeps its hip hold)" );
 	SetDevHold( nullptr );
 	st.fov = 0.0f;
 	Check( !strcmp( aug.PlayerAnimExtension( "bow" ), "carbine" ), "TestDevHold: cleared -> carbine again" );

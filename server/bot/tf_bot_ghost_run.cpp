@@ -257,7 +257,7 @@ bool CTfBot::GhostAttackFire( CBasePlayer *pl, float dt, float now )
 	in.frozen = tf_mode::RoundFrozen();
 	in.semi = wclass == kClassPistol || wclass == kClassShotgun || wclass == kClassMarksman || wclass == kClassSniper;
 	const bool mountScope = gunCtx && gunCtx->MountedScope() != nullptr;	// P15db.5 (R5): a gun with an ACOG zooms like the AUG A3
-	in.scoped = wclass == kClassSniper || wclass == kClassMarksman || mountScope;
+	in.scoped = gunCtx && gunCtx->CanZoomNow();	// P15dd.3: see tf_bot_brain
 	in.zoomed = pl->m_iFOV > 0 && pl->m_iFOV < 90;
 	in.dist = dist;
 	in.weaponAccuracy = gunCtx ? gunCtx->m_accuracy.sustained : 100.0f;

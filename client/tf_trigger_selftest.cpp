@@ -578,16 +578,16 @@ void TestZoomResume( void )
 	for( int bits = 0; bits < 16; bits++ )
 	{
 		const bool pending = ( bits & 1 ) != 0, cycleOver = ( bits & 2 ) != 0, inReload = ( bits & 4 ) != 0, reloadPending = ( bits & 8 ) != 0;
-		const awp::ZoomResume r = awp::DecideZoomResume( pending, cycleOver, inReload, reloadPending );
-		awp::ZoomResume e;
-		if( !pending || !cycleOver ) e = awp::ZoomResume::Wait;
-		else if( reloadPending ) e = awp::ZoomResume::Wait;
-		else if( inReload ) e = awp::ZoomResume::Drop;
-		else e = awp::ZoomResume::Resume;
+		const tf_scope::ZoomResume r = tf_scope::DecideZoomResume( pending, cycleOver, inReload, reloadPending );
+		tf_scope::ZoomResume e;
+		if( !pending || !cycleOver ) e = tf_scope::ZoomResume::Wait;
+		else if( reloadPending ) e = tf_scope::ZoomResume::Wait;
+		else if( inReload ) e = tf_scope::ZoomResume::Drop;
+		else e = tf_scope::ZoomResume::Resume;
 		ok = ok && r == e;
 	}
 	Check( ok, "DecideZoomResume: Wait when not pending or the cycle is not over, Wait while a reload is pending, Drop in a reload, else Resume (16 combinations)" );
-	Check( awp::DecideZoomResume( true, true, false, false ) == awp::ZoomResume::Resume && awp::DecideZoomResume( true, true, false, true ) == awp::ZoomResume::Wait,
+	Check( tf_scope::DecideZoomResume( true, true, false, false ) == tf_scope::ZoomResume::Resume && tf_scope::DecideZoomResume( true, true, false, true ) == tf_scope::ZoomResume::Wait,
 		"DecideZoomResume: the zoom comes back at the end of the bolt unless a reload is queued or pending (no flash)" );
 }
 
@@ -615,8 +615,8 @@ void TestShootAnimLength( void )
 
 	// the fallback constants equal the finding values
 	Check( Near( HKUSP_SHOOT_ANIM_TIME, 0.9333, 1e-4 ) && Near( HKUSP_SHOOT_EMPTY_ANIM_TIME, 0.9333, 1e-4 ) && Near( COLTPYTHON_SHOOT_ANIM_TIME, 0.7429, 1e-4 )
-		&& Near( COLTPYTHON_SHOOT_EMPTY_ANIM_TIME, 0.7429, 1e-4 ) && Near( AWP_SHOOT_ANIM_TIME, 1.9143, 1e-4 ) && Near( AWP_SHOOT_EMPTY_ANIM_TIME, 1.9143, 1e-4 ) && Near( M3_SHOOT_ANIM_TIME, 0.5556, 1e-4 ),
-		"fallback constants: USP 0.9333 / 0.9333, Colt 0.7429 / 0.7429, AWP 1.9143 / 1.9143, M3 0.5556" );
+		&& Near( COLTPYTHON_SHOOT_EMPTY_ANIM_TIME, 0.7429, 1e-4 ) && Near( AWP_SHOOT_ANIM_TIME, 1.9143, 1e-4 ) && Near( AWP_SHOOT_EMPTY_ANIM_TIME, 0.5429, 1e-4 ) && Near( M3_SHOOT_ANIM_TIME, 0.5556, 1e-4 ),
+		"fallback constants: USP 0.9333 / 0.9333, Colt 0.7429 / 0.7429, AWP 1.9143 / 0.5429 (P15dd.3: the new model's shoot_empty), M3 0.5556" );
 	Check( COLTPYTHON_CYCLE_TIME >= COLTPYTHON_SHOOT_ANIM_TIME, "the Colt's cycle time is not shorter than its shoot animation" );
 
 	// the installed models (dev install): the model length equals the fallback within 1 ms
@@ -1450,7 +1450,7 @@ void TestAR10Context( void )
 	{
 		AR10Sim s( 0.01f, 30, 90 );
 		s.Run( 1, IN_ATTACK2 );
-		Check( s.state.fov == 40.0f && s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 56.190f, 0.01f ), "AR-10 zoom: the secondary attack zooms to FOV 40, the speed penalty is 45.0 (73.0 u/s, real speeds)" );
+		Check( s.state.fov == 40.0f && s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 36.453f, 0.01f ), "AR-10 zoom: the secondary attack zooms to FOV 40, the speed penalty is 36.5 (111.0 u/s, P15dd.2: 0.85 x)" );
 		s.Run( 1, 0 ); s.Run( 10, IN_ATTACK2 );
 		Check( s.state.fov == 40.0f, "AR-10 zoom: a second press 0.1 s later is ignored (0.3 s between toggles)" );
 		s.Run( 1, 0 ); s.Run( 30, 0 );
@@ -2186,7 +2186,7 @@ void TestDragunovContext( void )
 	{
 		DragunovSim s( 0.01f, 10, 30 );
 		s.Run( 1, IN_ATTACK2 );
-		Check( s.state.fov == 40.0f && s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 56.940f, 0.01f ), "Dragunov zoom: the secondary attack zooms to FOV 40, the speed penalty is 56.9 (90.6 u/s)" );
+		Check( s.state.fov == 40.0f && s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 37.090f, 0.01f ), "Dragunov zoom: the secondary attack zooms to FOV 40, the speed penalty is 37.1 (110.4 u/s, P15dd.2: 0.85 x)" );
 		s.Run( 1, 0 ); s.Run( 10, IN_ATTACK2 );
 		Check( s.state.fov == 40.0f, "Dragunov zoom: a second press 0.1 s later is ignored (0.3 s between toggles)" );
 		s.Run( 1, 0 ); s.Run( 30, 0 );

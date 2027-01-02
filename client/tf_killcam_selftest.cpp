@@ -16,6 +16,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_viewmodel_opacity.h"
 #include "weapons/tf_scope.h"
 #include "weapons/awp.h"
+#include "weapons/scout.h"
+#include "weapons/tf_weapon_attach.h"
 #include "weapons/ak47.h"
 #include "weapons/mp7.h"
 #include "weapons/hk_usp.h"
@@ -610,8 +612,10 @@ static void TestReplayScope( void )
 		snprintf( name, sizeof( name ), "ReplayScoped: weapon %d at fov 0 and 90 -> false", row.weaponId );
 		Check( !ReplayScoped( row.weaponId, 0 ) && !ReplayScoped( row.weaponId, 90 ), name );
 	}
-	Check( ReplayScoped( WEAPON_AWP, 40 ) && ReplayScoped( WEAPON_AWP, 15 ), "ReplayScoped: AWP at 40 and 15" );
-	Check( !ReplayScoped( WEAPON_AWP, 0 ) && !ReplayScoped( WEAPON_AWP, 90 ), "ReplayScoped: AWP at 0 and 90 false" );
+	Check( ReplayScoped( WEAPON_SCOUT, 40 ) && ReplayScoped( WEAPON_SCOUT, 15 ), "ReplayScoped: Scout at 40 and 15 (P15dd.3: the AWP has no scope row)" );
+	Check( !ReplayScoped( WEAPON_SCOUT, 0 ) && !ReplayScoped( WEAPON_SCOUT, 90 ), "ReplayScoped: Scout at 0 and 90 false" );
+	Check( !ReplayScoped( WEAPON_AWP, 40 ) && ReplayScoped( WEAPON_AWP, 55, (int)tf_weapon_attach::ItemId::Acog ) && !ReplayScoped( WEAPON_AWP, 0, (int)tf_weapon_attach::ItemId::Acog ),
+		"P15dd.3 ReplayScoped: a Default AWP at 40 is not scoped, an ACOG AWP at 55 is, at 0 it is not" );
 	Check( !ReplayScoped( WEAPON_MP7, 40 ) && !ReplayScoped( WEAPON_HKUSP, 40 ) && !ReplayScoped( WEAPON_AK47, 40 ), "ReplayScoped: a weapon without a scope row at 40 -> false" );
 	Check( !ReplayScoped( 0, 40 ) && !ReplayScoped( -1, 40 ) && !ReplayScoped( 255, 40 ), "ReplayScoped: weapon 0, -1, 255 -> false" );
 	Check( ReplayFov( 0, 90 ) == 90 && ReplayFov( 40, 90 ) == 40 && ReplayFov( 0, 100 ) == 100 && ReplayFov( 15, 100 ) == 15, "ReplayFov: recorded 0 -> the watcher's default, else the recorded" );

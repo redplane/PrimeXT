@@ -934,7 +934,7 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	in.burst = false;
 	const CBasePlayerGun *gunCtx = ( w && w->m_pWeaponContext ) ? w->m_pWeaponContext->AsGun() : nullptr;
 	const bool mountScope = gunCtx && gunCtx->MountedScope() != nullptr;	// P15db.5 (R5): a gun with an ACOG zooms like the AUG A3
-	in.scoped = wclass == kClassSniper || wclass == kClassMarksman || mountScope;
+	in.scoped = gunCtx && gunCtx->CanZoomNow();	// P15dd.3: a Default AWP has no zoom: it never waits for one (the snipers and marksman rifles have a row, an ACOG gun a mount)
 	in.zoomed = pl->m_iFOV > 0 && pl->m_iFOV < 90;
 	in.dist = dist;	// P15az.4: a non-gun keeps its accuracy (100)
 	in.weaponAccuracy = gunCtx ? gunCtx->m_accuracy.sustained : 100.0f;

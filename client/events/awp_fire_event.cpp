@@ -4,7 +4,7 @@ The shoot animation is chosen by the weapon context and passed in iparam1, so th
 Fire sound: the same values as the USP event (volume 1.0, ATTN_NORM, pitch 94 + rand(0..15)), which follow the [CSC] cs16-client
 PLAY_EVENT_SOUND macro. The tracer starts at the muzzle (attachment 0, P11e). The shell is NOT ejected here: [RGD] wpn_awp.cpp:161
 ejects it 0.55 s after the shot (m_flEjectBrass), so it is queued and spawned later by tf_delayed_shells::Process.
-The view model muzzle flash comes from the model event 5001; it is not seen while zoomed (the scope hides the model).
+The view model muzzle flash comes from the model event 5001; it is not seen while zoomed with the ACOG (P15dd.3: the AUG A3 scope row hides the model).
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
