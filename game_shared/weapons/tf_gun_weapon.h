@@ -97,6 +97,7 @@ public:
 
 	// ---- P15db.5 (V9, V10): a mounted scope (the ACOG) zooms exactly like the AUG A3's scope (tf_scope::ScopeFor gives the AUG A3's row), and its weight slows the gun while it is in hand ----
 	const tf_scope::ScopeDef *MountedScope() const;	// the scope row of the mounted item; nullptr for a plain gun and for a gun with a scope of its own (a scoped weapon never takes an item)
+	bool CanZoomNow() const;			// P15dd.3: the gun has a scope row of its own or a mounted scope (a Default AWP has neither): what a bot asks before it waits for a zoom
 	bool IsMountZoomed() const;			// MountedScope() && the player's FOV is a zoomed one
 	bool MountedScopeSecondary();			// the six guns' SecondaryAttack: one zoom level toggle (AC1); false = nothing (AC2, a plain gun)
 	void DropMountZoom( const char *why );	// FOV 0 when zoomed through a mount (TFSCOPE "zoom=0 (<why>)"); nothing otherwise

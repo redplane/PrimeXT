@@ -145,29 +145,43 @@ constexpr Profile kColtPython = {
 // or faster 85 % / 70 %. In the air 0.85 whatever the settle (A6; [RGD] wpn_awp.cpp:97 value kept). Unscoped (Secondary tiers) = scoped + 0.08,
 // [RGD] wpn_awp.cpp:133-137 (tf_scope::AccuracyMode picks Primary when zoomed, Secondary otherwise), at every stance, speed and settle (A5).
 constexpr Tier AddTier( const Tier &t, float d ) { return { t.air + d, t.move + d, t.duck + d, t.stand + d }; }
-constexpr Tier kAWPBest = { 0.85f, SpreadForAccuracy( 0.85f ), SpreadForAccuracy( 0.98f ), SpreadForAccuracy( 0.98f ) };
-constexpr Tier kAWPWorst = { 0.85f, SpreadForAccuracy( 0.70f ), SpreadForAccuracy( 0.95f ), SpreadForAccuracy( 0.92f ) };
-constexpr Profile kAWP = {
+constexpr Tier kSniperScopeBest = { 0.85f, SpreadForAccuracy( 0.85f ), SpreadForAccuracy( 0.98f ), SpreadForAccuracy( 0.98f ) };
+constexpr Tier kSniperScopeWorst = { 0.85f, SpreadForAccuracy( 0.70f ), SpreadForAccuracy( 0.95f ), SpreadForAccuracy( 0.92f ) };
+constexpr Profile kAWPNpc = {	// D8 (P15dd.3): single-player NPCs carrying an AWP keep exactly this sniper profile (the values of the scoped AWP of P12g)
 	ProfileKind::Settle,
-	kAWPBest,				// primary (scoped, settled): air, moving, ducking, standing
-	AddTier( kAWPBest, AWP_UNSCOPED_ADD ),	// secondary (unscoped, settled)
+	kSniperScopeBest,				// primary (scoped, settled): air, moving, ducking, standing
+	AddTier( kSniperScopeBest, 0.08f ),	// secondary (unscoped, settled)
 	0.0f, 0.0f, 0.0f, 0.0f,
 	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
 	"AWP",
-	{ kAWPWorst, AddTier( kAWPWorst, AWP_UNSCOPED_ADD ), AWP_SETTLE_HOLD, AWP_SETTLE_TIME, AWP_STILL_SPEED, AWP_MOVE_SPEED }
+	{ kSniperScopeWorst, AddTier( kSniperScopeWorst, 0.08f ), AWP_SETTLE_HOLD, AWP_SETTLE_TIME, AWP_STILL_SPEED, AWP_MOVE_SPEED }
 };
 
-// Scout (P15ap, human 2026-12-09: "the accuracy should be similar to AWP"): the AWP's Settle profile, the same tiers (kAWPBest settled, kAWPWorst right after a shot)
-// and the same settle timing (hold 1.25 s = the Scout's bolt cycle, then 0 -> 1 over 1.0 s) through the same shared path; the unscoped add is the AWP's 0.08. The CS flat
+// P15dd.3 Q1 (human 2027-01-02): the AWP has no scope of its own. Zoomed with the ACOG: standing / ducking settled 85 %, moving 72 %, right after a shot
+// 79 % / 82 % / 57 %, air 0.85; not zoomed (the Default AWP, or the ACOG AWP unzoomed) = the zoomed tier + AWP_UNSCOPED_ADD (10 points): 75 % standing settled.
+constexpr Tier kAWPZoomBest = { 0.85f, SpreadForAccuracy( AWP_ZOOM_MOVE_ACC ), SpreadForAccuracy( AWP_ZOOM_DUCK_ACC ), SpreadForAccuracy( AWP_ZOOM_STAND_ACC ) };
+constexpr Tier kAWPZoomWorst = { 0.85f, SpreadForAccuracy( AWP_ZOOM_WORST_MOVE_ACC ), SpreadForAccuracy( AWP_ZOOM_WORST_DUCK_ACC ), SpreadForAccuracy( AWP_ZOOM_WORST_STAND_ACC ) };
+constexpr Profile kAWP = {
+	ProfileKind::Settle,
+	kAWPZoomBest,				// primary (zoomed with the ACOG, settled): air, moving, ducking, standing
+	AddTier( kAWPZoomBest, AWP_UNSCOPED_ADD ),	// secondary (not zoomed, settled)
+	0.0f, 0.0f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
+	"AWP",
+	{ kAWPZoomWorst, AddTier( kAWPZoomWorst, AWP_UNSCOPED_ADD ), AWP_SETTLE_HOLD, AWP_SETTLE_TIME, AWP_STILL_SPEED, AWP_MOVE_SPEED }
+};
+
+// Scout (P15ap, human 2026-12-09: "the accuracy should be similar to AWP"): the AWP's Settle profile, the same tiers (kSniperScopeBest settled, kSniperScopeWorst right after a shot)
+// and the same settle timing (hold 1.25 s = the Scout's bolt cycle, then 0 -> 1 over 1.0 s) through the same shared path; the unscoped add is the old scoped AWP's 0.08 (SCOUT_UNSCOPED_ADD). The CS flat
 // per-stance cone ([RGD] wpn_scout.cpp:94-130) is not used.
 constexpr Profile kScout = {
 	ProfileKind::Settle,
-	kAWPBest,
-	AddTier( kAWPBest, SCOUT_UNSCOPED_ADD ),
+	kSniperScopeBest,
+	AddTier( kSniperScopeBest, SCOUT_UNSCOPED_ADD ),
 	0.0f, 0.0f, 0.0f, 0.0f,
 	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
 	"Scout",
-	{ kAWPWorst, AddTier( kAWPWorst, SCOUT_UNSCOPED_ADD ), SCOUT_SETTLE_HOLD, SCOUT_SETTLE_TIME, SCOUT_STILL_SPEED, SCOUT_MOVE_SPEED }
+	{ kSniperScopeWorst, AddTier( kSniperScopeWorst, SCOUT_UNSCOPED_ADD ), SCOUT_SETTLE_HOLD, SCOUT_SETTLE_TIME, SCOUT_STILL_SPEED, SCOUT_MOVE_SPEED }
 };
 
 // M3 (P12d). Fixed archetype, the P10a shotgun numbers: [RGD] wpn_m3.cpp:3 M3_CONE_VECTOR 0.0675, no state term and no sustained term
@@ -516,6 +530,13 @@ void DevSetProfileOverride( int weaponId, const Profile *profile )
 	}
 }
 #endif
+
+const Profile *NpcProfile( int weaponId )
+{
+	if( weaponId == WEAPON_AWP )
+		return &kAWPNpc;	// D8: the NPC AWP keeps today's sniper spread
+	return GetProfile( weaponId );
+}
 
 const Profile *GetProfile( int weaponId )
 {

@@ -198,7 +198,7 @@ void CNpcHuman::Spawn( void )
 	{
 		const tf_npc_weapon::Spec *spec = Spec();
 		m_iTfClip = spec ? spec->clip : 0;
-		const tf_accuracy::Profile *profile = tf_accuracy::GetProfile( m_iTfWeaponId );
+		const tf_accuracy::Profile *profile = tf_accuracy::NpcProfile( m_iTfWeaponId );
 		if( profile )
 		{
 			tf_accuracy::State st = LoadAccuracy();
@@ -423,7 +423,7 @@ void CNpcHuman::TypeThink( float dt )
 		pev->effects &= ~EF_MUZZLEFLASH;			// the muzzle light is one flash per shot
 
 	// the weapon's accuracy recovers while the NPC stands still (the sustained-fire rule: moving pauses it)
-	const tf_accuracy::Profile *profile = tf_accuracy::GetProfile( m_iTfWeaponId );
+	const tf_accuracy::Profile *profile = tf_accuracy::NpcProfile( m_iTfWeaponId );
 	if( profile && dt > 0.0f )
 	{
 		const tf_accuracy::Sustained su = tf_accuracy::SustainedFor( m_iTfWeaponId );
@@ -703,7 +703,7 @@ void CNpcHuman::FinishReload( void )
 		return;
 	const int before = m_iTfClip;
 	const int loaded = tf_npc_weapon::Reload( spec->clip, m_iTfClip, m_iTfReserve );
-	const tf_accuracy::Profile *profile = tf_accuracy::GetProfile( m_iTfWeaponId );
+	const tf_accuracy::Profile *profile = tf_accuracy::NpcProfile( m_iTfWeaponId );
 	if( profile )
 	{
 		tf_accuracy::State st = LoadAccuracy();
@@ -813,7 +813,7 @@ void CNpcHuman::TF_FireAt( const Vector &aimPoint, float accuracyOverride )
 	const tf_npc_weapon::Spec *spec = Spec();
 	if( !spec )
 		return;
-	const tf_accuracy::Profile *profile = tf_accuracy::GetProfile( m_iTfWeaponId );
+	const tf_accuracy::Profile *profile = tf_accuracy::NpcProfile( m_iTfWeaponId );
 	const tf_accuracy::Sustained su = tf_accuracy::SustainedFor( m_iTfWeaponId );
 
 	float spread = 0.0f;

@@ -138,6 +138,7 @@ void NoteSustainedShot( const Sustained &su, State &s );	// the drop, floored at
 void AdvanceSustained( const Sustained &su, State &s, float seconds, const Movement &mv );	// recovery; call BEFORE AdvanceAge (uses s.age as the time since the shot)
 float QuantizeSustained( float percent );	// round to 0.01 (the network scale)
 
+const Profile *NpcProfile( int weaponId );	// P15dd.3 D8: what a single-player NPC fires with: the AWP keeps its old sniper profile, every other id = GetProfile
 const Profile *GetProfile( int weaponId );	// nullptr = not a bullet weapon (behaviour unchanged)
 #ifdef TF_DEV_TESTS
 void DevSetProfileOverride( int weaponId, const Profile *profile );	// dev only: nullptr clears

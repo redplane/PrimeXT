@@ -59,7 +59,7 @@ constexpr float kZombieStaggerRunFactor = 0.2f;	// = tf_knockback::kZombieStagge
 // P14c (human, 2026-12-01): a weapon's speed penalty comes from its weight. Calibrated on the AWP: its unscoped penalty (40 at the base 225,
 // scaled to the real base: 26.2) at its weight (7.0 kg) gives the penalty per kilogram; every other weapon's penalty is its weight times that.
 constexpr float kAwpCalibrationPenalty = 40.0f * kRealScale;
-constexpr float kAwpCalibrationWeightKg = 7.0f;
+constexpr float kAwpCalibrationWeightKg = 7.0f;	// P15dd.3: the calibration of the per-kg penalty (the scoped AWP of P14c), no longer the AWP's own weight (6.5 kg)
 constexpr float kPenaltyPerKg = kAwpCalibrationPenalty / kAwpCalibrationWeightKg;	// 3.746 u/s per kg (5.714 at the base 225)
 // P15dd.2 (human, 2027-01-02, D4 / Q2): every zoomed weapon (a built-in scope or the ACOG) runs at 0.85 x its unzoomed top speed (its weight penalty applied first),
 // never below the walk speed kMinMaxSpeed. This replaces the snipers' fixed zoom extra (39.3 u/s).

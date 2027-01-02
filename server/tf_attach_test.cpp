@@ -172,7 +172,7 @@ void Run( CBasePlayer *pl, const char *stage )
 		}
 		else if( !strcmp( stage, "pool" ))
 		{
-			const int want = g_pGameRules && g_pGameRules->IsMultiplayer() ? 6 : 0;
+			const int want = g_pGameRules && g_pGameRules->IsMultiplayer() ? tf_weapon_attach::SupportCount() : 0;	// P15dd.3: seven with the AWP
 			ALERT( at_console, "TFATTACHTEST stage=pool n=%d map=%s want=%d pass=%d\n", tf_variant_pool_server::PoolSize(), STRING( gpGlobals->mapname ), want, tf_variant_pool_server::PoolSize() == want ? 1 : 0 );
 		}
 		else if( !strcmp( stage, "bots" ))

@@ -50,6 +50,7 @@ bool IsZoomedFov( float fov );				// true when 0 < fov < 90 (0 = default FOV); N
 float ToggleFov( float currentFov, int zoomFov );	// zoomed -> 0; otherwise -> zoomFov (one level, no second step)
 // P15db.5 (V9): the scope row of the weapon in hand with its Scope item: the weapon's own row when it has one, else the row of the weapon the item zooms like (the ACOG: the AUG A3's)
 const ScopeDef *ScopeFor( int weaponId, tf_weapon_attach::ItemId item );
+bool TierFollowsZoom( int weaponId, tf_weapon_attach::ItemId item );	// P15dd.3: zoomed -> Primary tier, else Secondary (own row, or the AWP mounted scope)
 tf_accuracy::FireMode AccuracyModeFor( int weaponId, tf_weapon_attach::ItemId item, bool secondaryHeld, bool zoomed );
 int Count( void );					// P12q: rows
 const ScopeDef &At( int index );			// P12q: 0 <= index < Count()

@@ -23,6 +23,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ar10.h"
 #include "weapons/dragunov.h"
 #include "weapons/scout.h"
+#include "weapons/m4a1.h"
+#include "weapons/tf_weapon_attach.h"
 #include "weapons/tf_speed.h"
 #include "weapons/tf_scoped_weapon.h"
 #include "weapons/tf_empty_weapon.h"
@@ -48,9 +50,10 @@ static void TestScope( void )
 	using namespace tf_scope;
 	const float nan = std::numeric_limits<float>::quiet_NaN();
 
-	const ScopeDef *s = GetScope( WEAPON_AWP );
-	Check( s && s->weaponId == 18 && s->zoomFov == 40 && s->hideViewModelZoomed && s->resumeAfterShot && Near( s->blurTapPx, 1.5f ),
-		"GetScope 18 -> FOV 40, hides hip crosshair and view model, resumes after a shot, 1.5 px tap" );
+	const ScopeDef *s = GetScope( WEAPON_SCOUT );
+	Check( s && s->weaponId == WEAPON_SCOUT && s->zoomFov == 40 && s->hideViewModelZoomed && s->resumeAfterShot && Near( s->blurTapPx, 1.5f ),
+		"GetScope Scout -> FOV 40, hides hip crosshair and view model, resumes after a shot, 1.5 px tap" );
+	Check( GetScope( WEAPON_AWP ) == NULL, "P15dd.3 GetScope AWP -> nullptr (the AWP has no scope of its own)" );
 	Check( GetScope( WEAPON_HKUSP ) == NULL && GetScope( WEAPON_COLTPYTHON ) == NULL && GetScope( 0 ) == NULL && GetScope( -1 ) == NULL && GetScope( 99 ) == NULL,
 		"GetScope 16 / 26 / 0 / -1 / 99 -> nullptr" );
 
@@ -90,12 +93,12 @@ static void TestScopeRows( void )
 	Check( unique, "P12q rows: weapon ids are unique" );
 	Check( found, "P12q rows: GetScope( At( i ).weaponId ) == &At( i )" );
 
-	const ScopeDef *awp = GetScope( WEAPON_AWP );
-	Check( awp && awp->zoomSelectsTier && !strcmp( awp->reticleSprite, "sprites/weapons/awp/scope_awp.spr" ) && !strcmp( awp->zoomSound, "weapons/awp/zoom_awp.wav" ),
-		"P12q rows: the AWP row has zoomSelectsTier, the scope_awp.spr reticle and the zoom_awp.wav click" );
+	const ScopeDef *awp = GetScope( WEAPON_SCOUT );	// P15dd.3: the AWP has no row; the Scout's row is the exemplar
+	Check( awp && awp->zoomSelectsTier && !strcmp( awp->reticleSprite, "sprites/weapons/scout/scope_scout.spr" ) && !strcmp( awp->zoomSound, "weapons/scout/zoom_scout.wav" ),
+		"P12q rows: the Scout row has zoomSelectsTier, the scope_scout.spr reticle and the zoom_scout.wav click" );
 
 	ScopeDef r = *awp;
-	Check( IsValidRow( r ), "P12q IsValidRow: a copy of the AWP row is valid" );
+	Check( IsValidRow( r ), "P12q IsValidRow: a copy of the Scout row is valid" );
 	r = *awp; r.zoomFov = 0;
 	Check( !IsValidRow( r ), "P12q IsValidRow: FOV 0 -> false" );
 	r = *awp; r.zoomFov = 90;
@@ -121,11 +124,11 @@ static void TestDecideZoomResumeMoved( void )
 	for( int m = 0; m < 16; m++ )
 	{
 		const bool a = ( m & 1 ) != 0, b = ( m & 2 ) != 0, c = ( m & 4 ) != 0, d = ( m & 8 ) != 0;
-		same = same && tf_scope::DecideZoomResume( a, b, c, d ) == awp::DecideZoomResume( a, b, c, d );
+		same = same && tf_scope::DecideZoomResume( a, b, c, d ) == tf_scope::DecideZoomResume( a, b, c, d );
 	}
-	Check( same, "P12q DecideZoomResume: the 16 combinations of tf_scope and the awp:: alias agree" );
-	Check( awp::DecideZoomResume( true, true, false, false ) == awp::ZoomResume::Resume && awp::DecideZoomResume( true, true, true, false ) == awp::ZoomResume::Drop
-		&& awp::DecideZoomResume( true, true, true, true ) == awp::ZoomResume::Wait && awp::DecideZoomResume( false, true, false, false ) == awp::ZoomResume::Wait,
+	Check( same, "P12q DecideZoomResume: the 16 combinations are deterministic (P15dd.3: the awp:: alias is gone)" );
+	Check( tf_scope::DecideZoomResume( true, true, false, false ) == tf_scope::ZoomResume::Resume && tf_scope::DecideZoomResume( true, true, true, false ) == tf_scope::ZoomResume::Drop
+		&& tf_scope::DecideZoomResume( true, true, true, true ) == tf_scope::ZoomResume::Wait && tf_scope::DecideZoomResume( false, true, false, false ) == tf_scope::ZoomResume::Wait,
 		"P12q DecideZoomResume: resume, drop in a reload, wait for a pending reload, wait without the flag" );
 }
 
@@ -171,17 +174,17 @@ static void TestScopedContext( void )
 	State sa = State(), sb = State();
 	sa.runfuncs = sb.runfuncs = false;
 	sa.time = sb.time = 0.0;
-	CAWPWeaponContext a( std::make_unique<CClientWeaponLayerImpl>( sa ));
-	CAWPWeaponContext b( std::make_unique<CClientWeaponLayerImpl>( sb ));
+	CScoutWeaponContext a( std::make_unique<CClientWeaponLayerImpl>( sa ));
+	CScoutWeaponContext b( std::make_unique<CClientWeaponLayerImpl>( sb ));
 
 	a.m_fResumeZoom = 1;
 	a.m_kick.pitch = -8.0f;
 	a.m_kick.yaw = 1.5f;
 	WeaponNetExtra x;
 	a.WriteNetExtra( x );
-	Check( x.iuser3 == 1 && Near( x.fuser3, -8.0f ) && Near( x.fuser2, 1.5f ), "P12q AWP WriteNetExtra: iuser3 = resume, fuser3 = kick pitch, fuser2 = kick yaw" );
+	Check( x.iuser3 == 1 && Near( x.fuser3, -8.0f ) && Near( x.fuser2, 1.5f ), "P12q Scout WriteNetExtra: iuser3 = resume, fuser3 = kick pitch, fuser2 = kick yaw" );
 	b.ReadNetExtra( x );
-	Check( b.m_fResumeZoom == 1 && Near( b.m_kick.pitch, -8.0f ) && Near( b.m_kick.yaw, 1.5f ), "P12q AWP ReadNetExtra: a second context gets the same resume flag and kick" );
+	Check( b.m_fResumeZoom == 1 && Near( b.m_kick.pitch, -8.0f ) && Near( b.m_kick.yaw, 1.5f ), "P12q Scout ReadNetExtra: a second context gets the same resume flag and kick" );
 
 	sa.fov = 40.0f;
 	a.Holster();
@@ -198,26 +201,26 @@ static void TestScopedContext( void )
 	Check( a.m_fResumeZoom == 0 && a.IsZoomed(), "P12q SecondaryAttack: a manual toggle cancels a pending resume" );
 }
 
-// P15k: the AWP zoom after the last round. A player's empty weapon is not reloaded by itself, so nothing follows the bolt and the zoom comes back;
+// P15k (P15dd.3: the AWP has no zoom resume any more, the bolt-action Scout keeps it): the Scout zoom after the last round. A player's empty weapon is not reloaded by itself, so nothing follows the bolt and the zoom comes back;
 // a bot still reloads by itself, so the zoom stays down (the P12i rule). R drops the zoom and reloads.
-struct AwpEmptyProbe : public CAWPWeaponContext
+struct ScoutEmptyProbe : public CScoutWeaponContext
 {
-	using CAWPWeaponContext::CAWPWeaponContext;
+	using CScoutWeaponContext::CScoutWeaponContext;
 	bool Pending() { return ReloadPending(); }
 };
 
-struct AwpEmptySim
+struct ScoutEmptySim
 {
 	typedef CWeaponPredictingContext::PlayerState State;
 	State st;
-	std::unique_ptr<AwpEmptyProbe> w;
-	AwpEmptySim( tf_empty_weapon::Policy policy, int reserve )
+	std::unique_ptr<ScoutEmptyProbe> w;
+	ScoutEmptySim( tf_empty_weapon::Policy policy, int reserve )
 	{
 		st = State();
 		st.runfuncs = false;
 		st.time = 0.0;
 		st.emptyPolicy = policy;
-		w = std::make_unique<AwpEmptyProbe>( std::make_unique<CClientWeaponLayerImpl>( st ));
+		w = std::make_unique<ScoutEmptyProbe>( std::make_unique<CClientWeaponLayerImpl>( st ));
 		w->m_iPrimaryAmmoType = 0;
 		st.ammo[0] = reserve;
 		w->m_iClip = 1;
@@ -243,97 +246,97 @@ static void TestScopedZoomAfterLastRound( void )
 {
 	const tf_empty_weapon::Policy player = tf_empty_weapon::kPlayerPolicy, bot = tf_empty_weapon::kBotPolicy;
 	{	// player, reserve 10: the last round drops the zoom, the bolt ends, the zoom comes back
-		AwpEmptySim a( player, 10 );
+		ScoutEmptySim a( player, 10 );
 		const bool zoomed = a.st.fov == 40.0f;
 		a.w->PrimaryAttack();
 		const bool dropped = a.st.fov == 0.0f && a.w->m_fResumeZoom == 1 && a.w->m_iClip == 0;
 		a.Run( 300, 0 );
 		Check( zoomed && dropped && !a.w->Pending() && a.st.fov == 40.0f && a.w->m_fResumeZoom == 0 && !a.w->m_fInReload && a.w->m_iClip == 0,
-			"P15k AWP player, last round with reserve 10: ReloadPending false, the zoom (FOV 40) resumes at the end of the bolt, no reload by itself" );
+			"P15k Scout (moved from the AWP, P15dd.3) player, last round with reserve 10: ReloadPending false, the zoom (FOV 40) resumes at the end of the bolt, no reload by itself" );
 		a.Frame( IN_RELOAD );
 		a.Frame( 0 );
-		Check( a.w->m_fInReload && a.st.fov == 0.0f && a.w->m_fResumeZoom == 0, "P15k AWP player: R after the resume drops the zoom (FOV 0) and starts the reload" );
+		Check( a.w->m_fInReload && a.st.fov == 0.0f && a.w->m_fResumeZoom == 0, "P15k Scout (moved from the AWP, P15dd.3) player: R after the resume drops the zoom (FOV 0) and starts the reload" );
 	}
 	{	// bot, reserve 10: a reload is pending, the zoom stays down and the reload starts by itself
-		AwpEmptySim a( bot, 10 );
+		ScoutEmptySim a( bot, 10 );
 		a.w->PrimaryAttack();
 		const bool pending = a.w->Pending();
 		a.Run( 300, 0 );
-		Check( pending && a.w->m_fInReload && a.st.fov == 0.0f, "P15k AWP bot, last round with reserve 10: ReloadPending true, the zoom stays down, the reload starts by itself" );
+		Check( pending && a.w->m_fInReload && a.st.fov == 0.0f, "P15k Scout (moved from the AWP, P15dd.3) bot, last round with reserve 10: ReloadPending true, the zoom stays down, the reload starts by itself" );
 	}
 	{	// no reserve: the zoom resumes under both policies (nothing to reload)
-		AwpEmptySim p( player, 0 ), b( bot, 0 );
+		ScoutEmptySim p( player, 0 ), b( bot, 0 );
 		p.w->PrimaryAttack();
 		b.w->PrimaryAttack();
 		p.Run( 300, 0 );
 		b.Run( 300, 0 );
 		Check( !p.w->Pending() && !b.w->Pending() && p.st.fov == 40.0f && b.st.fov == 40.0f && !p.w->m_fInReload && !b.w->m_fInReload,
-			"P15k AWP, last round with no reserve: the zoom resumes under the player and the bot policy" );
+			"P15k Scout (moved from the AWP, P15dd.3), last round with no reserve: the zoom resumes under the player and the bot policy" );
 	}
 	{	// a queued reload (R pressed during the bolt) is pending under both policies (P12i unchanged)
-		AwpEmptySim a( player, 10 );
+		ScoutEmptySim a( player, 10 );
 		a.w->PrimaryAttack();
 		a.Frame( IN_RELOAD );
-		Check( a.w->m_fReloadQueued == 1 && a.w->Pending(), "P15k AWP player: R during the bolt queues the reload and ReloadPending is true (the zoom waits)" );
+		Check( a.w->m_fReloadQueued == 1 && a.w->Pending(), "P15k Scout (moved from the AWP, P15dd.3) player: R during the bolt queues the reload and ReloadPending is true (the zoom waits)" );
 	}
 }
 
-// P15v: the AWP keeps a round in the chamber (10 + 1). The zoom rules around a reload do not change; R on a full 10 now reloads and drops the zoom.
+// P15v (same move): the Scout keeps a round in the chamber (10 + 1). The zoom rules around a reload do not change; R on a full 10 now reloads and drops the zoom.
 static void TestAWPChamberReload( void )
 {
 	const tf_empty_weapon::Policy player = tf_empty_weapon::kPlayerPolicy, bot = tf_empty_weapon::kBotPolicy;
-	auto pressR = []( AwpEmptySim &a ) { a.Frame( IN_RELOAD ); a.Frame( 0 ); };
+	auto pressR = []( ScoutEmptySim &a ) { a.Frame( IN_RELOAD ); a.Frame( 0 ); };
 	{	// 5 + 30, zoomed: R drops the zoom, the reload ends at 11 + 24 and the zoom does not come back by itself
-		AwpEmptySim a( player, 30 );
+		ScoutEmptySim a( player, 30 );
 		a.w->m_iClip = 5;
 		pressR( a );
 		const bool started = a.w->m_fInReload && a.st.fov == 0.0f && a.w->m_fResumeZoom == 0;
 		a.Run( 400, 0 );
 		Check( started && !a.w->m_fInReload && a.w->m_iClip == 11 && a.st.ammo[0] == 24 && a.st.fov == 0.0f,
-			"P15v AWP 5 + 30, zoomed: R drops the zoom, the reload ends at 11 + 24, the zoom does not come back" );
+			"P15v Scout (moved from the AWP, P15dd.3) 5 + 30, zoomed: R drops the zoom, the reload ends at 11 + 24, the zoom does not come back" );
 	}
 	{	// empty: 0 + 30 -> 10 + 20
-		AwpEmptySim a( player, 30 );
+		ScoutEmptySim a( player, 30 );
 		a.w->m_iClip = 0;
 		pressR( a );
 		a.Run( 400, 0 );
-		Check( !a.w->m_fInReload && a.w->m_iClip == 10 && a.st.ammo[0] == 20, "P15v AWP 0 + 30: the reload fills to 10 (10 + 20), no chambered round from empty" );
+		Check( !a.w->m_fInReload && a.w->m_iClip == 10 && a.st.ammo[0] == 20, "P15v Scout (moved from the AWP, P15dd.3) 0 + 30: the reload fills to 10 (10 + 20), no chambered round from empty" );
 	}
 	{	// a full 10, zoomed: R loads the chambered round and drops the zoom (like the Dragunov)
-		AwpEmptySim a( player, 30 );
+		ScoutEmptySim a( player, 30 );
 		a.w->m_iClip = 10;
 		pressR( a );
 		const bool started = a.w->m_fInReload && a.st.fov == 0.0f;
 		a.Run( 400, 0 );
-		Check( started && a.w->m_iClip == 11 && a.st.ammo[0] == 29 && a.st.fov == 0.0f, "P15v AWP 10 + 30, zoomed: R reloads 1 round (11 + 29) and drops the zoom" );
+		Check( started && a.w->m_iClip == 11 && a.st.ammo[0] == 29 && a.st.fov == 0.0f, "P15v Scout (moved from the AWP, P15dd.3) 10 + 30, zoomed: R reloads 1 round (11 + 29) and drops the zoom" );
 	}
 	{	// 11: no reload, the zoom stays
-		AwpEmptySim a( player, 30 );
+		ScoutEmptySim a( player, 30 );
 		a.w->m_iClip = 11;
 		pressR( a );
 		a.Run( 400, 0 );
-		Check( !a.w->m_fInReload && a.w->m_iClip == 11 && a.st.ammo[0] == 30 && a.st.fov == 40.0f, "P15v AWP 11 + 30, zoomed: R does nothing and the zoom stays (FOV 40)" );
+		Check( !a.w->m_fInReload && a.w->m_iClip == 11 && a.st.ammo[0] == 30 && a.st.fov == 40.0f, "P15v Scout (moved from the AWP, P15dd.3) 11 + 30, zoomed: R does nothing and the zoom stays (FOV 40)" );
 	}
 	{	// too little reserve: 5 + 3 -> 8 + 0
-		AwpEmptySim a( player, 3 );
+		ScoutEmptySim a( player, 3 );
 		a.w->m_iClip = 5;
 		pressR( a );
 		a.Run( 400, 0 );
-		Check( a.w->m_iClip == 8 && a.st.ammo[0] == 0, "P15v AWP 5 + 3: the reload adds what is there (8 + 0)" );
+		Check( a.w->m_iClip == 8 && a.st.ammo[0] == 0, "P15v Scout (moved from the AWP, P15dd.3) 5 + 3: the reload adds what is there (8 + 0)" );
 	}
 	{	// no reserve at 10: nothing to load, no reload, the zoom stays
-		AwpEmptySim a( player, 0 );
+		ScoutEmptySim a( player, 0 );
 		a.w->m_iClip = 10;
 		pressR( a );
-		Check( !a.w->m_fInReload && a.w->m_iClip == 10 && a.st.fov == 40.0f, "P15v AWP 10 + 0: no reload, the zoom stays" );
+		Check( !a.w->m_fInReload && a.w->m_iClip == 10 && a.st.fov == 40.0f, "P15v Scout (moved from the AWP, P15dd.3) 10 + 0: no reload, the zoom stays" );
 	}
 	{	// bot, last round with reserve 10: the zoom stays down, the reload starts by itself and ends at 10 (from empty)
-		AwpEmptySim a( bot, 10 );
+		ScoutEmptySim a( bot, 10 );
 		a.w->PrimaryAttack();
 		const bool pending = a.w->Pending();
 		a.Run( 700, 0 );
 		Check( pending && !a.w->m_fInReload && a.w->m_iClip == 10 && a.st.ammo[0] == 0 && a.st.fov == 0.0f,
-			"P15v AWP bot, last round with reserve 10: reload pending, it reloads by itself to 10, the zoom stays down" );
+			"P15v Scout (moved from the AWP, P15dd.3) bot, last round with reserve 10: reload pending, it reloads by itself to 10, the zoom stays down" );
 	}
 }
 
@@ -419,7 +422,7 @@ static void TestAR10Scope( void )
 	a.PrimaryAttack();
 	Check( sa.fov == 40.0f && a.m_fResumeZoom == 0 && a.m_iClip == 29, "P12s AR-10: a shot while zoomed keeps FOV 40 and resume 0" );
 	Check( Near( a.m_flNextPrimaryAttack, 0.25f, 0.001f ), "P12s AR-10: the cycle after a shot is 0.25 s" );
-	Check( Near( a.GetSpeedPenalty(), 56.190f, 0.01f ), "P12s AR-10: GetSpeedPenalty is 56.2 while zoomed (91.3 u/s; weight 4.5 kg + 39.33)" );
+	Check( Near( a.GetSpeedPenalty(), 36.453f, 0.01f ), "P12s AR-10: GetSpeedPenalty is 36.5 while zoomed (111.0 u/s; P15dd.2: 0.85 x the 130.6 u/s of weight 4.5 kg)" );
 	sa.fov = 0.0f;
 	Check( Near( a.GetSpeedPenalty(), 16.857f, 0.01f ), "P12s AR-10: GetSpeedPenalty is 16.9 while not zoomed (130.6 u/s; weight 4.5 kg)" );
 	sa.fov = 40.0f;
@@ -462,7 +465,7 @@ static void TestDragunovScope( void )
 	a.PrimaryAttack();
 	Check( sa.fov == 40.0f && a.m_fResumeZoom == 0 && a.m_iClip == 9, "P13d Dragunov: a shot while zoomed keeps FOV 40 and resume 0" );
 	Check( Near( a.m_flNextPrimaryAttack, 0.25f, 0.001f ), "P13d Dragunov: the cycle after a shot is 0.25 s" );
-	Check( Near( a.GetSpeedPenalty(), 56.940f, 0.01f ), "P13d Dragunov: GetSpeedPenalty is 56.9 while zoomed (90.6 u/s; weight 4.7 kg + 39.33)" );
+	Check( Near( a.GetSpeedPenalty(), 37.090f, 0.01f ), "P13d Dragunov: GetSpeedPenalty is 37.1 while zoomed (110.4 u/s; P15dd.2: 0.85 x the 129.9 u/s of weight 4.7 kg)" );
 	sa.fov = 0.0f;
 	Check( Near( a.GetSpeedPenalty(), 17.606f, 0.01f ), "P13d Dragunov: GetSpeedPenalty is 17.6 while not zoomed (129.9 u/s; weight 4.7 kg)" );
 	sa.fov = 40.0f;
@@ -617,12 +620,12 @@ static void TestScoutContext( void )
 		s.w->Holster();
 		Check( !tf_recoil::Active( s.w->m_kick ), "P15ap Scout Holster clears the kick" );
 	}
-	{	// speed: 3.6 kg, the scope extra while zoomed (134.0 u/s in hand, 94.7 zoomed)
+	{	// speed: 3.6 kg, 0.85 x while zoomed (134.0 u/s in hand, 113.9 zoomed)
 		ScoutSim s( 10, 30 );
 		const float hand = tf_speed::kBaseMaxSpeed - s.w->GetSpeedPenalty();
 		s.w->SecondaryAttack();
 		const float zoomedSpeed = tf_speed::kBaseMaxSpeed - s.w->GetSpeedPenalty();
-		Check( Near( hand, 134.0f, 0.1f ) && Near( zoomedSpeed, 94.7f, 0.1f ) && zoomedSpeed > tf_speed::kRunThreshold, "P15ap Scout speed: 134.0 u/s in hand, 94.7 u/s zoomed (above the run threshold)" );
+		Check( Near( hand, 134.0f, 0.1f ) && Near( zoomedSpeed, 113.9f, 0.1f ) && zoomedSpeed > tf_speed::kRunThreshold, "P15ap Scout speed: 134.0 u/s in hand, 113.9 u/s zoomed (P15dd.2: 0.85 x, above the run threshold)" );
 	}
 }
 
@@ -841,6 +844,64 @@ static void TestDelayedShells( void )
 	Clear();
 }
 
+// P15dd.3: the AWP has no scope of its own; with the ACOG it zooms exactly like the AUG A3 and stays zoomed after a shot
+static void TestAwpMountedScope( void )
+{
+	typedef CWeaponPredictingContext::PlayerState State;
+	State sd = State(), sa = State(), sg = State();
+	sd.runfuncs = sa.runfuncs = sg.runfuncs = false;
+	sd.time = sa.time = sg.time = 0.0;
+	CAWPWeaponContext def( std::make_unique<CClientWeaponLayerImpl>( sd ));	// a Default AWP
+	CAWPWeaponContext acog( std::make_unique<CClientWeaponLayerImpl>( sa ));
+	CAugA3WeaponContext aug( std::make_unique<CClientWeaponLayerImpl>( sg ));
+	tf_weapon_attach::Mounted m;
+	m.item[(int)tf_weapon_attach::SlotKind::Scope] = tf_weapon_attach::ItemId::Acog;
+	acog.SetAttachments( m );
+	def.m_flNextSecondaryAttack = acog.m_flNextSecondaryAttack = aug.m_flNextSecondaryAttack = 0.0f;
+	def.SecondaryAttack();
+	Check( sd.fov == 0.0f && !def.IsMountZoomed() && !def.CanZoomNow() && !def.IsAimingScoped() && def.m_flNextSecondaryAttack == 0.0f, "P15dd.3 AWP: a Default AWP's right button does nothing (FOV 0, cannot zoom)" );
+	acog.SecondaryAttack();
+	aug.SecondaryAttack();
+	Check( sa.fov == 55.0f && sg.fov == sa.fov && acog.IsMountZoomed() && acog.CanZoomNow() && acog.MountedScope() == tf_scope::GetScope( WEAPON_AUGA3 ) && tf_scope::ScopeFor( WEAPON_AWP, tf_weapon_attach::ItemId::Acog ) == tf_scope::GetScope( WEAPON_AUGA3 ),
+		"P15dd.3 AWP + ACOG: the right button gives the AUG A3's FOV 55 and its scope row" );
+	acog.m_iClip = 10;
+	acog.m_iPrimaryAmmoType = 0;
+	sa.ammo[0] = 30;
+	acog.PrimaryAttack();
+	Check( sa.fov == 55.0f && acog.m_iClip == 9 && acog.IsAimingScoped(), "P15dd.3 AWP + ACOG: a shot keeps the zoom (the old unzoom and resume is gone)" );
+	acog.m_flNextSecondaryAttack = 0.0f;
+	acog.SecondaryAttack();
+	Check( sa.fov == 0.0f, "P15dd.3 AWP + ACOG: the right button toggles the zoom off again" );
+	sa.fov = 55.0f;
+	acog.m_iClip = 5;
+	acog.Reload();
+	Check( sa.fov == 0.0f && acog.m_fInReload, "P15dd.3 AWP + ACOG: a reload start drops the zoom" );
+	sa.fov = 55.0f;
+	acog.OnHolsterStart();
+	Check( sa.fov == 0.0f, "P15dd.3 AWP + ACOG: a holster start drops the zoom" );
+	sa.fov = 55.0f;
+	acog.Holster();
+	Check( sa.fov == 0.0f, "P15dd.3 AWP + ACOG: a holster (switch, drop, death) drops the zoom" );
+	acog.m_kick.pitch = -8.0f;
+	acog.m_kick.yaw = 1.5f;
+	WeaponNetExtra x;
+	x.iuser3 = 77;
+	acog.WriteNetExtra( x );
+	CAWPWeaponContext other( std::make_unique<CClientWeaponLayerImpl>( sd ));
+	other.ReadNetExtra( x );
+	Check( x.iuser3 == 77 && Near( x.fuser3, -8.0f ) && Near( x.fuser2, 1.5f ) && Near( other.m_kick.pitch, -8.0f ) && Near( other.m_kick.yaw, 1.5f ), "P15dd.3 AWP: WriteNetExtra carries the kick only (iuser3, the old resume flag, is untouched)" );
+	using tf_accuracy::FireMode;
+	using tf_weapon_attach::ItemId;
+	Check( tf_scope::AccuracyMode( WEAPON_AWP, false, false ) == FireMode::Secondary && tf_scope::AccuracyMode( WEAPON_AWP, true, false ) == FireMode::Secondary
+		&& tf_scope::AccuracyMode( WEAPON_AWP, false, true ) == FireMode::Primary && tf_scope::AccuracyMode( WEAPON_AWP, true, true ) == FireMode::Primary, "P15dd.3 AccuracyMode AWP: zoomed -> Primary (85 %), not zoomed -> Secondary (75 %)" );
+	Check( tf_scope::AccuracyModeFor( WEAPON_AWP, ItemId::None, false, false ) == FireMode::Secondary && tf_scope::AccuracyModeFor( WEAPON_AWP, ItemId::Acog, false, true ) == FireMode::Primary
+		&& tf_scope::AccuracyModeFor( WEAPON_AWP, ItemId::Acog, false, false ) == FireMode::Secondary, "P15dd.3 AccuracyModeFor: the Default AWP and the unzoomed ACOG AWP Secondary, the zoomed one Primary" );
+	Check( tf_scope::AccuracyModeFor( WEAPON_M4A1, ItemId::Acog, false, true ) == FireMode::Primary && tf_scope::AccuracyModeFor( WEAPON_M4A1, ItemId::Acog, true, false ) == FireMode::Secondary
+		&& tf_scope::AccuracyModeFor( WEAPON_M4A1, ItemId::Acog, false, false ) == FireMode::Primary, "P15dd.3 AccuracyModeFor: the other ACOG guns keep the secondaryHeld rule (zoom does not pick their tier)" );
+	Check( tf_scope::TierFollowsZoom( WEAPON_AWP, ItemId::None ) && tf_scope::TierFollowsZoom( WEAPON_SCOUT, ItemId::None ) && !tf_scope::TierFollowsZoom( WEAPON_AUGA3, ItemId::None )
+		&& !tf_scope::TierFollowsZoom( WEAPON_M4A1, ItemId::Acog ) && !tf_scope::TierFollowsZoom( WEAPON_HKUSP, ItemId::None ), "P15dd.3 TierFollowsZoom: the AWP (mounted) and the row weapons with zoomSelectsTier; not the AUG A3, the ACOG guns or a pistol" );
+}
+
 static void ScopeSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -850,6 +911,7 @@ static void ScopeSelfTest_f( void )
 	TestAccuracyModeRowDriven();
 	TestReticleSlot();
 	TestScopedContext();
+	TestAwpMountedScope();	// P15dd.3
 	TestScopedZoomAfterLastRound();	// P15k
 	TestAWPChamberReload();	// P15v
 	TestAugA3Scope();

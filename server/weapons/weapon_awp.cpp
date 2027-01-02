@@ -40,8 +40,7 @@ void CAWP::Precache( void )
 	PRECACHE_MODEL( TF_AMMO_SHELL( "338mag" ));	// the big rifle shell the client event ejects
 
 	PRECACHE_SOUND( TF_WEAPON_FIRE_SOUND( AWP_CODE ));
-	if( const tf_scope::ScopeDef *scope = tf_scope::GetScope( WEAPON_AWP ))
-		PRECACHE_SOUND( scope->zoomSound );	// P12q: the scopezoom click comes from the row
+	// P15dd.3: no scope row: the ACOG's zoom click is precached by tf_attach_server from the AUG A3 row
 	PRECACHE_SOUND( TF_WEAPON_SOUND( AWP_CODE, "dryfire" ));
 	// sounds the model itself plays (baked into the addon model's events, kept under their original names, OQ-W12)
 	PRECACHE_SOUND( "weapons/awp/boltback.wav" );

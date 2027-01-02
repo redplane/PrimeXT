@@ -652,28 +652,44 @@ static void TestAWP( void )
 	const Profile &a = *pp;
 	State s = { 0.9f, 0, kAgeCap };	// a fresh weapon, as the context constructor builds it (settled)
 	ResetState( a, s );
-	const Movement WALK125 = { true, false, 67.5f };	// was 125 (real speeds: 10 + ( 125 - 10 ) / 2)
-	const Movement RUN150 = { true, false, 80.0f };	// was 150
-	const Movement RUN210 = { true, false, 110.0f };	// was 210
-	Check( Near( NextSpread( a, FireMode::Primary, s, STILL ), 0.005f ) && Near( NextSpread( a, FireMode::Primary, s, DUCK ), 0.005f )
-		&& Near( NextSpread( a, FireMode::Primary, s, RUN ), 0.0375f ) && Near( NextSpread( a, FireMode::Primary, s, AIR ), 0.85f ), "AWP scoped settled: stand 0.0050, duck 0.0050, run 0.0375, air 0.85" );
-	Check( Near( NextSpread( a, FireMode::Primary, s, WALK125 ), 0.031696f ) && Near( NextSpread( a, FireMode::Primary, s, RUN150 ), 0.0375f ), "AWP scoped settled: 67.5 u/s 0.0317, the move speed 80 u/s 0.0375" );
-	Check( Near( NextSpread( a, FireMode::Secondary, s, STILL ), 0.085f ) && Near( NextSpread( a, FireMode::Secondary, s, DUCK ), 0.085f )
-		&& Near( NextSpread( a, FireMode::Secondary, s, RUN ), 0.1175f ) && Near( NextSpread( a, FireMode::Secondary, s, AIR ), 0.93f ), "AWP unscoped settled: stand 0.0850, duck 0.0850, run 0.1175, air 0.93" );
-	Check( Near( NextSpread( a, FireMode::Secondary, s, WALK125 ), 0.111696f ) && Near( NextSpread( a, FireMode::Secondary, s, RUN210 ), 0.1175f ), "AWP unscoped settled: 67.5 u/s 0.1117, 110 u/s 0.1175" );
-	Check( Near( TierBase( a, FireMode::Primary, STILL ), 0.005f ), "AWP TierBase( primary, still ) = 0.0050" );
-	bool plus008 = true;
-	const Movement all[] = { STILL, DUCK, AIR };
+	const Movement WALK125 = { true, false, 67.5f };
+	auto acc = []( float spread ) { return 1.0f - spread / 0.25f; };	// P12g A1: accuracy = 1 - spread / 0.25
+	// P15dd.3 Q1 (human 2027-01-02): zoomed with the ACOG (Primary) 85 / 85 / 72 %, not zoomed (Secondary, the Default AWP) 75 / 75 / 62 %, air 0.85 / 0.875
+	Check( Near( NextSpread( a, FireMode::Primary, s, STILL ), 0.0375f ) && Near( NextSpread( a, FireMode::Primary, s, DUCK ), 0.0375f )
+		&& Near( NextSpread( a, FireMode::Primary, s, RUN ), 0.07f ) && Near( NextSpread( a, FireMode::Primary, s, AIR ), 0.85f ), "P15dd.3 AWP zoomed settled: stand 0.0375 (85 %), duck 0.0375 (85 %), moving 0.07 (72 %), air 0.85" );
+	Check( Near( NextSpread( a, FireMode::Secondary, s, STILL ), 0.0625f ) && Near( NextSpread( a, FireMode::Secondary, s, DUCK ), 0.0625f )
+		&& Near( NextSpread( a, FireMode::Secondary, s, RUN ), 0.095f ) && Near( NextSpread( a, FireMode::Secondary, s, AIR ), 0.875f ), "P15dd.3 AWP not zoomed settled: stand 0.0625 (75 %), duck 0.0625 (75 %), moving 0.095 (62 %), air 0.875" );
+	Check( Near( acc( NextSpread( a, FireMode::Primary, s, STILL )), 0.85f ) && Near( acc( NextSpread( a, FireMode::Secondary, s, STILL )), 0.75f ) && Near( acc( NextSpread( a, FireMode::Secondary, s, RUN )), 0.62f ), "P15dd.3 AWP: the accuracy scale reads 85 % zoomed and 75 % not zoomed standing" );
+	// right after a shot (the worst tiers): zoomed 79 / 82 / 57 %, not zoomed 69 / 72 / 47 %
+	State w = { 0.0f, 0, 0.0f };
+	const Movement MOVE = { true, false, 80.0f };
+	Check( Near( Sp( a, FireMode::Primary, 0.0f, STILL ), 0.0525f ) && Near( Sp( a, FireMode::Primary, 0.0f, DUCK ), 0.045f ) && Near( Sp( a, FireMode::Primary, 0.0f, MOVE ), 0.1075f ),
+		"P15dd.3 AWP zoomed right after a shot: stand 0.0525 (79 %), duck 0.045 (82 %), moving 0.1075 (57 %)" );
+	Check( Near( Sp( a, FireMode::Secondary, 0.0f, STILL ), 0.0775f ) && Near( Sp( a, FireMode::Secondary, 0.0f, DUCK ), 0.07f ) && Near( Sp( a, FireMode::Secondary, 0.0f, MOVE ), 0.1325f ),
+		"P15dd.3 AWP not zoomed right after a shot: stand 0.0775 (69 %), duck 0.07 (72 %), moving 0.1325 (47 %)" );
+	(void)w;
+	Check( Near( NextSpread( a, FireMode::Primary, s, WALK125 ), 0.0375f + ( 0.07f - 0.0375f ) * ( 57.5f / 70.0f ), 1e-4f ), "P15dd.3 AWP zoomed settled at 67.5 u/s: the 10 -> 80 u/s blend is unchanged" );
+	Check( Near( TierBase( a, FireMode::Primary, STILL ), 0.0375f ), "AWP TierBase( primary, still ) = 0.0375" );
+	bool plus = true;
+	const Movement all[] = { STILL, DUCK, MOVE };
 	for( const Movement &m : all )
-		if( !Near( NextSpread( a, FireMode::Secondary, s, m ) - NextSpread( a, FireMode::Primary, s, m ), 0.08f, 1e-4f ))
-			plus008 = false;
-	Check( plus008, "AWP unscoped = scoped + 0.08 for stand, duck and air" );
+		if( !Near( NextSpread( a, FireMode::Secondary, s, m ) - NextSpread( a, FireMode::Primary, s, m ), AWP_UNSCOPED_ADD, 1e-4f ))
+			plus = false;
+	Check( plus && Near( AWP_UNSCOPED_ADD, 0.025f ) && Near( NextSpread( a, FireMode::Secondary, s, AIR ) - NextSpread( a, FireMode::Primary, s, AIR ), 0.025f, 1e-4f ), "P15dd.3 AWP not zoomed = zoomed + 0.025 (10 points) for stand, duck, move and air" );
+	// the Scout keeps the old sniper tiers (D1) and the NPC AWP profile is the old one (D8)
+	const Profile *npc = NpcProfile( WEAPON_AWP ), *sc = GetProfile( WEAPON_SCOUT );
+	State n = { 0.9f, 0, kAgeCap };
+	ResetState( *npc, n );
+	Check( npc && sc && Near( NextSpread( *npc, FireMode::Primary, n, STILL ), 0.005f ) && Near( NextSpread( *npc, FireMode::Secondary, n, STILL ), 0.085f ) && Near( NextSpread( *npc, FireMode::Primary, n, RUN ), 0.0375f )
+		&& Near( NextSpread( *sc, FireMode::Primary, n, STILL ), 0.005f ) && Near( NextSpread( *sc, FireMode::Primary, n, RUN ), 0.0375f ) && NpcProfile( WEAPON_HKUSP ) == GetProfile( WEAPON_HKUSP ) && NpcProfile( 0 ) == GetProfile( 0 ),
+		"P15dd.3 D8 / D1: NpcProfile( AWP ) keeps the old scoped 0.0050 / unscoped 0.0850 tiers, the Scout keeps 0.0050 / 0.0375, every other id is GetProfile" );
 }
 
 // P12g criteria 1, 2, 4, 5 and A10's ConsumeShot
+// P15dd.3 D8: the four tests below pin the single-player NPC AWP profile (NpcProfile( WEAPON_AWP ) = the old scoped-AWP sniper profile, byte for byte what P12g built)
 static void TestAWPSettle( void )
 {
-	const Profile *pp = GetProfile( WEAPON_AWP );
+	const Profile *pp = NpcProfile( WEAPON_AWP );
 	if( !pp )
 	{
 		Check( false, "AWPSettle: the AWP profile exists" );
@@ -729,7 +745,7 @@ static void TestAWPSettle( void )
 // P12g criterion 3: the speed blend (10 u/s still, 80 u/s moving since the real speeds; was 150) and the tier names
 static void TestAWPSpeedBlend( void )
 {
-	const Profile *pp = GetProfile( WEAPON_AWP );
+	const Profile *pp = NpcProfile( WEAPON_AWP );
 	if( !pp )
 	{
 		Check( false, "AWPSpeedBlend: the AWP profile exists" );
@@ -759,7 +775,7 @@ static void TestAWPSpeedBlend( void )
 // P12g A10: holster, deploy and reload do not settle the rifle; a newly obtained AWP starts settled
 static void TestAWPHolster( void )
 {
-	const Profile *pp = GetProfile( WEAPON_AWP );
+	const Profile *pp = NpcProfile( WEAPON_AWP );
 	if( !pp )
 	{
 		Check( false, "AWPHolster: the AWP profile exists" );
@@ -1608,7 +1624,7 @@ static void TestM4A1Sustained( void )
 static void TestScoutProfile( void )
 {
 	const Profile *pp = GetProfile( WEAPON_SCOUT );
-	const Profile *aw = GetProfile( WEAPON_AWP );
+	const Profile *aw = NpcProfile( WEAPON_AWP );
 	Check( pp && aw && pp->kind == ProfileKind::Settle && !strcmp( pp->csName, "Scout" ), "P15ap GetProfile( Scout ) -> the Scout, Settle archetype" );
 	if( !pp || !aw )
 		return;

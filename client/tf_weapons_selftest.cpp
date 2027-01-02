@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
+#include "weapons/tf_weapon_attach.h"
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
 #include "weapons/serbu.h"
@@ -732,7 +733,7 @@ static void TestAWP( void )
 
 	static_assert( AWP_CHAMBER && AWP_EJECTS_SHELLS && AWP_MAX_CLIP == 10, "the AWP chambers a round, ejects shells and has 10 rounds (P15v)" );
 	Check( AWP_CHAMBER == true && AWP_EJECTS_SHELLS == true && AWP_MAX_CLIP == 10 && AWP_NAMED_ANIMS && AWP_LAST_SHOT_ANIM == -1 && e1 && e1->namedAnims && WEAPON_AWP == 18
-		&& Near( AWP_WEIGHT_KG, 7.0f ) && Near( tf_speed::PenaltyFromWeight( AWP_WEIGHT_KG ), 26.222f, 0.001f ), "AWP constants: chamber, shells, 10 rounds, the named 11-animation set (P15aa, no index enum), id 18, 7 kg -> penalty 26.22 (P14c calibration at the 25 % faster speeds)" );
+		&& Near( AWP_WEIGHT_KG, 6.5f ) && Near( tf_speed::PenaltyFromWeight( AWP_WEIGHT_KG ), 24.349f, 0.001f ), "AWP constants: chamber, shells, 10 rounds, the named 11-animation set (P15aa, no index enum), id 18, 6.5 kg -> penalty 24.35 (P15dd.3 D5: no scope; the calibration weight stays 7.0 kg)" );
 	Check( tf_reload::ReloadTarget( AWP_MAX_CLIP, AWP_CHAMBER, 5 ) == 11 && tf_reload::ReloadTarget( AWP_MAX_CLIP, AWP_CHAMBER, 0 ) == 10 && tf_reload::ReloadTarget( AWP_MAX_CLIP, AWP_CHAMBER, 11 ) == 11,
 		"AWP chamber (P15v): reload target 11 with rounds left, 10 from empty, 11 stays 11" );
 	Check( tf_reload::RoundsToLoad( AWP_MAX_CLIP, AWP_CHAMBER, 5, 30 ) == 6 && tf_reload::RoundsToLoad( AWP_MAX_CLIP, AWP_CHAMBER, 0, 30 ) == 10
@@ -745,9 +746,9 @@ static void TestAWP( void )
 		Check( ag.loaded == 10 && ag.reserveAdded == 30, "AWP chamber (P15v): ForNewWeapon 10 loaded + 30 reserve (no chambered round on a new weapon)" );
 	}
 
-	Check( Near( awp::SpeedPenaltyFor( false ), 26.222f, 0.001f ) && Near( tf_speed::kBaseMaxSpeed - awp::SpeedPenaltyFor( true ), 103.086f, 0.01f ), "awp::SpeedPenaltyFor false -> 26.22; true -> 103.1 u/s zoomed (P15dd.2: 0.85 x 121.3)" );
-	Check( Near( tf_speed::SpeedFromPenalty( awp::SpeedPenaltyFor( false )), 121.278f, 0.001f ) && Near( tf_speed::SpeedFromPenalty( awp::SpeedPenaltyFor( true )), 103.086f, 0.01f )
-		&& tf_speed::SpeedFromPenalty( awp::SpeedPenaltyFor( true )) > tf_speed::kMinMaxSpeed, "AWP speed through P11p / P14c / P15dd.2: 121.3 u/s, scoped 103.1 (x 0.85), above the floor 68.75" );
+	Check( Near( awp::SpeedPenaltyFor( false ), 24.349f, 0.001f ) && Near( tf_speed::kBaseMaxSpeed - awp::SpeedPenaltyFor( true ), 104.678f, 0.01f ), "awp::SpeedPenaltyFor false -> 24.35; true -> 104.7 u/s zoomed (P15dd.2: 0.85 x 123.2)" );
+	Check( Near( tf_speed::SpeedFromPenalty( awp::SpeedPenaltyFor( false )), 123.151f, 0.001f ) && Near( tf_speed::SpeedFromPenalty( awp::SpeedPenaltyFor( true )), 104.678f, 0.01f )
+		&& tf_speed::SpeedFromPenalty( awp::SpeedPenaltyFor( true )) > tf_speed::kMinMaxSpeed, "AWP speed through P11p / P14c / P15dd.2 / P15dd.3: 123.2 u/s (Default AWP, 6.5 kg); 104.7 if it could zoom (x 0.85), above the floor 68.75; the ACOG AWP 121.5 / 103.2 is in tf_weapon_attach_selftest" );
 
 	Check( tf_map_filter::Find( "weapon_awp" ) == NULL && tf_map_filter::Find( "ammo_338mag" ) == NULL, "Find: weapon_awp and ammo_338mag are not filtered" );
 }
@@ -1565,7 +1566,7 @@ static void TestWeaponDataFiles( void )
 {
 	struct Row { const char *cls; int id; float o[3]; float a[3]; };
 	static const Row fixture[] = {
-		{ "weapon_awp", WEAPON_AWP, { 4.5f, -1.6f, -3.3f }, { 17.5f, 24.4f, -81.8f } },
+		{ "weapon_awp", WEAPON_AWP, { 12.7f, -46.7f, -52.5f }, { 19.7f, 30.6f, -74.7f } },	// P15dd.3: refitted for the designer's new AWP p_ model (tf_dev_backweapon_fit awp 0.3, screenshots), like the AUG and AR-10 rows
 		{ "weapon_m3", WEAPON_M3, { -18.7f, -42.8f, -50.8f }, { 36.4f, 13.6f, -65.7f } },
 		{ "weapon_famasg2", WEAPON_FAMASG2, { 14.4f, -44.8f, -50.8f }, { 15.8f, 30.4f, -73.8f } },
 		{ "weapon_aug", WEAPON_AUGA3, { 6.6f, -44.8f, -51.1f }, { -0.1f, 8.9f, -73.9f } },	// P15ca.1: refitted for the AUG A3 p_ model (tf_dev_backweapon_fit aug-a3 0, screenshots); was the AUG A1 row (tf_dev_backweapon_fit, screenshots)
@@ -1913,7 +1914,7 @@ static void TestWeightPenalty( void )
 	struct Row { const char *code; float kg; float penalty; float speed; } rows[] = {
 		{ "hk-usp", 0.9f, 3.371f, 144.13f }, { "colt-python", 1.2f, 4.495f, 143.00f }, { "mp-7", 2.1f, 7.867f, 139.63f }, { "p-90", 3.0f, 11.238f, 136.26f },
 		{ "m-3", 3.6f, 13.486f, 134.01f }, { "famas-g2", 3.8f, 14.235f, 133.27f }, { "aug-a3", 4.0f, 14.984f, 132.52f }, { "ar-10", 4.5f, 16.857f, 130.64f },
-		{ "dragunov", 4.7f, 17.606f, 129.89f }, { "awp", 7.0f, 26.222f, 121.28f } };
+		{ "dragunov", 4.7f, 17.606f, 129.89f }, { "awp", 6.5f, 24.349f, 123.15f } };
 	for( const Row &r : rows )
 	{
 		const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( r.code );
@@ -1922,9 +1923,9 @@ static void TestWeightPenalty( void )
 		Check( e && Near( e->weightKg, r.kg ) && Near( PenaltyFromWeight( e->weightKg ), r.penalty, 0.01f ) && Near( SpeedFromPenalty( PenaltyFromWeight( e->weightKg )), r.speed, 0.02f ), msg );
 	}
 	Check( Near( HKUSP_WEIGHT_KG, 0.9f ) && Near( COLTPYTHON_WEIGHT_KG, 1.2f ) && Near( MP7_WEIGHT_KG, 2.1f ) && Near( P90_WEIGHT_KG, 3.0f ) && Near( M3_WEIGHT_KG, 3.6f )
-		&& Near( FAMASG2_WEIGHT_KG, 3.8f ) && Near( AUGA3_WEIGHT_KG, 4.0f ) && Near( AR10_WEIGHT_KG, 4.5f ) && Near( DRAGUNOV_WEIGHT_KG, 4.7f ) && Near( AWP_WEIGHT_KG, 7.0f ), "P14c: the header weights" );
-	Check( Near( ar10::SpeedPenaltyFor( true ), 36.453f, 0.01f ) && Near( dragunov::SpeedPenaltyFor( true ), 37.090f, 0.01f ) && Near( awp::SpeedPenaltyFor( true ), 44.414f, 0.001f ), "P15dd.2: zoomed penalties 36.5 / 37.1 / 44.4 (0.85 x the unzoomed speed)" );
-	Check( Near( SpeedFromPenalty( awp::SpeedPenaltyFor( true )), 103.086f, 0.01f ) && SpeedFromPenalty( awp::SpeedPenaltyFor( true )) > kMinMaxSpeed, "P15dd.2: the zoomed AWP at 103.1 u/s stays above the floor 68.75" );
+		&& Near( FAMASG2_WEIGHT_KG, 3.8f ) && Near( AUGA3_WEIGHT_KG, 4.0f ) && Near( AR10_WEIGHT_KG, 4.5f ) && Near( DRAGUNOV_WEIGHT_KG, 4.7f ) && Near( AWP_WEIGHT_KG, 6.5f ), "P14c / P15dd.3: the header weights" );
+	Check( Near( ar10::SpeedPenaltyFor( true ), 36.453f, 0.01f ) && Near( dragunov::SpeedPenaltyFor( true ), 37.090f, 0.01f ) && Near( awp::SpeedPenaltyFor( true ), 42.822f, 0.001f ), "P15dd.2: zoomed penalties 36.5 / 37.1 / 42.8 (0.85 x the unzoomed speed)" );
+	Check( Near( SpeedFromPenalty( awp::SpeedPenaltyFor( true )), 104.678f, 0.01f ) && SpeedFromPenalty( awp::SpeedPenaltyFor( true )) > kMinMaxSpeed, "P15dd.2: the AWP zoomed rule at 104.7 u/s stays above the floor 68.75" );
 }
 
 // P12m: MaxCarry and DefaultCarry (pure rules; the server glue is covered by the TFCARRY / TFDROP smoke runs)
@@ -3352,11 +3353,11 @@ static void TestWeaponClasses( void )
 		const tf_scope::ScopeDef *sc = tf_scope::GetScope( e.weaponId );
 		rule = rule && ( HidesCrosshair( e.weaponClass ) == ( e.weaponClass == WeaponClass::Equipment || e.weaponClass == WeaponClass::Shield ));
 		if( e.weaponClass == WeaponClass::SniperRifle )
-			sniperRows = sniperRows && sc != NULL;
+			sniperRows = sniperRows && ( sc != NULL || tf_weapon_attach::TakesAny( e.classname ));	// P15dd.3: the AWP has no row of its own and takes the ACOG
 	}
 	Check( names, "P12q classes: every registry row has a class name" );
 	Check( rule, "P15dd.1 classes: no gun class hides the crosshair when not zoomed; only Equipment and Shield hide it (every registry row)" );
-	Check( sniperRows, "P12q classes: every sniper rifle has a scope row" );
+	Check( sniperRows, "P12q / P15dd.3 classes: every sniper rifle has a scope row or takes a Scope item" );
 	Check( R::FindByCode( "hk-usp" )->weaponClass == WeaponClass::Pistol && R::FindByCode( "colt-python" )->weaponClass == WeaponClass::Pistol
 		&& R::FindByCode( "m-3" )->weaponClass == WeaponClass::Shotgun && R::FindByCode( "famas-g2" )->weaponClass == WeaponClass::Rifle
 		&& R::FindByCode( "awp" )->weaponClass == WeaponClass::SniperRifle && R::FindByCode( "mp-7" )->weaponClass == WeaponClass::SubmachineGun, "P12q classes: USP and Colt pistol, M3 shotgun, FAMAS rifle, AWP sniper rifle, MP7 submachine gun" );	// P13b (approved, D 8.1 row 5)
