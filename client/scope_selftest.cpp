@@ -429,48 +429,73 @@ static void TestAugA3Scope( void )
 	Check( x.fuser2 == 1.0f && b.m_iKickDirection == 1 && b.m_fResumeZoom == 0, "P12r AUG net extra: the kick direction 1 round-trips, resume stays 0" );
 }
 
-// P12s: the AR-10 row and its live context (the AWP-style scope that keeps the zoom through shots)
+// P12s, P15df.2: the AR-10 has no built-in scope (no row of its own): bare it cannot zoom; the ACOG, the 8x and the 16x zoom it; it is semi-automatic, so a shot keeps the zoom at either level
 static void TestAR10Scope( void )
 {
 	using namespace tf_scope;
-	const ScopeDef *r = GetScope( WEAPON_AR10 );
-	Check( r && r->zoomFov == 40 && r->hideViewModelZoomed && !r->resumeAfterShot && Near( r->blurTapPx, 1.5f ) && r->zoomSelectsTier,
-		"P12s AR-10 row: FOV 40, no crosshair unscoped, view model hidden zoomed, no resume after a shot, tap 1.5, zoomSelectsTier true" );
-	Check( r && IsValidRow( *r ) && !strcmp( r->reticleSprite, "sprites/weapons/ar-10/scope_ar-10.spr" ) && !strcmp( r->zoomSound, "weapons/ar-10/zoom_ar-10.wav" ),
-		"P12s AR-10 row: valid, with its own reticle and click sound" );
-	Check( ToggleFov( 0.0f, r ? r->zoomFov : 40 ) == 40.0f && ToggleFov( 40.0f, 40 ) == 0.0f && IsZoomedFov( 40.0f ), "P12s AR-10: ToggleFov 0 -> 40 -> 0, 40 counts as zoomed" );
+	using tf_weapon_attach::ItemId;
+	Check( GetScope( WEAPON_AR10 ) == NULL && IsZoomTierMount( WEAPON_AR10 ) && !IsBoltActionMount( WEAPON_AR10 ) && TierFollowsZoom( WEAPON_AR10, ItemId::None ) && TierFollowsZoom( WEAPON_AR10, ItemId::Scope16x )
+		&& !ResumesAfterShot( WEAPON_AR10, ItemId::Scope16x ) && !ResumesAfterShot( WEAPON_AR10, ItemId::Acog ) && ScopeFor( WEAPON_AR10, ItemId::None ) == NULL && ScopeFor( WEAPON_AR10, ItemId::Scope16x ) == ItemScope( ItemId::Scope16x ),
+		"P15df.2 AR-10: no own scope row; a zoom-tier gun (not a bolt action), the zoom picks the tier with any optic, a shot never drops the zoom; the optic's row is its scope" );
 	bool tier = true;
 	for( int held = 0; held < 2; held++ )
-		tier = tier && AccuracyMode( WEAPON_AR10, held != 0, true ) == tf_accuracy::FireMode::Primary && AccuracyMode( WEAPON_AR10, held != 0, false ) == tf_accuracy::FireMode::Secondary;
-	Check( tier, "P12s AccuracyMode AR-10: zoomed -> Primary (scoped tiers), unzoomed -> Secondary, secondaryHeld ignored" );
+		for( ItemId it : { ItemId::None, ItemId::Acog, ItemId::Scope8x, ItemId::Scope16x } )
+			tier = tier && AccuracyModeFor( WEAPON_AR10, it, held != 0, true ) == tf_accuracy::FireMode::Primary && AccuracyModeFor( WEAPON_AR10, it, held != 0, false ) == tf_accuracy::FireMode::Secondary;
+	Check( tier && AccuracyMode( WEAPON_AR10, false, true ) == tf_accuracy::FireMode::Primary && AccuracyMode( WEAPON_AR10, true, false ) == tf_accuracy::FireMode::Secondary,
+		"P12s / P15df.2 AccuracyMode AR-10: zoomed -> Primary (scoped tiers), unzoomed or bare -> Secondary, secondaryHeld ignored, with every optic" );
 
 	typedef CWeaponPredictingContext::PlayerState State;
-	State sa = State();
-	sa.runfuncs = false;
-	sa.time = 0.0;
-	CAR10WeaponContext a( std::make_unique<CClientWeaponLayerImpl>( sa ));
-	a.m_flNextSecondaryAttack = 0.0f;
-	a.SecondaryAttack();
-	const bool on = sa.fov == 40.0f && a.IsZoomed() && Near( a.m_flNextSecondaryAttack, kToggleDelay );
-	a.SecondaryAttack();
-	Check( on && sa.fov == 0.0f && !a.IsZoomed(), "P12s AR-10 SecondaryAttack: toggles 0 -> 40 -> 0 and sets the next secondary attack +0.3" );
-	sa.fov = 40.0f;
-	a.m_iClip = 30;
-	a.PrimaryAttack();
-	Check( sa.fov == 40.0f && a.m_fResumeZoom == 0 && a.m_iClip == 29, "P12s AR-10: a shot while zoomed keeps FOV 40 and resume 0" );
-	Check( Near( a.m_flNextPrimaryAttack, 0.25f, 0.001f ), "P12s AR-10: the cycle after a shot is 0.25 s" );
-	Check( Near( a.GetSpeedPenalty(), 36.453f, 0.01f ), "P12s AR-10: GetSpeedPenalty is 36.5 while zoomed (111.0 u/s; P15dd.2: 0.85 x the 130.6 u/s of weight 4.5 kg)" );
-	sa.fov = 0.0f;
-	Check( Near( a.GetSpeedPenalty(), 16.857f, 0.01f ), "P12s AR-10: GetSpeedPenalty is 16.9 while not zoomed (130.6 u/s; weight 4.5 kg)" );
-	sa.fov = 40.0f;
-	a.m_iClip = 20;
-	a.m_iPrimaryAmmoType = 0;
-	sa.ammo[0] = 90;
-	a.Reload();
-	Check( sa.fov == 0.0f && a.m_fInReload && a.m_fResumeZoom == 0, "P12s AR-10 Reload with rounds missing: FOV 0, resume 0" );
-	sa.fov = 40.0f;
-	a.Holster();
-	Check( sa.fov == 0.0f, "P12s AR-10 Holster: FOV 0" );
+	auto mount = []( CBasePlayerGun &w, ItemId item ) { tf_weapon_attach::Mounted m; m.item[0] = item; w.SetAttachments( m ); };
+	{	// bare: the right button does nothing, the hip crosshair shows, the bare tier
+		State sa = State(); sa.runfuncs = false; sa.time = 0.0;
+		CAR10WeaponContext a( std::make_unique<CClientWeaponLayerImpl>( sa ));
+		a.m_flNextSecondaryAttack = 0.0f;
+		for( int i = 0; i < 3; i++ ) a.SecondaryAttack();
+		Check( sa.fov == 0.0f && !a.IsZoomed() && !a.CanZoomNow() && a.Scope() == NULL && a.m_flNextSecondaryAttack == 0.0f && !a.IsAimingScoped(), "P15df.2 AR-10: a bare AR-10's right button does nothing (no zoom, no delay)" );
+		a.m_iClip = 30;
+		a.PrimaryAttack();
+		Check( sa.fov == 0.0f && a.m_iClip == 29 && Near( a.m_flNextPrimaryAttack, 0.25f, 0.001f ), "P15df.2 AR-10: a bare AR-10 fires (the cycle is 0.25 s)" );
+		Check( Near( a.GetSpeedPenalty(), tf_speed::PenaltyFromWeight( 3.9f ), 0.01f ), "P15df.2 AR-10: the bare AR-10 weighs 3.9 kg" );
+	}
+	const struct { ItemId item; float fov1; float fov2; const char *name; } optics[] = {
+		{ ItemId::Acog, 55.0f, 0.0f, "ACOG" }, { ItemId::Scope8x, 40.0f, 0.0f, "8x" }, { ItemId::Scope16x, 40.0f, 20.0f, "16x" } };
+	for( const auto &o : optics )
+	{
+		State sa = State(); sa.runfuncs = false; sa.time = 0.0;
+		CAR10WeaponContext a( std::make_unique<CClientWeaponLayerImpl>( sa ));
+		mount( a, o.item );
+		a.m_flNextSecondaryAttack = 0.0f;
+		a.SecondaryAttack();
+		bool ok = sa.fov == o.fov1 && a.IsZoomed() && Near( a.m_flNextSecondaryAttack, kToggleDelay );
+		if( o.fov2 > 0.0f ) { a.m_flNextSecondaryAttack = 0.0f; a.SecondaryAttack(); ok = ok && sa.fov == o.fov2; }
+		a.m_iClip = 30;
+		a.PrimaryAttack();
+		ok = ok && sa.fov == ( o.fov2 > 0.0f ? o.fov2 : o.fov1 ) && a.m_fResumeZoom == 0 && a.m_iClip == 29;	// a shot keeps the zoom at either level
+		a.m_flNextSecondaryAttack = 0.0f;
+		a.SecondaryAttack();
+		if( o.fov2 > 0.0f ) { ok = ok && sa.fov == 0.0f; }
+		char line[160];
+		snprintf( line, sizeof( line ), "P15df.2 AR-10 + %s: the right button zooms%s, a shot keeps the zoom, the last press unzooms", o.name, o.fov2 > 0.0f ? " 40 -> 20" : "" );
+		Check( ok, line );
+	}
+	{	// the speed with the 16x: 3.9 + 0.6 = today's 4.5 kg; zoomed 0.85 x
+		State sa = State(); sa.runfuncs = false; sa.time = 0.0;
+		CAR10WeaponContext a( std::make_unique<CClientWeaponLayerImpl>( sa ));
+		mount( a, ItemId::Scope16x );
+		sa.fov = 40.0f;
+		Check( Near( a.GetSpeedPenalty(), 36.453f, 0.01f ), "P15df.2 AR-10 + 16x: GetSpeedPenalty is 36.5 while zoomed (111.0 u/s, today's AR-10)" );
+		sa.fov = 0.0f;
+		Check( Near( a.GetSpeedPenalty(), 16.857f, 0.01f ), "P15df.2 AR-10 + 16x: GetSpeedPenalty is 16.9 while not zoomed (130.6 u/s, today's AR-10)" );
+		sa.fov = 20.0f;
+		a.m_iClip = 20;
+		a.m_iPrimaryAmmoType = 0;
+		sa.ammo[0] = 90;
+		a.Reload();
+		Check( sa.fov == 0.0f && a.m_fInReload && a.m_fResumeZoom == 0, "P15df.2 AR-10 + 16x: a reload from level 2 gives FOV 0, resume 0" );
+		sa.fov = 40.0f;
+		a.Holster();
+		Check( sa.fov == 0.0f, "P15df.2 AR-10 + 16x: a holster gives FOV 0" );
+	}
 }
 
 // P13d: the Dragunov row and its live context (the AR-10 scope: the AWP-style overlay that keeps the zoom through shots)

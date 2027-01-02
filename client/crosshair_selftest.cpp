@@ -386,7 +386,7 @@ static void TestAugCrosshair( void )
 // P12s: the AR-10 crosshair: none while not zoomed (sniper rifle row), none zoomed (the scope overlay)
 static void TestAR10Crosshair( void )
 {
-	const tf_scope::ScopeDef *row = tf_scope::GetScope( WEAPON_AR10 );
+	const tf_scope::ScopeDef *row = tf_scope::ScopeFor( WEAPON_AR10, tf_weapon_attach::ItemId::Scope16x );	// P15df.2: the AR-10 has no scope row of its own; with the 16x it shows the same reticle
 	VisState ok = { true, true, false, false, false, false, true, false, false };
 	Check( row && ComputeVisibility( ok ) == Visibility::Dynamic, "P12s AR-10 crosshair: not zoomed -> the dynamic crosshair (P15dd.1)" );
 	VisState on = ok;

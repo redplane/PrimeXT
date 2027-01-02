@@ -226,18 +226,18 @@ void TestMeterContext( void )
 	Check( s.Run( 30, IN_ATTACK ) == 0, "P15ae meter: a re-run (non-first) prediction pass of the command does not count the click" );
 	s.state.runfuncs = true;
 
-	// the zoom: the AR-10's
-	const tf_scope::ScopeDef *row = tf_scope::GetScope( WEAPON_TF_METER ), *ar = tf_scope::GetScope( WEAPON_AR10 );
-	Check( row && ar && row->zoomFov == AR10_ZOOM_FOV && row->hideViewModelZoomed && !row->resumeAfterShot && row->blurTapPx == ar->blurTapPx && row->zoomSelectsTier == ar->zoomSelectsTier
-		&& !strcmp( row->reticleSprite, ar->reticleSprite ) && !strcmp( row->zoomSound, ar->zoomSound ) && tf_scope::IsValidRow( *row ), "P15ae zoom: the meter's scope row is the AR-10's (FOV, reticle, sound, blur, view model hidden)" );
-	Check( row && ar && row->zoomFov == ar->zoomFov, "P15ae zoom: the meter's row equals the AR-10's zoom values (P15dd.1: no crosshair difference any more)" );
+	// the zoom: the old AR-10 scope (P15df.2: the AR-10 has no scope row any more; the 16x carries its reticle and click, the meter keeps the first level)
+	const tf_scope::ScopeDef *row = tf_scope::GetScope( WEAPON_TF_METER ), *ar = tf_scope::ItemScope( tf_weapon_attach::ItemId::Scope16x );
+	Check( row && ar && row->zoomFov == METER_ZOOM_FOV && row->hideViewModelZoomed && !row->resumeAfterShot && row->blurTapPx == ar->blurTapPx && row->zoomFov2 == 0
+		&& !strcmp( row->reticleSprite, ar->reticleSprite ) && !strcmp( row->zoomSound, ar->zoomSound ) && tf_scope::IsValidRow( *row ), "P15ae / P15df.2 zoom: the meter's scope row is the old AR-10 scope (FOV 40, the 16x's reticle and sound, blur, view model hidden, one level)" );
+	Check( row && ar && row->zoomFov == ar->zoomFov, "P15ae zoom: the meter's FOV equals the 16x's first level" );
 	MeterSim z;
 	z.w->Deploy();
 	z.Run( 300, 0 );
 	z.Run( 1, IN_ATTACK2 );
-	Check( z.state.fov == (float)AR10_ZOOM_FOV && z.w->IsZoomed(), "P15ae zoom: Fire2 zooms to the AR-10's FOV" );
+	Check( z.state.fov == (float)METER_ZOOM_FOV && z.w->IsZoomed(), "P15ae zoom: Fire2 zooms to the meter's FOV (40)" );
 	z.Run( 1, 0 );
-	Check( z.Run( 40, IN_ATTACK ) == 1 && z.state.fov == (float)AR10_ZOOM_FOV, "P15ae zoom: Fire while zoomed places a click and keeps the zoom" );
+	Check( z.Run( 40, IN_ATTACK ) == 1 && z.state.fov == (float)METER_ZOOM_FOV, "P15ae zoom: Fire while zoomed places a click and keeps the zoom" );
 	z.Run( 1, 0 ); z.Run( 40, 0 ); z.Run( 1, IN_ATTACK2 );
 	Check( z.state.fov == 0.0f && !z.w->IsZoomed(), "P15ae zoom: Fire2 again after 0.3 s zooms out (one level)" );
 	z.Run( 1, 0 ); z.Run( 40, 0 ); z.Run( 1, IN_ATTACK2 );

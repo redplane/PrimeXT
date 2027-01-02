@@ -295,7 +295,7 @@ void TestInstalledViewModelProfiles( void )
 {
 	// the installed v_ models that carry a viewmodel block: the CS:S conversions (galil, glock-18, five-seven, aug-a3, beretta-m9, serbu-shorty, p228, m4a1: fov 74, znear 1)
 	// and the AWP the designer scaled down (P15dd.3: goldsrc_scaled, fov 90, znear 0.5); a new model with a block adds its row
-	static const struct { const char *code; float fov; float znear; } pinned[] = { { "galil", 74.0f, 1.0f }, { "glock-18", 74.0f, 1.0f }, { "five-seven", 74.0f, 1.0f }, { "aug-a3", 74.0f, 1.0f }, { "beretta-m9", 74.0f, 1.0f }, { "serbu-shorty", 74.0f, 1.0f }, { "p228", 74.0f, 1.0f }, { "m4a1", 74.0f, 1.0f }, { "awp", 90.0f, 0.5f }, { "sg-552", 74.0f, 1.0f } };
+	static const struct { const char *code; float fov; float znear; } pinned[] = { { "galil", 74.0f, 1.0f }, { "glock-18", 74.0f, 1.0f }, { "five-seven", 74.0f, 1.0f }, { "aug-a3", 74.0f, 1.0f }, { "beretta-m9", 74.0f, 1.0f }, { "serbu-shorty", 74.0f, 1.0f }, { "p228", 74.0f, 1.0f }, { "m4a1", 74.0f, 1.0f }, { "awp", 90.0f, 0.5f }, { "sg-552", 74.0f, 1.0f }, { "ar-10", 74.0f, 1.0f } };
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );

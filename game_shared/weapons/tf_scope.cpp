@@ -24,14 +24,12 @@ namespace
 const ScopeDef kScopes[] = {
 	// P15dd.3: the AWP has no scope row (the Default AWP cannot zoom). P15de.1: nor the AUG A3 and the Scout (the designer removed their scopes): their old
 	// rows are now the rows of the two optics (kItemScopes below), byte-identical
-	// AR-10 (P12s): FOV 40 (the AWP's single level, OQ-S5); view model hidden zoomed; no drop-and-resume after a shot (the CS SG550 keeps the zoom, OQ-S6);
-	// the zoom picks the accuracy tier (CS adds 0.025 unscoped)
-	{ WEAPON_AR10, AR10_ZOOM_FOV, true, false, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( AR10_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AR10_CODE, "zoom" ) },
+	// P15df.2: the AR-10 has no scope row either (its built-in scope became the 16x optic; a bare AR-10 cannot zoom)
 	// Dragunov (P13d): as the AR-10 (FOV 40, one level, OQ-D3): view model hidden zoomed, a shot keeps the zoom (the CS G3SG1), the zoom picks the accuracy tier
 	{ WEAPON_DRAGUNOV, DRAGUNOV_ZOOM_FOV, true, false, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( DRAGUNOV_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( DRAGUNOV_CODE, "zoom" ) },
 #ifdef TF_DEV_TESTS
 	// P15ae: weapon_meter zooms exactly like the AR-10 (the same FOV, overlay and click sound; the AR-10's scope code is reused, this row only names the weapon)
-	{ WEAPON_TF_METER, AR10_ZOOM_FOV, true, false, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( AR10_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AR10_CODE, "zoom" ) },
+	{ WEAPON_TF_METER, METER_ZOOM_FOV, true, false, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( AR10_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AR10_CODE, "zoom" ) },
 #endif
 };
 
@@ -49,6 +47,8 @@ const ItemScopeDef kItemScopes[] = {
 
 // P15dd.3 / P15de.1 / P15de.2: the bolt actions with no scope row: their mounted optic (the ACOG or the 8x) selects the accuracy tier (zoomed / not zoomed), and a zoomed shot drops the zoom until the bolt is over
 const int kBoltActionMounts[] = { WEAPON_AWP, WEAPON_SCOUT };
+// P15df.2: the guns with no scope row whose mounted optic's zoom selects the accuracy tier (zoomed -> Primary, else Secondary): the bolt actions and the semi-automatic AR-10, which keeps the zoom while firing
+const int kZoomTierMounts[] = { WEAPON_AWP, WEAPON_SCOUT, WEAPON_AR10 };
 
 #ifdef TF_DEV_TESTS
 const int kMaxOverrides = 4;
@@ -109,6 +109,14 @@ bool IsBoltActionMount( int weaponId )
 	return false;
 }
 
+bool IsZoomTierMount( int weaponId )
+{
+	for( int id : kZoomTierMounts )
+		if( id == weaponId )
+			return true;
+	return false;
+}
+
 const ScopeDef *ItemScope( tf_weapon_attach::ItemId item )
 {
 	for( const ItemScopeDef &s : kItemScopes )
@@ -129,7 +137,7 @@ bool TierFollowsZoom( int weaponId, tf_weapon_attach::ItemId item )
 	(void)item;	// P15de.1 (R3): the optic never decides; a bolt action follows the zoom with either optic, every other gun keeps its firing mode
 	if( const ScopeDef *own = GetScope( weaponId ))
 		return own->zoomSelectsTier;
-	return IsBoltActionMount( weaponId );	// the AWP (zoomed 85 %, not zoomed 75 %) and the Scout (today's scoped / unscoped tiers)
+	return IsZoomTierMount( weaponId );	// the AWP (zoomed 85 %, not zoomed 75 %), the Scout and the AR-10 (today's scoped / unscoped tiers)
 }
 
 bool ResumesAfterShot( int weaponId, tf_weapon_attach::ItemId item )

@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ar10.h"
 
 #define WEAPON_TF_METER		60
+#define METER_ZOOM_FOV		40		// P15df.2: the old AR-10 zoom the meter keeps (the AR-10 itself has no built-in scope any more)
 #define METER_CODE		"meter"
 #define METER_CLASSNAME		weapon_meter
 #define METER_V_MODEL		TF_WEAPON_MODEL( AR10_CODE, "v" )

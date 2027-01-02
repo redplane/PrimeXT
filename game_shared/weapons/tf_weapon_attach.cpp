@@ -51,6 +51,10 @@ const Support kSupport[] = {
 	{ "weapon_awp",      ItemId::Scope16x },
 	{ "weapon_aug",      ItemId::Scope16x },
 	{ "weapon_scout",    ItemId::Scope16x },
+	// P15df.2: the AR-10 is the tenth scope gun (no built-in scope any more): 30 rows
+	{ "weapon_ar10",     ItemId::Acog },
+	{ "weapon_ar10",     ItemId::Scope8x },
+	{ "weapon_ar10",     ItemId::Scope16x },
 };
 }
 
