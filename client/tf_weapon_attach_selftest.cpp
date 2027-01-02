@@ -103,19 +103,19 @@ void Mount( Loadout &l, int gun, wa::ItemId id ) { l.attach[gun].item[(int)wa::S
 
 void TestAttachTable( void )
 {
-	// P15de.1 (Q1, Q2): 9 guns x 2 optics
-	bool six = wa::SupportCount() == 18;
+	// P15de.1 (Q1, Q2), P15df.1: 9 guns x 3 optics
+	bool six = wa::SupportCount() == 27;
 	static const char *const expect[9] = { "weapon_mp5navy", "weapon_mp7", "weapon_tmp", "weapon_galil", "weapon_m4a1", "weapon_sg552", "weapon_awp", "weapon_aug", "weapon_scout" };
 	for( int i = 0; i < 9 && six; i++ )
-		six = six && wa::Supports( expect[i], wa::ItemId::Acog ) && wa::Supports( expect[i], wa::ItemId::Scope8x );
-	Check( six, "P15db.1 / P15dd.3 / P15de.1 table: exactly the MP5, MP7, TMP, Galil, M4A1, SG 552, AWP, AUG A3 and Scout take the ACOG and the 8x (18 rows)" );
+		six = six && wa::Supports( expect[i], wa::ItemId::Acog ) && wa::Supports( expect[i], wa::ItemId::Scope8x ) && wa::Supports( expect[i], wa::ItemId::Scope16x );
+	Check( six, "P15db.1 / P15dd.3 / P15de.1 / P15df.1 table: exactly the MP5, MP7, TMP, Galil, M4A1, SG 552, AWP, AUG A3 and Scout take the ACOG, the 8x and the 16x (27 rows)" );
 	bool nothingElse = true;
 	for( int i = 0; i < Count(); i++ )
 	{
 		bool listed = false;
 		for( int k = 0; k < 9; k++ )
 			listed = listed || !strcmp( At( i ).classname, expect[k] );
-		nothingElse = nothingElse && ( wa::Supports( At( i ).classname, wa::ItemId::Acog ) == listed ) && ( wa::Supports( At( i ).classname, wa::ItemId::Scope8x ) == listed ) && ( wa::TakesAny( At( i ).classname ) == listed );
+		nothingElse = nothingElse && ( wa::Supports( At( i ).classname, wa::ItemId::Acog ) == listed ) && ( wa::Supports( At( i ).classname, wa::ItemId::Scope8x ) == listed ) && ( wa::Supports( At( i ).classname, wa::ItemId::Scope16x ) == listed ) && ( wa::TakesAny( At( i ).classname ) == listed );
 	}
 	Check( nothingElse, "P15db.1 table: no other catalogue row (shield, knife, grenades, armour, the other guns) takes an attachment" );
 	Check( !wa::Supports( "weapon_ak47", wa::ItemId::Acog ) && !wa::Supports( "weapon_ballisticshield", wa::ItemId::Acog ) && !wa::Supports( nullptr, wa::ItemId::Acog ) && wa::Supports( "weapon_ak47", wa::ItemId::None ),
@@ -135,10 +135,15 @@ void TestAttachTable( void )
 		&& !strncmp( acog->viewModel, "models/weapons/acog/", 20 ) && !strncmp( acog->playerModel, "models/weapons/acog/", 20 ) && !strcmp( acog->displayName, "ACOG" ),
 		"P15db.1 table: the ACOG costs 0, weighs 0.45 kg, sits in the Scope slot, mounts on scope_mount, models under models/weapons/acog/" );
 	const wa::Item *x8 = wa::FindItem( wa::ItemId::Scope8x );
-	Check( wa::ItemCount() == 2 && x8 && x8->cost == 0 && x8->weightKg == 0.30f && x8->slot == wa::SlotKind::Scope && x8->wireCode == 'b' && !strcmp( x8->token, "8x" ) && !strcmp( x8->displayName, "8x" )
+	Check( wa::ItemCount() == 3 && x8 && x8->cost == 0 && x8->weightKg == 0.30f && x8->slot == wa::SlotKind::Scope && x8->wireCode == 'b' && !strcmp( x8->token, "8x" ) && !strcmp( x8->displayName, "8x" )
 		&& !strcmp( x8->mountBone, "scope_mount" ) && !strcmp( x8->viewModel, "models/weapons/8x_scope/v_8x_scope.mdl" ) && !strcmp( x8->playerModel, "models/weapons/8x_scope/p_8x_scope.mdl" )
 		&& wa::FindItemByCode( 'b' ) == x8 && wa::FindItemByToken( "8x" ) == x8 && (int)wa::ItemId::Scope8x == 2 && (int)wa::ItemId::Scope8x <= wa::kMaxItemCode,
 		"P15de.1 table: the 8x (code b, token and name 8x, 0 points, 0.3 kg, the Scope slot, scope_mount, models/weapons/8x_scope/{v,p}_8x_scope.mdl, item code 2 fits 2 bits)" );
+	const wa::Item *x16 = wa::FindItem( wa::ItemId::Scope16x );
+	Check( x16 && x16->cost == 0 && x16->weightKg == 0.60f && x16->slot == wa::SlotKind::Scope && x16->wireCode == 'c' && !strcmp( x16->token, "16x" ) && !strcmp( x16->displayName, "16x" )
+		&& !strcmp( x16->mountBone, "scope_mount" ) && !strcmp( x16->viewModel, "models/weapons/16x_scope/v_16x_scope.mdl" ) && !strcmp( x16->playerModel, "models/weapons/16x_scope/p_16x_scope.mdl" )
+		&& wa::FindItemByCode( 'c' ) == x16 && wa::FindItemByToken( "16x" ) == x16 && (int)wa::ItemId::Scope16x == 3 && (int)wa::ItemId::Scope16x <= wa::kMaxItemCode,
+		"P15df.1 table: the 16x (code c, token and name 16x, 0 points, 0.6 kg, the Scope slot, scope_mount, models/weapons/16x_scope/{v,p}_16x_scope.mdl, item code 3 fills the 2-bit space)" );
 	bool inCatalogue = true, inRegistry = true;
 	for( int k = 0; k < wa::SupportCount(); k++ )
 	{
@@ -151,13 +156,13 @@ void TestAttachTable( void )
 	const int n = wa::ScopeItemWeaponIds( ids, 16 );
 	bool idsOk = n == 9;
 	for( int i = 0; i < n; i++ )
-		idsOk = idsOk && wa::SupportsById( ids[i], wa::ItemId::Acog ) && wa::SupportsById( ids[i], wa::ItemId::Scope8x );
+		idsOk = idsOk && wa::SupportsById( ids[i], wa::ItemId::Acog ) && wa::SupportsById( ids[i], wa::ItemId::Scope8x ) && wa::SupportsById( ids[i], wa::ItemId::Scope16x );
 	Check( idsOk && !wa::SupportsById( -5, wa::ItemId::Acog ) && wa::ScopeItemWeaponIds( nullptr, 4 ) == 0, "P15db.1 / P15de.1 table: ScopeItemWeaponIds lists the nine weapon ids once each, SupportsById agrees for both optics" );
 	wa::SlotKind slots[wa::kSlotKinds];
 	wa::ItemId items[4];
 	Check( wa::SlotsFor( "weapon_m4a1", slots ) == 1 && slots[0] == wa::SlotKind::Scope && wa::SlotsFor( "weapon_ak47", slots ) == 0
-		&& wa::ItemsFor( "weapon_tmp", wa::SlotKind::Scope, items, 4 ) == 2 && items[0] == wa::ItemId::Acog && items[1] == wa::ItemId::Scope8x && wa::ItemsFor( "weapon_ak47", wa::SlotKind::Scope, items, 4 ) == 0
-		&& wa::ItemsFor( "weapon_aug", wa::SlotKind::Scope, items, 4 ) == 2 && wa::ItemsFor( "weapon_scout", wa::SlotKind::Scope, items, 4 ) == 2 && wa::SlotsFor( "weapon_aug", slots ) == 1
+		&& wa::ItemsFor( "weapon_tmp", wa::SlotKind::Scope, items, 4 ) == 3 && items[0] == wa::ItemId::Acog && items[1] == wa::ItemId::Scope8x && items[2] == wa::ItemId::Scope16x && wa::ItemsFor( "weapon_ak47", wa::SlotKind::Scope, items, 4 ) == 0
+		&& wa::ItemsFor( "weapon_aug", wa::SlotKind::Scope, items, 4 ) == 3 && wa::ItemsFor( "weapon_scout", wa::SlotKind::Scope, items, 4 ) == 3 && wa::SlotsFor( "weapon_aug", slots ) == 1
 		&& !strcmp( wa::SlotLabel( wa::SlotKind::Scope ), "Scope" ) && !strcmp( wa::SlotToken( wa::SlotKind::Scope ), "scope" ),
 		"P15db.1 table: SlotsFor / ItemsFor (the Create page lists)" );
 	wa::Mounted none, withAcog;
@@ -516,6 +521,10 @@ void TestAttachModelsInstalled( void )
 	std::vector<uint8_t> x8v, x8p;
 	Check( x8 && fs::LoadFileToBuffer( x8->viewModel, x8v ) && HasBone( x8v, x8->mountBone ) && fs::LoadFileToBuffer( x8->playerModel, x8p ) && HasBone( x8p, x8->mountBone ),
 		"P15de.1 models: models/weapons/8x_scope/v_8x_scope.mdl and p_8x_scope.mdl are installed and have the scope_mount bone" );
+	const wa::Item *x16 = wa::FindItem( wa::ItemId::Scope16x );
+	std::vector<uint8_t> x16v, x16p;
+	Check( x16 && fs::LoadFileToBuffer( x16->viewModel, x16v ) && HasBone( x16v, x16->mountBone ) && fs::LoadFileToBuffer( x16->playerModel, x16p ) && HasBone( x16p, x16->mountBone ),
+		"P15df.1 models: models/weapons/16x_scope/v_16x_scope.mdl and p_16x_scope.mdl are installed and have the scope_mount bone" );
 	int ids[32];
 	const int n = wa::ScopeItemWeaponIds( ids, 32 );
 	bool all = n == 9;
@@ -592,10 +601,10 @@ void TestAttachMountRows( void )
 	Check( !tf_weapon_data::ParseMounts( bad, strlen( bad ), "weapon_x", m ).ok && !tf_weapon_data::ParseMounts( good, strlen( good ), "weapon_y", m ).ok, "P15db.4 mounts: a malformed row and a wrong class are refused" );
 	int ids[32];
 	const int ns = wa::ScopeItemWeaponIds( ids, 32 );
-	bool loaded = ns == 9 && tf_attach_fit::RowCount() == 18;
-	for( int i = 0; i < ns; i++ ) loaded = loaded && tf_attach_fit::HasRow( ids[i], wa::ItemId::Acog ) && tf_attach_fit::HasRow( ids[i], wa::ItemId::Scope8x );
+	bool loaded = ns == 9 && tf_attach_fit::RowCount() == 27;
+	for( int i = 0; i < ns; i++ ) loaded = loaded && tf_attach_fit::HasRow( ids[i], wa::ItemId::Acog ) && tf_attach_fit::HasRow( ids[i], wa::ItemId::Scope8x ) && tf_attach_fit::HasRow( ids[i], wa::ItemId::Scope16x );
 	const tf_attach_fit::Row *aug8 = tf_attach_fit::RowFor( WEAPON_AUGA3, wa::ItemId::Scope8x );
-	Check( loaded && aug8 && aug8->viewScale > 0.3f && aug8->viewScale < 0.7f, "P15db.4 / P15de.1 mounts: the client loaded a fit row for each of the nine guns and each optic (18); the AUG A3's 8x is scaled down (about 0.5)" );
+	Check( loaded && aug8 && aug8->viewScale > 0.3f && aug8->viewScale < 0.7f, "P15db.4 / P15de.1 mounts: the client loaded a fit row for each of the nine guns and each optic (27); the AUG A3's 8x is scaled down (about 0.5)" );
 }
 
 void TestAttachViewItem( void )
@@ -627,12 +636,14 @@ void TestAcogScopeRow( void )
 	{
 		const int id = g_six[k];
 		same = same && tf_scope::ScopeFor( id, ItemId::Acog ) == tf_scope::ItemScope( ItemId::Acog ) && tf_scope::ScopeFor( id, ItemId::Acog ) != nullptr
-			&& tf_scope::ScopeFor( id, ItemId::Scope8x ) == tf_scope::ItemScope( ItemId::Scope8x ) && tf_scope::ScopeFor( id, ItemId::Scope8x ) != nullptr;
+			&& tf_scope::ScopeFor( id, ItemId::Scope8x ) == tf_scope::ItemScope( ItemId::Scope8x ) && tf_scope::ScopeFor( id, ItemId::Scope8x ) != nullptr
+			&& tf_scope::ScopeFor( id, ItemId::Scope16x ) == tf_scope::ItemScope( ItemId::Scope16x ) && tf_scope::ScopeFor( id, ItemId::Scope16x ) != nullptr;
 		none = none && tf_scope::ScopeFor( id, ItemId::None ) == nullptr;
 		for( int zoomed = 0; zoomed < 2; zoomed++ )
 			for( int held = 0; held < 2; held++ )
 				modes = modes && tf_scope::AccuracyModeFor( id, ItemId::Acog, held != 0, zoomed != 0 ) == tf_scope::AccuracyMode( id, held != 0, zoomed != 0 )
-					&& tf_scope::AccuracyModeFor( id, ItemId::Scope8x, held != 0, zoomed != 0 ) == tf_scope::AccuracyMode( id, held != 0, zoomed != 0 );
+					&& tf_scope::AccuracyModeFor( id, ItemId::Scope8x, held != 0, zoomed != 0 ) == tf_scope::AccuracyMode( id, held != 0, zoomed != 0 )
+					&& tf_scope::AccuracyModeFor( id, ItemId::Scope16x, held != 0, zoomed != 0 ) == tf_scope::AccuracyMode( id, held != 0, zoomed != 0 );
 	}
 	Check( same, "P15db.5 / P15de.1 scope row: the ACOG and the 8x give each of the nine guns the optic's own row (the same row on every gun)" );
 	Check( none, "P15db.5 / P15de.1 scope row: a plain gun of the nine has no scope row (the right button does nothing)" );
@@ -686,6 +697,45 @@ void TestAcogZoomToggle( void )
 	plain.m_flNextSecondaryAttack = 0.0f;
 	plain.SecondaryAttack();
 	Check( sp.fov == 0.0f && !plain.IsMountZoomed() && !plain.IsAimingScoped() && plain.m_flNextSecondaryAttack == 0.0f, "P15db.5 zoom (AC2): a plain M4A1's right button does nothing" );
+}
+
+// P15df.1: the 16x cycles FOV 40, 20, off on the right button (an M4A1 with the mounted path, an AUG A3 with the scoped-weapon path)
+void Test16xCycle( void )
+{
+	typedef CWeaponPredictingContext::PlayerState State;
+	State sa = State();
+	sa.runfuncs = false;
+	sa.time = 0.0;
+	CM4A1WeaponContext m4( std::make_unique<CClientWeaponLayerImpl>( sa ));
+	State sb = State();
+	sb.runfuncs = false;
+	sb.time = 0.0;
+	CAugA3WeaponContext aug( std::make_unique<CClientWeaponLayerImpl>( sb ));
+	wa::Mounted m;
+	m.item[0] = wa::ItemId::Scope16x;
+	m4.SetAttachments( m );
+	aug.SetAttachments( m );
+	float seqA[4], seqB[4];
+	for( int i = 0; i < 4; i++ )
+	{
+		m4.m_flNextSecondaryAttack = 0.0f;
+		aug.m_flNextSecondaryAttack = 0.0f;
+		m4.SecondaryAttack();
+		aug.SecondaryAttack();
+		seqA[i] = sa.fov;
+		seqB[i] = sb.fov;
+	}
+	Check( seqA[0] == 40.0f && seqA[1] == 20.0f && seqA[2] == 0.0f && seqA[3] == 40.0f && seqB[0] == 40.0f && seqB[1] == 20.0f && seqB[2] == 0.0f && seqB[3] == 40.0f,
+		"P15df.1 zoom: the 16x right button cycles FOV 0 -> 40 -> 20 -> 0 -> 40 on the mounted path (M4A1) and the scoped-weapon path (AUG A3)" );
+	sa.fov = 20.0f;
+	m4.m_iClip = 30;
+	m4.PrimaryAttack();
+	Check( sa.fov == 20.0f && m4.IsAimingScoped(), "P15df.1 zoom: a shot at level 2 keeps FOV 20" );
+	m4.m_iClip = 20;
+	m4.m_iPrimaryAmmoType = 0;
+	sa.ammo[0] = 90;
+	m4.Reload();
+	Check( sa.fov == 0.0f, "P15df.1 zoom: a reload from level 2 gives FOV 0" );
 }
 
 void TestAcogWeight( void )
@@ -756,6 +806,7 @@ void TestZoomedSpeedLive( void )
 	CheckZoomSpeed<CDragunovWeaponContext>( "Dragunov", DRAGUNOV_WEIGHT_KG, 110.4f, false, 40.0f, slowest );
 	CheckZoomSpeed<CAugA3WeaponContext>( "AUG A3 + ACOG", AUGA3_WEIGHT_KG, 111.2f, true, 55.0f, slowest );
 	CheckZoomSpeed<CAWPWeaponContext>( "AWP + ACOG", AWP_WEIGHT_KG, 103.2f, true, 55.0f, slowest );	// P15dd.3: the AWP has no scope of its own
+	CheckZoomSpeed<CAWPWeaponContext>( "AWP + 16x (level 2)", AWP_WEIGHT_KG, 102.8f, true, 20.0f, slowest, wa::ItemId::Scope16x );	// P15df.1: the slowest zoomed run, 7.1 kg
 	CheckZoomSpeed<CM4A1WeaponContext>( "M4A1 + ACOG", M4A1_WEIGHT_KG, 113.1f, true, 55.0f, slowest );
 	CheckZoomSpeed<CMP5WeaponContext>( "MP5 + ACOG", MP5_WEIGHT_KG, 113.1f, true, 55.0f, slowest );
 	CheckZoomSpeed<CSG552WeaponContext>( "SG 552 + ACOG", SG552_WEIGHT_KG, 112.2f, true, 55.0f, slowest );
@@ -772,22 +823,23 @@ void TestPoolBuild( void )
 {
 	g_poolRoll = 0.0f;
 	const tf_variant_pool::Pool p = tf_variant_pool::BuildFromTable( PoolRoll, nullptr );
-	bool named = p.variants.size() == 18;
-	int nAcog = 0, n8x = 0;
+	bool named = p.variants.size() == 27;
+	int nAcog = 0, n8x = 0, n16x = 0;
 	for( const tf_variant_pool::Variant &v : p.variants )
 	{
-		named = named && ( v.name == "ACOG" || v.name == "8x" ) && wa::Supports( v.classname.c_str(), v.attach.item[0] ) && tf_variant_pool::CountFor( p, v.classname.c_str()) == 2;
+		named = named && ( v.name == "ACOG" || v.name == "8x" || v.name == "16x" ) && wa::Supports( v.classname.c_str(), v.attach.item[0] ) && tf_variant_pool::CountFor( p, v.classname.c_str()) == 3;
 		nAcog += v.name == "ACOG" ? 1 : 0;
 		n8x += v.name == "8x" ? 1 : 0;
+		n16x += v.name == "16x" ? 1 : 0;
 	}
-	Check( named && nAcog == 9 && n8x == 9, "P15db.5 / P15de.1 pool: built from the table: 18 variants, an ACOG and an 8x per scope gun" );
-	wa::Support rows[20];
-	for( int i = 0; i < 18; i++ ) rows[i] = wa::SupportAt( i );
-	rows[18].classname = "weapon_ak47";
-	rows[18].item = wa::ItemId::Acog;
-	rows[19] = rows[0];
-	const tf_variant_pool::Pool q = tf_variant_pool::Build( rows, 20, PoolRoll, nullptr );
-	Check( wa::SupportCount() == 18 && q.variants.size() == 19 && tf_variant_pool::CountFor( q, "weapon_ak47" ) == 1, "P15db.5 / P15de.1 pool: a gun added to the table joins the pool; a repeated row is not doubled" );
+	Check( named && nAcog == 9 && n8x == 9 && n16x == 9, "P15db.5 / P15de.1 / P15df.1 pool: built from the table: 27 variants, an ACOG, an 8x and a 16x per scope gun" );
+	wa::Support rows[29];
+	for( int i = 0; i < 27; i++ ) rows[i] = wa::SupportAt( i );
+	rows[27].classname = "weapon_ak47";
+	rows[27].item = wa::ItemId::Acog;
+	rows[28] = rows[0];
+	const tf_variant_pool::Pool q = tf_variant_pool::Build( rows, 29, PoolRoll, nullptr );
+	Check( wa::SupportCount() == 27 && q.variants.size() == 28 && tf_variant_pool::CountFor( q, "weapon_ak47" ) == 1, "P15db.5 / P15de.1 pool: a gun added to the table joins the pool; a repeated row is not doubled" );
 	Check( tf_variant_pool::Build( nullptr, 0, PoolRoll, nullptr ).variants.empty() && tf_variant_pool::ListText( p ).find( "weapon_m4a1:ACOG" ) != std::string::npos, "P15db.5 pool: no rows, no variants; the log list names gun and variant" );
 }
 
@@ -795,18 +847,19 @@ void TestPoolDraw( void )
 {
 	g_poolRoll = 0.0f;
 	const tf_variant_pool::Pool p = tf_variant_pool::BuildFromTable( PoolRoll, nullptr );
-	const int lo = tf_variant_pool::Draw( p, "weapon_aug", 0.0f ), lo2 = tf_variant_pool::Draw( p, "weapon_aug", 0.33f );
-	const int mid = tf_variant_pool::Draw( p, "weapon_aug", 0.34f ), mid2 = tf_variant_pool::Draw( p, "weapon_aug", 0.66f );
-	const int hi = tf_variant_pool::Draw( p, "weapon_aug", 0.67f ), hi2 = tf_variant_pool::Draw( p, "weapon_aug", 0.99f );
-	Check( lo == -1 && lo2 == -1 && mid >= 0 && mid2 == mid && hi >= 0 && hi2 == hi && mid != hi && p.variants[mid].name == "ACOG" && p.variants[hi].name == "8x" && p.variants[hi].classname == "weapon_aug",
-		"P15de.1 draw (R6): with two variants rolls 0.0 - 0.33 give Default, 0.34 - 0.66 the ACOG, 0.67 - 0.99 the 8x" );
+	const int lo = tf_variant_pool::Draw( p, "weapon_aug", 0.0f ), lo2 = tf_variant_pool::Draw( p, "weapon_aug", 0.24f );
+	const int mid = tf_variant_pool::Draw( p, "weapon_aug", 0.26f ), mid2 = tf_variant_pool::Draw( p, "weapon_aug", 0.49f );
+	const int hi = tf_variant_pool::Draw( p, "weapon_aug", 0.51f ), hi2 = tf_variant_pool::Draw( p, "weapon_aug", 0.74f );
+	const int top = tf_variant_pool::Draw( p, "weapon_aug", 0.76f ), top2 = tf_variant_pool::Draw( p, "weapon_aug", 0.99f );
+	Check( lo == -1 && lo2 == -1 && mid >= 0 && mid2 == mid && hi >= 0 && hi2 == hi && top >= 0 && top2 == top && mid != hi && hi != top && p.variants[mid].name == "ACOG" && p.variants[hi].name == "8x" && p.variants[top].name == "16x" && p.variants[top].classname == "weapon_aug",
+		"P15df.1 draw (R6): with three variants rolls 0.0 - 0.24 give Default, 0.26 - 0.49 the ACOG, 0.51 - 0.74 the 8x, 0.76 - 0.99 the 16x" );
 	bool usp = true;
 	for( int i = 0; i <= 10; i++ ) usp = usp && tf_variant_pool::Draw( p, "weapon_hkusp", i / 10.0f ) == -1;
 	Check( usp && tf_variant_pool::Draw( tf_variant_pool::Pool(), "weapon_m4a1", 0.9f ) == -1, "P15db.5 draw: the HK USP is always Default; an empty pool is Default" );
 	tf_variant_pool::Pool one;
 	one.variants.push_back( p.variants[0] );
 	Check( tf_variant_pool::Draw( one, one.variants[0].classname.c_str(), 0.9f ) == 0 && tf_variant_pool::Draw( one, "weapon_m4a1", 0.9f ) == -1 || one.variants[0].classname == "weapon_m4a1", "P15db.5 draw: a pool with one gun only still draws" );
-	int acog = 0, x8 = 0, n = 10000;
+	int acog = 0, x8 = 0, x16 = 0, n = 10000;
 	unsigned seed = 12345u;
 	for( int i = 0; i < n; i++ )
 	{
@@ -814,8 +867,9 @@ void TestPoolDraw( void )
 		const int k = tf_variant_pool::Draw( p, "weapon_mp5navy", ( seed >> 8 ) / 16777216.0f );
 		if( k >= 0 && p.variants[k].name == "ACOG" ) acog++;
 		if( k >= 0 && p.variants[k].name == "8x" ) x8++;
+		if( k >= 0 && p.variants[k].name == "16x" ) x16++;
 	}
-	Check( acog > n * 31 / 100 && acog < n * 36 / 100 && x8 > n * 31 / 100 && x8 < n * 36 / 100, "P15de.1 draw: 10 000 seeded rolls give the ACOG and the 8x a third each (+/- 2 %)" );
+	Check( acog > n * 23 / 100 && acog < n * 27 / 100 && x8 > n * 23 / 100 && x8 < n * 27 / 100 && x16 > n * 23 / 100 && x16 < n * 27 / 100, "P15df.1 draw: 10 000 seeded rolls give Default, the ACOG, the 8x and the 16x a quarter each (+/- 2 %)" );
 }
 
 void TestGunGameLine( void )
@@ -1009,6 +1063,7 @@ void AttachSelfTest_f( void )
 	TestAttachViewItem();
 	TestAcogScopeRow();
 	TestAcogZoomToggle();
+	Test16xCycle();
 	TestAcogWeight();
 	TestZoomedSpeedLive();
 	TestPoolBuild();

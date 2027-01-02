@@ -64,7 +64,7 @@ constexpr float kPenaltyPerKg = kAwpCalibrationPenalty / kAwpCalibrationWeightKg
 // P15dd.2 (human, 2027-01-02, D4 / Q2): every zoomed weapon (a built-in scope or the ACOG) runs at 0.85 x its unzoomed top speed (its weight penalty applied first),
 // never below the walk speed kMinMaxSpeed. This replaces the snipers' fixed zoom extra (39.3 u/s).
 constexpr float kZoomSpeedFactor = 0.85f;
-// splits the walk (68.75) from the slowest run (the zoomed 7.0 kg AWP, 103.1): footsteps are loud above it (and only above it in multiplayer),
+// splits the walk (68.75) from the slowest run (the zoomed 7.0 kg AWP, 103.1; P15df.1: the slowest real gun is the AWP with the 16x, 7.1 kg, 102.8): footsteps are loud above it (and only above it in multiplayer),
 // and the legs play the run gait above it
 constexpr float kRunThreshold = 75.0f;
 // weight (kg) -> penalty (u/s); a NaN, zero or negative weight gives 0

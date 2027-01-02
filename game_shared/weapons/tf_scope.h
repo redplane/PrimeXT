@@ -26,7 +26,12 @@ struct ScopeDef
 	bool zoomSelectsTier;		// AccuracyMode: zoomed -> Primary, else Secondary (snipers); false = the weapon chooses its own tier (AUG: by firing mode)
 	const char *reticleSprite;	// "sprites/weapons/<code>/scope_<code>.spr", decoded by the overlay
 	const char *zoomSound;		// TF_WEAPON_SOUND( code, "zoom" ), played by events/scopezoom.sc
+	// P15df.1, appended (every earlier initializer stays valid: a missing trailing member is 0)
+	int zoomFov2;			// the second zoom level, degrees, below zoomFov; 0 = one level (the 16x: 40, then 20)
 };
+
+constexpr int kScope16xFov = 40;	// P15df.1: the 16x cycles FOV 40, then FOV 20, then off
+constexpr int kScope16xFov2 = 20;
 
 // P12i A12 rule, moved here from awp.h (unchanged): what the zoom resume does this frame. pending: the resume flag; cycleOver: the next
 // shot is allowed; inReload: m_fInReload; reloadPending: a reload is queued, or the magazine is empty with reserve (the reload would
@@ -48,6 +53,11 @@ constexpr float kToggleDelay = 0.3f;	// [RGD] wpn_awp.cpp:92
 const ScopeDef *GetScope( int weaponId );		// nullptr = the weapon has no scope
 bool IsZoomedFov( float fov );				// true when 0 < fov < 90 (0 = default FOV); NaN -> false
 float ToggleFov( float currentFov, int zoomFov );	// zoomed -> 0; otherwise -> zoomFov (one level, no second step)
+// P15df.1: the levels of a row (pure rules, no engine calls)
+int LevelCount( const ScopeDef &s );			// 2 when zoomFov2 > 0, else 1
+int LevelFov( const ScopeDef &s, int level );		// level 1 -> zoomFov, 2 -> zoomFov2 (a one-level row gives zoomFov); anything else 0
+int LevelOf( const ScopeDef &s, float fov );		// 0 when not a zoomed FOV; with two levels 2 at or below the midpoint of the two FOVs, else 1; one level: 1
+float NextFov( const ScopeDef &s, float currentFov );	// the right-button cycle: off -> level 1 -> level 2 -> off (a one-level row: exactly ToggleFov)
 // P15db.5 / P15de.1: the scope row of the weapon in hand with its Scope item: the weapon's own row when it has one (AR-10, Dragunov), else the item's own row (ItemScope)
 const ScopeDef *ScopeFor( int weaponId, tf_weapon_attach::ItemId item );
 const ScopeDef *ItemScope( tf_weapon_attach::ItemId item );	// P15de.1: the optic's own zoom row (the ACOG: FOV 55, the 8x: FOV 40); nullptr for None
@@ -57,7 +67,7 @@ bool ResumesAfterShot( int weaponId, tf_weapon_attach::ItemId item );	// the own
 tf_accuracy::FireMode AccuracyModeFor( int weaponId, tf_weapon_attach::ItemId item, bool secondaryHeld, bool zoomed );
 int Count( void );					// P12q: rows
 const ScopeDef &At( int index );			// P12q: 0 <= index < Count()
-bool IsValidRow( const ScopeDef &s );			// 0 < zoomFov < 90, blurTapPx > 0, hideViewModelZoomed, reticleSprite and zoomSound non-empty
+bool IsValidRow( const ScopeDef &s );			// 0 < zoomFov < 90, blurTapPx > 0, hideViewModelZoomed, reticleSprite and zoomSound non-empty, zoomFov2 0 or 0 < zoomFov2 < zoomFov
 tf_accuracy::FireMode AccuracyMode( int weaponId, bool secondaryHeld, bool zoomed );
 	// a scoped weapon whose row has zoomSelectsTier: zoomed -> Primary (scoped tiers), else Secondary (unscoped tiers);
 	// any other weapon (no row, or zoomSelectsTier false): secondaryHeld ? Secondary : Primary (today's rule, unchanged)

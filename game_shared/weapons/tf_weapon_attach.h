@@ -18,8 +18,8 @@ constexpr int kSlotKinds = 1;
 const char *SlotLabel( SlotKind s );			// "Scope"; "" out of range
 const char *SlotToken( SlotKind s );			// "scope" (profile file key, logs); "" out of range
 
-enum class ItemId : unsigned char { None = 0, Acog = 1, Scope8x = 2 };	// P15de.1: the 8x (the Scout's old scope)	// the value is the network code (hand / back / floor / weapon data, task 96)
-constexpr int kMaxItemCode = 3;				// 2 bits per slot on the network today
+enum class ItemId : unsigned char { None = 0, Acog = 1, Scope8x = 2, Scope16x = 3 };	// P15de.1: the 8x (the Scout's old scope); P15df.1: the 16x	// the value is the network code (hand / back / floor / weapon data, task 96)
+constexpr int kMaxItemCode = 3;				// 2 bits per slot on the network today: the 16x fills the last code (P15df.1); a fourth optic needs a wider network field (the iuser4 width in delta.lst, the ground tag, the kill cam byte)
 struct Item
 {
 	ItemId id;
@@ -40,7 +40,7 @@ const Item *FindItemByCode( char code );		// '0' and unknown -> nullptr
 const Item *FindItemByToken( const char *token );	// exact, lower case; nullptr for null / unknown
 
 // which weapon class takes which item: P15de.1 (human 2027-01-02): exactly 9 guns (weapon_mp5navy, weapon_mp7, weapon_tmp, weapon_galil, weapon_m4a1, weapon_sg552,
-// weapon_awp, weapon_aug, weapon_scout) x the two optics (the ACOG and the 8x): 18 rows
+// weapon_awp, weapon_aug, weapon_scout) x the optics (the ACOG, the 8x and, P15df.1, the 16x): 27 rows (P15df.2 adds the AR-10: 30 rows)
 struct Support { const char *classname; ItemId item; };
 int SupportCount( void );
 const Support &SupportAt( int index );
