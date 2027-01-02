@@ -30,6 +30,13 @@ float SpeedFromPenalty( float penalty )
 	return speed;
 }
 
+float ZoomPenalty( float weightPenalty )
+{
+	const float top = SpeedFromPenalty( weightPenalty );
+	const float penalty = top - ZoomedSpeed( top );
+	return penalty > 0.0f ? penalty : 0.0f;
+}
+
 bool IsFrozenSpeed( float v )
 {
 	return v > 0.0f && v <= kFrozenReadLimit;

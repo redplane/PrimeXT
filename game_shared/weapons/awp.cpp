@@ -59,11 +59,6 @@ const char *CAWPWeaponContext::EmptySound() const
 	return TF_WEAPON_SOUND( AWP_CODE, "dryfire" );	// the CS rifle dry-fire click, [RGD] weapons.cpp:1650
 }
 
-float CAWPWeaponContext::ExtraSpeedPenalty() const
-{
-	return IsZoomed() ? tf_speed::kScopeZoomExtraPenalty : 0.0f;
-}
-
 bool CAWPWeaponContext::Deploy()
 {
 	// P15aa: the draw animation is picked from the named set (draw_initial the first time, draw_empty when empty, else draw) and the wait before the

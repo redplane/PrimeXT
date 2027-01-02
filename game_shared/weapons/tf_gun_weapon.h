@@ -102,7 +102,7 @@ public:
 	void DropMountZoom( const char *why );	// FOV 0 when zoomed through a mount (TFSCOPE "zoom=0 (<why>)"); nothing otherwise
 	void PrecacheMountZoom();			// constructors of the guns that take an item: the scopezoom event
 	float AttachmentWeightKg() const override;
-	float ExtraSpeedPenalty() const override;
+	bool SlowsAsZoomed() const override { return IsMountZoomed(); }	// P15dd.2: the ACOG zoomed follows the shared zoomed speed rule
 	bool IsAimingScoped() const override { return IsMountZoomed(); }
 	void OnHolsterStart() override;
 	void Holster() override;

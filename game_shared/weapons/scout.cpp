@@ -61,11 +61,6 @@ const char *CScoutWeaponContext::EmptySound() const
 	return TF_WEAPON_SOUND( SCOUT_CODE, "dryfire" );	// the CS rifle dry-fire click
 }
 
-float CScoutWeaponContext::ExtraSpeedPenalty() const
-{
-	return IsZoomed() ? tf_speed::kScopeZoomExtraPenalty : 0.0f;
-}
-
 bool CScoutWeaponContext::Deploy()
 {
 	// the draw animation is picked from the named set (draw_initial the first time, draw_empty when empty, else draw) and the wait before the

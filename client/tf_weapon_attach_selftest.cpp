@@ -30,7 +30,14 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_variant_pool.h"
 #include "tf_gungame_rules.h"
 #include "weapons/tf_scope.h"
-#include "weapons/tf_attach_zoom.h"
+#include "weapons/mp5.h"
+#include "weapons/mp7.h"
+#include "weapons/tmp.h"
+#include "weapons/galil.h"
+#include "weapons/sg552.h"
+#include "weapons/scout.h"
+#include "weapons/ar10.h"
+#include "weapons/dragunov.h"
 #include "weapons/tf_speed.h"
 #include "weapons/tf_scoped_weapon.h"
 #include "weapons/m4a1.h"
@@ -660,8 +667,54 @@ void TestAcogWeight( void )
 	sb.time = 0.0;
 	CAugA3WeaponContext aug( std::make_unique<CClientWeaponLayerImpl>( sb ));
 	sb.fov = 55.0f;
-	Check( NearF( acog.ExtraSpeedPenalty(), aug.ExtraSpeedPenalty()) && NearF( tf_attach_zoom::ZoomedExtraPenalty( wa::ItemId::Acog ), aug.ExtraSpeedPenalty()),
-		"P15db.5 weight: zoomed, the ACOG's extra penalty equals the AUG A3's (0 today): the weight alone slows" );
+	const float acogTop = tf_speed::SpeedFromPenalty( acogPen );
+	Check( NearF( tf_speed::SpeedFromPenalty( acog.GetSpeedPenalty()), tf_speed::ZoomedSpeed( acogTop ), 0.01f ) && acog.SlowsAsZoomed() && !plain.SlowsAsZoomed(),
+		"P15dd.2: zoomed, an ACOG gun runs at 0.85 x its unzoomed speed (ACOG weight included), like the AUG A3" );
+	const float augTop = tf_speed::SpeedFromPenalty( tf_speed::PenaltyFromWeight( AUGA3_WEIGHT_KG ));
+	Check( aug.SlowsAsZoomed() && NearF( tf_speed::SpeedFromPenalty( aug.GetSpeedPenalty()), tf_speed::ZoomedSpeed( augTop ), 0.01f ), "P15dd.2: the zoomed AUG A3 follows the same rule" );
+}
+
+// P15dd.2: a live context, unzoomed (fov 0) and zoomed (fov 55 / 40 / ...): the speed through GetSpeedPenalty against the rule and the AC2 table
+template<class W> void CheckZoomSpeed( const char *name, float weightKg, float zoomedExpected, bool acog, float fov, float &slowestZoomed )
+{
+	typedef CWeaponPredictingContext::PlayerState State;
+	State st = State();
+	st.runfuncs = false;
+	st.time = 0.0;
+	W w( std::make_unique<CClientWeaponLayerImpl>( st ));
+	if( acog )
+	{
+		wa::Mounted m;
+		m.item[0] = wa::ItemId::Acog;
+		w.SetAttachments( m );
+	}
+	const float kg = weightKg + ( acog ? 0.45f : 0.0f );
+	const float top = tf_speed::SpeedFromPenalty( tf_speed::PenaltyFromWeight( kg ));
+	const float unzoomed = tf_speed::SpeedFromPenalty( w.GetSpeedPenalty());
+	st.fov = fov;
+	const float zoomed = tf_speed::SpeedFromPenalty( w.GetSpeedPenalty());
+	char line[160];
+	snprintf( line, sizeof( line ), "P15dd.2 %s: unzoomed %.1f (weight only), zoomed %.1f = 0.85 x (table %.1f)", name, unzoomed, zoomed, zoomedExpected );
+	Check( NearF( unzoomed, top, 0.01f ) && NearF( zoomed, tf_speed::ZoomedSpeed( top ), 0.01f ) && NearF( zoomed, zoomedExpected, 0.2f ) && zoomed >= tf_speed::kMinMaxSpeed, line );
+	if( zoomed < slowestZoomed )
+		slowestZoomed = zoomed;
+}
+
+void TestZoomedSpeedLive( void )
+{
+	float slowest = 1000.0f;
+	CheckZoomSpeed<CScoutWeaponContext>( "Scout", SCOUT_WEIGHT_KG, 113.9f, false, 40.0f, slowest );
+	CheckZoomSpeed<CAR10WeaponContext>( "AR-10", AR10_WEIGHT_KG, 111.0f, false, 40.0f, slowest );
+	CheckZoomSpeed<CDragunovWeaponContext>( "Dragunov", DRAGUNOV_WEIGHT_KG, 110.4f, false, 40.0f, slowest );
+	CheckZoomSpeed<CAugA3WeaponContext>( "AUG A3", AUGA3_WEIGHT_KG, 112.6f, false, 55.0f, slowest );
+	CheckZoomSpeed<CAWPWeaponContext>( "AWP built-in scope", AWP_WEIGHT_KG, 103.1f, false, 40.0f, slowest );
+	CheckZoomSpeed<CM4A1WeaponContext>( "M4A1 + ACOG", M4A1_WEIGHT_KG, 113.1f, true, 55.0f, slowest );
+	CheckZoomSpeed<CMP5WeaponContext>( "MP5 + ACOG", MP5_WEIGHT_KG, 113.1f, true, 55.0f, slowest );
+	CheckZoomSpeed<CSG552WeaponContext>( "SG 552 + ACOG", SG552_WEIGHT_KG, 112.2f, true, 55.0f, slowest );
+	CheckZoomSpeed<CGalilWeaponContext>( "Galil + ACOG", GALIL_WEIGHT_KG, 109.9f, true, 55.0f, slowest );
+	CheckZoomSpeed<CMP7WeaponContext>( "MP7 + ACOG", MP7_WEIGHT_KG, 117.3f, true, 55.0f, slowest );
+	CheckZoomSpeed<CTMPWeaponContext>( "TMP + ACOG", TMP_WEIGHT_KG, 118.2f, true, 55.0f, slowest );
+	Check( tf_speed::kMinMaxSpeed < tf_speed::kRunThreshold && tf_speed::kRunThreshold < slowest, "P15dd.2: the run threshold 75 is between the walk 68.75 and the slowest zoomed run" );
 }
 
 float g_poolRoll = 0.0f;
@@ -735,6 +788,7 @@ void AttachSelfTest_f( void )
 	TestAcogScopeRow();
 	TestAcogZoomToggle();
 	TestAcogWeight();
+	TestZoomedSpeedLive();
 	TestPoolBuild();
 	TestPoolDraw();
 	TestGunGameLine();

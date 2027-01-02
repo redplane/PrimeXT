@@ -68,7 +68,7 @@ static_assert( tf_trigger::IsValidDef( AR10_TRIGGER_MODES ), "P12s: the AR-10 mo
 namespace ar10
 {
 // pure (P14c): the speed penalty = the weight penalty, plus the scope extra while zoomed (the AWP, 7 kg: 40, zoomed 100)
-inline float SpeedPenaltyFor( bool zoomed ) { return tf_speed::PenaltyFromWeight( AR10_WEIGHT_KG ) + ( zoomed ? tf_speed::kScopeZoomExtraPenalty : 0.0f ); }
+inline float SpeedPenaltyFor( bool zoomed ) { const float wp = tf_speed::PenaltyFromWeight( AR10_WEIGHT_KG ); return wp + ( zoomed ? tf_speed::ZoomPenalty( wp ) : 0.0f ); }
 }
 
 class CAR10WeaponContext : public CScopedWeaponContext
@@ -88,7 +88,6 @@ public:
 	float FallbackAnimLength( tf_weapon_anim::Role r ) const override;	// P15ab: used when the model cannot be read
 	const char *EmptySound() const override;
 	float WeightKg() const override { return AR10_WEIGHT_KG; }	// P14c
-	float ExtraSpeedPenalty() const override { return IsZoomed() ? tf_speed::kScopeZoomExtraPenalty : 0.0f; }	// P14c: the scope extra while zoomed
 
 	uint16_t m_usFireAR10;
 };

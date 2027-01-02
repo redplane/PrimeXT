@@ -61,9 +61,10 @@ constexpr float kZombieStaggerRunFactor = 0.2f;	// = tf_knockback::kZombieStagge
 constexpr float kAwpCalibrationPenalty = 40.0f * kRealScale;
 constexpr float kAwpCalibrationWeightKg = 7.0f;
 constexpr float kPenaltyPerKg = kAwpCalibrationPenalty / kAwpCalibrationWeightKg;	// 3.746 u/s per kg (5.714 at the base 225)
-// the extra penalty a scoped (zoomed) sniper rifle adds on top of its weight penalty (60 at the base 225, scaled: 39.3)
-constexpr float kScopeZoomExtraPenalty = 60.0f * kRealScale;
-// splits the walk (68.75) from the slowest run (the scoped AWP, 81.9): footsteps are loud above it (and only above it in multiplayer),
+// P15dd.2 (human, 2027-01-02, D4 / Q2): every zoomed weapon (a built-in scope or the ACOG) runs at 0.85 x its unzoomed top speed (its weight penalty applied first),
+// never below the walk speed kMinMaxSpeed. This replaces the snipers' fixed zoom extra (39.3 u/s).
+constexpr float kZoomSpeedFactor = 0.85f;
+// splits the walk (68.75) from the slowest run (the zoomed 7.0 kg AWP, 103.1): footsteps are loud above it (and only above it in multiplayer),
 // and the legs play the run gait above it
 constexpr float kRunThreshold = 75.0f;
 // weight (kg) -> penalty (u/s); a NaN, zero or negative weight gives 0
@@ -72,6 +73,14 @@ float PenaltyFromWeight( float kg );
 // clamp( kBaseMaxSpeed - penalty, kMinMaxSpeed, kBaseMaxSpeed ). A NaN or negative penalty counts as 0
 // (never faster than the base); +inf or a huge penalty gives the floor.
 float SpeedFromPenalty( float penalty );
+
+// P15dd.2: the zoomed top speed of a weapon whose unzoomed top speed is unzoomedTop: max( unzoomedTop x kZoomSpeedFactor, kMinMaxSpeed ); a NaN gives kMinMaxSpeed
+constexpr float ZoomedSpeed( float unzoomedTop )
+{
+	return ( unzoomedTop * kZoomSpeedFactor > kMinMaxSpeed ) ? unzoomedTop * kZoomSpeedFactor : kMinMaxSpeed;
+}
+// P15dd.2: the same rule as a penalty on top of weightPenalty: SpeedFromPenalty( wp ) - ZoomedSpeed( SpeedFromPenalty( wp )), never negative
+float ZoomPenalty( float weightPenalty );
 
 // dead or observing -> 0 (no clamp: pev->maxspeed 0 means "no limit");
 // no active weapon -> SpeedFromPenalty( 0 ); otherwise SpeedFromPenalty( weaponPenalty ).
@@ -118,5 +127,5 @@ static_assert( kMinCrouchSpeed < kMinMaxSpeed, "the crouch floor is slower than 
 static_assert( kGhostRunSpeed > kRunThreshold && kGhostCrouchSpeed < kRunThreshold && kMinMaxSpeed < kRunThreshold, "a ghost run is heard; his crouch and walk are not" );
 static_assert( kZombieClassicRunSpeed > kRunThreshold && kZombieClassicSkillSpeed > kZombieClassicRunSpeed, "a Classic zombie run is heard; his skill is faster" );
 static_assert( kGhostCrouchSpeed > kMinCrouchSpeed && kGhostRunSpeed > kBaseMaxSpeed, "a ghost is faster than the Special Force" );
-static_assert( kRunThreshold > kMinMaxSpeed && kRunThreshold < kBaseMaxSpeed - kAwpCalibrationPenalty - kScopeZoomExtraPenalty, "walk < run threshold < slowest run" );
+static_assert( kRunThreshold > kMinMaxSpeed && kRunThreshold < ZoomedSpeed( kBaseMaxSpeed - kAwpCalibrationPenalty ), "walk < run threshold < slowest run (the zoomed AWP)" );
 }

@@ -69,7 +69,7 @@ static_assert( tf_trigger::IsValidDef( SCOUT_TRIGGER_MODES ), "P15ap: the Scout 
 
 namespace scout
 {
-inline float SpeedPenaltyFor( bool zoomed ) { return tf_speed::PenaltyFromWeight( SCOUT_WEIGHT_KG ) + ( zoomed ? tf_speed::kScopeZoomExtraPenalty : 0.0f ); }
+inline float SpeedPenaltyFor( bool zoomed ) { const float wp = tf_speed::PenaltyFromWeight( SCOUT_WEIGHT_KG ); return wp + ( zoomed ? tf_speed::ZoomPenalty( wp ) : 0.0f ); }
 constexpr tf_recoil::KickDef kKick = { SCOUT_KICK_PITCH, SCOUT_KICK_YAW_MAX, SCOUT_KICK_RISE, SCOUT_KICK_TIME };
 static_assert( SCOUT_KICK_TIME < SCOUT_CYCLE_TIME, "P15ap: the kick is over before the next shot is possible" );
 // the human's shoot_empty has no bolt cycle, so the case of the round that empties the magazine stays in the chamber: no shell then
@@ -97,7 +97,6 @@ public:
 	float FallbackAnimLength( tf_weapon_anim::Role r ) const override;	// used when the model cannot be read
 	const char *EmptySound() const override;
 	float WeightKg() const override { return SCOUT_WEIGHT_KG; }
-	float ExtraSpeedPenalty() const override;	// the scope extra while zoomed
 
 	uint16_t m_usFireScout;
 	tf_recoil::Kick m_kick;			// the running kick (networked: fuser3 = pitch, fuser2 = yaw); { 0, 0 } = none
