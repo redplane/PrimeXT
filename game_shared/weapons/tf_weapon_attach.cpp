@@ -25,6 +25,7 @@ const Support kSupport[] = {
 	{ "weapon_galil",   ItemId::Acog },
 	{ "weapon_m4a1",    ItemId::Acog },
 	{ "weapon_sg552",   ItemId::Acog },
+	{ "weapon_awp",     ItemId::Acog },	// P15dd.3: the seventh ACOG gun
 };
 }
 

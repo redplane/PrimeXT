@@ -22,7 +22,7 @@ namespace
 {
 // weaponId, zoomFov, hideViewModelZoomed, resumeAfterShot, blurTapPx, zoomSelectsTier, reticleSprite, zoomSound
 const ScopeDef kScopes[] = {
-	{ WEAPON_AWP, 40, true, true, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( AWP_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AWP_CODE, "zoom" ) },
+	// P15dd.3: the AWP has no scope row (the Default AWP cannot zoom); its ACOG takes the AUG A3 row through tf_weapon_attach::ScopeLikeWeaponId
 	// AUG A3 (P12r): FOV 55 ([RGD] wpn_aug.cpp:72); no drop-and-resume after a shot (CS keeps the zoom through
 	// full-auto fire, OQ-R4); the CS spread ignores the zoom, so the accuracy tier does not follow it (the firing mode picks it)
 	{ WEAPON_AUGA3, AUGA3_ZOOM_FOV, true, false, 1.5f, false, "sprites/" TF_WEAPON_SPRITE( AUGA3_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AUGA3_CODE, "zoom" ) },
@@ -38,6 +38,9 @@ const ScopeDef kScopes[] = {
 	{ WEAPON_TF_METER, AR10_ZOOM_FOV, true, false, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( AR10_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AR10_CODE, "zoom" ) },
 #endif
 };
+
+// P15dd.3: guns with no scope row whose mounted scope selects the accuracy tier
+const int kMountedTierFollowsZoom[] = { WEAPON_AWP };
 
 #ifdef TF_DEV_TESTS
 const int kMaxOverrides = 4;
@@ -98,10 +101,22 @@ const ScopeDef *ScopeFor( int weaponId, tf_weapon_attach::ItemId item )
 	return GetScope( tf_weapon_attach::ScopeLikeWeaponId( item ));
 }
 
+bool TierFollowsZoom( int weaponId, tf_weapon_attach::ItemId item )
+{
+	if( const ScopeDef *own = GetScope( weaponId ))
+		return own->zoomSelectsTier;
+	for( int id : kMountedTierFollowsZoom )
+		if( id == weaponId )
+			return true;	// P15dd.3: the AWP's mounted scope picks its accuracy tier (zoomed 85 %, not zoomed 75 %)
+	if( item == tf_weapon_attach::ItemId::None )
+		return false;
+	const ScopeDef *like = GetScope( tf_weapon_attach::ScopeLikeWeaponId( item ));
+	return like && like->zoomSelectsTier;
+}
+
 tf_accuracy::FireMode AccuracyModeFor( int weaponId, tf_weapon_attach::ItemId item, bool secondaryHeld, bool zoomed )
 {
-	const ScopeDef *scope = ScopeFor( weaponId, item );
-	if( scope && scope->zoomSelectsTier )
+	if( TierFollowsZoom( weaponId, item ))
 		return zoomed ? tf_accuracy::FireMode::Primary : tf_accuracy::FireMode::Secondary;
 	return secondaryHeld ? tf_accuracy::FireMode::Secondary : tf_accuracy::FireMode::Primary;
 }
@@ -118,8 +133,7 @@ float ToggleFov( float currentFov, int zoomFov )
 
 tf_accuracy::FireMode AccuracyMode( int weaponId, bool secondaryHeld, bool zoomed )
 {
-	const ScopeDef *scope = GetScope( weaponId );
-	if( scope && scope->zoomSelectsTier )
+	if( TierFollowsZoom( weaponId, tf_weapon_attach::ItemId::None ))
 		return zoomed ? tf_accuracy::FireMode::Primary : tf_accuracy::FireMode::Secondary;
 	return secondaryHeld ? tf_accuracy::FireMode::Secondary : tf_accuracy::FireMode::Primary;
 }

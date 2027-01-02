@@ -1163,7 +1163,7 @@ static void TestEveryGunHipCrosshair( void )
 	}
 	Check( all, "P15dd.1: every registry class shows the dynamic crosshair unzoomed except Equipment and Shield" );
 	Check( observing, "P15dd.1: an observing player sees no crosshair for any weapon (the same rule for every gun)" );
-	const int scoped[] = { WEAPON_AWP, WEAPON_AR10, WEAPON_DRAGUNOV, WEAPON_SCOUT, WEAPON_AUGA3 };
+	const int scoped[] = { WEAPON_AR10, WEAPON_DRAGUNOV, WEAPON_SCOUT, WEAPON_AUGA3 };
 	bool scopes = true;
 	for( int id : scoped )
 	{
@@ -1174,7 +1174,7 @@ static void TestEveryGunHipCrosshair( void )
 		vs.scopeActive = false;
 		scopes = scopes && ComputeVisibility( vs ) == Visibility::StockZoom;
 	}
-	Check( scopes, "P15dd.1: AWP, AR-10, Dragunov, Scout, AUG A3: unzoomed Dynamic, zoomed with overlay Hidden, zoomed with a stock sprite StockZoom" );
+	Check( scopes, "P15dd.1: AR-10, Dragunov, Scout, AUG A3 (P15dd.3: the AWP has no row): unzoomed Dynamic, zoomed with overlay Hidden, zoomed with a stock sprite StockZoom" );
 	// switching: zoomed sniper -> other gun -> sniper unzoomed; the function keeps no state
 	VisState z = { true, true, false, false, false, false, true, true, true };
 	z.scopeActive = true;

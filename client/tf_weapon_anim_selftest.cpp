@@ -871,11 +871,11 @@ void TestNonMigratedUnchanged( void )
 	Check( mac.UsesNamedAnims(), "P15an: the MAC-10 context runs on the named set" );
 	// P15aa: the AWP (the human's build_awp model) runs on the named set; the fallback lengths match that model (used only when it cannot be read)
 	CAWPWeaponContext awp( std::make_unique<CClientWeaponLayerImpl>( st ));
-	Check( awp.UsesNamedAnims() && fabs( awp.FallbackAnimLength( Role::Shoot ) - 67.0f / 35.0f ) < 1e-4f && fabs( awp.FallbackAnimLength( Role::ShootEmpty ) - 67.0f / 35.0f ) < 1e-4f
+	Check( awp.UsesNamedAnims() && fabs( awp.FallbackAnimLength( Role::Shoot ) - 67.0f / 35.0f ) < 1e-4f && fabs( awp.FallbackAnimLength( Role::ShootEmpty ) - 19.0f / 35.0f ) < 1e-4f
 		&& fabs( awp.FallbackAnimLength( Role::Draw ) - 31.0f / 30.0f ) < 1e-4f && fabs( awp.FallbackAnimLength( Role::DrawEmpty ) - 31.0f / 30.0f ) < 1e-4f
 		&& fabs( awp.FallbackAnimLength( Role::DrawInitial ) - 70.0f / 30.0f ) < 1e-4f && fabs( awp.FallbackAnimLength( Role::Reload ) - AWP_RELOAD_TIME ) < 1e-4f
 		&& fabs( awp.FallbackAnimLength( Role::ReloadEmpty ) - AWP_RELOAD_TIME ) < 1e-4f && awp.FallbackAnimLength( Role::Idle ) == 0.0f && awp.FallbackAnimLength( Role::Holster ) == 0.0f,
-		"P15aa AWP: named set; FallbackAnimLength shoot / shoot_empty 1.9143 s, draw / draw_empty 1.0333 s, draw_initial 2.3333 s, reload 2.9 s, idle and holster 0" );
+		"P15aa AWP: named set; FallbackAnimLength shoot 1.9143 s, shoot_empty 0.5429 s (P15dd.3), draw / draw_empty 1.0333 s, draw_initial 2.3333 s, reload 2.9 s, idle and holster 0" );
 }
 
 // ---- the real client prediction through a holster switch

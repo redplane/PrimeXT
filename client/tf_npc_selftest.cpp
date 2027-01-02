@@ -93,7 +93,7 @@ void TestNpcSpeeds( void )
 	Check( Near( RunSpeed( 200.0f ), 68.75f ) && Near( WalkSpeed( 200.0f ), 68.75f ), "TestNpcSpeeds: penalty 200 -> the floor 68.75 for both" );
 	Check( Near( RunSpeed( nan ), 147.5f ) && Near( WalkSpeed( nan ), 68.75f ) && Near( RunSpeed( -5.0f ), 147.5f ), "TestNpcSpeeds: NaN and negative penalty -> run 147.5, walk 68.75" );
 	const tf_weapon_registry::WeaponEntry *awp = tf_weapon_registry::FindByCode( "awp" );
-	Check( awp && Near( RunSpeed( tf_speed::PenaltyFromWeight( awp->weightKg )), 121.278f, 0.001f ), "TestNpcSpeeds: the registry weight of the AWP gives run 121.3" );
+	Check( awp && Near( RunSpeed( tf_speed::PenaltyFromWeight( awp->weightKg )), 123.151f, 0.001f ), "TestNpcSpeeds: the registry weight of the AWP (6.5 kg, P15dd.3) gives run 123.2" );
 	bool walkOk = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{

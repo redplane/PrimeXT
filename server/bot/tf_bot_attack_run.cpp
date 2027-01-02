@@ -259,14 +259,16 @@ void CTfBot::AttackStep( CBasePlayer *pl, float dt )
 				if( now >= m_attackLogAt )
 				{
 					m_attackLogAt = now + 2.0f;
-					ALERT( at_console, "TFBOTH hall slot=%d action=hold held=%.1f hall=%d\n", m_index, held, i );
+					ALERT( at_console, "TFBOTH hall slot=%d action=hold held=%.1f hall=%d zoom=%d\n", m_index, held, i, pl->m_iFOV != 0 ? 1 : 0 );
 				}
 				Look( pl, farEnd + Vector( 0, 0, 48.0f ), dt, 1.0f );
 				unsigned short b = 0;
 				if( pl->m_iFOV == 0 && now - m_hallZoomAt >= 1.0f && pl->m_pActiveItem )
 				{
 					const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( pl->m_pActiveItem->iWeaponID());
-					if( we && ( we->weaponClass == tf_weapon_registry::WeaponClass::SniperRifle || we->weaponClass == tf_weapon_registry::WeaponClass::MarksmanRifle ))
+					CBasePlayerWeapon *hw = (CBasePlayerWeapon *)pl->m_pActiveItem->GetWeaponPtr();
+					const CBasePlayerGun *hg = ( hw && hw->m_pWeaponContext ) ? hw->m_pWeaponContext->AsGun() : nullptr;
+					if( we && ( we->weaponClass == tf_weapon_registry::WeaponClass::SniperRifle || we->weaponClass == tf_weapon_registry::WeaponClass::MarksmanRifle ) && hg && hg->CanZoomNow())	// P15dd.3: a Default AWP holds the hall unzoomed
 					{
 						b = kBtnAttack2;		// scoped
 						m_hallZoomAt = now;

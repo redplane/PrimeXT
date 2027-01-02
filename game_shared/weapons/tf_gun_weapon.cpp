@@ -199,6 +199,11 @@ const tf_scope::ScopeDef *CBasePlayerGun::MountedScope() const
 	return tf_scope::ScopeFor( m_iId, ScopeItem());
 }
 
+bool CBasePlayerGun::CanZoomNow() const
+{
+	return tf_scope::GetScope( m_iId ) != nullptr || MountedScope() != nullptr;
+}
+
 bool CBasePlayerGun::IsMountZoomed() const
 {
 	return MountedScope() && tf_scope_zoom::IsZoomed( *this );
